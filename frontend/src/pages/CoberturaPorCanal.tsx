@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getRevenueCoverage, type CoberturaCanal, type CoberturaFaturamento } from "../api/client";
-import { PanelEyebrow, StatusBadge } from "../design-system";
+import { StatusBadge } from "../design-system";
 import type { StatusTone } from "../design-system";
 import "./CoberturaPorCanal.css";
 
@@ -13,7 +13,7 @@ const SITUACAO: Record<CoberturaCanal["situacao"], { tone: StatusTone; rotulo: s
 /** O que fazer quando o canal atrasa — cada um entra por um caminho diferente. */
 const DICA_DE_ATRASO: Record<CoberturaCanal["canal"], string> = {
   Salão: "O Agile PDV deixou de sincronizar. Confira o agente na PDVTOUCH.",
-  "99Food": "A sincronização diária da 99 (04h) não gravou. Rode Sincronizar em Integrações Delivery.",
+  "99Food": "A 99 libera a fatura do dia na API com 1–2 dias de atraso. Se passar disso, rode Sincronizar em Integrações Delivery e confira o log da rodada das 04h.",
   iFood: "O iFood ainda não tem integração ativa; o faturamento entra por importação.",
   Keeta: "Importe o relatório diário do portal em Delivery → Keeta → Importar do portal."
 };
@@ -84,11 +84,22 @@ export function CoberturaPorCanal({ year, month }: { year: number; month: number
     };
   }, [year, month]);
 
+  const pendentes = dados?.channels.filter((canal) => canal.situacao !== "EM_DIA") ?? [];
+
   return (
-    <section className="panel cobertura-painel" aria-label="Cobertura do faturamento por canal">
-      <PanelEyebrow>Cobertura por canal</PanelEyebrow>
-      {erro && <p role="alert">{erro}</p>}
-      {!erro && !dados && <p className="cobertura-vazio">Carregando…</p>}
+    <details className="panel cobertura-painel" aria-label="Cobertura do faturamento por canal">
+      <summary className="cobertura-resumo">
+        <span className="cobertura-titulo">Cobertura por canal</span>
+        {erro && <span role="alert">{erro}</span>}
+        {!erro && !dados && <span className="cobertura-vazio">Carregando…</span>}
+        {dados && pendentes.length === 0 && <span className="cobertura-vazio">Todos os canais em dia</span>}
+        {pendentes.map((canal) => (
+          <StatusBadge key={canal.canal} tone={SITUACAO[canal.situacao].tone}>
+            {canal.canal}: {SITUACAO[canal.situacao].rotulo.toLowerCase()}
+          </StatusBadge>
+        ))}
+        {dados && <span className="cobertura-ver">ver detalhes</span>}
+      </summary>
       {dados && (
         <div className="cobertura-grade">
           {dados.channels.map((canal) => (
@@ -96,6 +107,6 @@ export function CoberturaPorCanal({ year, month }: { year: number; month: number
           ))}
         </div>
       )}
-    </section>
+    </details>
   );
 }
