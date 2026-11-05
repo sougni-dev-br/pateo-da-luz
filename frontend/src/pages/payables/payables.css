@@ -920,3 +920,14 @@
   .modal-backdrop.pg-backdrop { padding: 12px 10px; }
   .pg-janela { max-height: calc(100vh - 24px); }
 }
+
+/* Aviso de que fornecedor/forma de pagamento escondem a folha: ocupa a linha inteira da grade. */
+.pg-filtros-aviso {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--warning-soft, #fdf3dc);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+}

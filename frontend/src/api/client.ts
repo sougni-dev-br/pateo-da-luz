@@ -2331,7 +2331,9 @@ export function getPayables(filters?: {
   startDate?: string;
   endDate?: string;
   noDueDate?: boolean;
-  origin?: "all" | "purchases" | "taxes";
+  /** Folha, diárias e lotes da pessoa (a folha não tem fornecedor). */
+  employeeId?: string;
+  origin?: "all" | "purchases" | "taxes" | "payroll";
 }) {
   return request<Payable[]>(`/purchases/payables${toQueryString(filters)}`);
 }
@@ -2355,6 +2357,11 @@ export function payTaxPayment(id: string, payload: { paymentDate: string; paidAm
 }
 
 export function restoreTaxPayment(id: string) {
+/** Funcionários com lançamento de folha ou diária: as opções do filtro "Funcionário". */
+export function getPayablesPessoas() {
+  return request<Array<{ id: string; nome: string }>>("/purchases/payables/pessoas");
+}
+
   return request<{ id: string; status: string }>(`/tax-payments/${id}/restore`, { method: "PATCH" });
 }
 

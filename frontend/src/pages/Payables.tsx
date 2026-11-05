@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AppUser, AuditLog, Company, CompanyBankAccount, checkPayrollPayBatch,
   downloadPayablesFinancialPdf, deletePayrollItem, getAllBankAccounts, getCompanies,
-  getPayableHistory, getPayablesComLimite, getPaymentMethods, getPurchase,
+  getPayableHistory, getPayablesComLimite, getPayablesPessoas, getPaymentMethods, getPurchase,
   getTaxPaymentHistory, getSuppliers, payExtraPayment, payFolhaLote, payInstallment, payPayrollItem, payTaxPayment,
   MembroFolhaLote, Payable, PaymentMethod, PurchaseDetail, reverseExtraPayment, reverseFolhaLote, reverseInstallment, reversePayrollItem,
   reverseTaxPayment, Supplier, devolverAoFolhaLote, retirarDoFolhaLote
@@ -22,7 +22,7 @@ import { ModalEstorno, ModalHistorico } from "./payables/ModalEstorno";
 import { PainelFiltros } from "./payables/PainelFiltros";
 import { ResumoKpis, type CartaoResumo } from "./payables/ResumoKpis";
 import {
-  addDaysKey, agruparPorVencimento, basePaymentName, combinaSubtipo, contarFiltrosAtivos, dataDaBaixaNoLote, dateKey, empresaDaBaixaNoLote, formaDaBaixaNoLote, formaPrevistaDoTitulo, payloadDaForma,
+  addDaysKey, agruparPorVencimento, ajustarFiltros, basePaymentName, combinaSubtipo, contarFiltrosAtivos, dataDaBaixaNoLote, dateKey, empresaDaBaixaNoLote, formaDaBaixaNoLote, formaPrevistaDoTitulo, payloadDaForma,
   isExtra, isFolhaLote, isPayroll, isSimpleLedger, membroDoLoteCombina, isTaxPayment, juntarVencidosAnteriores, minDateKey, periodoPuxaVencidosAnteriores, rotuloPeriodo, somarValores, todayKey,
   type FiltrosPagar
 } from "./payables/regras";
@@ -107,7 +107,9 @@ export function Payables({ user }: PayablesProps) {
   // enterradas — o link existia mas nao resolvia nada.
   const filtroInicialSemVencimento = typeof window !== "undefined"
     && new URLSearchParams(window.location.search).get("noDueDate") === "1";
-  const [filters, setFilters] = useState<FiltrosPagar>({ filter: "", supplierId: "", paymentMethodId: "", status: "", sourceType: "", origin: "all", noDueDate: filtroInicialSemVencimento });
+  const [filters, setFilters] = useState<FiltrosPagar>({ filter: "", supplierId: "", paymentMethodId: "", employeeId: "", status: "", sourceType: "", origin: "all", noDueDate: filtroInicialSemVencimento });
+  // Quem tem folha ou diária (não é fornecedor): as opções do filtro "Funcionário".
+  const [pessoas, setPessoas] = useState<Array<{ id: string; nome: string }>>([]);
   const [viewMode, setViewMode] = useState<"open" | "paid" | "all">("open");
   const [activeChip, setActiveChip] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -191,6 +193,12 @@ export function Payables({ user }: PayablesProps) {
   }
 
   useEffect(() => { load(); }, []);
+  // A lista de pessoas só serve de opção do filtro: se falhar, o filtro fica vazio e a tela segue.
+  useEffect(() => {
+    let ativo = true;
+    getPayablesPessoas().then((lista) => { if (ativo) setPessoas(lista); }).catch(() => { if (ativo) setPessoas([]); });
+    return () => { ativo = false; };
+  }, []);
 
   const totals = useMemo(() => {
     const today = todayKey();
@@ -247,7 +255,7 @@ export function Payables({ user }: PayablesProps) {
   }, [paymentMethods]);
 
   function clearFilters() {
-    const cleared = { filter: "", supplierId: "", paymentMethodId: "", status: "", sourceType: "", origin: "all", noDueDate: false };
+    const cleared = { filter: "", supplierId: "", paymentMethodId: "", employeeId: "", status: "", sourceType: "", origin: "all", noDueDate: false };
     setFilters(cleared);
     setSearchQuery("");
     setActiveChip(null);
@@ -279,7 +287,8 @@ export function Payables({ user }: PayablesProps) {
     void load(undefined, p);
   }
 
-  function alterarFiltros(u: FiltrosPagar) {
+  function alterarFiltros(novos: FiltrosPagar) {
+    const u = ajustarFiltros(filters, novos);
     setFilters(u);
     void load(u);
   }
@@ -294,13 +303,15 @@ export function Payables({ user }: PayablesProps) {
   }
 
   function alterarTipo(origin: string) {
-    const impostos = origin === "taxes";
+    // Impostos e folha não têm fornecedor nem forma de pagamento: os dois filtros saem.
+    const semCompra = origin === "taxes" || origin === "payroll";
+    const subtipoDeFolha = /^(PAYROLL|FOLHA_LOTE|EXTRA)/.test(filters.sourceType);
     alterarFiltros({
       ...filters,
       origin,
-      supplierId: impostos ? "" : filters.supplierId,
-      paymentMethodId: impostos ? "" : filters.paymentMethodId,
-      sourceType: impostos ? "" : filters.sourceType
+      supplierId: semCompra ? "" : filters.supplierId,
+      paymentMethodId: semCompra ? "" : filters.paymentMethodId,
+      sourceType: origin === "taxes" || (origin === "payroll" && !subtipoDeFolha) ? "" : filters.sourceType
     });
   }
 
@@ -784,6 +795,12 @@ export function Payables({ user }: PayablesProps) {
   }
 
   async function handleFinancialPdf() {
+    // O PDF não filtra por funcionário nem pelo tipo Folha: sairia com as compras do período,
+    // contradizendo a tela. Melhor recusar do que gerar o relatório errado em silêncio.
+    if (filters.employeeId || filters.origin === "payroll") {
+      setNotice({ tone: "error", message: "O PDF financeiro ainda não filtra por funcionário nem pelo tipo Folha e extras. Limpe esse filtro para gerar o PDF." });
+      return;
+    }
     // Trava contra duplo clique: a ref barra o segundo clique antes do re-render desabilitar o botão.
     if (gerandoPdfRef.current) return;
     gerandoPdfRef.current = true;
@@ -869,6 +886,7 @@ export function Payables({ user }: PayablesProps) {
           filtros={filters}
           periodo={period}
           fornecedores={suppliers}
+          pessoas={pessoas}
           formas={effectivePaymentOptions}
           onPeriodo={handlePeriodChange}
           onData={alterarDataPersonalizada}
