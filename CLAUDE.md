@@ -15,7 +15,8 @@ pateo-da-luz/
 **URLs de produção:**
 - Frontend: https://pateo.sougni.com
 - Backend API (atual, Render): https://pateo-backend-timb.onrender.com — serviço `pateo-backend` (`srv-dbhq7ion74is73eoh08g`)
-- ⚠️ O host antigo `pateo-backend.onrender.com` e o banco `dpg-d8o1gvb6sc1c738vp070` estão fora do ar — não usar. Consulta em produção: só leitura e só com autorização do Rafael; a connection string atual do banco ele fornece (nunca commitar)
+- ⚠️ O host antigo `pateo-backend.onrender.com` e o banco `dpg-d8o1gvb6sc1c738vp070` estão fora do ar — não usar.
+- **Consulta ao banco de produção (somente leitura):** `cd backend && npx tsx scripts/consulta-producao.ts 'SELECT ...'`. A URL fica em `backend/.env.producao-readonly` (ignorado pelo git; nunca imprimir/commitar). Se faltar o arquivo, ver `docs/acesso-producao-readonly.md`. Escrita em produção continua proibida sem autorização do Eli.
 
 ## Stack e Linguagens
 
@@ -28,7 +29,7 @@ pateo-da-luz/
 
 ## Regras críticas
 
-- ⚠️ **NENHUM deploy em produção sem autorização explícita do Rafael**
+- ⚠️ **NENHUM deploy em produção sem autorização explícita do Eli**
 - ⚠️ Validar localmente antes de propor qualquer deploy (ver DEPLOY.md)
 - Variáveis de ambiente nunca commitar — usar .env local ou painel Render
 - Migrations: `npm run prisma:migrate` (dev local) — NUNCA rodar em produção sem autorização. Em produção é o Render que executa `prisma migrate deploy` automaticamente no boot
@@ -114,7 +115,7 @@ Para gerar o instalador `.msi` final: `pnpm run build`
 ### OpenWA — WhatsApp para o ERP
 `C:\Projeto_pateo_Claude\OpenWA`
 
-API Gateway WhatsApp open-source (NestJS + Docker). Com OpenWA rodando, o backend do Pateo pode enviar mensagens WhatsApp ao Rafael:
+API Gateway WhatsApp open-source (NestJS + Docker). Com OpenWA rodando, o backend do Pateo pode enviar mensagens WhatsApp ao Eli:
 - Alertas de estoque baixo
 - Resumo diário de vendas/DRE
 - Vencimentos de contas a pagar
@@ -200,7 +201,7 @@ Complementa o UI UX Pro Max com "gosto" de design — evita componentes genéric
 ### Hermes Agent — agente com memória auto-aperfeiçoável
 `C:\Projeto_pateo_Claude\hermes-agent`
 
-Agente da Nous Research com loop de aprendizado embutido — cria skills a partir da experiência, persiste memória entre sessões. Padrão de referência para construir agente de compras que aprende preferências do Rafael. Complementa Graphify.
+Agente da Nous Research com loop de aprendizado embutido — cria skills a partir da experiência, persiste memória entre sessões. Padrão de referência para construir agente de compras que aprende preferências do Eli. Complementa Graphify.
 
 ### Understand-Anything — knowledge graph do codebase
 `C:\Projeto_pateo_Claude\Understand-Anything`
@@ -263,11 +264,11 @@ OPENAI_API_KEY=<key>
 ### memex — captura de fragmentos → dados estruturados
 `C:\Projeto_pateo_Claude\memex`
 
-Journal AI local-first com multi-agent para organizar fragmentos (voz, texto, fotos) em cards estruturados. Padrão de captura: Rafael dita uma compra → agente registra no ERP.
+Journal AI local-first com multi-agent para organizar fragmentos (voz, texto, fotos) em cards estruturados. Padrão de captura: Eli dita uma compra → agente registra no ERP.
 
 ## Contexto de negócio
 
 - Restaurante físico em operação
 - Módulos: compras, estoque, fornecedores, financeiro, DRE, CMV real, pedidos de compra, fiscal (guias), cartões, receitas
-- Rafael é o dono e único usuário do sistema
+- Marcos é o dono do restaurante; Eli é o responsável por tudo que é feito no Claude e quem autoriza (deploy, produção)
 - Dados reais de produção — cuidado com seeds e resets
