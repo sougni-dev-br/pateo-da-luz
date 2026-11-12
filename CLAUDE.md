@@ -14,7 +14,8 @@ pateo-da-luz/
 
 **URLs de produção:**
 - Frontend: https://pateo.sougni.com
-- Backend API: https://pateo-backend.onrender.com
+- Backend API (atual, Render): https://pateo-backend-timb.onrender.com — serviço `pateo-backend` (`srv-dbhq7ion74is73eoh08g`)
+- ⚠️ O host antigo `pateo-backend.onrender.com` e o banco `dpg-d8o1gvb6sc1c738vp070` estão fora do ar — não usar. Consulta em produção: só leitura e só com autorização do Rafael; a connection string atual do banco ele fornece (nunca commitar)
 
 ## Stack e Linguagens
 
