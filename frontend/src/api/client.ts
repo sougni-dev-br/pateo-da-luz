@@ -11529,26 +11529,38 @@ export type LinhaDoRadar = {
   ultimaCompra: string;
 };
 
+export type PeriodoDoRadar = { recente: { de: string; ate: string }; base: { de: string; ate: string } };
+
+/** Custo que a ficha usa: o médio do estoque ou o de referência (chave CUSTO_FICHA_FONTE). */
+export type FonteDoCustoDaFicha = "ESTOQUE" | "REFERENCIA";
+
 export type ProdutoDaTroca = { id: string; name: string; unit: string | null; averageCost: number | null };
 
 export type SugestaoDeTroca = { produto: ProdutoDaTroca; nota: string; economia: number | null };
 
 export type EfeitoDaTroca = { dishId: string; name: string; menu: string; custoAntes: number; custoDepois: number; diferenca: number };
 
+export type LadoDaTroca = { id: string; name: string; unit: string | null; custo: number | null };
+
 export type SimulacaoDeTroca = {
-  de: { id: string; name: string };
-  para: { id: string; name: string };
+  de: LadoDaTroca;
+  para: LadoDaTroca;
   fator: number;
+  fonteDoCusto: FonteDoCustoDaFicha;
+  /** Pratos ativos com o insumo na ficha (antes de separar por cardápio e de tirar os que não dá para calcular). */
+  fichasQueUsam: number;
   fichas: EfeitoDaTroca[];
   ignoradas: Array<{ dishId: string; name: string; motivo: string }>;
 };
 
 export function getRadarDeInsumos() {
-  return request<{ hoje: string; linhas: LinhaDoRadar[] }>("/dishes/insumos/radar");
+  return request<{ hoje: string; periodo: PeriodoDoRadar; linhas: LinhaDoRadar[] }>("/dishes/insumos/radar");
 }
 
 export function getSugestoesDeTroca(productId: string) {
-  return request<{ original: ProdutoDaTroca; sugestoes: SugestaoDeTroca[] }>(`/dishes/insumos/${encodeURIComponent(productId)}/sugestoes`);
+  return request<{ original: ProdutoDaTroca; fonteDoCusto: FonteDoCustoDaFicha; sugestoes: SugestaoDeTroca[] }>(
+    `/dishes/insumos/${encodeURIComponent(productId)}/sugestoes`
+  );
 }
 
 export function getSimulacaoDeTroca(de: string, para: string, fator: number) {

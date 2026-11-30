@@ -57,6 +57,19 @@ describe("GET /insumos/simulacao", () => {
   test("fator inválido é 400", async () => {
     expect((await request(app).get("/dishes/insumos/simulacao?de=a&para=b&fator=99")).status).toBe(400);
   });
+  test("o mesmo insumo nos dois lados é 400", async () => {
+    const res = await request(app).get("/dishes/insumos/simulacao?de=a&para=a");
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/diferente/);
+  });
+  test("responde o custo de cada lado, a fonte do custo e quantas fichas usam o insumo", async () => {
+    const produto = (id: string, custo: number) => ({ id, name: id.toUpperCase(), unit: "KG", stockUnit: "KG", inventoryStock: { averageCost: custo }, conversions: [] });
+    db.product.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => produto(where.id, where.id === "a" ? 50 : 30));
+    db.dish.findMany.mockResolvedValue([]);
+    const res = await request(app).get("/dishes/insumos/simulacao?de=a&para=b");
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ de: { custo: 50, unit: "KG" }, para: { custo: 30 }, fonteDoCusto: "ESTOQUE", fichasQueUsam: 0, fichas: [] });
+  });
   test("produto inexistente é 404", async () => {
     db.product.findUnique.mockResolvedValue(null);
     expect((await request(app).get("/dishes/insumos/simulacao?de=a&para=b")).status).toBe(404);
@@ -77,5 +90,7 @@ describe("GET /insumos/radar", () => {
     expect(res.status).toBe(200);
     expect(res.body.linhas[0]).toMatchObject({ unit: "KG", situacao: "SUBIU" });
     expect(res.body.linhas[0].precoRecente).toBeCloseTo(60);
+    expect(res.body.periodo.recente.ate).toBe(res.body.hoje);
+    expect(res.body.periodo.base.ate < res.body.periodo.recente.de).toBe(true);
   });
 });

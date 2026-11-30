@@ -980,7 +980,12 @@ dishesRouter.get("/products/search", async (request, response) => {
     where: {
       isActive: true,
       // A tela promete "nome ou código": a busca antes olhava só o nome.
-      ...(search ? { OR: [{ name: { contains: search, mode: "insensitive" } }, { externalCode: { contains: search, mode: "insensitive" } }] } : {})
+      // normalizedName (sem acento, minúsculo): "salmao" acha "SALMÃO", como o filtro das outras telas.
+      ...(search ? { OR: [
+        { name: { contains: search, mode: "insensitive" } },
+        { normalizedName: { contains: normalizeText(search) } },
+        { externalCode: { contains: search, mode: "insensitive" } }
+      ] } : {})
     },
     select: {
       id: true,

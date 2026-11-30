@@ -33,6 +33,13 @@ describe("montarRadar", () => {
     expect(linhas[0]!.impacto).toBeLessThan(0);
   });
 
+  test("a faixa segue a % inteira mostrada: 7,9% aparece como 8% e é SUBIU", () => {
+    const linhas = montarRadar([
+      compra({ date: "2026-09-10", unitPrice: 100 }), compra({ date: "2026-10-05", unitPrice: 100 }), compra({ date: "2026-11-20", unitPrice: 107.9 }),
+    ], HOJE);
+    expect(linhas[0]!.situacao).toBe("SUBIU");
+  });
+
   test("variação pequena é ESTAVEL", () => {
     const linhas = montarRadar([
       compra({ date: "2026-09-10" }), compra({ date: "2026-10-05" }), compra({ date: "2026-11-20", unitPrice: 51 }),

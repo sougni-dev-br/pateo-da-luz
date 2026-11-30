@@ -1,146 +1,294 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlertTriangle, CheckCircle2, Info, Lightbulb } from "lucide-react";
 import {
   getSimulacaoDeTroca, getSugestoesDeTroca,
-  type SimulacaoDeTroca, type SugestaoDeTroca,
+  type FonteDoCustoDaFicha, type LadoDaTroca, type SimulacaoDeTroca, type SugestaoDeTroca,
 } from "../../../api/client";
-import { Alert, Button, EmptyState, Money, TextField } from "../../../design-system";
-import { BuscaDeInsumo } from "./BuscaDeInsumo";
-import { lerFator, rotuloDaEconomia } from "./regrasDoRadar";
+import { Alert, Button, EmptyState, Money, StatusBadge, Table } from "../../../design-system";
+import { BuscaDeInsumo, type BuscaDeInsumoRef, type Insumo } from "./BuscaDeInsumo";
+import {
+  FATORES_RAPIDOS, lerFator, pct, porUnidade, resumirSimulacao, rotuloDaEconomia, rotuloDoCardapio, sentidoDoEfeito,
+} from "./regrasDoRadar";
 
-type Insumo = { id: string; name: string };
-type Props = { inicial: Insumo | null };
+export type EstadoDaTroca = { de: Insumo | null; para: Insumo | null; fator: number };
 
-export function SimuladorDeTroca({ inicial }: Props) {
-  const [de, setDe] = useState<Insumo | null>(inicial);
-  const [para, setPara] = useState<Insumo | null>(null);
-  const [fatorTexto, setFatorTexto] = useState("1");
-  const [sugestoes, setSugestoes] = useState<SugestaoDeTroca[]>([]);
+type Props = {
+  estado: EstadoDaTroca;
+  onMudar: (estado: EstadoDaTroca) => void;
+  /** Veio do "Simular troca" do radar: o foco vai direto para o insumo que entra. */
+  focarSubstituto?: boolean;
+};
+
+const ESPERA_DO_FATOR_MS = 350;
+const TEXTO_DA_FONTE: Record<FonteDoCustoDaFicha, string> = {
+  ESTOQUE: "custo médio do estoque, o mesmo das Fichas Técnicas",
+  REFERENCIA: "custo de referência das compras, o mesmo das Fichas Técnicas",
+};
+
+type EstadoDasSugestoes = { itens: SugestaoDeTroca[]; carregando: boolean; erro: string | null };
+
+export function SimuladorDeTroca({ estado, onMudar, focarSubstituto }: Props) {
+  const { de, para, fator } = estado;
+  // de/para vêm do endereço e são objetos novos a cada renderização: os efeitos dependem só dos ids.
+  const deId = de?.id ?? null;
+  const paraId = para?.id ?? null;
+  const [fatorTexto, setFatorTexto] = useState(String(fator).replace(".", ","));
+  const [outroFator, setOutroFator] = useState(!FATORES_RAPIDOS.some((f) => f.valor === fator));
+  const [sugestoes, setSugestoes] = useState<EstadoDasSugestoes>({ itens: [], carregando: false, erro: null });
   const [resultado, setResultado] = useState<SimulacaoDeTroca | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [calculando, setCalculando] = useState(false);
-  const fator = lerFator(fatorTexto);
-  // Cada simulação ganha um número; resposta de uma simulação antiga (clique rápido em outra sugestão, insumo trocado)
-  // chega depois e é descartada, para a tabela nunca mostrar a troca errada.
-  const ultimaSimulacao = useRef(0);
+  const buscaPara = useRef<BuscaDeInsumoRef>(null);
+  // Cada simulação ganha um número: a resposta de uma antiga (outra sugestão clicada, insumo trocado) é descartada.
+  const ultima = useRef(0);
 
-  // Trocou o insumo de origem (ou veio do Radar): o resultado e o substituto antigos não valem mais.
   useEffect(() => {
-    ultimaSimulacao.current += 1;
-    setPara(null); setResultado(null); setSugestoes([]); setErro(null); setCalculando(false);
-    if (!de) return;
-    let ativo = true;
-    getSugestoesDeTroca(de.id)
-      .then((r) => { if (ativo) setSugestoes(r.sugestoes); })
-      .catch((e: unknown) => { if (ativo) setErro(e instanceof Error ? e.message : "Não foi possível carregar as sugestões."); });
-    return () => { ativo = false; };
-  }, [de]);
+    if (focarSubstituto) buscaPara.current?.focar();
+  }, [focarSubstituto]);
 
-  const simular = useCallback((origem: Insumo, destino: Insumo, f: number) => {
-    const numero = ++ultimaSimulacao.current;
-    const vale = () => numero === ultimaSimulacao.current;
-    setCalculando(true); setErro(null); setResultado(null);
-    getSimulacaoDeTroca(origem.id, destino.id, f)
-      .then((r) => { if (vale()) setResultado(r); })
-      .catch((e: unknown) => { if (vale()) setErro(e instanceof Error ? e.message : "Não foi possível simular."); })
-      .finally(() => { if (vale()) setCalculando(false); });
-  }, []);
+  // Sugestões do insumo que sai.
+  useEffect(() => {
+    if (!deId) { setSugestoes({ itens: [], carregando: false, erro: null }); return; }
+    let vale = true;
+    setSugestoes({ itens: [], carregando: true, erro: null });
+    getSugestoesDeTroca(deId)
+      .then((r) => { if (vale) setSugestoes({ itens: r.sugestoes, carregando: false, erro: null }); })
+      .catch((e: unknown) => {
+        if (vale) setSugestoes({ itens: [], carregando: false, erro: e instanceof Error ? e.message : "Não foi possível carregar as sugestões." });
+      });
+    return () => { vale = false; };
+  }, [deId]);
 
-  const escolherSugestao = (s: SugestaoDeTroca) => {
-    if (!de || fator == null) return;
-    const destino = { id: s.produto.id, name: s.produto.name };
-    setPara(destino);
-    simular(de, destino, fator);
+  // Com os dois insumos e a quantidade, a conta sai sozinha (o fator digitado espera um instante).
+  useEffect(() => {
+    const numero = ++ultima.current;
+    setResultado(null);
+    setErro(null);
+    if (!deId || !paraId) { setCalculando(false); return; }
+    setCalculando(true);
+    const espera = setTimeout(() => {
+      getSimulacaoDeTroca(deId, paraId, fator)
+        .then((r) => { if (numero === ultima.current) setResultado(r); })
+        .catch((e: unknown) => { if (numero === ultima.current) setErro(e instanceof Error ? e.message : "Não foi possível simular."); })
+        .finally(() => { if (numero === ultima.current) setCalculando(false); });
+    }, ESPERA_DO_FATOR_MS);
+    return () => clearTimeout(espera);
+  }, [deId, paraId, fator]);
+
+  const mudarFator = (texto: string) => {
+    setFatorTexto(texto);
+    const lido = lerFator(texto);
+    if (lido != null) onMudar({ ...estado, fator: lido });
   };
+  const fatorInvalido = outroFator && lerFator(fatorTexto) == null;
 
   return (
     <div className="ri-simulador">
-      <div className="ri-simulador-campos">
-        <BuscaDeInsumo label="Insumo que sai" escolhido={de} onEscolher={setDe} />
-        <BuscaDeInsumo label="Insumo que entra" escolhido={para} onEscolher={(p) => { ultimaSimulacao.current += 1; setPara(p); setResultado(null); setCalculando(false); }} />
-        <TextField
-          label="Quantidade do substituto"
-          hint="1 = mesma quantidade; 1,2 = leva 20% a mais"
-          value={fatorTexto}
-          // O resultado na tela é do fator antigo: some até simular de novo.
-          onChange={(e) => { ultimaSimulacao.current += 1; setFatorTexto(e.target.value); setResultado(null); setCalculando(false); }}
-          error={fator == null ? "Use um número entre 0,2 e 5" : undefined}
-          inputMode="decimal"
+      <p className="ri-ajuda">
+        Escolha um insumo caro e um substituto: a tela recalcula o custo por porção de cada ficha técnica que usa o insumo.
+        Nada é gravado; serve para decidir o que testar na cozinha.
+      </p>
+
+      <div className="ri-passos">
+        <BuscaDeInsumo
+          label="1. Insumo que sai"
+          escolhido={de}
+          excluirId={para?.id}
+          onEscolher={(p) => {
+            onMudar({ ...estado, de: p, para: null });
+            if (p) requestAnimationFrame(() => buscaPara.current?.focar());
+          }}
         />
-        <Button disabled={!de || !para || fator == null || calculando} onClick={() => de && para && fator != null && simular(de, para, fator)}>
-          {calculando ? "Calculando…" : "Simular"}
-        </Button>
+        <BuscaDeInsumo
+          ref={buscaPara}
+          label="2. Insumo que entra"
+          escolhido={para}
+          excluirId={de?.id}
+          dica={de ? undefined : "Escolha primeiro o insumo que sai para ver as sugestões."}
+          onEscolher={(p) => onMudar({ ...estado, para: p })}
+        />
+        <fieldset className="ri-passo ri-fator">
+          <legend className="ri-passo-rotulo">3. Quanto do substituto</legend>
+          <div className="ri-segmento" role="group" aria-label="Quantidade do substituto">
+            {FATORES_RAPIDOS.map((f) => (
+              <button
+                key={f.valor}
+                type="button"
+                title={f.titulo}
+                aria-pressed={!outroFator && fator === f.valor}
+                onClick={() => { setOutroFator(false); setFatorTexto(String(f.valor).replace(".", ",")); onMudar({ ...estado, fator: f.valor }); }}
+              >
+                {f.rotulo}
+              </button>
+            ))}
+            <button type="button" aria-pressed={outroFator} onClick={() => setOutroFator(true)}>Outra</button>
+          </div>
+          {outroFator && (
+            <label className="ri-fator-outro">
+              <span>Para cada 1 do original, usar</span>
+              <input
+                inputMode="decimal"
+                value={fatorTexto}
+                onChange={(e) => mudarFator(e.target.value)}
+                aria-invalid={fatorInvalido}
+                aria-describedby={fatorInvalido ? "ri-fator-erro" : undefined}
+              />
+              <span>do substituto</span>
+            </label>
+          )}
+          {fatorInvalido && <small id="ri-fator-erro" className="ri-passo-erro">Use um número entre 0,2 e 5 (ex.: 1,15).</small>}
+        </fieldset>
       </div>
 
-      {erro && <Alert tone="error">{erro}</Alert>}
-
-      {de && sugestoes.length > 0 && (
-        <section className="ri-sugestoes" aria-label="Sugestões de troca">
-          <h3>Sugestões para testar na cozinha</h3>
-          <ul>
-            {sugestoes.map((s) => (
-              <li key={s.produto.id}>
-                <div>
-                  <strong>{s.produto.name}</strong>
-                  <span className="ri-un"> <Money value={s.produto.averageCost} />/{s.produto.unit ?? "un"}</span>
-                  {s.economia != null && (
-                    <span className={s.economia > 0 ? "ri-economia" : "ri-sem-economia"}>
-                      {" "}{rotuloDaEconomia(s.economia)}
-                    </span>
-                  )}
-                  <p>{s.nota}</p>
-                </div>
-                <button type="button" className="ri-link" onClick={() => escolherSugestao(s)} disabled={fator == null || calculando}>Simular</button>
-              </li>
-            ))}
-          </ul>
-          <p className="ri-aviso">Pontos de partida: cada troca muda textura, tempo de preparo e sabor. Teste antes de colocar no buffet.</p>
-        </section>
+      {de && (
+        <Sugestoes
+          estado={sugestoes}
+          escolhido={para?.id ?? null}
+          onUsar={(s) => onMudar({ ...estado, para: { id: s.produto.id, name: s.produto.name } })}
+        />
       )}
 
-      {resultado && <ResultadoDaSimulacao resultado={resultado} />}
-      {resultado && <p className="ri-aviso">Prato que usa o insumo dentro de uma ficha de produção (uma massa, um molho) não é recalculado aqui.</p>}
-      {!resultado && !de && <EmptyState title="Escolha um insumo" description="Veja quanto muda o custo de cada ficha se um insumo caro sair e outro entrar." />}
+      <section className="ri-resultado" aria-live="polite" aria-busy={calculando} aria-label="Resultado da simulação">
+        {erro && <Alert tone="error">{erro}</Alert>}
+        {calculando && (
+          <div className="ri-esqueletos" role="status" aria-label="Calculando a troca">
+            {[0, 1, 2].map((i) => <div key={i} className="ri-esqueleto" />)}
+          </div>
+        )}
+        {!calculando && resultado && <ResultadoDaSimulacao resultado={resultado} />}
+        {!de && (
+          <EmptyState title="Escolha o insumo que sai" description="Comece por um insumo caro, ou use “Simular troca” num insumo da aba Radar de preços." />
+        )}
+      </section>
     </div>
   );
 }
 
+function Sugestoes({ estado, escolhido, onUsar }: { estado: EstadoDasSugestoes; escolhido: string | null; onUsar: (s: SugestaoDeTroca) => void }) {
+  if (estado.carregando) return <p className="ri-sugestoes-aviso" role="status">Procurando substitutos no cadastro…</p>;
+  if (estado.erro) return <Alert tone="warning">{estado.erro}</Alert>;
+  if (estado.itens.length === 0) {
+    return <p className="ri-sugestoes-aviso">Sem sugestão pronta para este insumo. Escolha o substituto pela busca acima.</p>;
+  }
+  return (
+    <section className="ri-sugestoes" aria-labelledby="ri-sugestoes-titulo">
+      <h3 id="ri-sugestoes-titulo"><Lightbulb size={16} aria-hidden="true" /> Sugestões para testar na cozinha</h3>
+      <ul>
+        {estado.itens.map((s) => {
+          const ativo = s.produto.id === escolhido;
+          return (
+            <li key={s.produto.id} className={ativo ? "ri-sugestao ri-sugestao--ativa" : "ri-sugestao"}>
+              <div className="ri-sugestao-corpo">
+                <div className="ri-sugestao-topo">
+                  <strong>{s.produto.name}</strong>
+                  <span className="ri-un"><Money value={s.produto.averageCost} />{porUnidade(s.produto.unit)}</span>
+                  {s.economia != null
+                    ? <StatusBadge tone={s.economia > 0.005 ? "success" : s.economia < -0.005 ? "warning" : "neutral"}>{rotuloDaEconomia(s.economia)}</StatusBadge>
+                    : <StatusBadge tone="neutral" title="Unidade diferente do original: compare pelo resultado da simulação">outra unidade</StatusBadge>}
+                </div>
+                <p>{s.nota}</p>
+              </div>
+              <Button variant={ativo ? "primary" : "secondary"} size="sm" onClick={() => onUsar(s)} aria-pressed={ativo} aria-label={`${ativo ? "Em uso" : "Usar este"}: ${s.produto.name}`}>
+                {ativo ? "Em uso" : "Usar este"}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="ri-aviso">Pontos de partida: cada troca muda textura, tempo de preparo e sabor. Teste antes de colocar no buffet.</p>
+    </section>
+  );
+}
+
+function CustoDoLado({ rotulo, lado }: { rotulo: string; lado: LadoDaTroca }) {
+  return (
+    <div>
+      <dt>{rotulo}</dt>
+      <dd><span className="ri-custos-nome">{lado.name}</span> {lado.custo != null && lado.custo > 0 ? <><Money value={lado.custo} />{porUnidade(lado.unit)}</> : "sem custo"}</dd>
+    </div>
+  );
+}
+
+function fraseDoResultado(resultado: SimulacaoDeTroca): ReactNode {
+  const { fichas } = resultado;
+  const resumo = resumirSimulacao(fichas);
+  if (fichas.length === 0) return "Nenhuma ficha pôde ser calculada com essa troca. Veja abaixo o motivo de cada uma.";
+  if (resumo.media < -0.005) {
+    const fichasTexto = fichas.length === 1 ? "ficha fica mais barata" : "fichas ficam mais baratas";
+    return <>{resumo.baratas} de {fichas.length} {fichasTexto}: em média economiza <Money value={-resumo.media} /> por porção ({pct(resumo.variacao)}).</>;
+  }
+  if (resumo.media > 0.005) return <>A troca deixa as fichas mais caras: em média <Money value={resumo.media} /> a mais por porção ({pct(resumo.variacao)}).</>;
+  return "A troca praticamente não muda o custo das fichas.";
+}
+
 function ResultadoDaSimulacao({ resultado }: { resultado: SimulacaoDeTroca }) {
   const { fichas, ignoradas } = resultado;
+  if (resultado.fichasQueUsam === 0) {
+    return <EmptyState title={`Nenhuma ficha ativa usa ${resultado.de.name}`} description="Escolha outro insumo que sai. Só entram as fichas técnicas ativas." />;
+  }
+  const resumo = resumirSimulacao(fichas);
+  const tom = fichas.length === 0 ? "warning" : resumo.media < -0.005 ? "success" : resumo.media > 0.005 ? "warning" : "info";
+  const Icone = tom === "success" ? CheckCircle2 : tom === "warning" ? AlertTriangle : Info;
+  const fator = resultado.fator !== 1 ? ` (× ${resultado.fator.toLocaleString("pt-BR")})` : "";
+
   return (
-    <section aria-label="Resultado da simulação" className="ri-resultado">
-      <h3>{resultado.de.name} → {resultado.para.name}{resultado.fator !== 1 ? ` (× ${resultado.fator.toLocaleString("pt-BR")})` : ""}</h3>
-      {fichas.length === 0 ? (
-        <Alert tone="warning">Nenhuma ficha pôde ser calculada com essa troca.</Alert>
-      ) : (
-        <div className="ri-tabela-rolagem">
-          <table className="ri-tabela">
-            <thead>
-              <tr>
-                <th scope="col">Ficha</th>
-                <th scope="col" className="ri-num">Custo por porção hoje</th>
-                <th scope="col" className="ri-num">Com a troca</th>
-                <th scope="col" className="ri-num">Diferença</th>
-              </tr>
-            </thead>
-            <tbody>
-              {fichas.map((f) => (
-                <tr key={`${f.dishId}-${f.menu}`}>
-                  <th scope="row" className="ri-nome">{f.name}</th>
-                  <td className="ri-num"><Money value={f.custoAntes} /></td>
-                  <td className="ri-num"><Money value={f.custoDepois} /></td>
-                  <td className={`ri-num ri-efeito ri-efeito--${f.diferenca > 0 ? "alta" : "queda"}`}><Money value={f.diferenca} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+    <div className="ri-resultado-corpo">
+      <h3>{resultado.de.name} → {resultado.para.name}{fator}</h3>
+      <div className={`ri-veredito ri-veredito--${tom}`}>
+        <Icone size={18} aria-hidden="true" />
+        <span>{fraseDoResultado(resultado)}</span>
+      </div>
+      <dl className="ri-custos">
+        <CustoDoLado rotulo="Sai" lado={resultado.de} />
+        <CustoDoLado rotulo="Entra" lado={resultado.para} />
+        <div className="ri-custos-fonte"><dt>Base</dt><dd>{TEXTO_DA_FONTE[resultado.fonteDoCusto]}</dd></div>
+      </dl>
+
+      {fichas.length > 0 && (
+        <Table className="ri-tabela" aria-label="Custo por porção de cada ficha, antes e depois da troca">
+          <Table.Head>
+            <Table.Row>
+              <Table.Th minWidth={220}>Ficha</Table.Th>
+              <Table.Th>Cardápio</Table.Th>
+              <Table.Th align="right">Custo por porção hoje</Table.Th>
+              <Table.Th align="right">Com a troca</Table.Th>
+              <Table.Th align="right">Diferença por porção</Table.Th>
+            </Table.Row>
+          </Table.Head>
+          <Table.Body>
+            {fichas.map((f) => {
+              const sentido = sentidoDoEfeito(f.diferenca, 0.005);
+              const variacao = f.custoAntes > 0 ? f.custoDepois / f.custoAntes - 1 : 0;
+              return (
+                <Table.Row key={`${f.dishId}-${f.menu}`}>
+                  <Table.Td className="ri-titulo"><strong>{f.name}</strong></Table.Td>
+                  <Table.Td data-label="Cardápio"><StatusBadge tone="neutral">{rotuloDoCardapio(f.menu)}</StatusBadge></Table.Td>
+                  <Table.Td align="right" data-label="Hoje"><Money value={f.custoAntes} /></Table.Td>
+                  <Table.Td align="right" data-label="Com a troca"><Money value={f.custoDepois} /></Table.Td>
+                  <Table.Td align="right" data-label="Diferença">
+                    {sentido === "igual" ? (
+                      <span className="ri-efeito ri-efeito--igual">sem mudança</span>
+                    ) : (
+                      <span className={`ri-efeito ri-efeito--${sentido === "mais" ? "alta" : "queda"}`}>
+                        {sentido === "menos" ? "economiza " : "custa "}<Money value={Math.abs(f.diferenca)} />{sentido === "mais" ? " a mais" : ""}{" "}
+                        <small>({pct(variacao)})</small>
+                      </span>
+                    )}
+                  </Table.Td>
+                </Table.Row>
+              );
+            })}
+          </Table.Body>
+        </Table>
       )}
+
       {ignoradas.length > 0 && (
         <details className="ri-ignoradas">
-          <summary>{ignoradas.length} ficha(s) fora da conta</summary>
+          <summary>{ignoradas.length} {ignoradas.length === 1 ? "ficha ficou" : "fichas ficaram"} fora da conta</summary>
           <ul>{ignoradas.map((i) => <li key={`${i.dishId}-${i.name}`}><strong>{i.name}</strong>: {i.motivo}</li>)}</ul>
         </details>
       )}
-    </section>
+      <p className="ri-aviso">Prato que usa o insumo dentro de uma ficha de produção (uma massa, um molho) não é recalculado aqui.</p>
+    </div>
   );
 }

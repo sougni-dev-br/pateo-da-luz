@@ -104,7 +104,10 @@ export function montarRadar(compras: CompraDeInsumo[], hoje: string): LinhaDoRad
     const r = media(recentes);
     const b = media(base);
     const variacao = r.preco / b.preco - 1;
-    const situacao: SituacaoDoPreco = variacao >= LIMIAR_VARIACAO ? "SUBIU" : variacao <= -LIMIAR_VARIACAO ? "CAIU" : "ESTAVEL";
+    // A faixa é decidida pela % que a tela mostra (inteira): 7,9% não pode aparecer como "Estável +8%".
+    const pontos = Math.round(variacao * 100);
+    const limiar = Math.round(LIMIAR_VARIACAO * 100);
+    const situacao: SituacaoDoPreco = pontos >= limiar ? "SUBIU" : pontos <= -limiar ? "CAIU" : "ESTAVEL";
     const primeira = mesmaUnidade[0]!;
     linhas.push({
       productId: primeira.productId,

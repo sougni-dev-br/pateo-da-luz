@@ -1,50 +1,67 @@
+import { ArrowLeftRight } from "lucide-react";
 import type { LinhaDoRadar } from "../../../api/client";
-import { EmptyState, Money, StatusBadge } from "../../../design-system";
-import { pct } from "./regrasDoRadar";
+import { Button, Money, StatusBadge, Table } from "../../../design-system";
+import { MIN_COMPRAS_CONFIAVEIS, diaMes, nomeDaCategoria, pct, porUnidade, sentidoDoEfeito } from "./regrasDoRadar";
 
 type Props = { linhas: LinhaDoRadar[]; onSimular: (linha: LinhaDoRadar) => void };
 
 const ROTULO = { SUBIU: "Subiu", CAIU: "Caiu", ESTAVEL: "Estável" } as const;
-// Preço alto é ruim: subir é perigo, cair é oportunidade.
+// Preço alto é ruim: subir é alerta, cair é oportunidade.
 const TOM = { SUBIU: "danger", CAIU: "success", ESTAVEL: "neutral" } as const;
 
-const data = (iso: string) => iso.slice(5).split("-").reverse().join("/");
+/** "R$ 324 a mais" / "R$ 552 a menos" / "—": o sinal sozinho não diz nada a quem está na cozinha. */
+function EfeitoNoMes({ valor }: { valor: number }) {
+  const sentido = sentidoDoEfeito(valor);
+  if (sentido === "igual") return <span className="ri-efeito ri-efeito--igual">—</span>;
+  return (
+    <span className={`ri-efeito ri-efeito--${sentido === "mais" ? "alta" : "queda"}`}>
+      <Money value={Math.abs(valor)} decimals={0} /> a {sentido}
+    </span>
+  );
+}
 
 export function TabelaDoRadar({ linhas, onSimular }: Props) {
-  if (linhas.length === 0) {
-    return <EmptyState title="Nenhum insumo nesse filtro" description="Só entram insumos com compra nos últimos 30 dias e pelo menos 2 compras antes disso." />;
-  }
   return (
-    <div className="ri-tabela-rolagem">
-      <table className="ri-tabela">
-        <thead>
-          <tr>
-            <th scope="col">Insumo</th>
-            <th scope="col" className="ri-num">Antes</th>
-            <th scope="col" className="ri-num">Agora</th>
-            <th scope="col" className="ri-num">Variação</th>
-            <th scope="col" className="ri-num" title="Gasto nos últimos 30 dias">Gasto 30 dias</th>
-            <th scope="col" className="ri-num" title="Quanto a variação de preço custou (+) ou poupou (−) nos últimos 30 dias">Efeito no mês</th>
-            <th scope="col"><span className="ri-so-leitor">Ações</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {linhas.map((l) => (
-            <tr key={l.productId}>
-              <th scope="row" className="ri-nome">
-                {l.name}
-                <small>{l.category ?? ""} · última compra {data(l.ultimaCompra)}</small>
-              </th>
-              <td className="ri-num"><Money value={l.precoBase} /><small>/{l.unit ?? "un"}</small></td>
-              <td className="ri-num"><Money value={l.precoRecente} /><small>/{l.unit ?? "un"}</small></td>
-              <td className="ri-num"><StatusBadge tone={TOM[l.situacao]}>{ROTULO[l.situacao]} {pct(l.variacao)}</StatusBadge></td>
-              <td className="ri-num"><Money value={l.gastoRecente} decimals={0} /></td>
-              <td className={`ri-num ri-efeito ri-efeito--${l.impacto > 0 ? "alta" : "queda"}`}><Money value={l.impacto} decimals={0} /></td>
-              <td><button type="button" className="ri-link" onClick={() => onSimular(l)}>Simular troca</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table className="ri-tabela" aria-label="Insumos com a variação de preço">
+      <Table.Head>
+        <Table.Row>
+          <Table.Th minWidth={220}>Insumo</Table.Th>
+          <Table.Th align="right" title="Média ponderada do que se pagou nos 90 dias anteriores ao último mês">Média antes</Table.Th>
+          <Table.Th align="right" title="Média ponderada do que se pagou nos últimos 30 dias">Últimos 30 dias</Table.Th>
+          <Table.Th align="right">Variação</Table.Th>
+          <Table.Th align="right" title="Quanto se gastou com o insumo nos últimos 30 dias">Gasto no mês</Table.Th>
+          <Table.Th align="right" title="Quanto a variação de preço custou a mais (ou poupou) nas compras dos últimos 30 dias">Pagou no mês</Table.Th>
+          <Table.Th actions><span className="ri-so-leitor">Ações</span></Table.Th>
+        </Table.Row>
+      </Table.Head>
+      <Table.Body>
+        {linhas.map((l) => {
+          const poucaCompra = l.comprasRecentes < MIN_COMPRAS_CONFIAVEIS;
+          return (
+            <Table.Row key={l.productId}>
+              <Table.Td className="ri-titulo">
+                <strong>{l.name}</strong>
+                <small>
+                  {nomeDaCategoria(l.category)} · {l.comprasRecentes} {l.comprasRecentes === 1 ? "compra" : "compras"} no mês · última {diaMes(l.ultimaCompra)}
+                </small>
+                {poucaCompra && (
+                  <small className="ri-pouca" title="Uma compra só no mês: pode ser um preço fora do comum, não uma tendência.">Pouca compra no mês</small>
+                )}
+              </Table.Td>
+              <Table.Td align="right" data-label="Média antes"><span className="ri-preco"><Money value={l.precoBase} /><small className="ri-un">{porUnidade(l.unit)}</small></span></Table.Td>
+              <Table.Td align="right" data-label="Últimos 30 dias"><span className="ri-preco"><Money value={l.precoRecente} /><small className="ri-un">{porUnidade(l.unit)}</small></span></Table.Td>
+              <Table.Td align="right" data-label="Variação"><StatusBadge tone={TOM[l.situacao]}>{ROTULO[l.situacao]} {pct(l.variacao)}</StatusBadge></Table.Td>
+              <Table.Td align="right" data-label="Gasto no mês"><Money value={l.gastoRecente} decimals={0} /></Table.Td>
+              <Table.Td align="right" data-label="Pagou no mês"><EfeitoNoMes valor={l.impacto} /></Table.Td>
+              <Table.Td actions>
+                <Button variant="secondary" size="sm" leadingIcon={<ArrowLeftRight size={14} />} onClick={() => onSimular(l)} aria-label={`Simular troca de ${l.name}`}>
+                  Simular troca
+                </Button>
+              </Table.Td>
+            </Table.Row>
+          );
+        })}
+      </Table.Body>
+    </Table>
   );
 }

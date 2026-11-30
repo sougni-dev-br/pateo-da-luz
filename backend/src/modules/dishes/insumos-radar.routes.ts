@@ -4,9 +4,11 @@ import { prisma } from "../../config/database.js";
 import { normalizeText } from "../../shared/utils/normalize-text.js";
 import { requireMenuPermission } from "../security/security-utils.js";
 import { userHasPermission } from "../security/menu-permissions.js";
-import { conversoesDaFicha, separarItensPorCardapio } from "./dish-itens.js";
+import { carregarReferenciaDosItens } from "./dish-custo-referencia.js";
+import { conversoesDaFicha, separarItensPorCardapio, type ProdutoDoItem } from "./dish-itens.js";
+import { custoDaFichaPelaReferencia } from "../inventory/custo-de-referencia.js";
 import {
-  CATEGORIAS_DE_COMIDA, JANELA_BASE_DIAS, hojeEmSaoPaulo, montarRadar, simularTroca, somaDias, termosDeTroca,
+  CATEGORIAS_DE_COMIDA, JANELA_BASE_DIAS, JANELA_RECENTE_DIAS, hojeEmSaoPaulo, montarRadar, simularTroca, somaDias, termosDeTroca,
   type CompraDeInsumo, type FichaParaTroca, type ProdutoDaTroca,
 } from "./insumos-radar.js";
 
@@ -40,8 +42,21 @@ type ProdutoDoBanco = {
   conversions: Array<{ fromUnit: string; toUnit: string; factor: unknown }>;
 };
 
-function produtoDaTroca(p: ProdutoDoBanco): ProdutoDaTroca {
-  const custo = p.inventoryStock?.averageCost == null ? null : Number(p.inventoryStock.averageCost);
+type Referencias = ReadonlyMap<string, { valor: number }>;
+
+/**
+ * O custo de cada produto como a tela de Fichas o usa: o médio do estoque, ou o de referência quando a chave
+ * CUSTO_FICHA_FONTE=referencia está ligada. Sem isso o simulador mostraria "custo hoje" diferente do da ficha.
+ */
+async function referenciasDe(produtos: ProdutoDoBanco[]): Promise<Referencias> {
+  return carregarReferenciaDosItens(produtos.map((p) => ({ product: p as unknown as ProdutoDoItem })));
+}
+
+const fonteDoCusto = () => (custoDaFichaPelaReferencia() ? "REFERENCIA" : "ESTOQUE");
+
+function produtoDaTroca(p: ProdutoDoBanco, referencias: Referencias = new Map()): ProdutoDaTroca {
+  const referencia = referencias.get(p.id)?.valor;
+  const custo = referencia ?? (p.inventoryStock?.averageCost == null ? null : Number(p.inventoryStock.averageCost));
   return {
     id: p.id,
     name: p.name,
@@ -58,7 +73,7 @@ const simulacaoSchema = z.object({
   de: z.string().trim().min(1, "informe o insumo atual"),
   para: z.string().trim().min(1, "informe o substituto"),
   fator: z.coerce.number().min(FATOR_MIN, "fator baixo demais").max(FATOR_MAX, "fator alto demais").default(1),
-});
+}).refine((v) => v.de !== v.para, { message: "Escolha um substituto diferente do insumo que sai." });
 
 export function registrarRotasDeInsumos(router: Router) {
   // Preço recente × preço dos 90 dias anteriores, por insumo de comida.
@@ -92,7 +107,15 @@ export function registrarRotasDeInsumos(router: Router) {
         unitPrice: Number(convertida ? i.convertedUnitPrice : i.unitPrice),
       };
     });
-    response.json({ hoje, linhas: montarRadar(compras, hoje) });
+    // Os dois períodos vão junto para a tela dizer exatamente o que está sendo comparado.
+    response.json({
+      hoje,
+      periodo: {
+        recente: { de: somaDias(hoje, -JANELA_RECENTE_DIAS + 1), ate: hoje },
+        base: { de: somaDias(hoje, -JANELA_BASE_DIAS), ate: somaDias(hoje, -JANELA_RECENTE_DIAS) },
+      },
+      linhas: montarRadar(compras, hoje),
+    });
   });
 
   // Alternativas mais baratas já cadastradas, para o insumo escolhido (a cozinha decide e testa).
@@ -100,8 +123,8 @@ export function registrarRotasDeInsumos(router: Router) {
     if (!(await exigirCustos(request, response))) return;
     const original = await prisma.product.findUnique({ where: { id: request.params.productId }, select: produtoSelect });
     if (!original) { response.status(404).json({ message: "Produto não encontrado." }); return; }
-    const base = produtoDaTroca(original);
     const sugestoes = [];
+    const candidatos: Array<{ produto: ProdutoDoBanco; nota: string }> = [];
     for (const troca of termosDeTroca(normalizeText(original.name))) {
       const achados = await prisma.product.findMany({
         where: {
@@ -113,7 +136,13 @@ export function registrarRotasDeInsumos(router: Router) {
         select: produtoSelect,
         take: 25,
       });
-      const comCusto = achados.map(produtoDaTroca).filter((p) => p.averageCost != null && p.averageCost > 0);
+      for (const produto of achados) candidatos.push({ produto, nota: troca.nota });
+    }
+    const referencias = await referenciasDe([original, ...candidatos.map((c) => c.produto)]);
+    const base = produtoDaTroca(original, referencias);
+    for (const troca of termosDeTroca(normalizeText(original.name))) {
+      const comCusto = candidatos.filter((c) => c.nota === troca.nota).map((c) => produtoDaTroca(c.produto, referencias))
+        .filter((p) => p.averageCost != null && p.averageCost > 0);
       // Só se compara preço na mesma unidade: estes vêm primeiro; em unidade diferente mostra o preço sem a economia.
       const mesmaUnidadeDoOriginal = (p: ProdutoDaTroca) => base.unit != null && p.unit != null && base.unit.toUpperCase() === p.unit.toUpperCase();
       const ordenados = comCusto
@@ -127,6 +156,7 @@ export function registrarRotasDeInsumos(router: Router) {
     }
     response.json({
       original: { id: base.id, name: base.name, unit: base.unit, averageCost: base.averageCost },
+      fonteDoCusto: fonteDoCusto(),
       sugestoes,
     });
   });
@@ -139,7 +169,7 @@ export function registrarRotasDeInsumos(router: Router) {
     const { de, para, fator } = parsed.data;
     const [produtoPara, produtoDe] = await Promise.all([
       prisma.product.findUnique({ where: { id: para }, select: produtoSelect }),
-      prisma.product.findUnique({ where: { id: de }, select: { id: true, name: true } }),
+      prisma.product.findUnique({ where: { id: de }, select: produtoSelect }),
     ]);
     if (!produtoPara || !produtoDe) { response.status(404).json({ message: "Produto não encontrado." }); return; }
 
@@ -153,6 +183,9 @@ export function registrarRotasDeInsumos(router: Router) {
 
     // Prato vendido nos dois cardápios tem uma lista de itens para cada um: cada lista é uma ficha. Item de cardápio
     // que o prato já não usa fica de fora, como na tela de Fichas.
+    const referencias = await referenciasDe([
+      produtoPara, produtoDe, ...pratos.flatMap((p) => p.items.flatMap((i) => (i.product ? [i.product] : []))),
+    ]);
     const fichas: FichaParaTroca[] = [];
     const semProduto: Array<{ dishId: string; name: string; motivo: string }> = [];
     const rotuloDoCardapio = (menu: string) => (menu === "DELIVERY" ? "delivery" : "salão");
@@ -170,15 +203,22 @@ export function registrarRotasDeInsumos(router: Router) {
           id: prato.id, name: nome, menu, yieldQty: Number(prato.yieldQty),
           items: itens.map((i) => ({
             productId: i.productId!, quantity: Number(i.quantity), unit: i.unit, wasteFactor: Number(i.wasteFactor),
-            product: produtoDaTroca(i.product!),
+            product: produtoDaTroca(i.product!, referencias),
           })),
         });
       }
     }
 
-    const resultado = simularTroca(fichas, de, produtoDaTroca(produtoPara), fator);
+    const substituto = produtoDaTroca(produtoPara, referencias);
+    const saindo = produtoDaTroca(produtoDe, referencias);
+    const resultado = simularTroca(fichas, de, substituto, fator);
+    // O custo de cada lado vai junto: a tela mostra de onde vem o número (o radar usa o preço pago, a ficha o custo).
     response.json({
-      de: produtoDe, para: { id: produtoPara.id, name: produtoPara.name }, fator,
+      de: { id: saindo.id, name: saindo.name, unit: saindo.unit, custo: saindo.averageCost },
+      para: { id: substituto.id, name: substituto.name, unit: substituto.unit, custo: substituto.averageCost },
+      fator,
+      fonteDoCusto: fonteDoCusto(),
+      fichasQueUsam: pratos.length,
       fichas: resultado.fichas,
       ignoradas: [...resultado.ignoradas, ...semProduto],
     });
