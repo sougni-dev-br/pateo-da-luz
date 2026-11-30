@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ProdutoDivisaoCmv } from "../../api/client";
-import { agruparSemDivisao, alcanceDaRegra, cotasZeradas, descreverCotas, somaDasCotas } from "./divisoes";
+import { agruparSemDivisao, alcanceDaRegra, cotasZeradas, descreverCotas, nomeLegivel, somaDasCotas } from "./divisoes";
 
 const produto = (productId: string, compras: number, o: Partial<ProdutoDivisaoCmv> = {}): ProdutoDivisaoCmv => ({
   productId, nome: productId, compras, emPedido: 0,
@@ -43,5 +43,16 @@ describe("divisões — utilitários da tela", () => {
     expect(alcanceDaRegra(produtos, "CATEGORIA", "carnes")).toBe(2);
     expect(alcanceDaRegra(produtos, "SUBCATEGORIA", "bovinas")).toBe(1);
     expect(alcanceDaRegra(produtos, "PRODUTO", "picanha")).toBe(1);
+  });
+});
+
+describe("nomeLegivel", () => {
+  test("caixa alta vira caixa normal; nome já em caixa normal fica igual", () => {
+    expect(nomeLegivel("FARINHAS E AMIDOS")).toBe("Farinhas e amidos");
+    expect(nomeLegivel("CAFES, CHAS E ACHOCOLATADOS")).toBe("Cafes, chas e achocolatados");
+    expect(nomeLegivel("Custo de Alimentos")).toBe("Custo de Alimentos");
+    expect(nomeLegivel("123")).toBe("123");
+    // Siglas seguem em maiúscula.
+    expect(nomeLegivel("CUSTO CMV DO PDV")).toBe("Custo CMV do PDV");
   });
 });

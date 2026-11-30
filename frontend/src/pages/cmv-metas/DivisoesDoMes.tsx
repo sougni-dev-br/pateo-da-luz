@@ -62,11 +62,30 @@ export function DivisoesDoMes({ painel, onDefinirMeta, onVerRegras }: Props) {
           <CartaoDivisao key={l.divisao} linha={l} faturamentoLoja={painel.faturamento} onDefinirMeta={() => l.divisao && onDefinirMeta(l.divisao)} />
         ))}
       </ul>
-      <p className="mt-ajuda">
-        Bebida vai toda para o Bar e eventos para o Buffet. O Delivery leva a parte do custo da cozinha e da pizzaria
-        proporcional ao que vendeu de comida{fora?.fatiaDelivery != null && ` (${pct(Math.round(fora.fatiaDelivery * 1000) / 10)} neste mês)`}.{" "}
-        <button type="button" className="mt-link mt-link--inline" aria-controls="mt-regras" onClick={onVerRegras}>Ver as regras de rateio</button>
-      </p>
+      <div className="mt-divs-rodape">
+        <details className="mt-como">
+          <summary>Como o CMV é calculado e dividido</summary>
+          <ul>
+            <li>
+              <strong>A base.</strong> Com o ciclo do mês já contado, o CMV geral é o CMV real do ciclo. Antes disso, e sempre nas
+              divisões, é compras ÷ faturamento, para acompanhar o caminho.
+            </li>
+            <li>
+              <strong>O faturamento de cada divisão.</strong> Bebida vai toda para o Bar e eventos para o Buffet; o salão se divide
+              pelos itens vendidos no PDV.
+            </li>
+            <li>
+              <strong>O custo de cada divisão.</strong> Cada produto segue a regra de rateio mais específica que tiver: a dele, a da
+              subcategoria, a da categoria ou a da categoria do DRE.
+            </li>
+            <li>
+              <strong>O Delivery.</strong> Leva a parte do custo da cozinha e da pizzaria proporcional ao que vendeu de
+              comida{fora?.fatiaDelivery != null && ` (${pct(Math.round(fora.fatiaDelivery * 1000) / 10)} neste mês)`}.
+            </li>
+          </ul>
+        </details>
+        <button type="button" className="mt-link" aria-controls="mt-regras" onClick={onVerRegras}>Ver as regras de rateio</button>
+      </div>
       {temFora && fora && (
         <Alert tone="warning">
           {(fora.comprasSemDivisao > 0 || fora.pedidosSemDivisao > 0) && <>

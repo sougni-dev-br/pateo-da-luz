@@ -61,3 +61,14 @@ export function alcanceDaRegra(produtos: ProdutoDivisaoCmv[], nivel: NivelRegraD
     nivel === "PRODUTO" ? p.productId : nivel === "SUBCATEGORIA" ? p.subcategoria?.id : nivel === "CATEGORIA" ? p.categoria?.id : p.categoriaDre?.id;
   return produtos.filter((p) => dono(p) === referenciaId && (!p.regra || ordem.indexOf(p.regra.nivel) >= ordem.indexOf(nivel))).length;
 }
+
+// Siglas que seguem em maiúscula quando o nome vira caixa normal (e qualquer palavra sem vogal, como CMV).
+const SIGLAS = new Set(["DRE", "PDV", "EPI", "CLT", "VT", "PJ", "PF", "UHT"]);
+
+/** Nome do cadastro em CAIXA ALTA vira caixa normal ("FARINHAS E AMIDOS" → "Farinhas e amidos"); o resto fica como está. */
+export function nomeLegivel(nome: string): string {
+  if (!/[A-ZÀ-Ý]/.test(nome) || nome !== nome.toUpperCase()) return nome;
+  const palavras = nome.split(/(\s+)/).map((p) => (SIGLAS.has(p.replace(/[^A-Z]/g, "")) || (/^[A-Z]{2,}$/.test(p) && !/[AEIOU]/.test(p)) ? p : p.toLowerCase()));
+  const texto = palavras.join("");
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}

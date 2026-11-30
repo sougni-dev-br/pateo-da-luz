@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { CadastroDivisoesCmv } from "../../api/client";
 
@@ -46,8 +46,27 @@ describe("RegrasDivisao", () => {
     renderRegras();
     expect(await screen.findByText(/1 de 2 produtos comprados desde 01\/09\/2026 ou em pedido/)).toBeInTheDocument();
     expect(getDivisoesCmv).toHaveBeenCalledWith("2026-11");
-    expect(screen.getByRole("button", { name: /CARNES E AVES › BOVINAS/ })).toBeInTheDocument();
-    expect(screen.getByText("Bar 100%")).toBeInTheDocument();
+    // Nomes do cadastro em caixa alta aparecem em caixa normal.
+    expect(screen.getByRole("button", { name: /Carnes e aves › Bovinas/ })).toBeInTheDocument();
+    // A regra aparece no grupo do nível dela, com a barra e a legenda escrita.
+    const nivel = screen.getByRole("region", { name: "Por categoria do DRE" });
+    expect(within(nivel).getByText("Bebidas")).toBeInTheDocument();
+    expect(within(nivel).getByText((_, el) => Boolean(el?.classList.contains("mt-cotas-item")) && el?.textContent === "Bar 100%")).toBeInTheDocument();
+  });
+
+  test("agrupa as regras do nível mais geral para o mais específico", async () => {
+    getDivisoesCmv.mockResolvedValue({
+      ...dados,
+      regras: [
+        { id: "r2", nivel: "SUBCATEGORIA", referenciaId: "s1", nome: "QUEIJOS", cotas: { ...zero, BUFFET: 60, PIZZARIA: 40 } },
+        ...dados.regras,
+      ],
+    });
+    renderRegras();
+    const grupos = await screen.findAllByRole("region", { name: /^Por / });
+    expect(grupos.map((g) => g.getAttribute("aria-label"))).toEqual(["Por categoria do DRE", "Por subcategoria"]);
+    expect(within(grupos[1]).getByText("Queijos")).toBeInTheDocument();
+    expect(within(grupos[1]).getByRole("button", { name: "Editar a regra de Queijos" })).toBeInTheDocument();
   });
 
   test("rateia a subcategoria: só salva quando soma 100 e avisa a tela para recarregar", async () => {

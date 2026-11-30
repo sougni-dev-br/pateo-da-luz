@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { LinhaPainelMetaCmv, ListaMetasCmv, PainelMetasCmv, RankingMetaCmv, VisoesMetaCmv } from "../api/client";
 
 const getPainelMetasCmv = vi.fn();
@@ -143,8 +143,8 @@ describe("CmvMetas", () => {
   test("a barra diz qual marca é o alerta e qual é a meta", async () => {
     getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
     renderTela();
-    expect(await screen.findByText("alerta 27,0%")).toBeInTheDocument();
-    expect(screen.getByText("meta 30,0%")).toBeInTheDocument();
+    expect(await screen.findByText("alerta 27,0%", { selector: ".mt-barra-legenda *" })).toBeInTheDocument();
+    expect(screen.getByText("meta 30,0%", { selector: ".mt-barra-legenda *" })).toBeInTheDocument();
   });
 
   test("enquanto o painel chega, mostra o esqueleto e avisa o leitor de tela", async () => {
@@ -331,5 +331,87 @@ describe("CmvMetas", () => {
     expect(within(detalhe).getByRole("region", { name: /Parados há mais de 30 dias/ })).toHaveTextContent("PC-0003");
     expect(within(detalhe).getByRole("region", { name: /Rascunhos/ })).toHaveTextContent("PC-0078");
     expect(within(detalhe).getByRole("link", { name: "PC-0079" })).toHaveAttribute("href", "/compras/pedidos?search=PC-0079");
+  });
+});
+
+describe("CmvMetas — metas cadastradas", () => {
+  const m = (id: string, inicio: string, fim: string | null, o: Record<string, unknown> = {}) => ({
+    id, escopo: "GERAL" as const, divisao: null, divisaoNome: null, alvoPercentual: 45, alertaPercentual: 40,
+    vigenciaInicio: `${inicio}-01`, vigenciaFim: fim, observacao: null, ...o,
+  });
+  // Cinco meses seguidos com a mesma meta (como o cadastro mês a mês deixa) e uma faixa antiga diferente.
+  const mesesIguais = {
+    divisoes: [],
+    metas: [
+      m("a", "2026-03", "2026-03-31", { alvoPercentual: 50, alertaPercentual: 45 }),
+      m("b", "2026-04", "2026-04-30"), m("c", "2026-05", "2026-05-31"), m("d", "2026-06", "2026-06-30"),
+      m("e", "2026-07", "2026-07-31"), m("f", "2026-08", null),
+    ],
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  test("meses seguidos com a mesma meta viram uma linha; a antiga fica recolhida", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    getMetasCmv.mockResolvedValue(mesesIguais);
+    renderTela();
+    const bloco = (await screen.findByRole("heading", { name: "Metas cadastradas" })).parentElement!;
+    const linhas = await within(bloco).findAllByRole("listitem");
+    const valendo = linhas.find((l) => l.classList.contains("mt-faixa--valendo"))!;
+    expect(valendo).toHaveTextContent("45,0%");
+    expect(valendo).toHaveTextContent("desde 04/2026");
+    expect(valendo).toHaveTextContent("5 meses cadastrados");
+    expect(within(bloco).getByText("Anteriores (1)")).toBeInTheDocument();
+  });
+
+  test("remover a linha agrupada remove todos os meses dela, depois de confirmar", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    getMetasCmv.mockResolvedValue(mesesIguais);
+    const confirmar = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderTela();
+    fireEvent.click(await screen.findByRole("button", { name: "Remover a meta geral (desde 04/2026)" }));
+    expect(confirmar.mock.calls[0][0]).toMatch(/São 5 meses cadastrados/);
+    await waitFor(() => expect(removerMetaCmv).toHaveBeenCalledTimes(5));
+    expect(removerMetaCmv.mock.calls.map((c) => c[0])).toEqual(["b", "c", "d", "e", "f"]);
+    confirmar.mockRestore();
+  });
+
+  test("alterar abre o formulário com os valores da meta, a partir do mês de hoje", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    getMetasCmv.mockResolvedValue(mesesIguais);
+    renderTela();
+    fireEvent.click(await screen.findByRole("button", { name: "Alterar a meta geral (desde 04/2026)" }));
+    expect(screen.getByRole("heading", { name: "Alterar meta" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Meta [(]%[)]/)).toHaveValue("45");
+    expect(screen.getByLabelText(/^Alerta [(]%[)]/)).toHaveValue("40");
+    expect(screen.getByLabelText("A partir de")).toHaveValue("2026-11");
+    // Alterar não troca de escopo: isso seria outra meta.
+    expect(screen.getByLabelText("Vale para")).toBeDisabled();
+  });
+
+  test("falha no meio da remoção fica na tela, depois da recarga", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    getMetasCmv.mockResolvedValue(mesesIguais);
+    removerMetaCmv.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("Sem permissão para remover."));
+    const confirmar = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderTela();
+    fireEvent.click(await screen.findByRole("button", { name: "Remover a meta geral (desde 04/2026)" }));
+    expect(await screen.findByText(/Sem permissão para remover. 1 de 5 meses chegaram a sair/)).toBeInTheDocument();
+    expect(getMetasCmv).toHaveBeenCalledTimes(2);
+    confirmar.mockRestore();
+  });
+
+  test("sem a permissão de editar, não há como alterar nem remover", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    getMetasCmv.mockResolvedValue(mesesIguais);
+    const soCriar = { ...SESSAO, hasPermission: (_m: string, a: string) => a === "view" || a === "create" } as unknown as SessionContextValue;
+    render(<SessionContext.Provider value={soCriar}><HideValuesProvider><MemoryRouter initialEntries={["/cmv/metas?mes=2026-11"]}><CmvMetas /></MemoryRouter></HideValuesProvider></SessionContext.Provider>);
+    expect(await screen.findByText(/5 meses cadastrados/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Alterar a meta/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Remover a meta/ })).toBeNull();
   });
 });

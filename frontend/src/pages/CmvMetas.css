@@ -293,3 +293,87 @@
 .mt-esqueleto-lista { gap: 6px; }
 @keyframes mt-brilho { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .mt-esqueleto { animation: none; } }
+
+/* ═══ Fase 2 do redesenho (30/11): histórico com escala, metas agrupadas, rateio em barra, explicações juntas ═══ */
+
+/* Histórico: escala à esquerda, linhas de referência, colunas em tom suave com a borda de cima no semáforo */
+.mt-hist-quadro { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; padding: 26px 16px 12px 10px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); }
+.mt-hist-quadro .mt-hist { gap: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.mt-hist-eixo { position: relative; width: 34px; height: 160px; }
+.mt-hist-eixo span { position: absolute; right: 0; transform: translateY(50%); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mt-hist-quadro .mt-hist-area { max-width: none; }
+.mt-hist-grade { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line); }
+.mt-hist-quadro .mt-hist-coluna { inset: auto 0 0; width: min(46px, calc(100% - 14px)); margin: 0 auto; border-top: 3px solid var(--mt-hist-cor, var(--line-strong)); background: color-mix(in srgb, var(--mt-hist-cor, var(--line-strong)) 24%, var(--paper, #fff)); }
+.mt-hist-quadro .mt-hist-coluna.mt-verde { --mt-hist-cor: var(--success, #2e7d4f); }
+.mt-hist-quadro .mt-hist-coluna.mt-amarelo { --mt-hist-cor: var(--warning, #c58a00); }
+.mt-hist-quadro .mt-hist-coluna.mt-vermelho { --mt-hist-cor: var(--danger, #b3261e); }
+.mt-hist-quadro .mt-hist-meta { border-top: 2px dashed color-mix(in srgb, var(--ink) 70%, transparent); }
+.mt-hist-alvo { font-size: var(--fs-xs); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+@container (max-width: 560px) {
+  .mt-hist-quadro { padding: 22px 8px 10px 4px; }
+  .mt-hist-eixo { width: 28px; }
+  .mt-hist-quadro .mt-hist-coluna { width: calc(100% - 6px); }
+  .mt-hist-alvo { font-size: 10.5px; font-weight: 500; }
+}
+
+/* Metas cadastradas: um grupo por escopo, meses iguais numa linha só */
+.mt-metas { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.mt-metas-grupo { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); }
+.mt-metas-nome { --mt-div-cor: var(--gold-dark); display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-sm); }
+.mt-metas-nome::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--mt-div-cor); }
+.mt-faixas { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.mt-faixa { display: grid; grid-template-columns: minmax(110px, auto) minmax(0, 1fr) auto; align-items: center; gap: 2px 14px; padding: 6px 8px; border-radius: 8px; }
+.mt-faixa:hover { background: var(--row-hover); }
+.mt-faixa-valores { display: inline-flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
+.mt-faixa-valores strong { font-size: 1.05rem; }
+.mt-faixa--encerrada .mt-faixa-valores strong { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.mt-faixa-periodo { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: var(--fs-sm); }
+.mt-faixa-selo { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--success, #2e7d4f) 14%, transparent); color: var(--success, #2e7d4f); font-size: var(--fs-xs); font-weight: 700; }
+.mt-faixa--agendada .mt-faixa-selo { background: color-mix(in srgb, var(--gold-dark) 14%, transparent); color: var(--gold-dark); }
+.mt-faixa-obs { grid-column: 2 / 3; color: var(--muted); font-size: var(--fs-xs); }
+.mt-faixa-acoes { display: inline-flex; gap: 2px; grid-column: 3; grid-row: 1; opacity: 0.55; transition: opacity 120ms ease; }
+.mt-faixa:hover .mt-faixa-acoes, .mt-faixa-acoes:focus-within { opacity: 1; }
+.mt-metas-antigas summary { width: fit-content; padding: 2px 8px; color: var(--gold-dark); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.mt-metas-antigas summary:focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 2px; }
+@media (hover: none) { .mt-faixa-acoes { opacity: 1; } }
+@container (max-width: 560px) {
+  .mt-faixa { grid-template-columns: minmax(0, 1fr) auto; }
+  .mt-faixa-periodo, .mt-faixa-obs { grid-column: 1 / 2; }
+  .mt-faixa-acoes { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+/* Regras de rateio: agrupadas por nível, cada uma com a barra nas cores das divisões */
+.mt-regras-niveis { display: grid; gap: 14px; }
+.mt-regras-nivel h5 { margin: 0 0 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.mt-regras-lista { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.mt-regra { display: grid; grid-template-columns: minmax(150px, 0.9fr) minmax(0, 2fr) auto; align-items: center; gap: 4px 16px; padding: 8px; border-radius: 8px; }
+.mt-regra:hover { background: var(--row-hover); }
+.mt-regra-nome { font-size: var(--fs-sm); font-weight: 600; }
+.mt-regra-acoes { display: inline-flex; gap: 2px; opacity: 0.55; transition: opacity 120ms ease; }
+.mt-regra:hover .mt-regra-acoes, .mt-regra-acoes:focus-within { opacity: 1; }
+@media (hover: none) { .mt-regra-acoes { opacity: 1; } }
+.mt-cotas { display: grid; gap: 4px; min-width: 0; }
+.mt-cotas-barra { display: flex; gap: 2px; height: 8px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.mt-cotas-parte { min-width: 4px; background: var(--mt-div-cor); }
+.mt-cotas-legenda { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--fs-xs); color: var(--muted); }
+.mt-cotas-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mt-cotas-item::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--mt-div-cor); }
+.mt-cotas-item strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.mt-cotas-parte.mt-div--cozinha, .mt-cotas-item.mt-div--cozinha, .mt-metas-nome.mt-div--cozinha { --mt-div-cor: var(--mt-div-cozinha); }
+.mt-cotas-parte.mt-div--buffet, .mt-cotas-item.mt-div--buffet, .mt-metas-nome.mt-div--buffet { --mt-div-cor: var(--mt-div-buffet); }
+.mt-cotas-parte.mt-div--pizzaria, .mt-cotas-item.mt-div--pizzaria, .mt-metas-nome.mt-div--pizzaria { --mt-div-cor: var(--mt-div-pizzaria); }
+.mt-cotas-parte.mt-div--bar, .mt-cotas-item.mt-div--bar, .mt-metas-nome.mt-div--bar { --mt-div-cor: var(--mt-div-bar); }
+.mt-cotas-parte.mt-div--delivery, .mt-cotas-item.mt-div--delivery, .mt-metas-nome.mt-div--delivery { --mt-div-cor: var(--mt-div-delivery); }
+@container (max-width: 560px) {
+  .mt-regra { grid-template-columns: minmax(0, 1fr) auto; }
+  .mt-regra .mt-cotas { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* Como o CMV é calculado e dividido: tudo num lugar só, recolhido */
+.mt-divs-rodape { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 16px; }
+.mt-divs-rodape > .mt-link { margin-top: 0; }
+.mt-como { flex: 1 1 320px; }
+.mt-como summary { width: fit-content; color: var(--gold-dark); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.mt-como summary:focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 2px; }
+.mt-como ul { display: grid; gap: 6px; max-width: 720px; margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: var(--fs-sm); }
+.mt-como strong { color: var(--ink); }
