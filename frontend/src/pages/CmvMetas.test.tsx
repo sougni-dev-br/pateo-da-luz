@@ -7,6 +7,7 @@ const getMetasCmv = vi.fn();
 const salvarMetaCmv = vi.fn();
 const removerMetaCmv = vi.fn();
 const getVisoesMetasCmv = vi.fn();
+const getDivisoesCmv = vi.fn();
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
   getPainelMetasCmv: (...a: unknown[]) => getPainelMetasCmv(...a),
@@ -14,6 +15,7 @@ vi.mock("../api/client", async (importOriginal) => ({
   salvarMetaCmv: (...a: unknown[]) => salvarMetaCmv(...a),
   removerMetaCmv: (...a: unknown[]) => removerMetaCmv(...a),
   getVisoesMetasCmv: (...a: unknown[]) => getVisoesMetasCmv(...a),
+  getDivisoesCmv: (...a: unknown[]) => getDivisoesCmv(...a),
 }));
 
 import { HideValuesProvider } from "../design-system";
@@ -64,6 +66,7 @@ beforeEach(() => {
   salvarMetaCmv.mockResolvedValue({ id: "novo" });
   removerMetaCmv.mockResolvedValue({ ok: true });
   getVisoesMetasCmv.mockResolvedValue(visoes());
+  getDivisoesCmv.mockResolvedValue({ desde: "2026-09-01", produtos: [], regras: [] });
 });
 
 const linhaDivisao = (divisao: LinhaPainelMetaCmv["divisao"], nome: string, o: Partial<LinhaPainelMetaCmv> = {}): LinhaPainelMetaCmv =>
@@ -359,7 +362,7 @@ describe("CmvMetas — metas cadastradas", () => {
     getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
     getMetasCmv.mockResolvedValue(mesesIguais);
     renderTela();
-    const bloco = (await screen.findByRole("heading", { name: "Metas cadastradas" })).parentElement!;
+    const bloco = await screen.findByRole("tabpanel", { name: "Metas" });
     const linhas = await within(bloco).findAllByRole("listitem");
     const valendo = linhas.find((l) => l.classList.contains("mt-faixa--valendo"))!;
     expect(valendo).toHaveTextContent("45,0%");
@@ -413,5 +416,50 @@ describe("CmvMetas — metas cadastradas", () => {
     expect(await screen.findByText(/5 meses cadastrados/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Alterar a meta/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Remover a meta/ })).toBeNull();
+  });
+});
+
+describe("CmvMetas — seção Configurar", () => {
+  test("abre na aba Metas; o rateio só carrega quando a aba dele é escolhida", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    renderTela();
+    const config = await screen.findByRole("region", { name: "Configurar" });
+    expect(within(config).getByRole("tab", { name: "Metas" })).toHaveAttribute("aria-selected", "true");
+    expect(getDivisoesCmv).not.toHaveBeenCalled();
+    fireEvent.click(within(config).getByRole("tab", { name: "Rateio entre as divisões" }));
+    expect(await within(config).findByText(/Todo produto comprado desde 01.09.2026 já tem divisão/)).toBeInTheDocument();
+    expect(getDivisoesCmv).toHaveBeenCalledWith("2026-11");
+  });
+
+  test("trocar de aba não perde a regra que estava sendo editada", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    getDivisoesCmv.mockResolvedValue({
+      desde: "2026-09-01", produtos: [],
+      regras: [{ id: "r1", nivel: "CATEGORIA_DRE", referenciaId: "d2", nome: "Bebidas", cotas: { COZINHA: 0, BUFFET: 0, PIZZARIA: 0, BAR: 100, DELIVERY: 0 } }],
+    });
+    renderTela("/cmv/metas?mes=2026-11&config=rateio");
+    fireEvent.click(await screen.findByRole("button", { name: "Editar a regra de Bebidas" }));
+    fireEvent.change(screen.getByLabelText("Bar (%)"), { target: { value: "60" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Metas" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Rateio entre as divisões" }));
+    expect(screen.getByLabelText("Bar (%)")).toHaveValue("60");
+    expect(getDivisoesCmv).toHaveBeenCalledTimes(1);
+  });
+
+  test("link com ?config=rateio abre direto no rateio", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    renderTela("/cmv/metas?mes=2026-11&config=rateio");
+    const config = await screen.findByRole("region", { name: "Configurar" });
+    expect(within(config).getByRole("tab", { name: "Rateio entre as divisões" })).toHaveAttribute("aria-selected", "true");
+    expect(getDivisoesCmv).toHaveBeenCalledWith("2026-11");
+  });
+
+  test("“Ver as regras de rateio”, nas divisões, abre a aba do rateio", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral(), linhaDivisao("BAR", "Bar")]));
+    renderTela();
+    fireEvent.click(await screen.findByRole("button", { name: "Ver as regras de rateio" }));
+    expect(await screen.findByRole("tab", { name: "Rateio entre as divisões" })).toHaveAttribute("aria-selected", "true");
+    // A tela e o foco vão até a seção, que fica no fim da página.
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Configurar" })).toHaveFocus());
   });
 });

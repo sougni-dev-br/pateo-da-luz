@@ -202,13 +202,16 @@
 
 /* ═══ Fase 1 do redesenho (30/11): resumo enxuto, margem em destaque, divisões em cartões, esqueleto ═══ */
 
-/* Cor fixa de cada divisão: identifica a divisão (não é semáforo, por isso evita verde/amarelo/vermelho). */
+/* Cor fixa de cada divisão (identidade, não semáforo): sem verde, amarelo nem vermelho, que a tela usa para
+   a situação da meta. Variam em tom e em claridade, e seguem distinguíveis com protanopia, deuteranopia e
+   tritanopia (menor distância entre duas cores ≈ 20 na simulação de Machado). A cor nunca vem sozinha:
+   o nome da divisão está sempre escrito ao lado. */
 .mt-tela {
-  --mt-div-cozinha: #b4532a;
-  --mt-div-buffet: #3d6fa8;
-  --mt-div-pizzaria: #7b4f9d;
-  --mt-div-bar: #1f8a8a;
-  --mt-div-delivery: #5b6b80;
+  --mt-div-cozinha: #8c510a;
+  --mt-div-buffet: #1f3f8f;
+  --mt-div-pizzaria: #d98fbd;
+  --mt-div-bar: #2c86c2;
+  --mt-div-delivery: #333333;
 }
 
 /* Destaque do mês */
@@ -379,3 +382,11 @@
 .mt-como summary:focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 2px; }
 .mt-como ul { display: grid; gap: 6px; max-width: 720px; margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: var(--fs-sm); }
 .mt-como strong { color: var(--ink); }
+
+/* ═══ Fase 3 do redesenho (30/11): cores no editor do rateio, seção Configurar ═══ */
+.mt-atalho { display: inline-flex; align-items: center; gap: 6px; }
+.mt-atalho::before, .mt-cota .ds-text-field-label::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--mt-div-cor, var(--line-strong));
+}
+.mt-atalho::before { margin-right: 0; }
+.mt-config > [role="tabpanel"] { display: grid; gap: 12px; }

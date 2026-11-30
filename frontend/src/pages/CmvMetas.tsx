@@ -56,6 +56,8 @@ function EsqueletoDoPainel() {
 }
 
 const ID_HISTORICO = "mt-historico";
+const ID_CONFIG = "mt-config";
+type AbaConfig = "metas" | "rateio";
 
 type FormMeta = { escopo: "GERAL" | "DIVISAO"; divisao: DivisaoCmv | ""; alvo: string; alerta: string; inicio: string; observacao: string; alterando?: boolean };
 const FORM_VAZIO = (inicio: string): FormMeta => ({ escopo: "GERAL", divisao: "", alvo: "", alerta: "", inicio, observacao: "" });
@@ -132,14 +134,19 @@ export function CmvMetas() {
   const mesDeHoje = competenceOf(hoje);
   const geral = painel?.linhas.find((l) => l.escopo === "GERAL") ?? null;
   const opcoesDivisao = useMemo(() => DIVISOES.map((d) => ({ value: d.id, label: d.nome })), []);
-  const [verRegras, setVerRegras] = useState(false);
-  const tituloRegrasRef = useRef<HTMLHeadingElement>(null);
-  // O bloco das regras fica no fim da tela: abrir pelo aviso leva a tela e o foco até ele.
+  // Configuração (metas e rateio) fica no fim, numa seção com duas abas; a aba aberta vai no endereço.
+  const abaConfig: AbaConfig = params.get("config") === "rateio" ? "rateio" : "metas";
+  // O rateio só carrega quando a aba dele é aberta pela primeira vez; depois fica montado (escondido na outra
+  // aba), para uma regra em edição não se perder ao conferir as metas.
+  const [rateioAberto, setRateioAberto] = useState(abaConfig === "rateio");
+  useEffect(() => { if (abaConfig === "rateio") setRateioAberto(true); }, [abaConfig]);
+  const tituloConfigRef = useRef<HTMLHeadingElement>(null);
+  // "Ver as regras de rateio" (nas divisões) abre a aba do rateio e leva a tela e o foco até ela.
   const abrirRegras = () => {
-    setVerRegras(true);
+    setParam("config", "rateio");
     requestAnimationFrame(() => {
-      tituloRegrasRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-      tituloRegrasRef.current?.focus({ preventScroll: true });
+      tituloConfigRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+      tituloConfigRef.current?.focus({ preventScroll: true });
     });
   };
 
@@ -324,28 +331,34 @@ export function CmvMetas() {
         </>
       )}
 
-      <div className="mt-bloco" id="mt-regras">
+      <section className="mt-bloco mt-config" id="mt-regras" aria-labelledby="mt-config-titulo">
         <div className="mt-bloco-cabeca">
-          <h3 ref={tituloRegrasRef} tabIndex={-1}>Rateio do custo entre as divisões</h3>
-          <button type="button" className="mt-link" aria-expanded={verRegras} onClick={() => setVerRegras((v) => !v)}>
-            {verRegras ? "Esconder as regras" : "Ver e editar as regras"}
-          </button>
+          <h3 id="mt-config-titulo" ref={tituloConfigRef} tabIndex={-1}>Configurar</h3>
+          <Tabs
+            className="mt-alternar"
+            tabs={[{ value: "metas", label: "Metas" }, { value: "rateio", label: "Rateio entre as divisões" }]}
+            value={abaConfig}
+            onChange={(v) => setParam("config", v)}
+            aria-label="O que configurar"
+            idBase={ID_CONFIG}
+          />
         </div>
-        {verRegras && <RegrasDivisao mes={mes} onMudou={() => void carregar()} />}
-      </div>
-
-      <div className="mt-bloco">
-        <h3>Metas cadastradas</h3>
-        <MetasCadastradas
-          cadastro={cadastro}
-          carregando={carregando}
-          mesAtual={mesDeHoje}
-          podeAlterar={hasPermission("cmv-real", "create") && hasPermission("cmv-real", "edit")}
-          podeRemover={hasPermission("cmv-real", "delete")}
-          onAlterar={alterarMeta}
-          onRemover={(g, f) => void remover(g, f)}
-        />
-      </div>
+        {/* Sem tabIndex no painel: ele já tem botões, que são a próxima parada do Tab. */}
+        <div role="tabpanel" id={idDoPainel(ID_CONFIG)} aria-labelledby={abaDoPainel(ID_CONFIG, abaConfig)}>
+          {rateioAberto && <div hidden={abaConfig !== "rateio"}><RegrasDivisao mes={mes} onMudou={() => void carregar()} /></div>}
+          {abaConfig === "metas" && (
+            <MetasCadastradas
+              cadastro={cadastro}
+              carregando={carregando}
+              mesAtual={mesDeHoje}
+              podeAlterar={hasPermission("cmv-real", "create") && hasPermission("cmv-real", "edit")}
+              podeRemover={hasPermission("cmv-real", "delete")}
+              onAlterar={alterarMeta}
+              onRemover={(g, f) => void remover(g, f)}
+            />
+          )}
+        </div>
+      </section>
     </section>
   );
 }
