@@ -7948,6 +7948,8 @@ export type ScheduleEmployee = {
   holidayCompBalance: number;
   /** A parte do saldo lancada a mao (o resto vem da escala). */
   holidayCompManual?: number;
+  /** De onde vem o saldo: feriados trabalhados (desde o corte) e folgas de feriado tiradas, AAAA-MM-DD. */
+  folgaFeriado?: { trabalhados: string[]; tiradas: string[] };
   /** "Entra na escala" desligado: sem turno, só falta/atestado/férias/folga. */
   somenteOcorrencias?: boolean;
 };

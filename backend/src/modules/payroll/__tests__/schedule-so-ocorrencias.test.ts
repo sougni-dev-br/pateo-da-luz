@@ -245,6 +245,20 @@ describe("GET /schedule — quem está fora da escala", () => {
     expect(porId.dentro).toBeGreaterThan(0); // 02/11 e 15/11 trabalhados
     expect(porId.fora).toBe(0); // 1 do ajuste manual − 1 folga de feriado, sem crédito
   });
+
+  test("manda, por pessoa, os feriados trabalhados e as folgas de feriado tiradas (a lista da Escala)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(d("2026-11-18"));
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true), funcionario("fora", false, { holidayCompBalance: 1 })]);
+    linhas = [
+      { employeeId: "dentro", date: d("2026-11-05"), type: "FALTA" },
+      { employeeId: "fora", date: d("2026-11-05"), type: "FOLGA_FERIADO" },
+    ];
+    const res = await request(app).get("/schedule?year=2026&month=11");
+    const porId = Object.fromEntries(res.body.employees.map((e: { id: string; folgaFeriado: unknown }) => [e.id, e.folgaFeriado]));
+    expect(porId.dentro).toEqual({ trabalhados: ["2026-11-02", "2026-11-15"], tiradas: [] });
+    expect(porId.fora).toEqual({ trabalhados: [], tiradas: ["2026-11-05"] });
+  });
 });
 
 describe("POST /schedule/bulk — só ocorrências", () => {

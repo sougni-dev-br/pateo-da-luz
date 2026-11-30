@@ -16,6 +16,7 @@ import {
 } from "./escala/marcas";
 import { SoOcorrencias } from "./escala/SoOcorrencias";
 import { type OrigemDasFerias, TITULO_DAS_FERIAS } from "./escala/feriasOrigem";
+import { FolgasDeFeriado } from "./escala/FolgasDeFeriado";
 import { INICIO_5X2, folgasPrevistasDoMes, limiteDeDiasSeguidos, regimeVencido } from "./escala/regraDescanso";
 
 const PRINT_DOW = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -141,6 +142,8 @@ export function Escala() {
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [comp, setComp] = useState<Map<string, number>>(new Map());
+  // A parte manual do saldo (o +/− mexe só nela; o resto vem da escala, calculado no servidor).
+  const [compManual, setCompManual] = useState<Map<string, number>>(new Map());
   // Turno/evento de quando a pessoa ainda estava na escala: não vale na seção "só
   // ocorrências" (o servidor recusaria o salvamento inteiro), então sai ao carregar.
   const [descartadas, setDescartadas] = useState(0);
@@ -204,15 +207,30 @@ export function Escala() {
       const de = new Map<number, EventSize>();
       d.dateEvents.forEach((e) => de.set(e.day, e.size));
       setDateEvents(de);
-      const cm = new Map<string, number>();
-      d.employees.forEach((e) => cm.set(e.id, e.holidayCompBalance));
-      setComp(cm);
+      aplicarSaldos(d);
       setRegraDomingo(d.regraDomingo ?? { mulher: 2, geral: 3 });
       setDirty(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao carregar escala.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  function aplicarSaldos(d: ScheduleData) {
+    setComp(new Map(d.employees.map((e) => [e.id, e.holidayCompBalance])));
+    setCompManual(new Map(d.employees.map((e) => [e.id, e.holidayCompManual ?? 0])));
+  }
+
+  // Depois de salvar: as folgas de feriado marcadas mudam o saldo (calculado no servidor). Só os saldos são
+  // recarregados; a grade continua como está.
+  async function atualizarSaldos() {
+    try {
+      const d = await getSchedule(year, month);
+      setData((prev) => (prev ? { ...prev, employees: d.employees } : d));
+      aplicarSaldos(d);
+    } catch {
+      // O saldo velho continua na tela; recarregar a página traz o novo.
     }
   }
 
@@ -400,6 +418,7 @@ export function Escala() {
       });
       setDirty(false);
       setDescartadas(0);
+      void atualizarSaldos();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao salvar escala.");
     } finally {
@@ -411,7 +430,10 @@ export function Escala() {
     if (!canEdit) return;
     try {
       const res = await adjustHolidayComp(employeeId, delta);
-      setComp((prev) => new Map(prev).set(employeeId, res.holidayCompBalance));
+      // A resposta é o novo ajuste MANUAL: o saldo mostrado anda a diferença, não vira o manual.
+      const antes = compManual.get(employeeId) ?? 0;
+      setComp((prev) => new Map(prev).set(employeeId, (prev.get(employeeId) ?? 0) + (res.holidayCompBalance - antes)));
+      setCompManual((prev) => new Map(prev).set(employeeId, res.holidayCompBalance));
     } catch (err) {
       setNotice({ tone: "error", message: err instanceof Error ? err.message : "Erro ao ajustar folga." });
     }
@@ -890,6 +912,21 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
               )}
             </Alert>
           </div>
+        )}
+
+        {data && (
+          // Sempre à vista (também em tela cheia): quem ainda tem folga de feriado a tirar, para montar o mês.
+          <FolgasDeFeriado
+            // Em tela cheia começa recolhida (só o total), para não empurrar a grade para fora da tela.
+            key={fullscreen ? "cheia" : "normal"}
+            recolhidaDeInicio={fullscreen}
+            pessoas={data.employees.map((e) => ({
+              id: e.id, nome: fullName(e), saldo: comp.get(e.id) ?? e.holidayCompBalance,
+              trabalhados: e.folgaFeriado?.trabalhados ?? [], tiradas: e.folgaFeriado?.tiradas ?? [],
+            }))}
+            podeEditar={canEdit}
+            onAjustar={handleComp}
+          />
         )}
 
         {canEdit && (
