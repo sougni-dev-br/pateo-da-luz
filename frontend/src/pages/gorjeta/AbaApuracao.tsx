@@ -444,7 +444,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
             <ThOrdenavel {...th("folgas")} align="center" title="Folgas marcadas na Escala no período (F, FF e FBH) — só informação, não entra no cálculo">Folgas</ThOrdenavel>
 )}
 {v("dias") && (
-            <ThOrdenavel {...th("dias")} align="center" title="Dias trabalhados / previstos (26 no mês cheio)">Dias</ThOrdenavel>
+            <ThOrdenavel {...th("dias")} align="center" title={`Dias trabalhados / previstos (${comp.diasPadrao} no mês cheio)`}>Dias</ThOrdenavel>
 )}
 {v("ajuste") && (
             <ThOrdenavel {...th("ajuste")} align="center" style={inicioBloco} title="Acréscimo ou desconto de pontos no mês">Ajuste</ThOrdenavel>
