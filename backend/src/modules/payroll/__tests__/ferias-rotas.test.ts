@@ -490,6 +490,22 @@ describe("repouso lido da escala", () => {
   });
 });
 
+describe("repouso de dois dias a partir do fim da 6×1 (EC 141/2026)", () => {
+  // Folga às segundas e às terças por 5 semanas: o padrão de quem já está no 5×2.
+  const segundasETercas = ["2026-12-21", "2026-12-22", "2026-12-28", "2026-12-29", "2027-01-04", "2027-01-05",
+    "2027-01-11", "2027-01-12", "2027-01-18", "2027-01-19"].map((s) => ({ date: d(s) }));
+
+  test("a partir de 16/12/2026 lê os dois dias, mesmo com o cadastro ainda em 6×1", () => {
+    const p = montarPessoa(eliana({ scheduleRegime: "SEIS_POR_UM", scheduleDays: segundasETercas }) as never, "2027-01-20");
+    expect(p).toMatchObject({ repousoSemanal: [1, 2], repousoPelaEscala: true });
+  });
+
+  test("antes da data, o 6×1 do cadastro ainda procura um dia só", () => {
+    const p = montarPessoa(eliana({ scheduleRegime: "SEIS_POR_UM", scheduleDays: segundasETercas }) as never, "2026-12-15");
+    expect(p.repousoPelaEscala).toBe(false);
+  });
+});
+
 describe("carregarFerias sem a escala (Dashboard)", () => {
   test("só lê as folgas quando a escala é pedida", async () => {
     await carregarFerias("2026-10-15");
