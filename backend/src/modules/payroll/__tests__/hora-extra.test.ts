@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fmtHoras, minutosValidos, normalizarHorasDigitadas, parseHoras, valoresAdicionais } from "../hora-extra.js";
+import { divisorHoras, fmtHoras, minutosValidos, normalizarHorasDigitadas, parseHoras, valoresAdicionais } from "../hora-extra.js";
 import { adiantamentoDoFechado, calcularParticipante, type ParticipanteEntrada, type RegrasPeriodo } from "../tip-rateio.js";
 import { composicaoSemRegistro, montarFolhaLiquidos, type PessoaApurada } from "../tip-conferencia.js";
 
@@ -40,12 +40,33 @@ describe("parseHoras (mesmas regras da tela)", () => {
 
 describe("valores da hora extra e do adicional noturno", () => {
   test("base R$ 2.200: hora R$ 10; 10h de HE = R$ 150; 7h de noturno = R$ 16", () => {
-    expect(valoresAdicionais(2200, 600, 420)).toEqual({ valorHoraExtra: 150, valorAdicionalNoturno: 16 });
+    expect(valoresAdicionais(2200, 600, 420, 220)).toEqual({ valorHoraExtra: 150, valorAdicionalNoturno: 16 });
   });
   test("minutos quebrados arredondam no centavo; sem salário não paga", () => {
     // 7:30 de HE = 7,5 × 10 × 1,5 = 112,50; 0:45 de noturno = 0,75 × 10 × 0,2 × 60/52,5 = 1,71
-    expect(valoresAdicionais(2200, 450, 45)).toEqual({ valorHoraExtra: 112.5, valorAdicionalNoturno: 1.71 });
-    expect(valoresAdicionais(null, 600, 420)).toEqual({ valorHoraExtra: 0, valorAdicionalNoturno: 0 });
+    expect(valoresAdicionais(2200, 450, 45, 220)).toEqual({ valorHoraExtra: 112.5, valorAdicionalNoturno: 1.71 });
+    expect(valoresAdicionais(null, 600, 420, 220)).toEqual({ valorHoraExtra: 0, valorAdicionalNoturno: 0 });
+  });
+  test("divisor 210 (42h): base R$ 2.100 → hora R$ 10; 10h de HE = R$ 150", () => {
+    expect(valoresAdicionais(2100, 600, 0, 210)).toEqual({ valorHoraExtra: 150, valorAdicionalNoturno: 0 });
+  });
+});
+
+describe("divisor do salário-hora (EC 141/2026 e Decreto 13.173/2026, art. 5º)", () => {
+  test("44h até 15/12/2026: 220", () => {
+    expect(divisorHoras(d("2026-09-25"))).toBe(220);
+    expect(divisorHoras(d("2026-12-15"))).toBe(220);
+  });
+  test("42h de 16/12/2026 a 15/12/2027: 210", () => {
+    expect(divisorHoras(d("2026-12-16"))).toBe(210);
+    expect(divisorHoras(d("2027-12-15"))).toBe(210);
+  });
+  test("40h a partir de 16/12/2027: 200", () => {
+    expect(divisorHoras(d("2027-12-16"))).toBe(200);
+    expect(divisorHoras(d("2030-01-01"))).toBe(200);
+  });
+  test("vale o dia civil, não o horário: 15/12 às 23:59 ainda é 220", () => {
+    expect(divisorHoras(new Date("2026-12-15T23:59:59.999Z"))).toBe(220);
   });
 });
 
@@ -100,6 +121,21 @@ describe("total a pagar de quem não tem registro", () => {
     expect(adiantamentoDoFechado({ semRegistro: true, pagoNaRescisao: false, salarioProporcional: 2200, comissaoLiquida: 320, totalAPagar: 1806, adicionais: 166 })).toBe(880);
     // Sem o valor da hora extra, a conta inventaria um adiantamento menor.
     expect(adiantamentoDoFechado({ semRegistro: true, pagoNaRescisao: false, salarioProporcional: 2200, comissaoLiquida: 320, totalAPagar: 1806 })).toBe(714);
+  });
+});
+
+describe("hora extra no período que cruza 16/12/2026", () => {
+  // Competência 12/2026 = 26/11 a 25/12: o período termina já na jornada de 42h e paga tudo pelo divisor 210
+  // (o mais favorável ao empregado; as horas da lista são o total do período, sem a data de cada uma).
+  const DEZEMBRO: RegrasPeriodo = { ...SETEMBRO, start: d("2026-11-26"), end: d("2026-12-25"), mesSalario: { start: d("2026-12-01"), end: d("2026-12-31") } };
+  test("base R$ 2.100 e 10h de HE: hora R$ 10 → R$ 150", () => {
+    const r = calcularParticipante(DEZEMBRO, pessoa({ salarioBase: 2100, horaExtraMin: 600 }), 160);
+    expect(r.valorHoraExtra).toBe(150);
+  });
+  test("o período de novembro (até 25/11) segue no 220", () => {
+    const NOVEMBRO: RegrasPeriodo = { ...SETEMBRO, start: d("2026-10-26"), end: d("2026-11-25"), mesSalario: { start: d("2026-11-01"), end: d("2026-11-30") } };
+    const r = calcularParticipante(NOVEMBRO, pessoa({ salarioBase: 2200, horaExtraMin: 600 }), 160);
+    expect(r.valorHoraExtra).toBe(150);
   });
 });
 

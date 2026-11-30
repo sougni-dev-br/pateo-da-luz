@@ -151,6 +151,8 @@ export type TipComputation = {
   status: "OPEN" | "CLOSED" | null;
   periodStart: string;
   periodEnd: string;
+  // Divisor do salário-hora da hora extra e do noturno deste período (220, 210 ou 200: EC 141/2026).
+  divisorHoras: number;
   grossPool: number;
   // Serviço arrecadado = faturamento + ajuste manual (serviço fora do sistema).
   servicoFaturamento: number;

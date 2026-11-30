@@ -1,6 +1,6 @@
 import type { TipComputation, TipComputedParticipant } from "../../api/client";
 import {
-  MONTHS, NOTA_ADIANTAMENTO_OCULTO, NOTA_DSR_OCULTO, NOTA_HORA_EXTRA_OCULTA, NOTA_QUINZENA_OCULTA, REGRA_DSR, REGRA_HORA_EXTRA, REGRA_QUINZENA,
+  MONTHS, NOTA_ADIANTAMENTO_OCULTO, NOTA_DSR_OCULTO, NOTA_HORA_EXTRA_OCULTA, NOTA_QUINZENA_OCULTA, REGRA_DSR, REGRA_QUINZENA, regraHoraExtra,
   adiantamentoOculto, fmtDate, fmtHoras, horaExtraDe, money, mostraDsr, mostraQuinzena, noturnoDe, ordenar, parseHoras, quinzenaOculta, valorHoraExtraTotal,
 } from "./gorjetaUtils";
 import { celulasPdf, textoPdf } from "./envioContabilidade";
@@ -141,7 +141,7 @@ export async function exportarListaPagamento(comp: TipComputation) {
     const { percent, dia } = comp.adiantamento;
     nota(`Adiantamento = ${percent.toLocaleString("pt-BR")}% do salário base, pago no dia ${dia}, para quem recebe adiantamento (cadastro).`, finalY() + 12);
   }
-  nota(`Horas em h:mm. ${REGRA_HORA_EXTRA}${heOculta ? ` Valor oculto (sem permissão). ${NOTA_HORA_EXTRA_OCULTA}` : ""}`, finalY() + 16);
+  nota(`Horas em h:mm. ${regraHoraExtra(comp.divisorHoras)}${heOculta ? ` Valor oculto (sem permissão). ${NOTA_HORA_EXTRA_OCULTA}` : ""}`, finalY() + 16);
   if (comQuinzena) {
     nota(qOculta ? `1ª quinzena oculta (sem permissão de ver Funcionários). ${NOTA_QUINZENA_OCULTA}` : REGRA_QUINZENA, finalY() + 20);
   }

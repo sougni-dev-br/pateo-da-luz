@@ -50,11 +50,15 @@ export function fmtHoras(min: number | null): string {
   return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 }
 
-// Estimativa interna (aba "Controle HE" da planilha): hora normal = salário ÷ 220;
+// Divisor do salário-hora que a apuração manda (220; 210 desde 16/12/2026; 200 desde 16/12/2027).
+// Ausente (backend antigo) = 220, o de antes da EC 141/2026.
+export const divisorOuPadrao = (divisor: number | null | undefined): number => (divisor && divisor > 0 ? divisor : 220);
+
+// Estimativa interna (aba "Controle HE" da planilha): hora normal = salário ÷ divisor do período;
 // HE com 50%; adicional noturno de 20% sobre a hora noturna reduzida de 52,5 min.
-export function estimarAdicionais(salario: number | null, heMin: number | null, noturnoMin: number | null) {
+export function estimarAdicionais(salario: number | null, heMin: number | null, noturnoMin: number | null, divisor: number | null | undefined) {
   if (!salario) return null;
-  const hora = salario / 220;
+  const hora = salario / divisorOuPadrao(divisor);
   const he = heMin ? (heMin / 60) * hora * 1.5 : 0;
   const noturno = noturnoMin ? (noturnoMin / 60) * ((hora * 0.2 * 60) / 52.5) : 0;
   return { he, noturno, total: he + noturno };
@@ -137,7 +141,8 @@ export const noturnoDe = (p: Pick<TipComputedParticipant, "adicionalNoturno" | "
 export const horasDaLinha = (digitado: string, doPonto?: string | null): string | null => (digitado.trim() === "" ? doPonto ?? null : digitado);
 export const dicaDoPonto = (doPonto: string | null | undefined, digitado: string): string | undefined =>
   doPonto && digitado.trim() === "" ? `Do Ponto fechado (${doPonto}). Digite para trocar.` : undefined;
-export const REGRA_HORA_EXTRA = "Hora extra = salário ÷ 220 × 1,5; adicional noturno = 20% sobre a hora noturna de 52,5 min.";
+export const regraHoraExtra = (divisor: number | null | undefined): string =>
+  `Hora extra = salário ÷ ${divisorOuPadrao(divisor)} × 1,5; adicional noturno = 20% sobre a hora noturna de 52,5 min.`;
 export const NOTA_HORA_EXTRA_OCULTA = "A pagar já considera a hora extra.";
 
 // DSR sobre a hora extra e o noturno (sem registro, a partir de setembro/2026), já no A pagar.

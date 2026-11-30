@@ -26,7 +26,7 @@
 // NÃO sobe quando alguém do mês perde pontos por falta: a diferença fica como
 // saldo (retido pela casa). Saldo = líquido − distribuído.
 
-import { dsrDoMes, valoresAdicionais } from "./hora-extra.js";
+import { divisorHoras, dsrDoMes, valoresAdicionais } from "./hora-extra.js";
 import { round2 } from "./vt-calc.js";
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -400,9 +400,11 @@ export function adiantamentoDoFechado(g: {
 
 // Hora extra, adicional noturno e o DSR sobre eles a pagar na lista: só quem não tem registro.
 // O DSR é do mês civil do salário; sem ele (regras antigas, só o ciclo) não há mês para contar.
+// O divisor é o do último dia do período: as horas da lista são um total, sem a data de cada uma, e o
+// período que cruza 16/12/2026 paga tudo pelo divisor menor (o mais favorável ao empregado).
 function adicionaisSemRegistro(p: ParticipanteEntrada, regras: RegrasPeriodo) {
   if (!p.semRegistro) return { valorHoraExtra: 0, valorAdicionalNoturno: 0, valorDsr: 0 };
-  const { valorHoraExtra, valorAdicionalNoturno } = valoresAdicionais(p.salarioBase, p.horaExtraMin ?? 0, p.adicionalNoturnoMin ?? 0);
+  const { valorHoraExtra, valorAdicionalNoturno } = valoresAdicionais(p.salarioBase, p.horaExtraMin ?? 0, p.adicionalNoturnoMin ?? 0, divisorHoras(regras.end));
   const mes = regras.mesSalario;
   const valorDsr = mes
     ? dsrDoMes(valorHoraExtra, valorAdicionalNoturno, mes.start.getUTCFullYear(), mes.start.getUTCMonth() + 1)

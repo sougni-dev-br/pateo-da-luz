@@ -49,7 +49,7 @@ describe("1ª quinzena de quem não tem registro", () => {
       basePoints: 2, horaExtraMin: 120, adicionalNoturnoMin: 60,
       vales: [{ type: "VALE", amount: 100 }, { type: "CREDITO", amount: 30 }],
     }), VALOR_PONTO);
-    const he = valoresAdicionais(2000, 120, 60);
+    const he = valoresAdicionais(2000, 120, 60, 220);
     expect(r.comissaoLiquida).toBe(302.66); // 2 × 186,33 − 100 + 30
     expect(r.valorHoraExtra).toBe(he.valorHoraExtra);
     expect(r.primeiraQuinzena).toBe(1000);
