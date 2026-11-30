@@ -23,6 +23,7 @@ import { apelidoDe, nomeCompleto } from "./nomes.js";
 import { diaDeReferencia } from "./cadastro-historico.js";
 import { cadastrosVigentesEmDatas } from "./cadastro-historico.service.js";
 import { gorjetaInformada } from "./gorjeta-informada.js";
+import { pontosDeOcorrencias } from "./ocorrencias.service.js";
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 
@@ -172,6 +173,17 @@ function afastamentosDoRetrato(participantes: unknown): Map<string, AfastamentoF
   for (const p of participantes as Array<{ employeeId?: unknown; afastamento?: unknown; afastamentoSalario?: unknown }>) {
     if (typeof p.employeeId !== "string") continue;
     mapa.set(p.employeeId, { afastamento: dias(p.afastamento), afastamentoSalario: dias(p.afastamentoSalario) });
+  }
+  return mapa;
+}
+
+// Pontos de ocorrências gravados no retrato. Retrato sem o campo (antes das ocorrências, ou
+// pessoa sem ocorrência) = 0.
+function ocorrenciasDoRetrato(participantes: unknown): Map<string, number> {
+  const mapa = new Map<string, number>();
+  if (!Array.isArray(participantes)) return mapa;
+  for (const p of participantes as Array<{ employeeId?: unknown; ocorrencias?: unknown }>) {
+    if (typeof p.employeeId === "string" && typeof p.ocorrencias === "number") mapa.set(p.employeeId, p.ocorrencias);
   }
   return mapa;
 }
@@ -460,6 +472,11 @@ export async function computeTipCommission(
     })
     : null;
   const afastamentosFechados = registro ? afastamentosDoRetrato(registro.participants) : null;
+  // Ocorrências (atraso, uniforme…) descontam do rateio junto com o ajuste do mês. Fechado: vale o
+  // retrato, para uma ocorrência gravada durante o fechamento não mudar a gorjeta já fechada.
+  const ocorrencias = registro
+    ? ocorrenciasDoRetrato(registro.participants)
+    : await pontosDeOcorrencias(rows.map((r) => r.employeeId), start, end);
   const afastamentoDe = (employeeId: string, aoVivo: AfastamentoFechado): AfastamentoFechado =>
     afastamentosFechados ? afastamentosFechados.get(employeeId) ?? { afastamento: 0, afastamentoSalario: 0 } : aoVivo;
 
@@ -482,7 +499,7 @@ export async function computeTipCommission(
     return {
       kind: r.kind,
       basePoints: Number(r.basePoints ?? r.points ?? 0),
-      ajuste: Number(r.pointsAdjustment ?? 0),
+      ajuste: round2(Number(r.pointsAdjustment ?? 0) - (ocorrencias.get(r.employeeId) ?? 0)),
       fixedAmount: num(r.fixedAmount),
       admissao: r.employee.admissionDate,
       inicioGorjeta: r.employee.inicioGorjeta ?? null,
@@ -619,7 +636,8 @@ export async function computeTipCommission(
       terminationDate: r.employee.terminationDate?.toISOString() ?? null,
       kind: r.kind,
       basePoints: ent.basePoints,
-      pointsAdjustment: ent.ajuste,
+      pointsAdjustment: Number(r.pointsAdjustment ?? 0),
+      pontosOcorrencias: ocorrencias.get(r.employeeId) ?? 0,
       fixedAmount: ent.fixedAmount,
       escala: { faltas: naEscala.faltas, atestados: naEscala.atestados, ferias: naEscala.ferias, afastamento: naEscala.afastamento },
       // Fechado: o que o retrato guardou (mudar a escala depois não reescreve o fechado).

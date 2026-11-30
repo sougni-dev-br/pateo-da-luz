@@ -99,6 +99,8 @@ export function montarRetrato(comp: TipComputation, reservaLancada: Array<{ type
     tipoCalculo: p.tipoCalculo,
     pontosBase: p.basePoints,
     ajuste: p.pointsAdjustment,
+    // Retratos de antes das ocorrências não têm (= 0).
+    ...(p.pontosOcorrencias ? { ocorrencias: p.pontosOcorrencias } : {}),
     cotaFixa: p.fixedAmount,
     faltas: p.faltas,
     atestados: p.atestados,

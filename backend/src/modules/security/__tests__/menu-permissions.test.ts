@@ -237,3 +237,20 @@ describe("permissaoQueLibera", () => {
     expect(permissaoQueLibera({ "payment-methods": nada, purchases: ver } as never, { menuId: "payment-methods", action: "create" })).toBeNull();
   });
 });
+
+describe("resolvePermissionContext — ocorrências de funcionários", () => {
+  it("usa o módulo próprio, não o da Folha", async () => {
+    expect(await ctx("GET", "/payroll/ocorrencias")).toEqual({ menuId: "employee-occurrences", action: "view" });
+    expect(await ctx("POST", "/payroll/ocorrencias")).toEqual({ menuId: "employee-occurrences", action: "create" });
+    expect(await ctx("PUT", "/payroll/ocorrencias/abc")).toEqual({ menuId: "employee-occurrences", action: "edit" });
+  });
+
+  it("cancelar pede excluir", async () => {
+    expect(await ctx("DELETE", "/payroll/ocorrencias/abc")).toEqual({ menuId: "employee-occurrences", action: "delete" });
+  });
+
+  it("criar e editar tipos pede administrar", async () => {
+    expect(await ctx("POST", "/payroll/ocorrencias/tipos")).toEqual({ menuId: "employee-occurrences", action: "admin" });
+    expect(await ctx("PUT", "/payroll/OCORRENCIAS/tipos/abc")).toEqual({ menuId: "employee-occurrences", action: "admin" });
+  });
+});

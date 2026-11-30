@@ -32,6 +32,7 @@ import {
   RefreshCw,
   ScrollText,
   Shield,
+  ShieldAlert,
   ShoppingCart,
   Trash2,
   Truck,
@@ -115,6 +116,7 @@ const ExtratoRh = lazy(() => import("./pages/ExtratoRh").then((module) => ({ def
 const Ponto = lazy(() => import("./pages/rh/Ponto").then((module) => ({ default: module.Ponto })));
 const ImportarFicha = lazy(() => import("./pages/rh/ImportarFicha").then((module) => ({ default: module.ImportarFicha })));
 const Brindes = lazy(() => import("./pages/rh/Brindes").then((module) => ({ default: module.Brindes })));
+const Ocorrencias = lazy(() => import("./pages/rh/Ocorrencias").then((module) => ({ default: module.Ocorrencias })));
 const Ferias = lazy(() => import("./pages/rh/Ferias").then((module) => ({ default: module.Ferias })));
 const Rescisoes = lazy(() => import("./pages/rh/Rescisoes").then((module) => ({ default: module.Rescisoes })));
 const Extras = lazy(() => import("./pages/Extras").then((module) => ({ default: module.Extras })));
@@ -228,6 +230,8 @@ const sections = [
   // a mesma das rotas /payroll/ferias.
   { id: "ferias", label: "Férias", icon: Palmtree, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.ferias, matchers: [ROTAS_RH.ferias], permissionId: "payroll", description: "Programação de férias: período aquisitivo, prazo para gozo, alerta de vencimento e datas decididas" },
   { id: "brindes", label: "Brindes", icon: Gift, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.brindes, matchers: [ROTAS_RH.brindes], permissionId: "payroll", description: "Brinde de Natal e outras datas: lista dos funcionários ativos e quem já recebeu, com data e PDF para a assinatura de quem retira" },
+  // Ocorrências descontam pontos da gorjeta do ciclo; módulo próprio para o admin liberar a quem registra.
+  { id: "employee-occurrences", label: "Ocorrências", icon: ShieldAlert, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.ocorrencias, matchers: [ROTAS_RH.ocorrencias], description: "Atrasos, uniforme e outras situações da equipe: cada ocorrência desconta pontos da gorjeta do ciclo" },
   // A antiga "Folha e VT" virou três telas; as três usam a permissão da Folha ("payroll"),
   // a mesma de antes: ninguém perde nem ganha acesso com a divisão.
   { id: "payroll-ponto", label: "Ponto", icon: Clock3, showInSidebar: true, group: "Folha", path: ROTAS_RH.ponto, matchers: [ROTAS_RH.ponto], permissionId: "payroll", description: "Faltas, atrasos, horas extras e adicional noturno do mês pela CLT: importa o relógio, lança o papel e fecha para a folha" },
@@ -815,6 +819,7 @@ export function App() {
               <Route path={ROTAS_RH.gorjeta} element={<FolhaGorjeta />} />
               <Route path={ROTAS_RH.ferias} element={<Ferias />} />
               <Route path={ROTAS_RH.brindes} element={<Brindes />} />
+              <Route path={ROTAS_RH.ocorrencias} element={<Ocorrencias />} />
               <Route path={ROTAS_RH.ponto} element={<Ponto />} />
               <Route path={ROTAS_RH.rescisoes} element={<Rescisoes />} />
               <Route path={ROTAS_RH.folha} element={<Folha key="lancamentos" secao="lancamentos" />} />

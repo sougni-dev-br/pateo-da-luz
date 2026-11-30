@@ -8116,6 +8116,8 @@ export type TipComputedParticipant = {
   kind: TipParticipantKind;
   basePoints: number;
   pointsAdjustment: number;
+  /** Pontos descontados pelas ocorrências do ciclo (Pessoas → Ocorrências). */
+  pontosOcorrencias: number;
   fixedAmount: number | null;
   /** O que está na Escala agora, mesmo quando o valor foi digitado. */
   escala?: { faltas: number; atestados: number; ferias: number; afastamento?: number };
@@ -11301,6 +11303,49 @@ export function desfazerEntregaBrinde(id: string, employeeId: string) {
 }
 export function marcarEntregasBrindeEmLote(id: string, payload: { employeeIds: string[]; entregueEm?: string }) {
   return request<{ marcados: number; jaMarcadosOuInativos: number }>(`/payroll/brindes/${id}/entregas/lote`, { method: "POST", headers: JSON_HEADERS_BRINDE, body: JSON.stringify(payload) });
+}
+
+// ─── Ocorrências de funcionários (Pessoas → Ocorrências) ─────────────────────────
+export type TipoOcorrencia = { id: string; nome: string; pontos: number; ativo: boolean };
+export type FuncionarioOcorrencia = { id: string; nome: string; apelido: string | null; ativo: boolean; saidaEm: string | null; participaGorjeta: boolean };
+export type Ocorrencia = {
+  id: string; employeeId: string; tipoId: string; tipoNome: string; pontosDoTipo: number; data: string; pontos: number;
+  descricao: string; motivoPontos: string | null; lancadoPor: string | null; lancadoEm: string;
+  alteradoPor: string | null; alteradoEm: string | null;
+  canceladoEm: string | null; canceladoPor: string | null; motivoCancelamento: string | null;
+};
+export type SituacaoCicloOcorrencia = "ABERTO" | "FECHADO" | "SEM_APURACAO";
+export type CicloOcorrencias = {
+  hoje: string;
+  competencia: { ano: number; mes: number };
+  ciclo: { inicio: string; fim: string; situacao: SituacaoCicloOcorrencia };
+  tipos: TipoOcorrencia[];
+  funcionarios: FuncionarioOcorrencia[];
+  ocorrencias: Ocorrencia[];
+  resumo: Array<{ employeeId: string; quantidade: number; pontos: number }>;
+};
+export type DadosOcorrencia = {
+  employeeId: string; tipoId: string; data: string; descricao: string; pontos?: number | null; motivoPontos?: string | null;
+};
+const JSON_HEADERS_OCORRENCIA = { "Content-Type": "application/json" };
+
+export function getCicloOcorrencias(ano: number, mes: number) {
+  return request<CicloOcorrencias>(`/payroll/ocorrencias?ano=${ano}&mes=${mes}`);
+}
+export function criarOcorrencia(payload: DadosOcorrencia) {
+  return request<{ id: string }>("/payroll/ocorrencias", { method: "POST", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });
+}
+export function corrigirOcorrencia(id: string, payload: DadosOcorrencia) {
+  return request<{ id: string }>(`/payroll/ocorrencias/${id}`, { method: "PUT", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });
+}
+export function cancelarOcorrencia(id: string, motivo: string) {
+  return request<{ id: string }>(`/payroll/ocorrencias/${id}`, { method: "DELETE", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify({ motivo }) });
+}
+export function criarTipoOcorrencia(payload: { nome: string; pontos: number }) {
+  return request<{ id: string }>("/payroll/ocorrencias/tipos", { method: "POST", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });
+}
+export function salvarTipoOcorrencia(id: string, payload: { nome: string; pontos: number; ativo: boolean }) {
+  return request<{ id: string }>(`/payroll/ocorrencias/tipos/${id}`, { method: "PUT", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });
 }
 
 // ─── Metas de CMV % (CMV → Metas de CMV) ─────────────────────────────────────────

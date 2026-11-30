@@ -52,6 +52,9 @@ export const menuCatalog = [
   // exige criar/editar Funcionarios (checado na rota), porque grava no cadastro.
   { id: "employee-forms", label: "Fichas cadastrais", group: "Pessoas" },
   { id: "schedule", label: "Escala", group: "Pessoas" },
+  // Ocorrências (atraso, uniforme…): descontam pontos da gorjeta do ciclo. Cancelar pede "excluir";
+  // criar e editar os tipos (e os pontos padrão) pede "administrar".
+  { id: "employee-occurrences", label: "Ocorrências", group: "Pessoas" },
   { id: "payroll", label: "Folha de pagamento (inclui Vale-transporte, Adiantamento e Rescisões)", group: "Folha" },
   { id: "payroll-tips", label: "Apuração de gorjeta (inclui Retorno do RH)", group: "Folha" },
   { id: "extras", label: "Extras (diárias)", group: "Folha" },
@@ -469,6 +472,7 @@ function menuFromRequest(request: Request): MenuId | null {
   // lote: vale a permissao de quem paga. Sem isto, quem baixava varios titulos misturados recebia
   // 403 nos de folha/imposto, mesmo com editar no Contas a Pagar. Estorno continua no menu de origem.
   if (/^\/payroll\/(folha-lotes\/)?[^/]+\/pay$/.test(path) || /^\/tax-payments\/[^/]+\/pay$/.test(path)) return "payables";
+  if (path.startsWith("/payroll/ocorrencias")) return "employee-occurrences";
   // Antes de /payroll: a gorjeta tem modulo proprio no controle de acesso.
   if (path.startsWith("/payroll/tip")) return "payroll-tips";
   if (path.startsWith("/payroll")) return "payroll";
@@ -610,6 +614,9 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   // Ponto: fechar o mes, reabrir e lancar faltas na escala mexem no que vira pagamento: pedem "aprovar",
   // mesmo que a rota nova nao use os verbos "close" e "reopen".
   if (path.startsWith("/payroll/ponto/") && /\/(fechar|reabrir|faltas-para-escala)$/.test(path)) return "approve";
+
+  // Tipos de ocorrência definem quanto cada ocorrência desconta da gorjeta: configuração do módulo.
+  if (menuId === "employee-occurrences" && path.startsWith("/payroll/ocorrencias/tipos") && method !== "GET" && method !== "HEAD") return "admin";
 
   // Travar/fechar um periodo e aprova-lo. "/lock" acompanha "/close" porque o
   // fechamento mensal usa esse verbo para a mesma operacao.

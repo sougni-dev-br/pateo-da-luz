@@ -7,6 +7,8 @@ type Pontuado = {
   basePoints: number;
   pontosApurados: number;
   pointsAdjustment: number;
+  /** Pontos descontados pelas ocorrências do ciclo (Pessoas → Ocorrências). */
+  pontosOcorrencias?: number;
   diasElegiveis: number;
   diasPrevistos: number;
   diasReferencia: number;
@@ -17,10 +19,17 @@ export type ExplicacaoPontos = { curta: string; longa: string };
 
 const pts = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
 
+/** " + 1 de ajuste − 2 de ocorrências" — o que soma ou tira dos pontos apurados. */
+export function textoDosAjustes(p: Pick<Pontuado, "pointsAdjustment" | "pontosOcorrencias">): string {
+  const ajuste = p.pointsAdjustment ? ` ${p.pointsAdjustment > 0 ? "+" : "−"} ${pts(Math.abs(p.pointsAdjustment))} de ajuste` : "";
+  const ocorrencias = p.pontosOcorrencias ? ` − ${pts(p.pontosOcorrencias)} de ocorrências` : "";
+  return ajuste + ocorrencias;
+}
+
 export function explicarPontos(p: Pontuado, diasCorridosDoCiclo: number | null): ExplicacaoPontos | null {
   if (p.kind !== "PONTOS" || p.diasReferencia <= 0 || p.diasComputados === p.diasReferencia) return null;
   const conta = `${pts(p.basePoints)} × ${p.diasComputados}/${p.diasReferencia} dias = ${pts(p.pontosApurados)}`;
-  const ajuste = p.pointsAdjustment ? ` ${p.pointsAdjustment > 0 ? "+" : "−"} ${pts(Math.abs(p.pointsAdjustment))} de ajuste` : "";
+  const ajuste = textoDosAjustes(p);
   const motivos: string[] = [];
   if (p.diasPrevistos < p.diasReferencia) {
     const ciclo = diasCorridosDoCiclo ? ` de ${diasCorridosDoCiclo}` : "";

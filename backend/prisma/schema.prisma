@@ -3129,6 +3129,7 @@ model Employee {
   feriasProgramadas      FeriasProgramacao[]
   feriasSolicitadas      FeriasSolicitacao[]
   brindesRecebidos       BrindeEntrega[]
+  ocorrencias            Ocorrencia[]
   anotacoesCarteira      EmployeeAnotacaoCarteira[]
   // Auditoria / soft delete
   createdById            String
@@ -4747,4 +4748,44 @@ model CmvDivisaoRegra {
   updatedAt    DateTime @updatedAt
 
   @@unique([nivel, referenciaId])
+}
+
+/// Tipos de ocorrência (atraso, uniforme…) com os pontos que descontam da gorjeta por padrão.
+/// Nunca se apaga: desativar tira o tipo da lista de lançamento e mantém o histórico.
+model OcorrenciaTipo {
+  id          String       @id @default(cuid())
+  nome        String       @unique
+  pontos      Decimal      @db.Decimal(6, 2)
+  ativo       Boolean      @default(true)
+  ocorrencias Ocorrencia[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+/// Ocorrência de um funcionário: desconta `pontos` do rateio da gorjeta do ciclo (26→25) que
+/// contém a data. Cancelar não apaga (fica autor, data e motivo); ciclo fechado não aceita mudança.
+model Ocorrencia {
+  id             String         @id @default(cuid())
+  employeeId     String
+  employee       Employee       @relation(fields: [employeeId], references: [id])
+  tipoId         String
+  tipo           OcorrenciaTipo @relation(fields: [tipoId], references: [id])
+  data           DateTime       @db.Date
+  pontos         Decimal        @db.Decimal(6, 2)
+  descricao      String
+  // Obrigatório quando os pontos diferem do padrão do tipo.
+  motivoPontos   String?
+  createdById    String
+  createdByName  String?
+  updatedById    String?
+  updatedByName  String?
+  canceledAt     DateTime?
+  canceledById   String?
+  canceledByName String?
+  cancelReason   String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([employeeId, data])
+  @@index([data])
 }

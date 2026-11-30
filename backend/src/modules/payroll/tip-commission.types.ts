@@ -50,6 +50,8 @@ export type ComputedParticipant = {
   kind: "FIXO" | "PONTOS";
   basePoints: number;
   pointsAdjustment: number;
+  // Pontos descontados pelas ocorrências do ciclo (já somados ao ajuste no cálculo).
+  pontosOcorrencias: number;
   fixedAmount: number | null;
   // O que está na Escala agora, digitado ou não: para quem confere ver a diferença.
   escala: { faltas: number; atestados: number; ferias: number; afastamento: number };
