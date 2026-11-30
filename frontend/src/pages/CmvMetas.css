@@ -2,7 +2,9 @@
    CMV → Metas de CMV — prefixo mt-. Só tokens de styles/tokens.
 ═══════════════════════════════════════════════════════════════════ */
 
-.mt-tela { display: grid; gap: 16px; min-width: 0; container-type: inline-size; }
+/* position: relative segura os textos só para leitor de tela (.mt-sr, absolutos) dentro da área que rola; sem isso
+   eles se posicionam pela página inteira, esticam o documento e criam uma segunda barra de rolagem. */
+.mt-tela { position: relative; display: grid; gap: 16px; min-width: 0; container-type: inline-size; }
 .mt-tela :is(button, a, input, select, textarea):focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 2px; }
 .mt-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .mt-ajuda { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
