@@ -1,0 +1,48 @@
+import type { LinhaPainelMetaCmv, StatusMetaCmv } from "../../api/client";
+import { StatusBadge } from "../../design-system";
+import type { StatusTone } from "../../design-system";
+
+export const pct = (v: number | null | undefined) =>
+  v == null ? "—" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}%`;
+
+export const dataCurta = (iso: string) => iso.split("-").reverse().join("/");
+
+const ROTULO: Record<Exclude<StatusMetaCmv, "SEM_DADOS">, string> = { VERDE: "Dentro da meta", AMARELO: "Em alerta", VERMELHO: "Acima da meta" };
+const TOM: Record<StatusMetaCmv, StatusTone> = { VERDE: "success", AMARELO: "warning", VERMELHO: "danger", SEM_DADOS: "neutral" };
+
+/** SEM_DADOS tem duas causas, e o texto diz qual: sem meta cadastrada, ou meta sem faturamento para comparar. */
+export function Selo({ status, temMeta }: { status: StatusMetaCmv; temMeta: boolean }) {
+  const texto = status === "SEM_DADOS" ? (temMeta ? "Sem faturamento no mês" : "Sem meta") : ROTULO[status];
+  return <StatusBadge tone={TOM[status]}>{texto}</StatusBadge>;
+}
+
+/**
+ * Realizado contra a meta numa barra. A escala vai até 120% da meta, para o estouro continuar visível;
+ * as duas marcas (alerta e meta) ganham legenda escrita embaixo, porque a marca sozinha não diz qual é qual.
+ */
+export function Barra({ linha, legenda = true }: { linha: LinhaPainelMetaCmv; legenda?: boolean }) {
+  if (!linha.meta || linha.realizadoPercentual == null) return null;
+  const { alvoPercentual, alertaPercentual } = linha.meta;
+  const escala = alvoPercentual * 1.2;
+  const largura = Math.min(100, (linha.realizadoPercentual / escala) * 100);
+  return (
+    <div className="mt-barra-bloco">
+      <div className="mt-barra" role="img" aria-label={`Realizado ${pct(linha.realizadoPercentual)}; alerta em ${pct(alertaPercentual)}; meta ${pct(alvoPercentual)}`}>
+        <div className={`mt-barra-cheia mt-${linha.status.toLowerCase()}`} style={{ width: `${largura}%` }} />
+        <span className="mt-barra-marca" style={{ left: `${(alertaPercentual / escala) * 100}%` }} />
+        <span className="mt-barra-marca mt-barra-meta" style={{ left: `${(alvoPercentual / escala) * 100}%` }} />
+      </div>
+      {legenda && (
+        <p className="mt-barra-legenda" aria-hidden>
+          <span className="mt-barra-chave mt-barra-chave--alerta">alerta {pct(alertaPercentual)}</span>
+          <span className="mt-barra-chave mt-barra-chave--meta">meta {pct(alvoPercentual)}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Bloco cinza no formato do conteúdo que ainda vai chegar (sem "Carregando…" solto e sem a página pular). */
+export function Esqueleto({ altura, largura, className }: { altura: number; largura?: string; className?: string }) {
+  return <div className={["mt-esqueleto", className].filter(Boolean).join(" ")} style={{ height: altura, width: largura }} aria-hidden />;
+}
