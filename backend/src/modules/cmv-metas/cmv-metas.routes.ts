@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
-import { auditLog, getSessionUser, requestIp } from "../security/security-utils.js";
+import { userHasPermission } from "../security/menu-permissions.js";
+import { auditLog, getSessionUser, requestIp, type SessionUser } from "../security/security-utils.js";
 import { impactoDoPedido, PedidoNaoEncontradoError } from "./cmv-metas-pedido.service.js";
 import { montarVisoes } from "./cmv-metas-visoes.service.js";
-import { listarMetas, MetaInvalidaError, montarPainel, removerMeta, salvarMeta } from "./cmv-metas.service.js";
+import { listarMetas, MetaInvalidaError, montarPainel, removerMeta, salvarMeta, SemPermissaoParaEditarMetaError } from "./cmv-metas.service.js";
 
 // Montado em /monthly/cmv-real/metas: o controle de acesso resolve pelo prefixo /monthly/cmv-real
 // (módulo "CMV Real"), então quem enxerga o CMV enxerga as metas, sem permissão nova nem checagem de cargo.
@@ -57,11 +58,24 @@ cmvMetasRouter.post("/", async (request, response) => {
   const dados = metaSchema.safeParse(request.body);
   if (!dados.success) return response.status(400).json({ message: dados.error.issues[0]?.message ?? "Dados inválidos." });
   try {
-    const salva = await salvarMeta({ ...dados.data, userId: user.id });
-    await auditLog({ userId: user.id, action: "SAVE_CMV_GOAL", entity: "CmvMeta", entityId: salva.id, newValue: dados.data, ...auditoria(request) });
-    return response.status(201).json({ id: salva.id });
+    // O POST cria (permissão "criar", checada pelo prefixo da rota); salvar por cima de uma meta que já existe
+    // é edição e exige também "editar".
+    const podeEditar = await userHasPermission(user as SessionUser, "cmv-real", "edit");
+    const { meta, atual, anterior } = await salvarMeta({ ...dados.data, userId: user.id, podeEditar });
+    const mudouAlgo = anterior.editada || anterior.encerradas.length > 0;
+    await auditLog({
+      userId: user.id,
+      action: anterior.editada ? "UPDATE_CMV_GOAL" : "SAVE_CMV_GOAL",
+      entity: "CmvMeta",
+      entityId: meta.id,
+      previousValue: mudouAlgo ? anterior : undefined,
+      newValue: atual,
+      ...auditoria(request),
+    });
+    return response.status(anterior.editada ? 200 : 201).json({ id: meta.id });
   } catch (error) {
     if (error instanceof MetaInvalidaError) return response.status(400).json({ message: error.message });
+    if (error instanceof SemPermissaoParaEditarMetaError) return response.status(403).json({ message: error.message });
     throw error;
   }
 });

@@ -15,12 +15,12 @@ vi.mock("../../cmv-real/cmv-purchase-base.service.js", () => ({
   cmvPurchasePredicate: () => ({}),
   getCmvPurchaseTotalsByPurchaseDateRange: vi.fn().mockResolvedValue({ total: 20000, count: 4 }),
 }));
-// Dia 10 de um mês de 30 dias: faturamento de 100 mil projeta 300 mil.
+// Dia 10 de um mês de 30 dias: o ritmo vai até ontem (9 dias); 90 mil em 9 dias projetam 300 mil.
 vi.mock("../../payroll/extras-comum.js", () => ({ hojeEmSaoPaulo: () => "2026-11-10" }));
-const faturamento = vi.fn();
+const ritmo = vi.fn();
 vi.mock("../cmv-metas.service.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../cmv-metas.service.js")>()),
-  faturamentoLiquido: (...a: unknown[]) => faturamento(...a),
+  ritmoDoFaturamento: (...a: unknown[]) => ritmo(...a),
 }));
 
 import { impactoDoPedido, PedidoNaoEncontradoError } from "../cmv-metas-pedido.service.js";
@@ -31,7 +31,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   pedidoFindUnique.mockResolvedValue({ status: "EM_REVISAO" });
   metaFindMany.mockResolvedValue([metaGeral]);
-  faturamento.mockResolvedValue(100000);
+  ritmo.mockResolvedValue({ faturamento: 90000, dias: 9 });
   queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {
     const sql = strings.join(" ");
     if (sql.includes("FILTER")) return [{ total: 12000, totalCmv: 10000, semPreco: 1 }]; // este pedido
@@ -83,6 +83,11 @@ describe("impactoDoPedido", () => {
     expect(r.statusAntes).toBe("VERDE");
     expect(r.statusDepois).toBe("VERMELHO");
     expect(r.depois.margemParaComprar).toBe(-5000);
+  });
+
+  test("projeta com o faturamento até ontem: o de hoje ainda não entrou", async () => {
+    await impactoDoPedido("p");
+    expect(ritmo.mock.calls[0][0]).toMatchObject({ ateODia: "2026-11-10", diasDecorridos: 10 });
   });
 
   test("outros pedidos contam só o que falta receber, inclusive recebido em parte, dentro da janela", async () => {

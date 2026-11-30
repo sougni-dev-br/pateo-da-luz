@@ -7,6 +7,8 @@ const mesCurto = (mes: string) => {
   return `${nome}/${String(a).slice(2)}`;
 };
 
+const SITUACAO: Record<HistoricoMetaCmv["status"], string> = { VERDE: "dentro da meta", AMARELO: "em alerta", VERMELHO: "acima da meta", SEM_DADOS: "sem dados" };
+
 /**
  * Realizado de cada mês em colunas, com a meta do mês como traço: a meta pode mudar de um mês para
  * outro, então cada coluna tem o seu. A cor é o semáforo e o número fica escrito (cor nunca sozinha).
@@ -30,7 +32,8 @@ export function HistoricoGrafico({ historico }: { historico: HistoricoMetaCmv[] 
           </div>
           <span className="mt-hist-rotulo">{mesCurto(h.mes)}</span>
           <span className="mt-sub">{h.realizadoPercentual == null ? "sem dados" : h.base === "CMV_REAL" ? "CMV real" : "compras"}</span>
-          <span className="mt-sr">{h.alvoPercentual != null ? `meta ${pct(h.alvoPercentual)}` : "sem meta"}</span>
+          {/* A cor da coluna é o semáforo: para quem não vê a cor, a situação vai escrita. */}
+          <span className="mt-sr">{h.alvoPercentual != null ? `meta ${pct(h.alvoPercentual)}, ${SITUACAO[h.status]}` : "sem meta"}</span>
         </li>
       ))}
     </ol>

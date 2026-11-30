@@ -8,7 +8,7 @@ import {
   type LinhaPainelMetaCmv, type ListaMetasCmv, type PainelMetasCmv, type StatusMetaCmv, type VisoesMetaCmv,
   getMetasCmv, getPainelMetasCmv, getVisoesMetasCmv, removerMetaCmv, salvarMetaCmv,
 } from "../api/client";
-import { Alert, Button, EmptyState, Money, Select, StatusBadge, Table, Tabs, TextField } from "../design-system";
+import { abaDoPainel, Alert, Button, EmptyState, idDoPainel, Money, Select, StatusBadge, Table, Tabs, TextField } from "../design-system";
 import type { StatusTone } from "../design-system";
 import { useSession } from "../context/SessionContext";
 import { DetalhePedidos } from "./cmv-metas/DetalhePedidos";
@@ -66,6 +66,8 @@ function Margem({ linha }: { linha: LinhaPainelMetaCmv }) {
   );
 }
 
+const ID_HISTORICO = "mt-historico";
+
 type FormMeta = { escopo: "GERAL" | "SETOR"; sectorId: string; alvo: string; alerta: string; inicio: string; observacao: string };
 const FORM_VAZIO = (inicio: string): FormMeta => ({ escopo: "GERAL", sectorId: "", alvo: "", alerta: "", inicio, observacao: "" });
 
@@ -91,6 +93,11 @@ export function CmvMetas() {
   const [carregando, setCarregando] = useState(true);
   const [form, setForm] = useState<FormMeta | null>(null);
   const [salvando, setSalvando] = useState(false);
+  // Erro do salvamento fica dentro do formulário (perto do botão), não no topo da tela; o foco vai até ele.
+  const [erroForm, setErroForm] = useState<string | null>(null);
+  const erroFormRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (erroForm) erroFormRef.current?.focus(); }, [erroForm]);
+  const abrirForm = (f: FormMeta | null) => { setErroForm(null); setForm(f); };
 
   // Cada carga tem um número; resposta de carga antiga (mês trocado no meio) é descartada.
   const cargaAtual = useRef(0);
@@ -131,6 +138,7 @@ export function CmvMetas() {
     if (!form) return;
     setSalvando(true);
     setErro(null);
+    setErroForm(null);
     try {
       await salvarMetaCmv({
         escopo: form.escopo,
@@ -140,11 +148,11 @@ export function CmvMetas() {
         inicio: form.inicio,
         observacao: form.observacao.trim() || null,
       });
-      setForm(null);
+      abrirForm(null);
       await carregar();
       setAviso("Meta salva.");
     } catch (e) {
-      setErro(mensagem(e, "Não foi possível salvar a meta."));
+      setErroForm(mensagem(e, "Não foi possível salvar a meta."));
     } finally {
       setSalvando(false);
     }
@@ -174,7 +182,7 @@ export function CmvMetas() {
         onStep={(delta) => setMes(shiftCompetence(mes, delta))}
         onToday={() => setMes(competenceOf(new Date()))}
         onRefresh={() => void carregar()}
-        actions={<Button onClick={() => setForm(FORM_VAZIO(mes))}><Plus size={16} aria-hidden /> Nova meta</Button>}
+        actions={<Button onClick={() => abrirForm(FORM_VAZIO(mes))}><Plus size={16} aria-hidden /> Nova meta</Button>}
       />
       <p className="mt-ajuda">Com o ciclo do mês já contado, a meta é conferida contra o CMV real. Antes disso (e nos setores), contra compras ÷ faturamento, só para acompanhar o caminho.</p>
 
@@ -197,9 +205,14 @@ export function CmvMetas() {
             <TextField label="Alerta (%)" inputMode="decimal" placeholder="27" value={form.alerta} onChange={(e) => setForm({ ...form, alerta: e.target.value })} hint="Daqui até a meta fica amarelo." />
             <TextField label="Observação" value={form.observacao} maxLength={300} onChange={(e) => setForm({ ...form, observacao: e.target.value })} />
           </div>
+          {erroForm && (
+            <div ref={erroFormRef} tabIndex={-1} role="alert" className="mt-erro-form">
+              <Alert tone="error">{erroForm}</Alert>
+            </div>
+          )}
           <div className="mt-acoes">
             <Button onClick={() => void salvar()} disabled={salvando}>{salvando ? "Salvando…" : "Salvar meta"}</Button>
-            <Button variant="secondary" onClick={() => setForm(null)} disabled={salvando}>Cancelar</Button>
+            <Button variant="secondary" onClick={() => abrirForm(null)} disabled={salvando}>Cancelar</Button>
           </div>
         </div>
       )}
@@ -246,6 +259,7 @@ export function CmvMetas() {
               {geral.projecao.margemParaComprar < 0
                 ? <> já estourou em <Money value={Math.abs(geral.projecao.margemParaComprar)} /> contando os pedidos em andamento.</>
                 : <> ainda dá para comprar <Money value={geral.projecao.margemParaComprar} /> contando os pedidos em andamento.</>}
+              {" "}<span className="mt-sub">O ritmo usa o faturamento até ontem, porque o de hoje só entra à noite. O delivery costuma chegar com alguns dias de atraso, então a projeção tende a sair um pouco acima.</span>
             </Alert>
           )}
 
@@ -296,8 +310,10 @@ export function CmvMetas() {
                 value={historicoEmTabela ? "tabela" : "grafico"}
                 onChange={(v) => setParam("historico", v)}
                 aria-label="Mostrar o histórico como"
+                idBase={ID_HISTORICO}
               />
             </div>
+            <div role="tabpanel" tabIndex={0} id={idDoPainel(ID_HISTORICO)} aria-labelledby={abaDoPainel(ID_HISTORICO, historicoEmTabela ? "tabela" : "grafico")}>
             {!historicoEmTabela ? <HistoricoGrafico historico={painel.historico} /> : (
             <Table className="mt-tabela" aria-label="Histórico de CMV contra a meta">
               <Table.Head>
@@ -324,6 +340,7 @@ export function CmvMetas() {
               </Table.Body>
             </Table>
             )}
+            </div>
           </div>
         </>
       )}

@@ -143,7 +143,7 @@ describe("CmvMetas", () => {
     getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
     renderTela();
     fireEvent.click(await screen.findByRole("tab", { name: "Fornecedor" }));
-    const painelAba = screen.getByRole("tabpanel", { name: /por fornecedor/ });
+    const painelAba = screen.getByRole("tabpanel", { name: "Fornecedor" });
     expect(within(painelAba).getByText("Hortifruti Exemplo")).toBeInTheDocument();
     expect(within(painelAba).getByText("20,0 pts")).toBeInTheDocument();
     expect(within(painelAba).getByText(/▲ 100%/)).toBeInTheDocument();
