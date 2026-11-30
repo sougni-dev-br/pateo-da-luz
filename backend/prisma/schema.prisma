@@ -4675,6 +4675,8 @@ model CmvMeta {
   id               String    @id @default(cuid())
   escopo           String    @default("GERAL")
   sectorId         String?
+  /// Escopo DIVISAO: COZINHA | BUFFET | PIZZARIA | BAR | DELIVERY (divisão do CMV da loja).
+  divisao          String?
   alvoPercentual   Decimal   @db.Decimal(6, 2)
   alertaPercentual Decimal   @db.Decimal(6, 2)
   vigenciaInicio   DateTime  @db.Date
@@ -4685,4 +4687,23 @@ model CmvMeta {
   updatedAt        DateTime  @updatedAt
 
   @@index([escopo, sectorId, vigenciaInicio])
+  @@index([escopo, divisao, vigenciaInicio])
+}
+
+/// Rateio do custo de um produto entre as divisões do CMV (Cozinha à la carte, Buffet, Pizzaria/Forneria, Bar, Delivery).
+/// Vale a regra mais específica: PRODUTO > SUBCATEGORIA > CATEGORIA > CATEGORIA_DRE. Percentuais somam 100 (CHECK no banco).
+model CmvDivisaoRegra {
+  id           String   @id @default(cuid())
+  nivel        String
+  referenciaId String
+  cozinha      Decimal  @default(0) @db.Decimal(5, 2)
+  buffet       Decimal  @default(0) @db.Decimal(5, 2)
+  pizzaria     Decimal  @default(0) @db.Decimal(5, 2)
+  bar          Decimal  @default(0) @db.Decimal(5, 2)
+  delivery     Decimal  @default(0) @db.Decimal(5, 2)
+  updatedById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([nivel, referenciaId])
 }

@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const queryRaw = vi.fn();
 const metaFindMany = vi.fn();
 const cicloFindMany = vi.fn();
+const regraFindMany = vi.fn();
 vi.mock("../../../config/database.js", () => ({
   prisma: {
     $queryRaw: (...a: unknown[]) => queryRaw(...a),
     cmvMeta: { findMany: (...a: unknown[]) => metaFindMany(...a) },
-    inventorySector: { findMany: vi.fn().mockResolvedValue([{ id: "s1", name: "FREEZER" }]) },
+    cmvDivisaoRegra: { findMany: (...a: unknown[]) => regraFindMany(...a) },
     cmvPeriod: { findMany: (...a: unknown[]) => cicloFindMany(...a) },
   },
 }));
@@ -22,19 +23,48 @@ vi.mock("../../payroll/extras-comum.js", () => ({ hojeEmSaoPaulo: () => "2026-11
 import { montarPainel } from "../cmv-metas.service.js";
 
 const metaGeral = { id: "g", escopo: "GERAL", sectorId: null, alvoPercentual: 60, alertaPercentual: 55, vigenciaInicio: new Date("2026-01-01T00:00:00Z"), vigenciaFim: null, observacao: null };
-const metaSetor = { id: "s", escopo: "SETOR", sectorId: "s1", alvoPercentual: 25, alertaPercentual: 22, vigenciaInicio: new Date("2026-01-01T00:00:00Z"), vigenciaFim: null, observacao: null };
+const metaBuffet = { id: "b", escopo: "DIVISAO", sectorId: null, divisao: "BUFFET", alvoPercentual: 33, alertaPercentual: 30, vigenciaInicio: new Date("2026-01-01T00:00:00Z"), vigenciaFim: null, observacao: null };
+
+const regra = (nivel: string, referenciaId: string, c: Partial<Record<"cozinha" | "buffet" | "pizzaria" | "bar" | "delivery", number>>) =>
+  ({ id: `${nivel}-${referenciaId}`, nivel, referenciaId, cozinha: 0, buffet: 0, pizzaria: 0, bar: 0, delivery: 0, ...c });
+const comprado = (productId: string, categoryId: string | null, dreCategoryId: string, valor: number) => ({ productId, subcategoryId: null, categoryId, dreCategoryId, valor });
+
+// Compras de CMV do mês por produto: carnes 70/30 Buffet/Cozinha, farinha toda da Pizzaria, cerveja no Bar, tomate sem regra.
+const PRODUTOS = [
+  comprado("alcatra", "carnes", "alimentos", 20000),
+  comprado("farinha", "secos", "alimentos", 4000),
+  comprado("cerveja", "cervejas", "bebidas", 6000),
+  comprado("tomate", "flv", "alimentos", 1000),
+];
+// Salão 80 mil (itens do PDV na proporção 40/20/10/10) e delivery 20 mil.
+const CANAIS = [{ canal: "Salão", total: 80000, ultimoDia: new Date("2026-10-31T00:00:00Z") }, { canal: "Delivery", total: 20000, ultimoDia: new Date("2026-10-31T00:00:00Z") }];
+const ITENS = [
+  { grupo: "BUFFETS ESPECIAL", categoria: "BUFFET", total: 40000 },
+  { grupo: "CARNES E AVES", categoria: "ALIMENTOS", total: 20000 },
+  { grupo: "PIZZAS TRADICIONAIS", categoria: "PIZZAS", total: 10000 },
+  { grupo: "CERVEJAS", categoria: "BEBIDAS ALCOOLICAS", total: 10000 },
+];
 
 beforeEach(() => {
   vi.clearAllMocks();
-  metaFindMany.mockResolvedValue([metaGeral, metaSetor]);
+  metaFindMany.mockResolvedValue([metaGeral, metaBuffet]);
   cicloFindMany.mockResolvedValue([]);
-  queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {
+  regraFindMany.mockResolvedValue([
+    regra("CATEGORIA", "carnes", { buffet: 70, cozinha: 30 }),
+    regra("CATEGORIA", "secos", { pizzaria: 100 }),
+    regra("CATEGORIA_DRE", "bebidas", { bar: 100 }),
+  ]);
+  queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...valores: unknown[]) => {
     const sql = strings.join(" ");
     const porDia = sql.includes("to_char");
-    if (sql.includes("RevenueEntry")) return porDia ? diasCom(100000) : [{ total: 96000 }];
+    if (sql.includes("AgileSaleItem")) return ITENS;
+    // O ritmo das divisões (até ontem) devolve metade do salão: se o corte em "ontem" sumir, o teste de ritmo falha.
+    if (sql.includes('"channel"') && ehAteOntem(valores)) return [{ canal: "Salão", total: 40000, ultimoDia: new Date("2026-11-24T00:00:00Z") }];
+    if (sql.includes("RevenueEntry")) return porDia ? diasCom(100000) : sql.includes('"channel"') ? CANAIS : [{ total: 96000 }];
     if (sql.includes('"PurchaseOrder"')) return [];
     if (porDia) return diasCom(50000);
-    return [{ sectorId: "s1", total: 24000 }];
+    if (sql.includes('AS "productId"')) return PRODUTOS;
+    throw new Error(`consulta inesperada: ${sql.slice(0, 80)}`);
   });
 });
 
@@ -44,6 +74,9 @@ const MESES = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStar
 const diasCom = (total: number) => [...MESES.map((mes) => ({ dia: `${mes}-10`, total })), { dia: "2026-11-28", total: 999999 }];
 /** Ciclo que termina no dia 20 do mês (aaaa-mm). */
 const ciclo = (mes: string, dados: Record<string, unknown>) => [{ dataFinal: new Date(`${mes}-20T00:00:00Z`), ...dados }];
+
+/** Hoje é 25/11 no teste: o período "até ontem" termina em 24/11. */
+const ehAteOntem = (valores: unknown[]) => valores.some((v) => v instanceof Date && v.toISOString().startsWith("2026-11-24T23:59"));
 
 const geral = (p: Awaited<ReturnType<typeof montarPainel>>) => p.linhas.find((l) => l.escopo === "GERAL")!;
 
@@ -108,11 +141,58 @@ describe("montarPainel — base do realizado", () => {
     expect(geral(await montarPainel(2026, 6)).base).toBe("COMPRAS");
   });
 
-  test("setor é sempre compras ÷ faturamento, mesmo com ciclo fechado", async () => {
+  test("divisão é sempre compras ÷ faturamento dela, mesmo com ciclo fechado", async () => {
     cicloFindMany.mockResolvedValue(ciclo("2026-04", { id: "c1", name: "CMV abr", status: "CLOSED", cmvPercentual: 0.65 }));
-    const setor = (await montarPainel(2026, 4)).linhas.find((l) => l.sectorId === "s1")!;
-    expect(setor.base).toBe("COMPRAS");
-    expect(setor.realizadoPercentual).toBe(24);
-    expect(setor.status).toBe("AMARELO"); // 22 <= 24 <= 25
+    const buffet = (await montarPainel(2026, 4)).linhas.find((l) => l.divisao === "BUFFET")!;
+    expect(buffet.base).toBe("COMPRAS");
+    // 70% de 20 mil de carnes ÷ 40 mil de faturamento do buffet.
+    expect(buffet.compras).toBe(14000);
+    expect(buffet.faturamento).toBe(40000);
+    expect(buffet.realizadoPercentual).toBe(35);
+    expect(buffet.status).toBe("VERMELHO"); // meta do buffet 33
+  });
+});
+
+describe("montarPainel — divisões", () => {
+  test("as cinco divisões aparecem sempre, com o delivery levando sua fatia da cozinha e da pizzaria", async () => {
+    const p = await montarPainel(2026, 10);
+    const linha = (d: string) => p.linhas.find((l) => l.divisao === d)!;
+    expect(p.linhas.map((l) => l.nome)).toEqual(["Geral", "Cozinha à la carte", "Buffet", "Pizzaria/Forneria", "Bar", "Delivery"]);
+    // Comida = cozinha 20 mil + pizzaria 10 mil + delivery 20 mil; o delivery é 40% dela.
+    expect(p.divisoes.fatiaDelivery).toBe(0.4);
+    expect(linha("COZINHA")).toMatchObject({ compras: 3600, faturamento: 20000, realizadoPercentual: 18 });
+    expect(linha("PIZZARIA")).toMatchObject({ compras: 2400, faturamento: 10000, realizadoPercentual: 24 });
+    expect(linha("DELIVERY")).toMatchObject({ compras: 4000, faturamento: 20000, realizadoPercentual: 20 });
+    expect(linha("BAR")).toMatchObject({ compras: 6000, realizadoPercentual: 60 });
+    expect(linha("COZINHA").meta).toBeNull();
+  });
+
+  test("produto sem regra fica fora das divisões e a tela fica sabendo", async () => {
+    const p = await montarPainel(2026, 10);
+    expect(p.divisoes).toMatchObject({ comprasSemDivisao: 1000, produtosSemDivisao: 1, faturamentoNaoDividido: 0 });
+  });
+
+  test("divisão no mês corrente projeta pelo ritmo do faturamento dela até ontem", async () => {
+    const buffet = (await montarPainel(2026, 11)).linhas.find((l) => l.divisao === "BUFFET")!;
+    // Até ontem o salão tinha 40 mil; o buffet é metade dos itens → 20 mil em 24 dias → 25 mil no mês de 30 dias.
+    expect(buffet.projecao!.faturamentoProjetado).toBe(25000);
+  });
+
+  test("a proporção do salão usa só venda RECEBIDA e só até o último dia com o salão lançado", async () => {
+    await montarPainel(2026, 10);
+    const chamada = queryRaw.mock.calls.find(([strings]) => (strings as string[]).join(" ").includes("AgileSaleItem"))!;
+    expect((chamada[0] as string[]).join(" ")).toContain('"saleStatus" =');
+    expect(chamada.slice(1)).toContain("RECEBIDA");
+    // Último lançamento do salão em 31/10: itens até antes de 01/11.
+    expect(chamada.slice(1).some((v) => v instanceof Date && v.toISOString() === "2026-11-01T00:00:00.000Z")).toBe(true);
+  });
+
+  test("sem lançamento do salão no período, nem consulta os itens do PDV", async () => {
+    const semSalao = [{ canal: "Delivery", total: 20000, ultimoDia: new Date("2026-10-31T00:00:00Z") }];
+    const original = queryRaw.getMockImplementation()!;
+    queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...valores: unknown[]) =>
+      strings.join(" ").includes('"channel"') ? semSalao : original(strings, ...valores));
+    await montarPainel(2026, 10);
+    expect(queryRaw.mock.calls.some(([strings]) => (strings as string[]).join(" ").includes("AgileSaleItem"))).toBe(false);
   });
 });

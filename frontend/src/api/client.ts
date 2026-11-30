@@ -11261,18 +11261,22 @@ export function marcarEntregasBrindeEmLote(id: string, payload: { employeeIds: s
 
 // ─── Metas de CMV % (CMV → Metas de CMV) ─────────────────────────────────────────
 export type StatusMetaCmv = "VERDE" | "AMARELO" | "VERMELHO" | "SEM_DADOS";
+/** Divisões do CMV da loja. */
+export type DivisaoCmv = "COZINHA" | "BUFFET" | "PIZZARIA" | "BAR" | "DELIVERY";
 export type MetaCmv = {
-  id: string; escopo: "GERAL" | "SETOR"; sectorId: string | null; setorNome: string | null;
+  id: string; escopo: "GERAL" | "SETOR" | "DIVISAO"; divisao: DivisaoCmv | null; divisaoNome: string | null;
   alvoPercentual: number; alertaPercentual: number; vigenciaInicio: string; vigenciaFim: string | null; observacao: string | null;
 };
-export type ListaMetasCmv = { setores: Array<{ id: string; name: string }>; metas: MetaCmv[] };
+export type ListaMetasCmv = { divisoes: Array<{ id: DivisaoCmv; nome: string }>; metas: MetaCmv[] };
 export type ProjecaoMetaCmv = {
   faturamentoProjetado: number | null; comprasComprometidas: number; percentualProjetado: number | null;
   tetoDeCompras: number | null; margemParaComprar: number | null;
 };
 export type BaseRealizadoMetaCmv = "CMV_REAL" | "COMPRAS";
 export type LinhaPainelMetaCmv = {
-  escopo: "GERAL" | "SETOR"; sectorId: string | null; nome: string;
+  escopo: "GERAL" | "DIVISAO"; divisao: DivisaoCmv | null; nome: string;
+  /** Faturamento líquido da linha: o da loja na geral, o da divisão nas divisões. */
+  faturamento: number;
   meta: { id: string; alvoPercentual: number; alertaPercentual: number } | null;
   compras: number; pedidosAbertos: number; base: BaseRealizadoMetaCmv; comprasSobreFaturamento: number | null;
   realizadoPercentual: number | null; status: StatusMetaCmv; projecao: ProjecaoMetaCmv | null;
@@ -11287,11 +11291,16 @@ export type PainelMetasCmv = {
   linhas: LinhaPainelMetaCmv[]; historico: HistoricoMetaCmv[];
   /** Quais pedidos entram nos "pedidos em andamento" (backend anterior não manda). */
   pedidos?: DetalhePedidosMetaCmv;
+  /** O que ficou fora das divisões no mês (backend anterior não manda). */
+  divisoes?: {
+    comprasSemDivisao: number; pedidosSemDivisao: number; produtosSemDivisao: number;
+    faturamentoNaoDividido: number; fatiaDelivery: number | null;
+  };
 };
 export type PedidoNaContaMetaCmv = { id: string; codigo: string; status: string; referencia: string; totalCmv: number; faltaCmv: number };
 export type DetalhePedidosMetaCmv = { contados: PedidoNaContaMetaCmv[]; parados: PedidoNaContaMetaCmv[]; rascunhos: PedidoNaContaMetaCmv[] };
 export type SalvarMetaCmv = {
-  escopo: "GERAL" | "SETOR"; sectorId: string | null; alvoPercentual: number; alertaPercentual: number; inicio: string; observacao?: string | null;
+  escopo: "GERAL" | "DIVISAO"; divisao: DivisaoCmv | null; alvoPercentual: number; alertaPercentual: number; inicio: string; observacao?: string | null;
 };
 const JSON_HEADERS_METAS_CMV = { "Content-Type": "application/json" };
 
@@ -11334,6 +11343,30 @@ export type ImpactoPedidoMetaCmv =
     };
 export function getImpactoPedidoMetaCmv(orderId: string) {
   return request<ImpactoPedidoMetaCmv>(`/monthly/cmv-real/metas/impacto-pedido/${encodeURIComponent(orderId)}`);
+}
+/** Regras de rateio do custo entre as divisões (produto > subcategoria > categoria > categoria do DRE). */
+export type NivelRegraDivisao = "PRODUTO" | "SUBCATEGORIA" | "CATEGORIA" | "CATEGORIA_DRE";
+export type CotasDivisao = Record<DivisaoCmv, number>;
+export type RegraDivisaoCmv = { id: string; nivel: NivelRegraDivisao; referenciaId: string; nome: string; cotas: CotasDivisao };
+export type ProdutoDivisaoCmv = {
+  productId: string; nome: string; compras: number;
+  /** O que falta receber de pedidos em andamento. */
+  emPedido: number;
+  categoriaDre: { id: string; nome: string } | null;
+  categoria: { id: string; nome: string } | null;
+  subcategoria: { id: string; nome: string } | null;
+  regra: { nivel: NivelRegraDivisao; cotas: CotasDivisao } | null;
+};
+/** "desde": aaaa-mm-dd — os produtos listados são os comprados a partir dessa data. */
+export type CadastroDivisoesCmv = { desde: string; produtos: ProdutoDivisaoCmv[]; regras: RegraDivisaoCmv[] };
+export function getDivisoesCmv(mes: string) {
+  return request<CadastroDivisoesCmv>(`/monthly/cmv-real/metas/divisoes?mes=${encodeURIComponent(mes)}`);
+}
+export function salvarRegraDivisaoCmv(payload: { nivel: NivelRegraDivisao; referenciaId: string; cotas: CotasDivisao }) {
+  return request<{ id: string }>("/monthly/cmv-real/metas/divisoes/regras", { method: "POST", headers: JSON_HEADERS_METAS_CMV, body: JSON.stringify(payload) });
+}
+export function removerRegraDivisaoCmv(id: string) {
+  return request<{ ok: boolean }>(`/monthly/cmv-real/metas/divisoes/regras/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 export function removerMetaCmv(id: string) {
   return request<{ ok: boolean }>(`/monthly/cmv-real/metas/${id}`, { method: "DELETE" });

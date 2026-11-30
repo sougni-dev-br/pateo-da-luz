@@ -17,7 +17,7 @@ vi.mock("../../payroll/extras-comum.js", () => ({ hojeEmSaoPaulo: () => "2026-11
 import { prisma } from "../../../config/database.js";
 import { MetaInvalidaError, removerMeta, salvarMeta, SemPermissaoParaEditarMetaError, type EntradaMeta } from "../cmv-metas.service.js";
 
-const base: EntradaMeta = { escopo: "GERAL", sectorId: null, alvoPercentual: 30, alertaPercentual: 27, inicio: "2026-12", observacao: null, userId: "u1", podeEditar: true };
+const base: EntradaMeta = { escopo: "GERAL", divisao: null, alvoPercentual: 30, alertaPercentual: 27, inicio: "2026-12", observacao: null, userId: "u1", podeEditar: true };
 
 const linha = (id: string, alvo: number, inicio: string, fim: string | null = null) => ({
   id, escopo: "GERAL", sectorId: null, alvoPercentual: alvo, alertaPercentual: alvo - 3, observacao: null,
@@ -43,14 +43,20 @@ describe("salvarMeta", () => {
     await expect(salvarMeta({ ...base, inicio: "2026-13" })).rejects.toBeInstanceOf(MetaInvalidaError);
   });
 
-  test("meta de setor exige setor existente", async () => {
-    await expect(salvarMeta({ ...base, escopo: "SETOR", sectorId: null })).rejects.toBeInstanceOf(MetaInvalidaError);
-    (prisma.inventorySector.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(null);
-    await expect(salvarMeta({ ...base, escopo: "SETOR", sectorId: "x" })).rejects.toThrow("Setor não encontrado.");
+  test("meta de divisão exige uma das cinco divisões", async () => {
+    await expect(salvarMeta({ ...base, escopo: "DIVISAO", divisao: null })).rejects.toThrow("Escolha a divisão da meta.");
+    await expect(salvarMeta({ ...base, escopo: "DIVISAO", divisao: "COZINHA_FRIA" })).rejects.toBeInstanceOf(MetaInvalidaError);
   });
 
-  test("meta geral não aceita setor", async () => {
-    await expect(salvarMeta({ ...base, sectorId: "s1" })).rejects.toThrow("Meta geral não tem setor.");
+  test("meta geral não aceita divisão", async () => {
+    await expect(salvarMeta({ ...base, divisao: "BAR" })).rejects.toThrow("Meta geral não tem divisão.");
+  });
+
+  test("meta de divisão grava a divisão e trava por ela, sem misturar com a geral", async () => {
+    await salvarMeta({ ...base, escopo: "DIVISAO", divisao: "BUFFET" });
+    expect(tx.cmvMeta.create.mock.calls[0][0].data).toMatchObject({ escopo: "DIVISAO", divisao: "BUFFET" });
+    expect(tx.$queryRaw.mock.calls[0][1]).toBe("cmv-meta:DIVISAO:BUFFET");
+    expect(tx.cmvMeta.findFirst.mock.calls[0][0].where).toMatchObject({ escopo: "DIVISAO", sectorId: null, divisao: "BUFFET" });
   });
 
   test("vigência nova encerra a anterior na véspera do início e devolve como ela estava, para a auditoria", async () => {

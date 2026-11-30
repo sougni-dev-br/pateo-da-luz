@@ -175,3 +175,25 @@
 .mt-ritmo-area.is-vazia { height: auto; }
 .mt-erro-form { outline: none; margin-bottom: 12px; }
 .mt-tela [role="tabpanel"]:focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 2px; }
+
+/* Rateio do custo entre as divisões */
+.mt-regras { display: grid; gap: 12px; }
+.mt-regras h4 { margin: 8px 0 0; font-size: var(--fs-sm); }
+.mt-form--cotas { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.mt-atalhos { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.mt-pend { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.mt-pend-grupo { padding: 6px 8px; border-radius: 6px; }
+.mt-pend-grupo:hover { background: var(--row-hover); }
+.mt-pend-cabeca { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 12px; }
+.mt-pend-cabeca .mt-link { margin: 0; font-size: var(--fs-sm); }
+.mt-pend-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; grid-column: 1 / -1; }
+.mt-pend-produtos { display: grid; gap: 2px; margin: 6px 0 0 12px; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.mt-pend-produtos li { display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; gap: 4px 12px; }
+.mt-pend-produtos .mt-link { margin: 0; }
+@media (max-width: 560px) {
+  .mt-pend-acoes { justify-content: flex-start; }
+  .mt-pend-produtos li { grid-template-columns: 1fr auto; }
+  .mt-pend-produtos .mt-link { grid-column: 1 / -1; }
+}
+.mt-pend-valor { justify-self: end; white-space: nowrap; }
+.mt-tela h3[tabindex="-1"]:focus { outline: none; }

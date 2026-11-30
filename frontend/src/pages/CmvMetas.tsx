@@ -1,11 +1,12 @@
-// CMV → Metas de CMV: meta de CMV % (compras ÷ faturamento) por mês, geral e por setor.
+// CMV → Metas de CMV: meta de CMV % (compras ÷ faturamento) por mês, geral e por divisão da loja
+// (Cozinha à la carte, Buffet, Pizzaria/Forneria, Bar, Delivery).
 // Mostra o realizado contra a meta, a projeção do fim do mês e quanto ainda dá para comprar sem estourar.
 // Só lê compras, pedidos e faturamento que já existem; o cadastro das metas é a única escrita.
 import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  type LinhaPainelMetaCmv, type ListaMetasCmv, type PainelMetasCmv, type StatusMetaCmv, type VisoesMetaCmv,
+  type DivisaoCmv, type LinhaPainelMetaCmv, type ListaMetasCmv, type PainelMetasCmv, type StatusMetaCmv, type VisoesMetaCmv,
   getMetasCmv, getPainelMetasCmv, getVisoesMetasCmv, removerMetaCmv, salvarMetaCmv,
 } from "../api/client";
 import { abaDoPainel, Alert, Button, EmptyState, idDoPainel, Money, Select, StatusBadge, Table, Tabs, TextField } from "../design-system";
@@ -14,7 +15,9 @@ import { useSession } from "../context/SessionContext";
 import { DetalhePedidos } from "./cmv-metas/DetalhePedidos";
 import { DistribuicaoCompras, ehAbaDistribuicao, type AbaDistribuicao } from "./cmv-metas/DistribuicaoCompras";
 import { HistoricoGrafico } from "./cmv-metas/HistoricoGrafico";
+import { RegrasDivisao } from "./cmv-metas/RegrasDivisao";
 import { RitmoDaMeta } from "./cmv-metas/RitmoDaMeta";
+import { DIVISOES } from "./cmv-metas/divisoes";
 import { PeriodBar } from "./dashboard/PeriodBar";
 import { competenceOf, isValidCompetence, monthInfo, shiftCompetence } from "./dashboard/logic";
 import "./CmvMetas.css";
@@ -68,8 +71,8 @@ function Margem({ linha }: { linha: LinhaPainelMetaCmv }) {
 
 const ID_HISTORICO = "mt-historico";
 
-type FormMeta = { escopo: "GERAL" | "SETOR"; sectorId: string; alvo: string; alerta: string; inicio: string; observacao: string };
-const FORM_VAZIO = (inicio: string): FormMeta => ({ escopo: "GERAL", sectorId: "", alvo: "", alerta: "", inicio, observacao: "" });
+type FormMeta = { escopo: "GERAL" | "DIVISAO"; divisao: DivisaoCmv | ""; alvo: string; alerta: string; inicio: string; observacao: string };
+const FORM_VAZIO = (inicio: string): FormMeta => ({ escopo: "GERAL", divisao: "", alvo: "", alerta: "", inicio, observacao: "" });
 
 export function CmvMetas() {
   // Mesmo seletor e mesmo ?mes=aaaa-mm do Dashboard: o mês escolhido fica no endereço.
@@ -81,7 +84,7 @@ export function CmvMetas() {
   const setParam = (chave: string, valor: string) => setParams((p) => { const n = new URLSearchParams(p); n.set(chave, valor); return n; }, { replace: true });
   const setMes = (novo: string) => setParam("mes", novo);
   const abaDaUrl = params.get("visao");
-  const aba: AbaDistribuicao = ehAbaDistribuicao(abaDaUrl) ? abaDaUrl : "setor";
+  const aba: AbaDistribuicao = ehAbaDistribuicao(abaDaUrl) ? abaDaUrl : "divisao";
   const historicoEmTabela = params.get("historico") === "tabela";
   const [visoes, setVisoes] = useState<VisoesMetaCmv | null>(null);
   const [erroVisoes, setErroVisoes] = useState<string | null>(null);
@@ -132,7 +135,17 @@ export function CmvMetas() {
   useEffect(() => { void carregar(); }, [carregar]);
 
   const geral = painel?.linhas.find((l) => l.escopo === "GERAL") ?? null;
-  const opcoesSetor = useMemo(() => (cadastro?.setores ?? []).map((s) => ({ value: s.id, label: s.name })), [cadastro]);
+  const opcoesDivisao = useMemo(() => DIVISOES.map((d) => ({ value: d.id, label: d.nome })), []);
+  const [verRegras, setVerRegras] = useState(false);
+  const tituloRegrasRef = useRef<HTMLHeadingElement>(null);
+  // O bloco das regras fica no fim da tela: abrir pelo aviso leva a tela e o foco até ele.
+  const abrirRegras = () => {
+    setVerRegras(true);
+    requestAnimationFrame(() => {
+      tituloRegrasRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+      tituloRegrasRef.current?.focus({ preventScroll: true });
+    });
+  };
 
   async function salvar() {
     if (!form) return;
@@ -142,7 +155,7 @@ export function CmvMetas() {
     try {
       await salvarMetaCmv({
         escopo: form.escopo,
-        sectorId: form.escopo === "SETOR" ? form.sectorId || null : null,
+        divisao: form.escopo === "DIVISAO" ? form.divisao || null : null,
         alvoPercentual: decimal(form.alvo),
         alertaPercentual: decimal(form.alerta),
         inicio: form.inicio,
@@ -184,7 +197,7 @@ export function CmvMetas() {
         onRefresh={() => void carregar()}
         actions={<Button onClick={() => abrirForm(FORM_VAZIO(mes))}><Plus size={16} aria-hidden /> Nova meta</Button>}
       />
-      <p className="mt-ajuda">Com o ciclo do mês já contado, a meta é conferida contra o CMV real. Antes disso (e nos setores), contra compras ÷ faturamento, só para acompanhar o caminho.</p>
+      <p className="mt-ajuda">Com o ciclo do mês já contado, a meta é conferida contra o CMV real. Antes disso (e nas divisões), contra compras ÷ faturamento, só para acompanhar o caminho.</p>
 
       {erro && <Alert tone="error">{erro}</Alert>}
       {aviso && <Alert tone="success" onClick={() => setAviso("")}>{aviso}</Alert>}
@@ -194,11 +207,11 @@ export function CmvMetas() {
           <h3>Nova meta</h3>
           <p className="mt-ajuda">A meta vale a partir do mês escolhido. A que estava valendo termina na véspera, e o histórico dela se mantém.</p>
           <div className="mt-form">
-            <Select label="Vale para" value={form.escopo} onChange={(e) => setForm({ ...form, escopo: e.target.value as "GERAL" | "SETOR", sectorId: "" })}
-              options={[{ value: "GERAL", label: "Restaurante todo" }, { value: "SETOR", label: "Um setor do estoque" }]} />
-            {form.escopo === "SETOR" && (
-              <Select label="Setor" value={form.sectorId} onChange={(e) => setForm({ ...form, sectorId: e.target.value })}
-                options={[{ value: "", label: "Escolha…" }, ...opcoesSetor]} />
+            <Select label="Vale para" value={form.escopo} onChange={(e) => setForm({ ...form, escopo: e.target.value as "GERAL" | "DIVISAO", divisao: "" })}
+              options={[{ value: "GERAL", label: "Restaurante todo" }, { value: "DIVISAO", label: "Uma divisão da loja" }]} />
+            {form.escopo === "DIVISAO" && (
+              <Select label="Divisão" value={form.divisao} onChange={(e) => setForm({ ...form, divisao: e.target.value as DivisaoCmv | "" })}
+                options={[{ value: "", label: "Escolha…" }, ...opcoesDivisao]} />
             )}
             <TextField label="A partir de" type="month" value={form.inicio} onChange={(e) => setForm({ ...form, inicio: e.target.value })} />
             <TextField label="Meta (%)" inputMode="decimal" placeholder="30" value={form.alvo} onChange={(e) => setForm({ ...form, alvo: e.target.value })} hint="Acima disso fica vermelho." />
@@ -272,13 +285,14 @@ export function CmvMetas() {
             visoes={erroVisoes ? null : visoes}
             aba={aba}
             onAba={(v) => setParam("visao", v)}
-            setores={<>
+            divisoes={<>
             <Table className="mt-tabela" aria-label="Realizado contra a meta">
               <Table.Head>
                 <Table.Row>
                   <Table.Th>Escopo</Table.Th>
                   <Table.Th align="right">Meta</Table.Th>
                   <Table.Th align="right">Realizado</Table.Th>
+                  <Table.Th align="right">Faturamento</Table.Th>
                   <Table.Th align="right">Compras</Table.Th>
                   <Table.Th>Situação</Table.Th>
                   <Table.Th>Margem para comprar</Table.Th>
@@ -286,10 +300,11 @@ export function CmvMetas() {
               </Table.Head>
               <Table.Body>
                 {painel.linhas.map((l) => (
-                  <Table.Row key={l.sectorId ?? "geral"}>
+                  <Table.Row key={l.divisao ?? "geral"}>
                     <Table.Td className="mt-titulo">{l.nome}</Table.Td>
                     <Table.Td align="right" data-label="Meta">{l.meta ? pct(l.meta.alvoPercentual) : "—"}</Table.Td>
                     <Table.Td align="right" data-label="Realizado"><span className="mt-celula">{pct(l.realizadoPercentual)}<span className="mt-sub" title={DICA_BASE[l.base]}>{ROTULO_BASE[l.base]}</span></span></Table.Td>
+                    <Table.Td align="right" data-label="Faturamento"><Money value={l.faturamento} /></Table.Td>
                     <Table.Td align="right" data-label="Compras"><Money value={l.compras} /></Table.Td>
                     <Table.Td data-label="Situação"><Selo status={l.status} temMeta={Boolean(l.meta)} /></Table.Td>
                     <Table.Td data-label="Margem para comprar"><Margem linha={l} /></Table.Td>
@@ -297,7 +312,22 @@ export function CmvMetas() {
                 ))}
               </Table.Body>
             </Table>
-            <p className="mt-ajuda">Setores só aparecem quando têm meta ou compras no mês. O realizado do setor é a compra dele ÷ o faturamento do restaurante todo.</p>
+            <p className="mt-ajuda">
+              O realizado da divisão é o custo dela ÷ o faturamento dela. O salão é dividido pelos itens vendidos no PDV (bebida, sempre no Bar; eventos, no Buffet)
+              e o Delivery leva a parte do custo da cozinha e da pizzaria proporcional ao que vendeu de comida
+              {painel.divisoes?.fatiaDelivery != null && ` (${pct(Math.round(painel.divisoes.fatiaDelivery * 1000) / 10)} neste mês)`}.
+            </p>
+            {painel.divisoes && (painel.divisoes.comprasSemDivisao > 0 || painel.divisoes.pedidosSemDivisao > 0 || painel.divisoes.faturamentoNaoDividido > 0) && (
+              <Alert tone="warning">
+                {(painel.divisoes.comprasSemDivisao > 0 || painel.divisoes.pedidosSemDivisao > 0) && <>
+                  <Money value={painel.divisoes.comprasSemDivisao} /> de compras
+                  {painel.divisoes.pedidosSemDivisao > 0 && <> e <Money value={painel.divisoes.pedidosSemDivisao} /> em pedidos</>}
+                  {" "}({painel.divisoes.produtosSemDivisao} {painel.divisoes.produtosSemDivisao === 1 ? "produto" : "produtos"}) ainda sem regra de rateio: entram no Geral, mas em nenhuma divisão.{" "}
+                </>}
+                {painel.divisoes.faturamentoNaoDividido > 0 && <><Money value={painel.divisoes.faturamentoNaoDividido} /> de faturamento sem divisão (canal desconhecido ou salão sem itens do PDV). </>}
+                <button type="button" className="mt-link" aria-controls="mt-regras" onClick={abrirRegras}>Ver as regras de rateio</button>
+              </Alert>
+            )}
             </>}
           />
 
@@ -345,6 +375,16 @@ export function CmvMetas() {
         </>
       )}
 
+      <div className="mt-bloco" id="mt-regras">
+        <div className="mt-bloco-cabeca">
+          <h3 ref={tituloRegrasRef} tabIndex={-1}>Rateio do custo entre as divisões</h3>
+          <button type="button" className="mt-link" aria-expanded={verRegras} onClick={() => setVerRegras((v) => !v)}>
+            {verRegras ? "Esconder as regras" : "Ver e editar as regras"}
+          </button>
+        </div>
+        {verRegras && <RegrasDivisao mes={mes} onMudou={() => void carregar()} />}
+      </div>
+
       <div className="mt-bloco">
         <h3>Metas cadastradas</h3>
         {cadastro && cadastro.metas.length === 0 ? (
@@ -365,13 +405,13 @@ export function CmvMetas() {
               <Table.Body>
                 {cadastro.metas.map((m) => (
                   <Table.Row key={m.id}>
-                    <Table.Td className="mt-titulo">{m.escopo === "GERAL" ? "Geral" : m.setorNome ?? "Setor removido"}</Table.Td>
+                    <Table.Td className="mt-titulo">{m.escopo === "GERAL" ? "Geral" : m.divisaoNome ?? "Setor (antigo)"}</Table.Td>
                     <Table.Td align="right" data-label="Meta">{pct(m.alvoPercentual)}</Table.Td>
                     <Table.Td align="right" data-label="Alerta">{pct(m.alertaPercentual)}</Table.Td>
                     <Table.Td data-label="Vigência">{m.vigenciaInicio.slice(0, 7).split("-").reverse().join("/")} até {m.vigenciaFim ? m.vigenciaFim.slice(0, 7).split("-").reverse().join("/") : "hoje"}</Table.Td>
                     <Table.Td data-label="Observação" className={m.observacao ? undefined : "mt-vazia"}>{m.observacao ?? ""}</Table.Td>
                     <Table.Td align="right">
-                      <Button variant="secondary" size="sm" onClick={() => void remover(m.id)} aria-label={`Remover meta ${m.escopo === "GERAL" ? "geral" : m.setorNome ?? ""} de ${m.vigenciaInicio.slice(0, 7)}`}>
+                      <Button variant="secondary" size="sm" onClick={() => void remover(m.id)} aria-label={`Remover meta ${m.escopo === "GERAL" ? "geral" : m.divisaoNome ?? ""} de ${m.vigenciaInicio.slice(0, 7)}`}>
                         <Trash2 size={14} aria-hidden /> Remover
                       </Button>
                     </Table.Td>

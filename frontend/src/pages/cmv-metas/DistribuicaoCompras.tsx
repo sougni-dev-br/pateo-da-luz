@@ -3,10 +3,10 @@ import type { DimensaoRankingMetaCmv, RankingMetaCmv, VisoesMetaCmv } from "../.
 import { abaDoPainel, idDoPainel, Money, Tabs } from "../../design-system";
 import { pontosDeCmv, rotuloDaComparacao, variacao } from "./logic";
 
-export type AbaDistribuicao = "setor" | DimensaoRankingMetaCmv;
+export type AbaDistribuicao = "divisao" | DimensaoRankingMetaCmv;
 
 export const ABAS_DISTRIBUICAO: Array<{ value: AbaDistribuicao; label: string }> = [
-  { value: "setor", label: "Setor" },
+  { value: "divisao", label: "Divisão" },
   { value: "categoria", label: "Categoria" },
   { value: "subcategoria", label: "Subcategoria" },
   { value: "fornecedor", label: "Fornecedor" },
@@ -68,20 +68,20 @@ type Props = {
   visoes: VisoesMetaCmv | null;
   aba: AbaDistribuicao;
   onAba: (aba: AbaDistribuicao) => void;
-  /** Tabela de setores com meta e situação (já existente na tela). */
-  setores: ReactNode;
+  /** Tabela das divisões da loja com meta e situação. */
+  divisoes: ReactNode;
 };
 
 /** Onde foram as compras do mês, como no Dashboard: uma dimensão por aba, com peso no CMV e variação. */
-export function DistribuicaoCompras({ visoes, aba, onAba, setores }: Props) {
+export function DistribuicaoCompras({ visoes, aba, onAba, divisoes }: Props) {
   const contra = visoes ? rotuloDaComparacao(visoes.mesAnterior, visoes.comparacaoAteODia, visoes.diasNoMesAnterior) : "";
   return (
     <div className="mt-bloco">
       <h3>Onde foram as compras</h3>
       <Tabs tabs={ABAS_DISTRIBUICAO} value={aba} onChange={(v) => onAba(v as AbaDistribuicao)} aria-label="Distribuir compras de CMV por" idBase={ID_ABAS} />
       <div role="tabpanel" id={idDoPainel(ID_ABAS)} aria-labelledby={abaDoPainel(ID_ABAS, aba)} tabIndex={0}>
-        {aba === "setor" ? (
-          setores
+        {aba === "divisao" ? (
+          divisoes
         ) : !visoes ? (
           <p className="mt-ajuda">Carregando…</p>
         ) : (
