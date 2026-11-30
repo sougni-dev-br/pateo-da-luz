@@ -275,6 +275,8 @@ export function regraEfetiva(regras: RegrasPeriodo, p: ParticipanteEntrada) {
 //                saída, porque o valor do ponto dele já é proporcional ao serviço
 //                até ali. Sem proporcional de entrada, referência = previstos.
 //   fator      = computados ÷ referência
+// Férias e afastamento não remunerado vêm em dias corridos (o período da Folha, a escala): quando descontam,
+// convertem na proporção dos dias-padrão — 15 de 31 corridos é metade do ciclo, não 15 dias de trabalho.
 // Afastamento não remunerado vem em dias corridos: quando desconta, converte na proporção
 // dos dias-padrão (na 6×1, 26 de 31 corridos ≈ 22 dos 26; na 5×2, 22 de 31 ≈ 19 dos 22). Quem fecha pode dar a gorjeta integral.
 function presenca(regras: RegrasPeriodo, p: ParticipanteEntrada) {
@@ -290,7 +292,7 @@ function presenca(regras: RegrasPeriodo, p: ParticipanteEntrada) {
   const descontados =
     (r.descontaFalta ? p.faltas : 0) +
     (r.descontaAtestado ? p.atestados : 0) +
-    (r.descontaFerias ? p.ferias : 0) +
+    (r.descontaFerias ? proporcao(p.ferias) : 0) +
     (r.descontaOutros ? p.outrosDias : 0) +
     (r.descontaAfastamento ? proporcao(p.afastamento ?? 0) : 0);
   const computados = Math.max(0, previstos - descontados);
