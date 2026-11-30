@@ -474,7 +474,8 @@ export async function importExtrato(opts: {
       const { firstName, lastName, nomeCompleto } = splitName(f.nome);
       const cpfValue = f.cpf || `SEMCPF-${crypto.randomUUID().slice(0, 8)}`;
       const emp = await prisma.employee.create({
-        data: { id: crypto.randomUUID(), firstName, lastName, nomeCompleto, cpf: cpfValue, companyId, createdById: opts.userId },
+        // Sem isto valeria o @default(SEIS_POR_UM) do banco; a 6×1 acaba em 16/12/2026 (EC 141/2026).
+        data: { id: crypto.randomUUID(), firstName, lastName, nomeCompleto, cpf: cpfValue, companyId, scheduleRegime: "CINCO_POR_DOIS", createdById: opts.userId },
       });
       empId = emp.id;
       funcionariosCadastrados += 1;

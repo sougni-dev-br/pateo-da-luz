@@ -7849,7 +7849,7 @@ export type EmployeePayload = {
   motivoAlteracao?: string;
 } & Partial<EmployeeFichaCampos>;
 
-export type CampoHistoricoCadastro = "baseSalary" | "salarioCombinado" | "tetoIrGorjeta" | "modality" | "companyId" | "position" | "recebeAdiantamento" | "pagamentoQuinzenal" | "inicioGorjeta";
+export type CampoHistoricoCadastro = "baseSalary" | "salarioCombinado" | "tetoIrGorjeta" | "modality" | "companyId" | "position" | "recebeAdiantamento" | "pagamentoQuinzenal" | "inicioGorjeta" | "scheduleRegime";
 
 /** Uma alteração do cadastro. Sem permissão de ver Funcionários, salário vem com oculto=true e sem valores. */
 export type EmployeeHistoricoLinha = {
@@ -7938,6 +7938,8 @@ export type ScheduleEmployee = {
   shiftStart: string | null;
   shiftEnd: string | null;
   scheduleRegime: WorkScheduleRegime;
+  /** Regime vigente no 1º dia do mês exibido (histórico do cadastro). Ausente (backend antigo) = scheduleRegime. */
+  regimeNoMes?: WorkScheduleRegime;
   admissionDate: string | null;
   terminationDate: string | null;
   /** false = desligado; ainda aparece na escala dos meses ate o desligamento. */

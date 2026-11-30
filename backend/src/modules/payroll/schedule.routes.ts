@@ -4,6 +4,8 @@ import { Router } from "express";
 import { prisma } from "../../config/database.js";
 import { auditLog, getSessionUser, requestIp } from "../security/security-utils.js";
 import { holidaysForYear } from "./holidays.js";
+import { carregarHistorico } from "./cadastro-historico.service.js";
+import { valorVigenteEm } from "./cadastro-historico.js";
 import { PontoFechadoError, chaveTravaMes, exigirPontoAberto, travarMeses } from "./ponto-trava.js";
 import { diasDeFeriasNoMes, fimDoGozo } from "./schedule-ferias.js";
 
@@ -310,8 +312,14 @@ scheduleRouter.get("/", async (request, response) => {
   const regraDomingo = { mulher: cfg?.dsrDomingoMulherSemanas ?? 2, geral: cfg?.dsrDomingoGeralSemanas ?? 3 };
   const sundayHistory = await domingosAnteriores(idsNaEscala, monthStart);
   const saldos = await saldosDeFolgaFeriado(employees);
+  // Regime vigente no 1º dia do mês (histórico do cadastro): a troca para 5×2 vale desde 16/12/2026,
+  // e a primeira metade de dezembro ainda segue o 6×1. O `scheduleRegime` continua o do cadastro atual.
+  const historico = await carregarHistorico(empIds);
+  const regimeNoMes = (e: { id: string; scheduleRegime: string }) =>
+    valorVigenteEm((historico.get(e.id) ?? []).filter((l) => l.campo === "scheduleRegime"), e.scheduleRegime, monthStart) ?? e.scheduleRegime;
   const employeesComSaldo = employees.map(({ includeInSchedule, ...e }) => ({
     ...e,
+    regimeNoMes: regimeNoMes(e),
     /** Fora da escala: a tela mostra numa seção à parte, sem turno. */
     somenteOcorrencias: !includeInSchedule,
     holidayCompBalance: saldos.get(e.id) ?? e.holidayCompBalance,

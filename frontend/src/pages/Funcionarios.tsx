@@ -16,7 +16,7 @@ import { FichasDoFuncionario } from "../components/pessoal/FichasDoFuncionario";
 import { fichaFormDe, fichaFormVazio, fichaParaSalvar } from "../components/pessoal/fichaRegistroForm";
 import { TIPOS_DESLIGAMENTO, motivoDoDesligamento } from "../components/pessoal/desligamento";
 import { ROTAS_RH, linkRescisao } from "./rh/rotasRh";
-import { motivoObrigatorio, mudouCampoComHistorico, type CamposComHistorico } from "../components/pessoal/historicoCadastroFormato";
+import { motivoObrigatorio, mudouCampoComHistorico, vigenciaSugeridaDoRegime, type CamposComHistorico } from "../components/pessoal/historicoCadastroFormato";
 import { type FormaPagamento, OPCOES_FORMA_PAGAMENTO, camposDaForma, camposDaModalidade, dicaFormaPagamento, formaPagamentoDe } from "../components/pessoal/formaPagamento";
 import { useSession } from "../context/SessionContext";
 import {
@@ -263,6 +263,7 @@ export function Funcionarios() {
       modality: e.modality, position: e.position ?? "", recebeAdiantamento: e.recebeAdiantamento ?? false,
       pagamentoQuinzenal: e.pagamentoQuinzenal ?? false,
       inicioGorjeta: toDateInput(e.inicioGorjeta ?? null),
+      scheduleRegime: e.scheduleRegime,
     });
     setShowForm(true);
     setMotivoCombinadoTocado(false);
@@ -709,7 +710,13 @@ export function Funcionarios() {
                   </FormField>
                 )}
                 <FormField label="Regime de escala" hint={form.scheduleRegime === "SEIS_POR_UM" ? "fim da 6×1 em 16/12/2026 (EC 141/2026): dois descansos por semana a partir dessa data" : undefined}>
-                  <Select value={form.scheduleRegime} onChange={(e) => setForm({ ...form, scheduleRegime: e.target.value as WorkScheduleRegime })} options={toOptions(REGIME_LABELS)} />
+                  <Select value={form.scheduleRegime} options={toOptions(REGIME_LABELS)}
+                    onChange={(e) => {
+                      const regime = e.target.value as WorkScheduleRegime;
+                      // 6×1 → 5×2 antes de 16/12/2026: sugere a data do fim da 6×1 no "vale a partir de".
+                      const sugerida = vigenciaSugeridaDoRegime(original?.scheduleRegime, regime, hojeLocalIso());
+                      setForm({ ...form, scheduleRegime: regime, ...(sugerida ? { vigenteDesde: sugerida } : {}) });
+                    }} />
                 </FormField>
                 <FormField label="Entra na escala" hint="desligue p/ quem não tem escala (gerência/administrativo) ou p/ tirar um desligado da escala do mês em que saiu">
                   <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 38 }}>
@@ -753,7 +760,7 @@ export function Funcionarios() {
               {pedeVigencia && (
                 <div className="stack" style={{ gap: 8, marginTop: 12 }}>
                   <Alert tone="info">
-                    Salário, vínculo, cargo, adiantamento ou entrada na gorjeta mudou. Gorjeta, folha e rescisão de meses anteriores continuam com o valor que valia na época; o novo vale a partir da data abaixo.
+                    Salário, vínculo, cargo, adiantamento, entrada na gorjeta ou regime de escala mudou. Gorjeta, folha e rescisão de meses anteriores continuam com o valor que valia na época; o novo vale a partir da data abaixo.
                   </Alert>
                   <FormGrid cols={2}>
                     <FormField label="Vale a partir de" required hint="aumento retroativo: a data em que passou a valer">

@@ -1,6 +1,6 @@
 // Histórico do cadastro de funcionários: o que conta como mudança na ficha e como
 // cada valor aparece na lista.
-import type { EmployeeHistoricoLinha, EmployeeModality } from "../../api/client";
+import type { EmployeeHistoricoLinha, EmployeeModality, WorkScheduleRegime } from "../../api/client";
 
 /** Os campos da ficha que têm histórico (a empresa muda na Equipe da gorjeta, não aqui). */
 export type CamposComHistorico = {
@@ -15,6 +15,8 @@ export type CamposComHistorico = {
   pagamentoQuinzenal?: boolean;
   /** Entra na gorjeta em (AAAA-MM-DD). Ausente ou "" = vazio (em teste). */
   inicioGorjeta?: string;
+  /** Regime de escala (6×1 / 5×2). Ausente = não compara. */
+  scheduleRegime?: WorkScheduleRegime;
 };
 
 // "2.200,00" e "2200" são o mesmo salário: compara o número, não o texto da máscara.
@@ -36,7 +38,8 @@ export function mudouCampoComHistorico(original: CamposComHistorico | null, atua
     || original.position.trim() !== atual.position.trim()
     || original.recebeAdiantamento !== atual.recebeAdiantamento
     || (original.pagamentoQuinzenal ?? false) !== (atual.pagamentoQuinzenal ?? false)
-    || (original.inicioGorjeta ?? "") !== (atual.inicioGorjeta ?? "");
+    || (original.inicioGorjeta ?? "") !== (atual.inicioGorjeta ?? "")
+    || (original.scheduleRegime !== undefined && original.scheduleRegime !== atual.scheduleRegime);
 }
 
 /**
@@ -69,12 +72,22 @@ export function motivoObrigatorio(
     || original.modality !== atual.modality;
 }
 
+/**
+ * Trocar 6×1 por 5×2 antes do fim da 6×1 (EC 141/2026): o "vale a partir de" sugerido é 16/12/2026.
+ * Com a data de hoje, a escala do começo de dezembro (ainda 6×1) passaria a dar alerta falso.
+ */
+export function vigenciaSugeridaDoRegime(antes: WorkScheduleRegime | undefined, depois: WorkScheduleRegime, hojeIso: string): string | null {
+  const FIM_DA_6X1 = "2026-12-16";
+  return antes === "SEIS_POR_UM" && depois === "CINCO_POR_DOIS" && hojeIso < FIM_DA_6X1 ? FIM_DA_6X1 : null;
+}
+
 export const ROTULO_ORIGEM: Record<string, string> = {
   CADASTRO: "Cadastro",
   EQUIPE_GORJETA: "Equipe da gorjeta",
   CONFERENCIA_GORJETA: "Conferência da gorjeta",
   IMPORTADOR_PLANILHA: "Importação da planilha",
   BACKFILL: "Reconstruído da auditoria",
+  AJUSTE_EM_LOTE: "Ajuste em lote",
 };
 
 export const ehDinheiro = (l: Pick<EmployeeHistoricoLinha, "campo">) => l.campo === "baseSalary" || l.campo === "salarioCombinado" || l.campo === "tetoIrGorjeta";
@@ -86,6 +99,7 @@ export function textoDoValor(campo: EmployeeHistoricoLinha["campo"], v: string |
   if (campo === "recebeAdiantamento") return v === "true" ? "Recebe adiantamento" : "Só no pagamento";
   if (campo === "pagamentoQuinzenal") return v === "true" ? "Recebe por quinzena" : "Não recebe por quinzena";
   if (campo === "inicioGorjeta") return /^\d{4}-\d{2}-\d{2}/.test(v) ? diaBr(v) : v;
+  if (campo === "scheduleRegime") return v === "CINCO_POR_DOIS" ? "5×2" : v === "SEIS_POR_UM" ? "6×1" : v;
   return v;
 }
 
