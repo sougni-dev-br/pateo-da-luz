@@ -709,11 +709,11 @@ export function Funcionarios() {
                       options={[{ value: "S", label: "Recebe adiantamento salarial" }, { value: "N", label: "Recebe só no pagamento" }]} />
                   </FormField>
                 )}
-                <FormField label="Regime de escala" hint={form.scheduleRegime === "SEIS_POR_UM" ? "fim da 6×1 em 16/12/2026 (EC 141/2026): dois descansos por semana a partir dessa data" : undefined}>
+                <FormField label="Regime de escala" hint={form.scheduleRegime === "SEIS_POR_UM" ? "o Pateo está em 5×2 desde 01/12/2026 (EC 141/2026): dois descansos por semana" : undefined}>
                   <Select value={form.scheduleRegime} options={toOptions(REGIME_LABELS)}
                     onChange={(e) => {
                       const regime = e.target.value as WorkScheduleRegime;
-                      // 6×1 → 5×2 antes de 16/12/2026: sugere a data do fim da 6×1 no "vale a partir de".
+                      // 6×1 → 5×2 antes de 01/12/2026: sugere a data do início da 5×2 no Pateo no "vale a partir de".
                       const sugerida = vigenciaSugeridaDoRegime(original?.scheduleRegime, regime, hojeLocalIso());
                       setForm({ ...form, scheduleRegime: regime, ...(sugerida ? { vigenteDesde: sugerida } : {}) });
                     }} />

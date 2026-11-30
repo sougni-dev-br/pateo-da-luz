@@ -1,11 +1,11 @@
 // Troca em lote do regime de escala 6×1 → 5×2 pelo fim da 6×1 (EC 141/2026). Cada pessoa ganha a
-// linha no histórico do cadastro, vigente desde 16/12/2026: a Escala de antes disso continua lendo
+// linha no histórico do cadastro, vigente desde 01/12/2026 (início da 5×2 no Pateo): a Escala de antes disso continua lendo
 // o 6×1. Sem `gravar`, só lista quem mudaria.
 import crypto from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 
-export const VIGENCIA_5X2 = new Date(Date.UTC(2026, 11, 16));
-export const MOTIVO_FIM_DA_6X1 = "Fim da escala 6×1 (EC 141/2026): dois repousos semanais a partir de 16/12/2026.";
+export const VIGENCIA_5X2 = new Date(Date.UTC(2026, 11, 1));
+export const MOTIVO_FIM_DA_6X1 = "Escala 5×2 adotada pelo Pateo a partir de 01/12/2026 (a EC 141/2026 exige a partir de 16/12/2026).";
 const AUTOR = "Ajuste em lote (pedido do Eli)";
 
 type Db = Pick<PrismaClient, "employee" | "$transaction">;
@@ -39,7 +39,7 @@ export async function trocarRegimePara5x2(db: Db, { gravar }: { gravar: boolean 
       data: trocados.map((p) => ({
         id: crypto.randomUUID(), userId: null, action: "AJUSTE_REGIME_EM_LOTE", entity: "Employee", entityId: p.id,
         previousValue: { scheduleRegime: "SEIS_POR_UM" },
-        newValue: { scheduleRegime: "CINCO_POR_DOIS", vigenteDesde: "2026-12-16", motivo: MOTIVO_FIM_DA_6X1, autor: AUTOR },
+        newValue: { scheduleRegime: "CINCO_POR_DOIS", vigenteDesde: "2026-12-01", motivo: MOTIVO_FIM_DA_6X1, autor: AUTOR },
       })),
     });
     // O banco fica nos EUA: ~20 idas e voltas não cabem com folga nos 5s padrão do Prisma.

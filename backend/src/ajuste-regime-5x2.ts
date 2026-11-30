@@ -1,5 +1,5 @@
 // Troca o regime de escala de quem ainda está em 6×1 para 5×2 (fim da 6×1, EC 141/2026), com
-// linha no histórico do cadastro vigente desde 16/12/2026.
+// linha no histórico do cadastro vigente desde 01/12/2026 (início da 5×2 no Pateo).
 //   Simular:  TZ=UTC npx tsx src/ajuste-regime-5x2.ts
 //   Gravar:   TZ=UTC npx tsx src/ajuste-regime-5x2.ts --gravar
 import "dotenv/config";

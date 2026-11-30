@@ -141,12 +141,12 @@ export async function exportarListaPagamento(comp: TipComputation) {
     const { percent, dia } = comp.adiantamento;
     nota(`Adiantamento = ${percent.toLocaleString("pt-BR")}% do salário base, pago no dia ${dia}, para quem recebe adiantamento (cadastro).`, finalY() + 12);
   }
-  nota(`Horas em h:mm. ${regraHoraExtra(comp.divisorHoras)}${heOculta ? ` Valor oculto (sem permissão). ${NOTA_HORA_EXTRA_OCULTA}` : ""}`, finalY() + 16);
+  nota(`Horas em h:mm. ${comp.regraHoraExtra ?? regraHoraExtra(comp.divisorHoras)}${heOculta ? ` Valor oculto (sem permissão). ${NOTA_HORA_EXTRA_OCULTA}` : ""}`, finalY() + 16);
   if (comQuinzena) {
     nota(qOculta ? `1ª quinzena oculta (sem permissão de ver Funcionários). ${NOTA_QUINZENA_OCULTA}` : REGRA_QUINZENA, finalY() + 20);
   }
   if (comDsr) {
-    nota(`${REGRA_DSR}${dsrOculto ? ` Valor oculto (sem permissão). ${NOTA_DSR_OCULTO}` : ""}`, finalY() + (comQuinzena ? 24 : 20));
+    nota(`${comp.regraDsr ?? REGRA_DSR}${dsrOculto ? ` Valor oculto (sem permissão). ${NOTA_DSR_OCULTO}` : ""}`, finalY() + (comQuinzena ? 24 : 20));
   }
   doc.save(`Gorjeta_Pagamento_${MONTHS[comp.month - 1]}_${comp.year}.pdf`);
 }

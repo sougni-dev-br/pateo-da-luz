@@ -155,6 +155,9 @@ export type TipComputation = {
   periodEnd: string;
   // Divisor do salário-hora da hora extra e do noturno deste período (220, 210 ou 200: EC 141/2026).
   divisorHoras: number;
+  // A regra da hora extra/noturno e a do DSR do mês do salário, em texto (o mês pode ter duas, como dez/2026).
+  regraHoraExtra: string;
+  regraDsr: string;
   grossPool: number;
   // Serviço arrecadado = faturamento + ajuste manual (serviço fora do sistema).
   servicoFaturamento: number;

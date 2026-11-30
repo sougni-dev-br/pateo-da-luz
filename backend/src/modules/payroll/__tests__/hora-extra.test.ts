@@ -53,11 +53,12 @@ describe("valores da hora extra e do adicional noturno", () => {
 });
 
 describe("divisor do salário-hora (EC 141/2026 e Decreto 13.173/2026, art. 5º)", () => {
-  test("44h até 15/12/2026: 220", () => {
+  test("44h até 30/11/2026: 220", () => {
     expect(divisorHoras(d("2026-09-25"))).toBe(220);
-    expect(divisorHoras(d("2026-12-15"))).toBe(220);
+    expect(divisorHoras(d("2026-11-30"))).toBe(220);
   });
-  test("42h de 16/12/2026 a 15/12/2027: 210", () => {
+  test("210 de 01/12/2026 (5×2 no Pateo; a lei manda desde 16/12) a 15/12/2027", () => {
+    expect(divisorHoras(d("2026-12-01"))).toBe(210);
     expect(divisorHoras(d("2026-12-16"))).toBe(210);
     expect(divisorHoras(d("2027-12-15"))).toBe(210);
   });
@@ -65,8 +66,8 @@ describe("divisor do salário-hora (EC 141/2026 e Decreto 13.173/2026, art. 5º)
     expect(divisorHoras(d("2027-12-16"))).toBe(200);
     expect(divisorHoras(d("2030-01-01"))).toBe(200);
   });
-  test("vale o dia civil, não o horário: 15/12 às 23:59 ainda é 220", () => {
-    expect(divisorHoras(new Date("2026-12-15T23:59:59.999Z"))).toBe(220);
+  test("vale o dia civil, não o horário: 30/11 às 23:59 ainda é 220", () => {
+    expect(divisorHoras(new Date("2026-11-30T23:59:59.999Z"))).toBe(220);
   });
 });
 
@@ -124,18 +125,18 @@ describe("total a pagar de quem não tem registro", () => {
   });
 });
 
-describe("hora extra no período que cruza 16/12/2026", () => {
-  // Competência 12/2026 = 26/11 a 25/12: o período termina já na jornada de 42h e paga tudo pelo divisor 210
-  // (o mais favorável ao empregado; as horas da lista são o total do período, sem a data de cada uma).
+describe("hora extra de dezembro/2026 (5×2 no Pateo desde 01/12: divisor 210 e DSR de 1/6)", () => {
   const DEZEMBRO: RegrasPeriodo = { ...SETEMBRO, start: d("2026-11-26"), end: d("2026-12-25"), mesSalario: { start: d("2026-12-01"), end: d("2026-12-31") } };
-  test("base R$ 2.100 e 10h de HE: hora R$ 10 → R$ 150", () => {
-    const r = calcularParticipante(DEZEMBRO, pessoa({ salarioBase: 2100, horaExtraMin: 600 }), 160);
-    expect(r.valorHoraExtra).toBe(150);
+  test("divisor 210 e DSR de 1/6 no mês todo", () => {
+    const r = calcularParticipante(DEZEMBRO, pessoa({ salarioBase: 2310, horaExtraMin: 600, pesosFaixas: [{ extraMin: 600, noturnoMin: 0 }] }), 160);
+    expect(r.valorHoraExtra).toBe(165);
+    expect(r.valorDsr).toBe(27.5);
   });
-  test("o período de novembro (até 25/11) segue no 220", () => {
+  test("o mês de novembro (sem virada) segue no 220 e no DSR de sempre", () => {
     const NOVEMBRO: RegrasPeriodo = { ...SETEMBRO, start: d("2026-10-26"), end: d("2026-11-25"), mesSalario: { start: d("2026-11-01"), end: d("2026-11-30") } };
     const r = calcularParticipante(NOVEMBRO, pessoa({ salarioBase: 2200, horaExtraMin: 600 }), 160);
     expect(r.valorHoraExtra).toBe(150);
+    expect(r.valorDsr).toBe(45.65); // 150 × 7 ÷ 23 (5 domingos + Finados + Consciência Negra)
   });
 });
 

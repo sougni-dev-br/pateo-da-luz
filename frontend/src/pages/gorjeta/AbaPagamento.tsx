@@ -501,10 +501,10 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
                   <ThOrdenavel {...thP("noturno")} title="Horas noturnas do período, em h:mm">Ad. noturno</ThOrdenavel>
 )}
 {vp("valorHe") && (
-                  <ThOrdenavel {...thP("valorHe")} title={`${regraHoraExtra(comp.divisorHoras)} Já soma no A pagar.`}>Valor HE/noturno</ThOrdenavel>
+                  <ThOrdenavel {...thP("valorHe")} title={`${comp.regraHoraExtra ?? regraHoraExtra(comp.divisorHoras)} Já soma no A pagar.`}>Valor HE/noturno</ThOrdenavel>
 )}
 {vd && (
-                  <ThOrdenavel {...thP("dsr")} title={`${REGRA_DSR} Já soma no A pagar.`}>DSR</ThOrdenavel>
+                  <ThOrdenavel {...thP("dsr")} title={`${comp.regraDsr ?? REGRA_DSR} Já soma no A pagar.`}>DSR</ThOrdenavel>
 )}
 {vp("aPagar") && (
                   <ThOrdenavel {...thP("aPagar")}>A pagar</ThOrdenavel>
@@ -576,7 +576,7 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
 {vd && (
                       <Table.Td className={p.pagoNaRescisao ? "valor-ja-pago" : undefined}>
                         <CelulaValorHoraExtra valor={p.valorDsr === undefined ? 0 : p.valorDsr} oculto={ocultoDsr}
-                          titulo={p.pagoNaRescisao ? "Paga na rescisão (não entra no A pagar da lista)" : REGRA_DSR} />
+                          titulo={p.pagoNaRescisao ? "Paga na rescisão (não entra no A pagar da lista)" : comp.regraDsr ?? REGRA_DSR} />
                       </Table.Td>
 )}
 {vp("aPagar") && (
@@ -630,9 +630,9 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
           )}
         {semRegistro.length > 0 && (
           <span style={mutedStyle}>
-            Horas em h:mm (também aceita "7,5"); o valor recalcula ao gravar (automático). {regraHoraExtra(comp.divisorHoras)} Entra no A pagar.
+            Horas em h:mm (também aceita "7,5"); o valor recalcula ao gravar (automático). {comp.regraHoraExtra ?? regraHoraExtra(comp.divisorHoras)} Entra no A pagar.
             {heOculta && ` Valor oculto (sem permissão): ${NOTA_HORA_EXTRA_OCULTA}`}
-            {comDsr && ` ${REGRA_DSR} Também entra no A pagar.`}
+            {comDsr && ` ${comp.regraDsr ?? REGRA_DSR} Também entra no A pagar.`}
           </span>
         )}
       </div>

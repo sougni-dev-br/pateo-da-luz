@@ -26,7 +26,7 @@
 // NÃO sobe quando alguém do mês perde pontos por falta: a diferença fica como
 // saldo (retido pela casa). Saldo = líquido − distribuído.
 
-import { divisorHoras, dsrDoMes, valoresAdicionais } from "./hora-extra.js";
+import { adicionaisDoMes, divisorHoras, valoresAdicionais, type PesoDaFaixa } from "./hora-extra.js";
 import { round2 } from "./vt-calc.js";
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -147,6 +147,9 @@ export type ParticipanteEntrada = {
   // registro (o CLT recebe pela contabilidade). Ausente = nenhuma.
   horaExtraMin?: number;
   adicionalNoturnoMin?: number;
+  // Extra e noturno que o Ponto apurou em cada faixa do mês do salário: repartem as horas acima entre as
+  // regras de cada faixa. Ausente = repartir pelos dias.
+  pesosFaixas?: PesoDaFaixa[] | null;
   // Sem registro que não participa da gorjeta: está na lista só pelo salário. Não entra
   // no rateio (pontos e gorjeta zero, fora do ponto do mês e das cotas); vales descontam.
   foraDaGorjeta?: boolean;
@@ -399,17 +402,20 @@ export function adiantamentoDoFechado(g: {
 }
 
 // Hora extra, adicional noturno e o DSR sobre eles a pagar na lista: só quem não tem registro.
-// O DSR é do mês civil do salário; sem ele (regras antigas, só o ciclo) não há mês para contar.
-// O divisor é o do último dia do período: as horas da lista são um total, sem a data de cada uma, e o
-// período que cruza 16/12/2026 paga tudo pelo divisor menor (o mais favorável ao empregado).
+// As horas são do mês civil do salário (o Ponto fechado do mês): o mês se divide nas viradas da EC 141/2026
+// (220 até 30/11/2026, 210 desde 01/12/2026 no Pateo, 200 a partir de 16/12/2027; DSR de 1/6 desde 01/12/2026), como
+// na folha CLT. Sem o mês (regras antigas, só o ciclo): divisor do fim do ciclo e sem DSR.
 function adicionaisSemRegistro(p: ParticipanteEntrada, regras: RegrasPeriodo) {
   if (!p.semRegistro) return { valorHoraExtra: 0, valorAdicionalNoturno: 0, valorDsr: 0 };
-  const { valorHoraExtra, valorAdicionalNoturno } = valoresAdicionais(p.salarioBase, p.horaExtraMin ?? 0, p.adicionalNoturnoMin ?? 0, divisorHoras(regras.end));
   const mes = regras.mesSalario;
-  const valorDsr = mes
-    ? dsrDoMes(valorHoraExtra, valorAdicionalNoturno, mes.start.getUTCFullYear(), mes.start.getUTCMonth() + 1)
-    : 0;
-  return { valorHoraExtra, valorAdicionalNoturno, valorDsr };
+  if (!mes) {
+    const { valorHoraExtra, valorAdicionalNoturno } = valoresAdicionais(p.salarioBase, p.horaExtraMin ?? 0, p.adicionalNoturnoMin ?? 0, divisorHoras(regras.end));
+    return { valorHoraExtra, valorAdicionalNoturno, valorDsr: 0 };
+  }
+  return adicionaisDoMes({
+    salario: p.salarioBase, ano: mes.start.getUTCFullYear(), mes: mes.start.getUTCMonth() + 1,
+    horaExtraMin: p.horaExtraMin ?? 0, noturnoMin: p.adicionalNoturnoMin ?? 0, pesos: p.pesosFaixas ?? null,
+  });
 }
 
 // Gorjeta real só substitui a calculada de quem está no mês, por pontos (e participa).

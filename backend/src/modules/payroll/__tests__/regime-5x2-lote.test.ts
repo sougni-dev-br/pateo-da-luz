@@ -27,7 +27,7 @@ describe("troca do regime para 5×2 em lote", () => {
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 
-  test("gravando: cadastro em 5×2 e histórico vigente desde 16/12/2026, com o motivo", async () => {
+  test("gravando: cadastro em 5×2 e histórico vigente desde 01/12/2026, com o motivo", async () => {
     const db = banco([ANA]);
     await trocarRegimePara5x2(db as never, { gravar: true });
     // Só troca quem AINDA está em 6×1 no instante da gravação.
@@ -37,13 +37,13 @@ describe("troca do regime para 5×2 em lote", () => {
       employeeId: "a", campo: "scheduleRegime", valorAnterior: "SEIS_POR_UM", valorNovo: "CINCO_POR_DOIS",
       vigenteDesde: VIGENCIA_5X2, motivo: MOTIVO_FIM_DA_6X1, origem: "AJUSTE_EM_LOTE",
     });
-    expect(VIGENCIA_5X2.toISOString().slice(0, 10)).toBe("2026-12-16");
+    expect(VIGENCIA_5X2.toISOString().slice(0, 10)).toBe("2026-12-01");
     // Banco remoto (EUA): a transação tem 60s, não os 5s padrão do Prisma.
     expect(db.$transaction.mock.calls[0][1]).toMatchObject({ timeout: 60_000 });
     // E fica na Auditoria do sistema, com uma ação própria.
     expect(db.tx.auditLog.createMany.mock.calls[0][0].data[0]).toMatchObject({
       action: "AJUSTE_REGIME_EM_LOTE", entity: "Employee", entityId: "a",
-      previousValue: { scheduleRegime: "SEIS_POR_UM" }, newValue: { scheduleRegime: "CINCO_POR_DOIS", vigenteDesde: "2026-12-16" },
+      previousValue: { scheduleRegime: "SEIS_POR_UM" }, newValue: { scheduleRegime: "CINCO_POR_DOIS", vigenteDesde: "2026-12-01" },
     });
   });
 

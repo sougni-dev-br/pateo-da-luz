@@ -40,8 +40,9 @@ export function motivoInicioVedado(dia: string, feriados: Record<string, string>
 const SEMANAS_OBSERVADAS = 12;
 const MIN_FOLGAS_PARA_CONCLUIR = 4;
 
-// Fim da 6×1 (EC 141/2026): a partir deste dia todo mundo tem dois repousos por semana.
-export const FIM_DA_6X1 = "2026-12-16";
+// Começo da 5×2 no Pateo (decisão do Eli; a EC 141/2026 exige a partir de 16/12/2026): daqui em diante
+// todo mundo tem dois repousos por semana.
+export const INICIO_5X2 = "2026-12-01";
 
 /**
  * O(s) dia(s) de repouso da pessoa, lidos das folgas da escala nas últimas semanas: o dia da semana
