@@ -3,19 +3,26 @@ import { prisma } from "../../config/database.js";
 import { round2 } from "./vt-calc.js";
 import type { CobrancaAberta } from "./tip-cobranca.js";
 
-// Abertas até o fim do período, com o descontado em OUTROS períodos (o deste é recalculado).
-export async function cobrancasAbertas(employeeIds: string[], ate: Date, periodId: string | null): Promise<CobrancaAberta[]> {
+// Abertas que este período desconta, com o descontado em OUTROS períodos (o deste é recalculado).
+// Uma cobrança conta só no período aberto mais antigo que termina depois da ocorrência: com
+// dois períodos abertos ao mesmo tempo, o mesmo saldo não é descontado duas vezes.
+export async function cobrancasAbertas(
+  employeeIds: string[], periodo: { id: string; periodStart: Date; periodEnd: Date },
+): Promise<CobrancaAberta[]> {
   if (employeeIds.length === 0) return [];
-  const lista = await prisma.tipCobrancaErrada.findMany({
-    where: { employeeId: { in: employeeIds }, status: "ABERTA", ocorrenciaEm: { lte: ate } },
+  const [lista, anterioresAbertos] = await Promise.all([prisma.tipCobrancaErrada.findMany({
+    where: { employeeId: { in: employeeIds }, status: "ABERTA", ocorrenciaEm: { lte: periodo.periodEnd } },
     include: {
       parcelas: {
-        where: { canceledAt: null, ...(periodId ? { participant: { periodId: { not: periodId } } } : {}) },
+        where: { canceledAt: null, participant: { periodId: { not: periodo.id } } },
         select: { amount: true },
       },
     },
-  });
-  return lista.map((c) => ({
+  }), prisma.tipPeriod.findMany({
+    where: { status: "OPEN", id: { not: periodo.id }, periodStart: { lt: periodo.periodStart } },
+    select: { periodEnd: true },
+  })]);
+  return lista.filter((c) => !anterioresAbertos.some((p) => p.periodEnd >= c.ocorrenciaEm)).map((c) => ({
     id: c.id, employeeId: c.employeeId, ocorrenciaEm: c.ocorrenciaEm, referencia: c.referencia, descricao: c.descricao,
     valorTotal: Number(c.valorTotal),
     jaDescontado: round2(c.parcelas.reduce((a, p) => a + Number(p.amount), 0)),

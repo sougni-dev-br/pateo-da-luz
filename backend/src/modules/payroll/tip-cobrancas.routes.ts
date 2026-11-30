@@ -13,6 +13,8 @@ import { nomeCompleto } from "./nomes.js";
 export const tipCobrancasRouter = Router();
 
 const VALOR_MAXIMO = 100_000;
+// Ocorrência mais antiga aceita: um ano. Mais que isso, a gorjeta daquela época já foi paga.
+const DIAS_PARA_TRAS = 366;
 const STATUS = ["ABERTA", "QUITADA", "CANCELADA"] as const;
 
 function dataValida(v: unknown): Date | null {
@@ -29,6 +31,7 @@ export function lerCobranca(b: Record<string, unknown>) {
   const referencia = b.referencia == null ? null : String(b.referencia).trim().slice(0, 60) || null;
   if (!ocorrenciaEm) return { erro: "Data da ocorrência inválida." };
   if (ocorrenciaEm.getTime() > Date.now() + 86_400_000) return { erro: "A data da ocorrência não pode estar no futuro." };
+  if (ocorrenciaEm.getTime() < Date.now() - DIAS_PARA_TRAS * 86_400_000) return { erro: "A data da ocorrência passa de um ano: confira a data." };
   if (descricao.length < 3) return { erro: "Descreva o que foi cobrado errado (item, quantidade)." };
   if (!Number.isFinite(valorTotal) || valorTotal <= 0 || valorTotal > VALOR_MAXIMO) return { erro: "Valor da cobrança inválido." };
   return { dados: { ocorrenciaEm, descricao, referencia, valorTotal: Math.round(valorTotal * 100) / 100 } };
@@ -81,8 +84,10 @@ tipCobrancasRouter.post("/cobrancas", async (request, response) => {
   const lido = lerCobranca(b);
   if ("erro" in lido) return response.status(422).json({ message: lido.erro });
   const employeeId = String(b.employeeId ?? "");
-  const funcionario = await prisma.employee.findUnique({ where: { id: employeeId }, select: { id: true } });
+  const funcionario = await prisma.employee.findUnique({ where: { id: employeeId }, select: { id: true, participaGorjeta: true } });
   if (!funcionario) return response.status(422).json({ message: "Escolha o funcionário." });
+  // Só desconta da gorjeta: quem não participa dela nunca teria de onde descontar.
+  if (!funcionario.participaGorjeta) return response.status(422).json({ message: "Este funcionário não participa da gorjeta: a cobrança não teria de onde ser descontada." });
   const criada = await prisma.tipCobrancaErrada.create({
     data: { id: crypto.randomUUID(), employeeId, ...lido.dados, createdById: user.id, createdByName: user.name },
   });
@@ -94,22 +99,29 @@ tipCobrancasRouter.post("/cobrancas", async (request, response) => {
 });
 
 // Corrigir: só aberta, e o valor não fica abaixo do que já foi descontado em períodos fechados.
+// Em transação com a cobrança travada: o fechamento de um período não grava parcela no meio.
 tipCobrancasRouter.put("/cobrancas/:id", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
   const lido = lerCobranca(request.body as Record<string, unknown>);
   if ("erro" in lido) return response.status(422).json({ message: lido.erro });
-  const antes = await buscar(request.params.id);
-  if (!antes) return response.status(404).json({ message: "Cobrança não encontrada." });
-  if (antes.status !== "ABERTA") return response.status(409).json({ message: "Só a cobrança em aberto pode ser corrigida." });
-  const tela = paraTela(antes);
-  if (lido.dados.valorTotal < tela.jaDescontado) {
-    return response.status(422).json({ message: `Já foram descontados R$ ${tela.jaDescontado.toFixed(2).replace(".", ",")} desta cobrança: o valor não pode ficar abaixo disso.` });
-  }
-  await prisma.tipCobrancaErrada.update({ where: { id: antes.id }, data: { ...lido.dados, updatedById: user.id, updatedAt: new Date() } });
+  const resultado = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "TipCobrancaErrada" WHERE "id" = ${request.params.id} FOR UPDATE`;
+    const antes = await tx.tipCobrancaErrada.findUnique({ where: { id: request.params.id }, include: incluirParcelas });
+    if (!antes) return { status: 404, message: "Cobrança não encontrada." } as const;
+    if (antes.status !== "ABERTA") return { status: 409, message: "Só a cobrança em aberto pode ser corrigida." } as const;
+    const tela = paraTela(antes);
+    if (lido.dados.valorTotal < tela.jaDescontado) {
+      return { status: 422, message: `Já foram descontados R$ ${tela.jaDescontado.toFixed(2).replace(".", ",")} desta cobrança: o valor não pode ficar abaixo disso.` } as const;
+    }
+    await tx.tipCobrancaErrada.update({ where: { id: antes.id }, data: { ...lido.dados, updatedById: user.id, updatedAt: new Date() } });
+    return { status: 200, antes } as const;
+  });
+  if (resultado.status !== 200) return response.status(resultado.status).json({ message: resultado.message });
+  const { antes } = resultado;
   await auditLog({
     userId: user.id, action: "UPDATE_TIP_COBRANCA", entity: "TipCobrancaErrada", entityId: antes.id,
-    previousValue: { ocorrenciaEm: antes.ocorrenciaEm, descricao: antes.descricao, referencia: antes.referencia, valorTotal: Number(antes.valorTotal) },
+    previousValue: { employeeId: antes.employeeId, ocorrenciaEm: antes.ocorrenciaEm, descricao: antes.descricao, referencia: antes.referencia, valorTotal: Number(antes.valorTotal) },
     newValue: lido.dados, ipAddress: requestIp(request), userAgent: String(request.headers["user-agent"] ?? ""),
   });
   response.json({ ok: true });
@@ -125,13 +137,19 @@ tipCobrancasRouter.post("/cobrancas/:id/cancelar", async (request, response) => 
   }
   const motivo = String((request.body as { motivo?: unknown } | undefined)?.motivo ?? "").trim().slice(0, 300);
   if (motivo.length < 5) return response.status(422).json({ message: "Escreva o motivo do cancelamento (pelo menos 5 letras)." });
-  const antes = await buscar(request.params.id);
-  if (!antes) return response.status(404).json({ message: "Cobrança não encontrada." });
-  if (antes.status !== "ABERTA") return response.status(409).json({ message: "Só a cobrança em aberto pode ser cancelada." });
-  await prisma.tipCobrancaErrada.update({
-    where: { id: antes.id },
-    data: { status: "CANCELADA", canceledAt: new Date(), canceledById: user.id, canceledByName: user.name, cancelReason: motivo },
+  const resultado = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "TipCobrancaErrada" WHERE "id" = ${request.params.id} FOR UPDATE`;
+    const antes = await tx.tipCobrancaErrada.findUnique({ where: { id: request.params.id }, include: incluirParcelas });
+    if (!antes) return { status: 404, message: "Cobrança não encontrada." } as const;
+    if (antes.status !== "ABERTA") return { status: 409, message: "Só a cobrança em aberto pode ser cancelada." } as const;
+    await tx.tipCobrancaErrada.update({
+      where: { id: antes.id },
+      data: { status: "CANCELADA", canceledAt: new Date(), canceledById: user.id, canceledByName: user.name, cancelReason: motivo },
+    });
+    return { status: 200, antes } as const;
   });
+  if (resultado.status !== 200) return response.status(resultado.status).json({ message: resultado.message });
+  const { antes } = resultado;
   const tela = paraTela(antes);
   await auditLog({
     userId: user.id, action: "CANCEL_TIP_COBRANCA", entity: "TipCobrancaErrada", entityId: antes.id,

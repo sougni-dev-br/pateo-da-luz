@@ -60,6 +60,8 @@ function parametrosDe(c: TipComputation): Parametros {
 export function FolhaGorjeta() {
   const { user } = useSession();
   const canEdit = hasPermission(user, "payroll-tips", "edit");
+  const canCreate = hasPermission(user, "payroll-tips", "create");
+  const canDelete = hasPermission(user, "payroll-tips", "delete");
   const canApprove = hasPermission(user, "payroll-tips", "approve");
   const podeReabrir = hasPermission(user, "payroll-tips", "admin");
   const { notice, setNotice } = useNotice();
@@ -235,7 +237,8 @@ export function FolhaGorjeta() {
         sobraRescisaoParaSaldo: params.sobraRescisaoParaSaldo,
         reservaPontos: Math.max(0, Number(params.reservaPontos.replace(",", ".")) || 0),
         quebraPct: Math.min(100, Math.max(0, Number(params.quebraPct.replace(",", ".")) || 0)),
-        tetoCobrancaPct: Math.min(100, Math.max(0, Number(params.tetoCobrancaPct.replace(",", ".")) || 0)),
+        // Vazio não zera o teto (zero pararia todo desconto sem aviso): fica o que estava.
+        tetoCobrancaPct: params.tetoCobrancaPct.trim() === "" ? undefined : Math.min(100, Math.max(0, Number(params.tetoCobrancaPct.replace(",", ".")) || 0)),
         destinoSobra: params.destinoSobra,
         ...(datasMudaram ? { periodStart: params.start, periodEnd: params.end } : {}),
       });
@@ -399,7 +402,7 @@ export function FolhaGorjeta() {
       )}
 
       {aba === "vales" && comp?.periodId && (
-        <AbaVales year={year} month={month} canEdit={canEdit} pedidoPessoa={pedidoVales} tetoCobrancaPct={comp.tetoCobrancaPct ?? null}
+        <AbaVales year={year} month={month} canEdit={canEdit} pedidoPessoa={pedidoVales} tetoCobrancaPct={comp.tetoCobrancaPct ?? null} canCreate={canCreate} canDelete={canDelete}
           onNotice={(tone, message) => setNotice({ tone, message })} onChanged={() => void load()} />
       )}
       {aba === "vales" && !comp?.periodId && (

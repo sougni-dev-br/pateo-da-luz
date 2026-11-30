@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("../../../config/database.js", () => {
   const prisma: Record<string, unknown> = {
     vtFaltaDeduction: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    tipPeriod: { findUnique: vi.fn() },
+    tipPeriod: { findUnique: vi.fn() , findMany: vi.fn(async () => []) },
     // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
     tipCobrancaErrada: { findMany: vi.fn(async () => []) },
     tipPeriodEtapa: { findMany: vi.fn(), create: vi.fn() },

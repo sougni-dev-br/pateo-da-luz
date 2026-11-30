@@ -32,6 +32,9 @@ type Props = {
   pedidoPessoa?: { pessoa: string; n: number } | null;
   /** Teto da parcela de cobrança errada do período (% da gorjeta). */
   tetoCobrancaPct?: number | null;
+  /** Permissões de criar e excluir na gorjeta (lançar e cancelar cobrança errada). */
+  canCreate?: boolean;
+  canDelete?: boolean;
 };
 
 type PessoaVales = TipValesPeriodo["pessoas"][number];
@@ -66,7 +69,7 @@ const COLUNAS_PESSOA: ColunaOpcional[] = [
   { chave: "liquida", rotulo: "Gorjeta líquida" },
 ];
 
-export function AbaVales({ year, month, canEdit, onNotice, onChanged, pedidoPessoa = null, tetoCobrancaPct = null }: Props) {
+export function AbaVales({ year, month, canEdit, onNotice, onChanged, pedidoPessoa = null, tetoCobrancaPct = null, canCreate = false, canDelete = false }: Props) {
   const [dados, setDados] = useState<TipValesPeriodo | null>(null);
   const [descricoes, setDescricoes] = useState<TipValeDescricao[]>([]);
   const [empresas, setEmpresas] = useState<Array<{ id: string; tradeName: string }>>([]);
@@ -283,7 +286,7 @@ export function AbaVales({ year, month, canEdit, onNotice, onChanged, pedidoPess
       )}
 
       {dados && (
-        <CobrancasErradas canEdit={canEdit} tetoPct={tetoCobrancaPct} onNotice={onNotice}
+        <CobrancasErradas canCreate={canCreate} canEdit={canEdit} canDelete={canDelete} tetoPct={tetoCobrancaPct} onNotice={onNotice}
           onChanged={() => { void carregar(); onChanged(); }}
           pessoas={dados.pessoas.map((p) => ({
             participantId: p.employeeId, nome: p.nome, apelido: p.apelido, funcao: p.funcao, empresa: p.empresa, semRegistro: p.semRegistro, foraDaGorjeta: p.foraDaGorjeta, liquida: p.liquida,

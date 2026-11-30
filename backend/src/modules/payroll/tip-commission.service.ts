@@ -529,14 +529,16 @@ export async function computeTipCommission(
   let parcelasCobranca: ParcelaCobranca[] = [];
   let cobrancasDoPeriodo: Array<{ id: string; employeeId: string }> = [];
   if (period && !periodoFechado) {
-    const abertas = await cobrancasAbertas(rows.map((r) => r.employeeId), end, period.id);
+    const abertas = await cobrancasAbertas(rows.map((r) => r.employeeId), { id: period.id, periodStart: start, periodEnd: end });
     cobrancasDoPeriodo = abertas;
     parcelasCobranca = parcelasDoPeriodo(abertas, rows.map((r, i) => {
       const l = rateio.linhas[i];
       return {
         employeeId: r.employeeId, gorjeta: l.rateio, descontos: l.descontos, creditos: l.creditos,
         saida: l.tipoCalculo === "RESCISAO" || l.tipoCalculo === "RESCISAO_QUITADA",
-        semGorjeta: l.foraDaGorjeta || l.tipoCalculo === "FORA_DO_PERIODO" || l.pagoNaRescisao,
+        // Sem registro que saiu: a rescisão lançada já descontou a parcela; o fechamento a grava.
+        // CLT com a gorjeta paga no termo da contabilidade: não há de onde descontar.
+        semGorjeta: l.foraDaGorjeta || l.tipoCalculo === "FORA_DO_PERIODO" || (l.pagoNaRescisao && !entradas[i].semRegistro),
       };
     }), tetoCobrancaPct);
     if (parcelasCobranca.some((pc) => pc.valor > 0)) {
@@ -694,7 +696,7 @@ export async function computeTipCommission(
         // Parcela calculada (período aberto): só vira vale no fechamento.
         ...parcelasCobranca.filter((pc) => pc.employeeId === r.employeeId && pc.valor > 0).map((pc) => ({
           id: `cobranca:${pc.cobrancaId}`, type: "COBRANCA_ERRADA", amount: pc.valor,
-          date: null, notes: rotuloDaParcela(pc), cobrancaId: pc.cobrancaId,
+          date: end.toISOString(), notes: rotuloDaParcela(pc), cobrancaId: pc.cobrancaId,
         })),
       ],
     };
@@ -721,13 +723,12 @@ export async function computeTipCommission(
     itens.push({ gravidade: "AVISO", texto, employeeIds: pessoas.map((p) => p.employeeId) });
   };
   const noPeriodo = participants.filter((p) => p.tipoCalculo !== "FORA_DO_PERIODO");
-  // Saiu com cobrança errada em aberto e a gorjeta já foi paga no termo: não há de onde descontar.
-  const saiuComCobranca = participants.filter((p) => p.pagoNaRescisao
-    && (p.tipoCalculo === "RESCISAO" || p.tipoCalculo === "RESCISAO_QUITADA")
+  // Cobrança errada em aberto sem de onde descontar: só salário, ou gorjeta paga no termo da contabilidade.
+  const cobrancaSemDesconto = participants.filter((p) => (p.foraDaGorjeta || (p.pagoNaRescisao && !p.semRegistro))
     && cobrancasDoPeriodo.some((c) => c.employeeId === p.employeeId)
     && !parcelasCobranca.some((pc) => pc.employeeId === p.employeeId));
-  if (saiuComCobranca.length) {
-    aviso(`Cobrança errada em aberto de quem saiu e já recebeu a gorjeta na rescisão (nada a descontar): ${saiuComCobranca.map((p) => p.employeeName).join(", ")}. Encerre a cobrança em Vales → Cobranças erradas.`, saiuComCobranca);
+  if (cobrancaSemDesconto.length) {
+    aviso(`Cobrança errada em aberto sem gorjeta para descontar neste período (só salário, ou gorjeta paga no termo de rescisão): ${cobrancaSemDesconto.map((p) => p.employeeName).join(", ")}. Desconte por fora e cancele a cobrança em Vales → Cobranças erradas, com o motivo.`, cobrancaSemDesconto);
   }
   // Avisos da gorjeta (pontos, rescisão, gorjeta real) não valem para quem só recebe salário.
   const naGorjeta = noPeriodo.filter((p) => !p.foraDaGorjeta);

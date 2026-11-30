@@ -1,27 +1,43 @@
 // Fechar e reabrir o período da gorjeta.
 
 import crypto from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { round2 } from "./vt-calc.js";
 import { motivoParaNaoRetirar, saldoReserva, travarFundo } from "./tip-historico.service.js";
 import { registrarFechamento, registrarReabertura } from "./tip-fechamento.service.js";
 import { parseHoras } from "./hora-extra.js";
 import { computeTipCommission } from "./tip-commission.service.js";
-import { rotuloDaParcela } from "./tip-cobranca.js";
+import { rotuloDaParcela, saldoDaCobranca } from "./tip-cobranca.js";
 import type { TipComputation } from "./tip-commission.types.js";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 // Cobrança errada: a parcela calculada vira vale gravado; zerou o saldo (ou a pessoa saiu e
-// o resto foi perdoado), a cobrança fica quitada por este período.
+// o resto foi perdoado), a cobrança fica quitada por este período. As cobranças ficam travadas
+// (FOR UPDATE) e o saldo é conferido de novo: corrigida ou cancelada no meio, o fechamento para.
 async function gravarParcelasDeCobranca(tx: Tx, comp: TipComputation, usuario: { id: string; name: string }) {
-  await tx.tipVale.deleteMany({ where: { cobrancaId: { not: null }, participant: { periodId: comp.periodId! } } });
+  // Só refaz as parcelas de cobrança em aberto; a de cancelada/perdoada que ficou na reabertura continua.
+  await tx.tipVale.deleteMany({ where: { cobranca: { status: "ABERTA" }, participant: { periodId: comp.periodId! } } });
+  const ids = [...new Set(comp.parcelasCobranca.map((pc) => pc.cobrancaId))];
+  if (ids.length === 0) return;
+  await tx.$queryRaw`SELECT "id" FROM "TipCobrancaErrada" WHERE "id" IN (${Prisma.join(ids)}) FOR UPDATE`;
+  const atuais = await tx.tipCobrancaErrada.findMany({
+    where: { id: { in: ids } },
+    include: { parcelas: { where: { canceledAt: null, participant: { periodId: { not: comp.periodId! } } }, select: { amount: true } } },
+  });
   const participanteDe = new Map(comp.participants.map((p) => [p.employeeId, p.participantId]));
   for (const pc of comp.parcelasCobranca) {
+    const c = atuais.find((x) => x.id === pc.cobrancaId);
+    const saldo = c ? saldoDaCobranca({
+      valorTotal: Number(c.valorTotal), perdoado: Number(c.perdoadoValor),
+      jaDescontado: round2(c.parcelas.reduce((a, v) => a + Number(v.amount), 0)),
+    }) : 0;
+    if (c?.status !== "ABERTA" || Math.abs(saldo - pc.saldoAntes) > 0.005) {
+      throw new Error("Uma cobrança errada mudou enquanto o período fechava. Recarregue a apuração e feche de novo.");
+    }
     const participantId = participanteDe.get(pc.employeeId);
     if (!participantId) continue;
-    const cobranca = await tx.tipCobrancaErrada.findUnique({ where: { id: pc.cobrancaId }, select: { status: true } });
-    if (cobranca?.status !== "ABERTA") throw new Error("Uma cobrança errada mudou durante o fechamento. Recarregue a apuração e feche de novo.");
     if (pc.valor > 0) {
       await tx.tipVale.create({
         data: {
@@ -33,19 +49,35 @@ async function gravarParcelasDeCobranca(tx: Tx, comp: TipComputation, usuario: {
     if (pc.saldoDepois <= 0) {
       await tx.tipCobrancaErrada.update({
         where: { id: pc.cobrancaId },
-        data: { status: "QUITADA", perdoadoValor: pc.perdoar, encerradaPeriodId: comp.periodId!, updatedById: usuario.id, updatedAt: new Date() },
+        data: { status: "QUITADA", perdoadoValor: round2(Number(c.perdoadoValor) + pc.perdoar), encerradaPeriodId: comp.periodId!, updatedById: usuario.id, updatedAt: new Date() },
       });
     }
   }
 }
 
 // Reabrir: as parcelas deste período deixam de existir e o que ele quitou volta a ficar aberto.
+// Quitada por um período posterior também volta (a parcela desfeita vira saldo a cobrar). A
+// parcela de cobrança cancelada ou perdoada na saída depois fica gravada: o desconto já
+// aconteceu, e apagá-la devolveria o dinheiro sem registro (para devolver, lança-se um crédito).
 async function desfazerParcelasDeCobranca(tx: Tx, periodId: string) {
-  await tx.tipVale.deleteMany({ where: { cobrancaId: { not: null }, participant: { periodId } } });
+  const parcelas = await tx.tipVale.findMany({
+    where: { cobrancaId: { not: null }, participant: { periodId } },
+    select: { id: true, cobranca: { select: { id: true, status: true, perdoadoValor: true, encerradaPeriodId: true } } },
+  });
+  const fica = (c: { status: string; perdoadoValor: unknown; encerradaPeriodId: string | null }) => c.encerradaPeriodId !== periodId
+    && (c.status === "CANCELADA" || (c.status === "QUITADA" && Number(c.perdoadoValor) > 0));
+  const apagar = parcelas.filter((p) => p.cobranca && !fica(p.cobranca));
+  if (apagar.length) await tx.tipVale.deleteMany({ where: { id: { in: apagar.map((p) => p.id) } } });
   await tx.tipCobrancaErrada.updateMany({
     where: { encerradaPeriodId: periodId, status: "QUITADA" },
     data: { status: "ABERTA", perdoadoValor: 0, encerradaPeriodId: null },
   });
+  const quitadasDepois = [...new Set(apagar
+    .filter((p) => p.cobranca!.status === "QUITADA" && p.cobranca!.encerradaPeriodId !== periodId)
+    .map((p) => p.cobranca!.id))];
+  if (quitadasDepois.length) {
+    await tx.tipCobrancaErrada.updateMany({ where: { id: { in: quitadasDepois } }, data: { status: "ABERTA", encerradaPeriodId: null } });
+  }
 }
 
 // ─── Fechar: recalcula, grava os valores e trava ─────────────────────────────
@@ -57,6 +89,8 @@ export async function closeTipPeriod(year: number, month: number, usuario: { id:
   // Nada deste cálculo volta ao navegador (a resposta é recalculada no fim).
   const comp = await computeTipCommission(year, month, { incluirDadosPessoais: true });
   if (!comp.periodId) throw new Error("Período não encontrado.");
+  // Fechar de novo um período fechado apagaria as parcelas gravadas (o cálculo fechado não as refaz).
+  if (comp.status === "CLOSED") throw new Error("O período já está fechado. Recarregue a tela.");
   if (!comp.check.ok) {
     throw new Error(comp.pendencias[0] ?? "As cotas fixas passam do líquido do período.");
   }

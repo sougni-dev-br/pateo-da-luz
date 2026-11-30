@@ -13,7 +13,10 @@ import { inputStyle, money, mutedStyle, panelStyle } from "./gorjetaUtils";
 type Props = {
   /** Quem pode receber a cobrança: a equipe do período (id = employeeId). */
   pessoas: PessoaSelecionavel[];
+  /** Lançar pede a permissão de criar; corrigir, a de editar; cancelar, a de excluir (como no backend). */
+  canCreate: boolean;
   canEdit: boolean;
+  canDelete: boolean;
   tetoPct: number | null;
   onNotice: (tone: "success" | "error" | "warning", message: string) => void;
   /** Uma cobrança mudou: a apuração recalcula as parcelas. */
@@ -21,22 +24,25 @@ type Props = {
 };
 
 type Formulario = { id: string | null; employeeId: string; ocorrenciaEm: string; referencia: string; descricao: string; valor: string };
-const VAZIO: Formulario = { id: null, employeeId: "", ocorrenciaEm: new Date().toISOString().slice(0, 10), referencia: "", descricao: "", valor: "" };
+// Hoje no fuso de quem usa (toISOString daria o dia seguinte depois das 21h em São Paulo).
+const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const vazio = (): Formulario => ({ id: null, employeeId: "", ocorrenciaEm: hoje(), referencia: "", descricao: "", valor: "" });
 const dia = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 const campo = { display: "flex", flexDirection: "column", gap: 4 } as const;
 const TOM = { ABERTA: "warning", QUITADA: "success", CANCELADA: "neutral" } as const;
 const ROTULO = { ABERTA: "Em aberto", QUITADA: "Quitada", CANCELADA: "Cancelada" } as const;
 
-export function CobrancasErradas({ pessoas, canEdit, tetoPct, onNotice, onChanged }: Props) {
+export function CobrancasErradas({ pessoas, canCreate, canEdit, canDelete, tetoPct, onNotice, onChanged }: Props) {
   const [lista, setLista] = useState<TipCobranca[] | null>(null);
   const [form, setForm] = useState<Formulario | null>(null);
   const [cancelando, setCancelando] = useState<{ id: string; motivo: string } | null>(null);
   const [verTodas, setVerTodas] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  const [falhou, setFalhou] = useState(false);
   const erro = (e: unknown) => onNotice("error", (e as Error).message);
 
   async function carregar() {
-    try { setLista((await getTipCobrancas()).cobrancas); } catch (e) { erro(e); }
+    try { setLista((await getTipCobrancas()).cobrancas); setFalhou(false); } catch (e) { setFalhou(true); erro(e); }
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void carregar(); }, []);
@@ -58,7 +64,7 @@ export function CobrancasErradas({ pessoas, canEdit, tetoPct, onNotice, onChange
     try {
       if (form.id) await editarTipCobranca(form.id, payload);
       else await criarTipCobranca(payload);
-      onNotice("success", form.id ? "Cobrança corrigida." : "Cobrança lançada: a parcela entra na apuração deste período.");
+      onNotice("success", form.id ? "Cobrança corrigida." : "Cobrança lançada: a parcela entra no período aberto mais antigo que cobre a data da ocorrência.");
       setForm(null);
       await carregar();
       onChanged();
@@ -90,21 +96,21 @@ export function CobrancasErradas({ pessoas, canEdit, tetoPct, onNotice, onChange
             Na saída, desconta o que couber na rescisão e o resto fica registrado como perdoado. Nunca sai do salário.
           </div>
         </div>
-        {canEdit && !form && (
-          <Button size="sm" leadingIcon={<Plus size={14} />} onClick={() => { setCancelando(null); setForm({ ...VAZIO }); }}>Lançar cobrança</Button>
+        {canCreate && !form && (
+          <Button size="sm" leadingIcon={<Plus size={14} />} onClick={() => { setCancelando(null); setForm(vazio()); }}>Lançar cobrança</Button>
         )}
       </div>
 
       {form && (
         <form onSubmit={(e) => void salvar(e)} className="form-cobranca" style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", alignItems: "end" }}>
           {!form.id && (
-            <label style={{ ...campo, gridColumn: "1 / -1" }}>
+            <div style={{ ...campo, gridColumn: "1 / -1" }}>
               <span style={mutedStyle}>Funcionário</span>
               <SeletorFuncionario pessoas={pessoas} valor={form.employeeId} autoFoco onEscolher={(id) => setForm({ ...form, employeeId: id })} />
-            </label>
+            </div>
           )}
           <label style={campo}><span style={mutedStyle}>Data da ocorrência</span>
-            <input style={inputStyle} type="date" required value={form.ocorrenciaEm} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setForm({ ...form, ocorrenciaEm: e.target.value })} />
+            <input style={inputStyle} type="date" required value={form.ocorrenciaEm} max={hoje()} onChange={(e) => setForm({ ...form, ocorrenciaEm: e.target.value })} />
           </label>
           <label style={campo}><span style={mutedStyle}>Mesa / comanda (opcional)</span>
             <input style={inputStyle} value={form.referencia} maxLength={60} placeholder="Ex.: mesa 12" onChange={(e) => setForm({ ...form, referencia: e.target.value })} />
@@ -116,7 +122,7 @@ export function CobrancasErradas({ pessoas, canEdit, tetoPct, onNotice, onChange
             <input style={inputStyle} type="number" required step="0.01" min="0.01" inputMode="decimal" value={form.valor} onChange={(e) => setForm({ ...form, valor: e.target.value })} />
           </label>
           <span style={{ ...mutedStyle, gridColumn: "1 / -1", fontSize: 12 }}>
-            A parcela entra na apuração do período que inclui a data da ocorrência (e nos seguintes, até quitar).
+            A parcela entra no período aberto mais antigo que cobre a data da ocorrência e segue nos próximos até quitar.
           </span>
           <div className="barra-lista">
             <Button type="submit" size="sm" disabled={ocupado}>{form.id ? "Salvar correção" : "Lançar"}</Button>
@@ -136,7 +142,8 @@ export function CobrancasErradas({ pessoas, canEdit, tetoPct, onNotice, onChange
 
       <div className="barra-lista" style={{ justifyContent: "space-between" }}>
         <span style={mutedStyle}>
-          {lista == null ? "Carregando…" : <>Em aberto: <strong>{money(saldoAberto)}</strong></>}
+          {falhou ? <>Não foi possível carregar as cobranças. <button type="button" className="barra-lista-link" onClick={() => void carregar()}>Tentar de novo</button></>
+            : lista == null ? "Carregando…" : <>Em aberto: <strong>{money(saldoAberto)}</strong></>}
         </span>
         <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
           <input type="checkbox" checked={verTodas} onChange={(e) => setVerTodas(e.target.checked)} /> Mostrar quitadas e canceladas
@@ -180,19 +187,19 @@ export function CobrancasErradas({ pessoas, canEdit, tetoPct, onNotice, onChange
                   <Table.Td style={{ fontWeight: 700 }}>{money(c.saldo)}</Table.Td>
                   <Table.Td><StatusBadge tone={TOM[c.status]}>{ROTULO[c.status]}</StatusBadge></Table.Td>
                   <Table.Td style={{ whiteSpace: "nowrap" }}>
-                    {canEdit && c.status === "ABERTA" && (
+                    {c.status === "ABERTA" && (
                       <>
-                        <button type="button" className="botao-desfazer" aria-label={`Corrigir cobrança de ${c.nome}`} title="Corrigir"
+                        {canEdit && <button type="button" className="botao-desfazer" aria-label={`Corrigir cobrança de ${c.nome}`} title="Corrigir"
                           onClick={() => {
                             setCancelando(null);
                             setForm({ id: c.id, employeeId: c.employeeId, ocorrenciaEm: c.ocorrenciaEm, referencia: c.referencia ?? "", descricao: c.descricao, valor: String(c.valorTotal) });
                           }}>
                           <Pencil size={14} /><span className="acao-texto">corrigir</span>
-                        </button>
-                        <button type="button" className="botao-desfazer" aria-label={`Cancelar cobrança de ${c.nome}`} title="Cancelar (fica no histórico)"
+                        </button>}
+                        {canDelete && <button type="button" className="botao-desfazer" aria-label={`Cancelar cobrança de ${c.nome}`} title="Cancelar (fica no histórico)"
                           onClick={() => { setForm(null); setCancelando({ id: c.id, motivo: "" }); }}>
                           <Ban size={14} /><span className="acao-texto">cancelar</span>
-                        </button>
+                        </button>}
                       </>
                     )}
                   </Table.Td>
