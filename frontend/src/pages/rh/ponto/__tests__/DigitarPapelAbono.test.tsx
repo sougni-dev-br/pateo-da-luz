@@ -41,6 +41,17 @@ describe("DigitarPapel — abono de horas", () => {
     expect(within(form).getByLabelText(/Horas abonadas/i)).toHaveValue("3:01");
   });
 
+  test("usa a jornada do próprio dia quando o turno mudou no mês (8h da 5×2): o abono sugerido segue o dia", async () => {
+    vi.mocked(getPontoDias).mockResolvedValue({
+      dias: [{ date: "2026-10-13", origem: "PAPEL", marcacoes: ["08:00", "12:19"], editadoManual: true, abonoMin: 0, abonoMotivo: null }],
+      escala: [], turno: "08:00–17:00", jornadaMin: 480, jornadaPorDia: { "2026-10-13": 440 }, mesMontado: true,
+    });
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: /Abonar horas em .*13/i }));
+    const form = await screen.findByRole("form", { name: /Abonar horas de/i });
+    expect(within(form).getByLabelText(/Horas abonadas/i)).toHaveValue("3:01"); // 7:20 − 4:19, não 8:00 − 4:19
+  });
+
   test("salva o abono com o motivo escolhido e avisa a tela", async () => {
     const onSalvou = vi.fn();
     montar(false, onSalvou);

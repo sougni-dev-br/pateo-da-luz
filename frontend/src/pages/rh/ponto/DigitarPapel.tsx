@@ -52,6 +52,9 @@ export function DigitarPapel({ year, month, pessoas, employeeId, onEscolher, fec
   const [escala, setEscala] = useState<Record<string, string>>({});
   const [turno, setTurno] = useState<string | null>(null);
   const [jornadaMin, setJornadaMin] = useState<number | null>(null);
+  // Jornada de cada dia (o turno pode mudar no meio do mês); ausente (backend antigo) = a do mês.
+  const [jornadaPorDia, setJornadaPorDia] = useState<Record<string, number | null>>({});
+  const jornadaDe = (dia: string): number | null => (dia in jornadaPorDia ? jornadaPorDia[dia] : jornadaMin);
   const [abonando, setAbonando] = useState<string | null>(null);
   const [formAbono, setFormAbono] = useState<FormAbono>({ horas: "", motivo: "", observacao: "" });
   const [abonoOcupado, setAbonoOcupado] = useState(false);
@@ -71,13 +74,14 @@ export function DigitarPapel({ year, month, pessoas, employeeId, onEscolher, fec
     setErro(null);
     setCarregando(true);
     try {
-      const { dias: lancados, escala: tipos, turno: turnoDaPessoa, jornadaMin: jornada, mesMontado: montado } = await getPontoDias(employeeId, year, month, sinal);
+      const { dias: lancados, escala: tipos, turno: turnoDaPessoa, jornadaMin: jornada, jornadaPorDia: porDia, mesMontado: montado } = await getPontoDias(employeeId, year, month, sinal);
       setSalvos(Object.fromEntries(lancados.map((d) => [d.date, d])));
       setCampos(Object.fromEntries(lancados.map((d) => [d.date, camposDe(d.marcacoes)])));
       setEscala(Object.fromEntries(tipos.map((e) => [e.date, e.tipo])));
       setSituacao({});
       setTurno(turnoDaPessoa);
       setJornadaMin(jornada);
+      setJornadaPorDia(porDia ?? {});
       setAbonando(null);
       setMesMontado(montado);
     } catch (e) {
@@ -166,7 +170,8 @@ export function DigitarPapel({ year, month, pessoas, employeeId, onEscolher, fec
   const abrirAbono = (dia: string) => {
     const lancado = salvos[dia];
     const trabalhado = resumoDoDia(campos[dia] ?? vazios()).trabalhadoMin;
-    const sugerido = jornadaMin ? Math.max(0, jornadaMin - trabalhado) : 0;
+    const jornadaDoDiaCadastro = jornadaDe(dia);
+    const sugerido = jornadaDoDiaCadastro ? Math.max(0, jornadaDoDiaCadastro - trabalhado) : 0;
     setAbonoErro(null);
     setFormAbono(lancado?.abonoMin ? { horas: fmtMin(lancado.abonoMin), motivo: lancado.abonoMotivo ?? "", observacao: "" } : { horas: sugerido > 0 ? fmtMin(sugerido) : "", motivo: "", observacao: "" });
     setAbonando(dia);
@@ -228,7 +233,8 @@ export function DigitarPapel({ year, month, pessoas, employeeId, onEscolher, fec
     const folgaDoBanco = tipo === FOLGA_DO_BANCO;
     const temBatidas = linha.some((c) => c.trim() !== "");
     const conta = resumoDoDia(linha);
-    const jornadaDoDia = jornadaMin && temBatidas ? jornadaDoDiaMin(jornadaMin, batidasDosCampos(linha) ?? []) : null;
+    const jornadaCadastroDoDia = jornadaDe(dia);
+    const jornadaDoDia = jornadaCadastroDoDia && temBatidas ? jornadaDoDiaMin(jornadaCadastroDoDia, batidasDosCampos(linha) ?? []) : null;
     const domingo = rotuloDoDia(dia).startsWith(DOMINGO);
     const travado = fechado || folgaDoBanco;
     const abono = lancado?.abonoMin ?? 0;
@@ -268,7 +274,7 @@ export function DigitarPapel({ year, month, pessoas, employeeId, onEscolher, fec
             <>
               <span className="po-num-forte">{fmtMin(conta.trabalhadoMin)}</span>
               {conta.viraNoite ? <span className="po-tag" title="A saída é no dia seguinte">+1 dia</span> : null}
-              {jornadaDoDia && jornadaMin && jornadaDoDia !== jornadaMin ? <span className="po-tag" title="Turno de 2h de intervalo: a jornada deste dia é maior que a do cadastro">jornada {fmtMin(jornadaDoDia)}</span> : null}
+              {jornadaDoDia && jornadaCadastroDoDia && jornadaDoDia !== jornadaCadastroDoDia ? <span className="po-tag" title="Turno de 2h de intervalo: a jornada deste dia é maior que a do cadastro">jornada {fmtMin(jornadaDoDia)}</span> : null}
               {conta.avisos.map((a) => <span className="po-tag po-tag--aviso" key={a} title={a}>{avisoCurto(a)}<span className="po-sr">: {a}</span></span>)}
             </>
           ) : null}

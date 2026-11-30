@@ -9,6 +9,8 @@ export interface MesPessoaParams {
   year: number;
   month: number;
   jornada: JornadaCadastro;
+  /** Jornada de cada dia (AAAA-MM-DD), quando o turno mudou com vigência (histórico do cadastro). Ausente = `jornada` no mês todo. */
+  jornadaDoDia?: (data: string) => JornadaCadastro;
   batidasPorDia: ReadonlyMap<string, string[]>; // AAAA-MM-DD → marcações
   /** Horas abonadas por dia (AAAA-MM-DD → minutos): atestado de horas, médico do trabalho etc. */
   abonoPorDia?: ReadonlyMap<string, number>;
@@ -54,7 +56,11 @@ export function apurarMesPessoa(p: MesPessoaParams): MesPessoa {
   // Mesma regra da Escala: o mês só conta como montado para quem monta escala e já tem marca nele.
   const mesMontado = (p.naEscala ?? true) && (p.escalaMontada ?? p.escalaPorDia.size > 0);
   const vazio = apurarPeriodo([]);
-  if (jornadaDiariaMin(p.jornada) == null) {
+  // Com turno por dia (vigência), o mês só fica sem jornada se nenhum dia tiver turno.
+  const algumDiaComJornada = p.jornadaDoDia
+    ? diasDoMes(p.year, p.month).some((d) => jornadaDiariaMin((p.jornadaDoDia as (x: string) => JornadaCadastro)(d)) != null)
+    : jornadaDiariaMin(p.jornada) != null;
+  if (!algumDiaComJornada) {
     return { semJornada: true, semLancamento: false, mesMontado, periodo: vazio, resumo: resumirFechamento(vazio, opcoes), debitoFolgaMin: 0, avisosDia: [] };
   }
 
@@ -71,7 +77,7 @@ export function apurarMesPessoa(p: MesPessoaParams): MesPessoa {
       data,
       marcacoes: p.batidasPorDia.get(data) ?? [],
       abonoMin: p.abonoPorDia?.get(data) ?? 0,
-      jornada: p.jornada,
+      jornada: p.jornadaDoDia?.(data) ?? p.jornada,
       tipoEscala: p.escalaPorDia.get(data) ?? null,
       mesMontado,
       feriado: p.feriados.has(data.slice(5)),
@@ -80,8 +86,10 @@ export function apurarMesPessoa(p: MesPessoaParams): MesPessoa {
 
   const periodo = apurarPeriodo(montadas.flatMap((m) => (m.entrada ? [m.entrada] : [])));
   const debitoFolgaMin = montadas.reduce((s, m) => s + m.debitoBancoMin, 0);
+  // Pela data: um dia sem jornada (turno com vigência no meio do mês) não entra em periodo.dias e desalinharia o índice.
+  const avisosDaEscala = new Map(dias.map((data, i) => [data, montadas[i].avisos]));
   const avisosDia = periodo.dias
-    .map((d, i) => ({ data: d.data, avisos: [...montadas[i].avisos, ...d.avisos] }))
+    .map((d) => ({ data: d.data, avisos: [...(avisosDaEscala.get(d.data) ?? []), ...d.avisos] }))
     .filter((a) => a.avisos.length > 0);
 
   const resumo = { ...resumirFechamento(periodo, { saldoInicialMin: p.saldoInicialMin, debitoFolgaMin }), diasComAviso: avisosDia.filter((a) => a.avisos.some((x) => x !== AVISO_SEM_ESCALA)).length };
