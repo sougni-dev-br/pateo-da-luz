@@ -14,6 +14,7 @@ vi.mock("../../../config/database.js", () => {
     scheduleDayEvent: { findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
     payrollSettings: { findUnique: vi.fn() },
     pontoFechamento: { findFirst: vi.fn() },
+    employeeHistorico: { findMany: vi.fn() },
     $executeRaw: vi.fn(),
     $transaction: vi.fn(),
   };
@@ -68,10 +69,36 @@ beforeEach(() => {
   db.scheduleDayEvent.findMany.mockResolvedValue([]);
   db.payrollSettings.findUnique.mockResolvedValue(null);
   db.pontoFechamento.findFirst.mockResolvedValue(null);
+  db.employeeHistorico.findMany.mockResolvedValue([]);
   db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
 });
 
 afterEach(() => { vi.useRealTimers(); });
+
+describe("GET /schedule — regime vigente no mês (histórico do cadastro)", () => {
+  // Trocado para 5×2 em 30/11, vigente desde 16/12/2026: dezembro começa ainda no 6×1.
+  const troca = { employeeId: "dentro", campo: "scheduleRegime", valorAnterior: "SEIS_POR_UM", valorNovo: "CINCO_POR_DOIS", vigenteDesde: d("2026-12-16"), createdAt: new Date("2026-11-30T15:00:00Z") };
+
+  test("dezembro: regime do mês é o 6×1 (vigente no dia 1º); o cadastro já diz 5×2", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true, { scheduleRegime: "CINCO_POR_DOIS" })]);
+    db.employeeHistorico.findMany.mockResolvedValue([troca]);
+    const res = await request(app).get("/schedule?year=2026&month=12");
+    expect(res.body.employees[0]).toMatchObject({ scheduleRegime: "CINCO_POR_DOIS", regimeNoMes: "SEIS_POR_UM" });
+  });
+
+  test("janeiro/2027: 5×2 nos dois", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true, { scheduleRegime: "CINCO_POR_DOIS" })]);
+    db.employeeHistorico.findMany.mockResolvedValue([troca]);
+    const res = await request(app).get("/schedule?year=2027&month=1");
+    expect(res.body.employees[0]).toMatchObject({ scheduleRegime: "CINCO_POR_DOIS", regimeNoMes: "CINCO_POR_DOIS" });
+  });
+
+  test("sem histórico, o regime do mês é o do cadastro", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]);
+    const res = await request(app).get("/schedule?year=2026&month=12");
+    expect(res.body.employees[0].regimeNoMes).toBe("SEIS_POR_UM");
+  });
+});
 
 describe("POST /schedule/bulk — ponto do mês fechado", () => {
   test("recusa mudar a escala de um mês cujo ponto já foi fechado, sem gravar nada", async () => {

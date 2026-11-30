@@ -40,14 +40,15 @@ export function motivoInicioVedado(dia: string, feriados: Record<string, string>
 const SEMANAS_OBSERVADAS = 12;
 const MIN_FOLGAS_PARA_CONCLUIR = 4;
 
-/**
- * O(s) dia(s) de repouso da pessoa, lidos das folgas da escala nas últimas semanas: o dia da semana
- * em que ela mais folga (dois dias, no 5x2). Sem folgas suficientes ou sem um dia que se destaque,
- * volta ao domingo, e `inferido` fica falso para a tela dizer que é a regra padrão.
- */
 // Fim da 6×1 (EC 141/2026): a partir deste dia todo mundo tem dois repousos por semana.
 export const FIM_DA_6X1 = "2026-12-16";
 
+/**
+ * O(s) dia(s) de repouso da pessoa, lidos das folgas da escala nas últimas semanas: o dia da semana
+ * em que ela mais folga (dois dias, no 5x2). Pedindo dois e a escala ainda for de um dia fixo (a
+ * transição da 6×1), vale esse dia. Sem folgas suficientes ou sem um dia que se destaque, volta ao
+ * domingo, e `inferido` fica falso para a tela dizer que é a regra padrão.
+ */
 export function repousoDaPessoa(folgas: string[], doisDias: boolean): { repousos: number[]; inferido: boolean } {
   const contagem = new Array<number>(7).fill(0);
   for (const dia of folgas) contagem[diaDaSemana(dia)] += 1;
@@ -56,7 +57,8 @@ export function repousoDaPessoa(folgas: string[], doisDias: boolean): { repousos
   const escolhidos = ordem.slice(0, quantos).filter((x) => x.n >= MIN_FOLGAS_PARA_CONCLUIR);
   const proximo = ordem[quantos];
   const claro = escolhidos.length === quantos && (!proximo || proximo.n * 2 <= escolhidos[escolhidos.length - 1].n);
-  return claro ? { repousos: escolhidos.map((x) => x.semana).sort((a, b) => a - b), inferido: true } : { repousos: DOMINGO, inferido: false };
+  if (claro) return { repousos: escolhidos.map((x) => x.semana).sort((a, b) => a - b), inferido: true };
+  return doisDias ? repousoDaPessoa(folgas, false) : { repousos: DOMINGO, inferido: false };
 }
 
 export const SEMANAS_DE_ESCALA_LIDAS = SEMANAS_OBSERVADAS;

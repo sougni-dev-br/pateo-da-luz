@@ -12,7 +12,7 @@ vi.mock("../../../api/client", async (importOriginal) => ({
 
 import { getEmployeeHistorico } from "../../../api/client";
 import { HistoricoCadastro } from "../HistoricoCadastro";
-import { ehDinheiro, motivoObrigatorio, mudouCampoComHistorico, textoDoValor, type CamposComHistorico } from "../historicoCadastroFormato";
+import { ehDinheiro, motivoObrigatorio, mudouCampoComHistorico, textoDoValor, vigenciaSugeridaDoRegime, type CamposComHistorico } from "../historicoCadastroFormato";
 
 const SESSAO = { user: null, setUser: () => undefined, hideSensitiveValues: false, toggleSensitiveValues: () => undefined, canAccessSection: () => true, hasPermission: () => true } as unknown as SessionContextValue;
 const envolver = (ui: ReactElement) => <SessionContext.Provider value={SESSAO}><HideValuesProvider>{ui}</HideValuesProvider></SessionContext.Provider>;
@@ -104,6 +104,33 @@ describe("quando a ficha pede \"vale a partir de\"", () => {
   });
   test("cadastro novo não pede (não há o que comparar)", () => {
     expect(mudouCampoComHistorico(null, original)).toBe(false);
+  });
+});
+
+describe("regime de escala no histórico (fim da 6×1)", () => {
+  test("aparece como 6×1 → 5×2, com a origem do ajuste em lote", async () => {
+    vi.mocked(getEmployeeHistorico).mockReset();
+    vi.mocked(getEmployeeHistorico).mockResolvedValue([
+      linha({ id: "r1", campo: "scheduleRegime", rotulo: "Regime de escala", valorAnterior: "SEIS_POR_UM", valorNovo: "CINCO_POR_DOIS",
+        vigenteDesde: "2026-12-16", motivo: "Fim da escala 6×1 (EC 141/2026)", origem: "AJUSTE_EM_LOTE", criadoPorNome: "Ajuste em lote (pedido do Eli)" }),
+    ]);
+    render(<HistoricoCadastro employeeId="e1" />);
+    await waitFor(() => expect(screen.getByText("Regime de escala")).toBeTruthy());
+    expect(screen.getByText("6×1 → 5×2")).toBeTruthy();
+    expect(screen.getByText("16/12/2026")).toBeTruthy();
+    expect(screen.getByText(/^Ajuste em lote · Ajuste em lote \(pedido do Eli\) em/)).toBeTruthy();
+  });
+  test("trocar o regime na ficha pede \"vale a partir de\"", () => {
+    const original: CamposComHistorico = { baseSalary: "", salarioCombinado: "", modality: "CLT", position: "", recebeAdiantamento: false, scheduleRegime: "SEIS_POR_UM" };
+    expect(mudouCampoComHistorico(original, { ...original, scheduleRegime: "CINCO_POR_DOIS" })).toBe(true);
+    expect(mudouCampoComHistorico(original, { ...original })).toBe(false);
+    expect(textoDoValor("scheduleRegime", "CINCO_POR_DOIS")).toBe("5×2");
+  });
+  test("6×1 → 5×2 antes de 16/12/2026 sugere 16/12/2026 como \"vale a partir de\"", () => {
+    expect(vigenciaSugeridaDoRegime("SEIS_POR_UM", "CINCO_POR_DOIS", "2026-11-30")).toBe("2026-12-16");
+    expect(vigenciaSugeridaDoRegime("SEIS_POR_UM", "CINCO_POR_DOIS", "2026-12-16")).toBeNull();
+    expect(vigenciaSugeridaDoRegime("CINCO_POR_DOIS", "SEIS_POR_UM", "2026-11-30")).toBeNull();
+    expect(vigenciaSugeridaDoRegime(undefined, "CINCO_POR_DOIS", "2026-11-30")).toBeNull();
   });
 });
 

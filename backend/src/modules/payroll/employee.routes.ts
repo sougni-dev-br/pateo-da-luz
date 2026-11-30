@@ -108,8 +108,8 @@ function buildEmployeeData(b: Record<string, unknown>) {
     shiftStart: str(b.shiftStart),
     shiftEnd: str(b.shiftEnd),
     modality: oneOf(MODALITIES, b.modality, "CLT"),
-    // Sem regime informado: 5×2 (a 6×1 acabou em 16/12/2026, EC 141/2026).
-    scheduleRegime: oneOf(REGIMES, b.scheduleRegime, "CINCO_POR_DOIS"),
+    // Ausente = não mexe (na edição o regime fica como está e não gera histórico; no cadastro novo vira 5×2).
+    scheduleRegime: b.scheduleRegime === undefined ? undefined : oneOf(REGIMES, b.scheduleRegime, "CINCO_POR_DOIS"),
     includeInSchedule: b.includeInSchedule === undefined ? true : Boolean(b.includeInSchedule),
     // Ausente = não mexe (padrão do cadastro novo: bate ponto).
     ...(typeof b.registraPonto === "boolean" ? { registraPonto: b.registraPonto } : {}),
@@ -485,6 +485,8 @@ employeeRouter.post("/", async (request, response) => {
       id: crypto.randomUUID(),
       cpf,
       ...buildEmployeeData(b),
+      // Sem regime informado: 5×2 (fim da 6×1 em 16/12/2026, EC 141/2026). Sem isto valeria o @default do banco.
+      scheduleRegime: oneOf(REGIMES, b.scheduleRegime, "CINCO_POR_DOIS"),
       ...combinado.dados,
       ...adiantamento.dados,
       ...teto.dados,

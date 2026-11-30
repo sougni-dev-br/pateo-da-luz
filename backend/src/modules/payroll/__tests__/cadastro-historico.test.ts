@@ -77,6 +77,23 @@ describe("o que mudou", () => {
   });
 });
 
+describe("regime de escala no histórico (fim da 6×1)", () => {
+  test("o regime é um campo rastreado, com rótulo", () => {
+    expect(CAMPOS_HISTORICO).toContain("scheduleRegime");
+    expect(ROTULO_CAMPO.scheduleRegime).toBe("Regime de escala");
+  });
+  test("trocar 6×1 por 5×2 vira uma alteração", () => {
+    expect(alteracoes({ scheduleRegime: "SEIS_POR_UM" }, { scheduleRegime: "CINCO_POR_DOIS" }))
+      .toEqual([{ campo: "scheduleRegime", valorAnterior: "SEIS_POR_UM", valorNovo: "CINCO_POR_DOIS" }]);
+  });
+  test("vigente desde 16/12/2026: antes disso o cadastro ainda era 6×1", () => {
+    const linhas = [linha("scheduleRegime", "SEIS_POR_UM", "CINCO_POR_DOIS", "2026-12-16", "2026-11-30")];
+    const atual = { scheduleRegime: "CINCO_POR_DOIS" };
+    expect(cadastroVigenteEm(atual, linhas, d("2026-12-01")).scheduleRegime).toBe("SEIS_POR_UM");
+    expect(cadastroVigenteEm(atual, linhas, d("2027-01-01")).scheduleRegime).toBe("CINCO_POR_DOIS");
+  });
+});
+
 describe("vale a partir de", () => {
   const hoje = "2026-09-30";
   test("padrão hoje (São Paulo)", () => {

@@ -464,7 +464,8 @@ export function Escala() {
   // metade parece inofensiva.
   type Validacao = { maiorSequencia: number; folgas: number; previstas: number; semanas: number; maxSeguidos: number; excede: boolean; compensacoes: number; diferenca: number; domingosSeguidos: number; piorDomingos: number; limiteDomingos: number; excedeDomingo: boolean; sexoIgnorado: boolean };
   function validacao(emp: ScheduleEmployee): Validacao {
-    const regime = emp.scheduleRegime;
+    // Regime vigente no mês (histórico): a troca para 5×2 vale desde 16/12/2026, e o início de dezembro ainda é 6×1.
+    const regime = emp.regimeNoMes ?? emp.scheduleRegime;
     const limiteDoMes = limiteDeDiasSeguidos(regime, `${year}-${String(month).padStart(2, "0")}-01`);
     if (!data) return { maiorSequencia: 0, folgas: 0, previstas: 0, semanas: 0, maxSeguidos: limiteDoMes, excede: false, compensacoes: 0, diferenca: 0, domingosSeguidos: 0, piorDomingos: 0, limiteDomingos: 1, excedeDomingo: false, sexoIgnorado: false };
 

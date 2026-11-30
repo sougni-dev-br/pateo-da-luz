@@ -40,6 +40,21 @@ describe("repouso semanal pela escala", () => {
     expect(repousoDaPessoa(tercas, false)).toEqual({ repousos: [2], inferido: true });
   });
 
+  test("transição para 5×2: com escala ainda de 6×1 (um dia fixo), usa esse dia em vez de cair no domingo", () => {
+    expect(repousoDaPessoa(tercas, true)).toEqual({ repousos: [2], inferido: true });
+  });
+
+  test("um dia forte e um fraco (o 5×2 começando): vale só o forte", () => {
+    const segundas = Array.from({ length: 11 }, (_, i) => new Date(Date.UTC(2026, 8, 7 + 7 * i)).toISOString().slice(0, 10));
+    const quintas = ["2026-11-05", "2026-11-12", "2026-11-19"]; // só 3: abaixo do mínimo de 4
+    expect(repousoDaPessoa([...segundas, ...quintas], true)).toEqual({ repousos: [1], inferido: true });
+  });
+
+  test("dois dias claros no 5×2 continuam valendo", () => {
+    const tercasEQuartas = [...tercas, "2026-09-02", "2026-09-09", "2026-09-16", "2026-09-23", "2026-09-30"];
+    expect(repousoDaPessoa(tercasEQuartas, true)).toEqual({ repousos: [2, 3], inferido: true });
+  });
+
   test("poucas folgas ou nenhum padrão: volta ao domingo e diz que não leu da escala", () => {
     expect(repousoDaPessoa(tercas.slice(0, 2), false)).toEqual({ repousos: [0], inferido: false });
     expect(repousoDaPessoa([], false)).toEqual({ repousos: [0], inferido: false });

@@ -7,7 +7,7 @@
 
 export const CAMPOS_HISTORICO = [
   "baseSalary", "salarioCombinado", "tetoIrGorjeta", "modality", "companyId", "position", "recebeAdiantamento", "pagamentoQuinzenal",
-  "inicioGorjeta",
+  "inicioGorjeta", "scheduleRegime",
 ] as const;
 export type CampoHistorico = (typeof CAMPOS_HISTORICO)[number];
 
@@ -30,6 +30,7 @@ export const ROTULO_CAMPO: Record<CampoHistorico, string> = {
   recebeAdiantamento: "Adiantamento salarial",
   pagamentoQuinzenal: "Pagamento por quinzena",
   inicioGorjeta: "Entrada na gorjeta",
+  scheduleRegime: "Regime de escala",
 };
 
 export type LinhaHistorico = {
@@ -70,6 +71,7 @@ export type ValorCadastro = {
   pagamentoQuinzenal: boolean;
   // AAAA-MM-DD (como no histórico).
   inicioGorjeta: string | null;
+  scheduleRegime: string;
 };
 
 // Texto do histórico de volta ao tipo do cadastro.
@@ -77,6 +79,7 @@ export function desserializar<C extends CampoHistorico>(campo: C, texto: string 
   if (CAMPOS_DINHEIRO.has(campo)) return (texto == null ? null : Number(texto)) as ValorCadastro[C];
   if (CAMPOS_BOOLEANOS.has(campo)) return (texto === "true") as ValorCadastro[C];
   if (campo === "modality") return (texto ?? "CLT") as ValorCadastro[C];
+  if (campo === "scheduleRegime") return (texto ?? "SEIS_POR_UM") as ValorCadastro[C];
   return texto as ValorCadastro[C];
 }
 
