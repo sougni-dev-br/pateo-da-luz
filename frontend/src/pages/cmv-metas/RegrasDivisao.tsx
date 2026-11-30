@@ -1,11 +1,12 @@
+import { Pencil, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  type CadastroDivisoesCmv, type CotasDivisao, type NivelRegraDivisao, type ProdutoDivisaoCmv,
+  type CadastroDivisoesCmv, type CotasDivisao, type NivelRegraDivisao, type ProdutoDivisaoCmv, type RegraDivisaoCmv,
   getDivisoesCmv, removerRegraDivisaoCmv, salvarRegraDivisaoCmv,
 } from "../../api/client";
-import { Alert, Button, Money, Table, TextField } from "../../design-system";
+import { Alert, Button, IconButton, Money, TextField } from "../../design-system";
 import { useSession } from "../../context/SessionContext";
-import { DIVISOES, NOME_NIVEL, agruparSemDivisao, alcanceDaRegra, cotasZeradas, descreverCotas, somaDasCotas } from "./divisoes";
+import { DIVISOES, NOME_NIVEL, agruparSemDivisao, alcanceDaRegra, cotasZeradas, nomeLegivel, somaDasCotas } from "./divisoes";
 
 type Alvo = { nivel: NivelRegraDivisao; referenciaId: string; nome: string };
 type Edicao = Alvo & { cotas: Record<string, string> };
@@ -17,6 +18,59 @@ const paraNumeros = (t: Record<string, string>): CotasDivisao => {
   for (const d of DIVISOES) c[d.id] = Number((t[d.id] || "0").replace(",", ".")) || 0;
   return c;
 };
+
+/** O rateio como uma barra dividida nas cores das divisões; a legenda escreve os números (cor nunca sozinha). */
+export function BarraDeCotas({ cotas }: { cotas: CotasDivisao }) {
+  const partes = DIVISOES.filter((d) => cotas[d.id] > 0);
+  const num = (v: number) => `${v.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+  return (
+    <span className="mt-cotas">
+      <span className="mt-cotas-barra" aria-hidden>
+        {partes.map((d) => <span key={d.id} className={`mt-cotas-parte mt-div--${d.id.toLowerCase()}`} style={{ flexGrow: cotas[d.id] }} />)}
+      </span>
+      <span className="mt-cotas-legenda">
+        {partes.map((d) => <span key={d.id} className={`mt-cotas-item mt-div--${d.id.toLowerCase()}`}>{d.nome} <strong>{num(cotas[d.id])}</strong></span>)}
+      </span>
+    </span>
+  );
+}
+
+// Da regra mais geral para a mais específica: é a ordem em que se lê o cadastro.
+const ORDEM_DOS_NIVEIS: NivelRegraDivisao[] = ["CATEGORIA_DRE", "CATEGORIA", "SUBCATEGORIA", "PRODUTO"];
+const TITULO_DO_NIVEL: Record<NivelRegraDivisao, string> = {
+  CATEGORIA_DRE: "Por categoria do DRE", CATEGORIA: "Por categoria", SUBCATEGORIA: "Por subcategoria", PRODUTO: "Por produto",
+};
+
+function RegrasPorNivel({ regras, podeEditar, podeRemover, onEditar, onRemover }: {
+  regras: RegraDivisaoCmv[]; podeEditar: boolean; podeRemover: boolean;
+  onEditar: (r: RegraDivisaoCmv) => void; onRemover: (r: RegraDivisaoCmv) => void;
+}) {
+  return (
+    <div className="mt-regras-niveis">
+      {ORDEM_DOS_NIVEIS.map((nivel) => {
+        const doNivel = regras.filter((r) => r.nivel === nivel).sort((a, b) => nomeLegivel(a.nome).localeCompare(nomeLegivel(b.nome), "pt-BR"));
+        if (doNivel.length === 0) return null;
+        return (
+          <section key={nivel} className="mt-regras-nivel" aria-label={TITULO_DO_NIVEL[nivel]}>
+            <h5>{TITULO_DO_NIVEL[nivel]} <span className="mt-sub">({doNivel.length})</span></h5>
+            <ul className="mt-regras-lista">
+              {doNivel.map((r) => (
+                <li key={r.id} className="mt-regra">
+                  <span className="mt-regra-nome">{nomeLegivel(r.nome)}</span>
+                  <BarraDeCotas cotas={r.cotas} />
+                  <span className="mt-regra-acoes">
+                    {podeEditar && <IconButton size="sm" icon={<Pencil size={15} aria-hidden />} label={`Editar a regra de ${nomeLegivel(r.nome)}`} onClick={() => onEditar(r)} />}
+                    {podeRemover && <IconButton size="sm" variant="danger" icon={<Trash2 size={15} aria-hidden />} label={`Remover a regra de ${nomeLegivel(r.nome)}`} onClick={() => onRemover(r)} />}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
 /** Editor dos percentuais de uma regra: cinco campos, atalho "tudo em uma divisão" e a soma, que precisa dar 100. */
 function EditorDeRegra({ edicao, alcance, salvando, erro, onMudar, onSalvar, onCancelar }: {
@@ -34,7 +88,7 @@ function EditorDeRegra({ edicao, alcance, salvando, erro, onMudar, onSalvar, onC
   }, []);
   return (
     <div className="mt-cartao" role="group" aria-label={`Rateio de ${edicao.nome}`}>
-      <h3 ref={tituloRef} tabIndex={-1}>{NOME_NIVEL[edicao.nivel]}: {edicao.nome}</h3>
+      <h3 ref={tituloRef} tabIndex={-1}>{NOME_NIVEL[edicao.nivel]}: {nomeLegivel(edicao.nome)}</h3>
       <p className="mt-ajuda">
         Quanto do custo vai para cada divisão. Vale para {alcance === 1 ? "1 produto comprado" : `${alcance} produtos comprados`} no período da lista
         {edicao.nivel !== "PRODUTO" && " (e para os que entrarem depois nesta classificação), menos os que têm regra mais específica"}.
@@ -67,7 +121,7 @@ function EditorDeRegra({ edicao, alcance, salvando, erro, onMudar, onSalvar, onC
 // Item sem divisão ainda não tem regra em nenhum nível: dar uma é criar (permissão "criar" do CMV Real).
 function GrupoPendente({ grupo, podeCriar, onEditar }: { grupo: ReturnType<typeof agruparSemDivisao>[number]; podeCriar: boolean; onEditar: (a: Alvo) => void }) {
   const [aberto, setAberto] = useState(false);
-  const titulo = [grupo.categoria?.nome ?? "Sem categoria", grupo.subcategoria?.nome].filter(Boolean).join(" › ");
+  const titulo = [grupo.categoria?.nome ?? "Sem categoria", grupo.subcategoria?.nome].filter((n): n is string => Boolean(n)).map(nomeLegivel).join(" › ");
   return (
     <li className="mt-pend-grupo">
       <div className="mt-pend-cabeca">
@@ -82,7 +136,7 @@ function GrupoPendente({ grupo, podeCriar, onEditar }: { grupo: ReturnType<typeo
           <span className="mt-pend-acoes">
             {grupo.subcategoria && <Button size="sm" variant="secondary" onClick={() => onEditar({ nivel: "SUBCATEGORIA", referenciaId: grupo.subcategoria!.id, nome: grupo.subcategoria!.nome })}>Ratear a subcategoria</Button>}
             {grupo.categoria && <Button size="sm" variant="secondary" onClick={() => onEditar({ nivel: "CATEGORIA", referenciaId: grupo.categoria!.id, nome: grupo.categoria!.nome })}>Ratear a categoria</Button>}
-            {grupo.categoriaDre && <Button size="sm" variant="secondary" onClick={() => onEditar({ nivel: "CATEGORIA_DRE", referenciaId: grupo.categoriaDre!.id, nome: grupo.categoriaDre!.nome })}>Ratear “{grupo.categoriaDre.nome}”</Button>}
+            {grupo.categoriaDre && <Button size="sm" variant="secondary" onClick={() => onEditar({ nivel: "CATEGORIA_DRE", referenciaId: grupo.categoriaDre!.id, nome: grupo.categoriaDre!.nome })}>Ratear “{nomeLegivel(grupo.categoriaDre.nome)}”</Button>}
           </span>
         )}
       </div>
@@ -152,7 +206,7 @@ export function RegrasDivisao({ mes, onMudou }: { mes: string; onMudou: () => vo
     try {
       await salvarRegraDivisaoCmv({ nivel: edicao.nivel, referenciaId: edicao.referenciaId, cotas: paraNumeros(edicao.cotas) });
       setEdicao(null);
-      setAviso(`Regra de ${edicao.nome} salva.`);
+      setAviso(`Regra de ${nomeLegivel(edicao.nome)} salva.`);
       await carregar();
       onMudou();
     } catch (e) {
@@ -163,11 +217,11 @@ export function RegrasDivisao({ mes, onMudou }: { mes: string; onMudou: () => vo
   }
 
   async function remover(id: string, nome: string) {
-    if (!window.confirm(`Remover a regra de ${nome}? Os produtos dela passam a seguir a regra mais geral que existir, ou ficam sem divisão.`)) return;
+    if (!window.confirm(`Remover a regra de ${nomeLegivel(nome)}? Os produtos dela passam a seguir a regra mais geral que existir, ou ficam sem divisão.`)) return;
     setErro(null);
     try {
       await removerRegraDivisaoCmv(id);
-      setAviso(`Regra de ${nome} removida.`);
+      setAviso(`Regra de ${nomeLegivel(nome)} removida.`);
       await carregar();
       onMudou();
     } catch (e) {
@@ -181,11 +235,7 @@ export function RegrasDivisao({ mes, onMudou }: { mes: string; onMudou: () => vo
 
   return (
     <div className="mt-regras">
-      <p className="mt-ajuda">
-        Cada produto de CMV vai para as divisões pela regra mais específica que tiver: a do próprio produto, a da subcategoria,
-        a da categoria ou a da categoria do DRE. O Delivery recebe ainda a parte do custo da cozinha e da pizzaria proporcional
-        ao que vendeu de comida no mês.
-      </p>
+      <p className="mt-ajuda">Vale a regra mais específica do produto: a dele, depois a da subcategoria, a da categoria e a da categoria do DRE.</p>
       {erro && <Alert tone="error">{erro}</Alert>}
       {aviso && <Alert tone="success" onClick={() => setAviso("")}>{aviso}</Alert>}
 
@@ -210,29 +260,7 @@ export function RegrasDivisao({ mes, onMudou }: { mes: string; onMudou: () => vo
 
       <h4>Regras cadastradas <span className="mt-sub">({dados.regras.length})</span></h4>
       {dados.regras.length === 0 ? <p className="mt-ajuda">Nenhuma regra ainda.</p> : (
-        <Table className="mt-tabela" aria-label="Regras de rateio entre as divisões">
-          <Table.Head>
-            <Table.Row>
-              <Table.Th>Vale para</Table.Th>
-              <Table.Th>Divisões</Table.Th>
-              <Table.Th align="right"><span className="mt-sr">Ações</span></Table.Th>
-            </Table.Row>
-          </Table.Head>
-          <Table.Body>
-            {dados.regras.map((r) => (
-              <Table.Row key={r.id}>
-                <Table.Td className="mt-titulo">{r.nome} <span className="mt-sub">{NOME_NIVEL[r.nivel].toLowerCase()}</span></Table.Td>
-                <Table.Td data-label="Divisões">{descreverCotas(r.cotas)}</Table.Td>
-                <Table.Td align="right">
-                  <span className="mt-pend-acoes">
-                    {podeEditar && <Button size="sm" variant="secondary" onClick={() => editar(r)} aria-label={`Editar a regra de ${r.nome}`}>Editar</Button>}
-                    {podeRemover && <Button size="sm" variant="secondary" onClick={() => void remover(r.id, r.nome)} aria-label={`Remover a regra de ${r.nome}`}>Remover</Button>}
-                  </span>
-                </Table.Td>
-              </Table.Row>
-            ))}
-          </Table.Body>
-        </Table>
+        <RegrasPorNivel regras={dados.regras} podeEditar={podeEditar} podeRemover={podeRemover} onEditar={editar} onRemover={(r) => void remover(r.id, r.nome)} />
       )}
     </div>
   );

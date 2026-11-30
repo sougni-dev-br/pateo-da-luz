@@ -2,14 +2,14 @@
 // (Cozinha à la carte, Buffet, Pizzaria/Forneria, Bar, Delivery).
 // Mostra o realizado contra a meta, a projeção do fim do mês e quanto ainda dá para comprar sem estourar.
 // Só lê compras, pedidos e faturamento que já existem; o cadastro das metas é a única escrita.
-import { Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   type DivisaoCmv, type ListaMetasCmv, type PainelMetasCmv, type VisoesMetaCmv,
   getMetasCmv, getPainelMetasCmv, getVisoesMetasCmv, removerMetaCmv, salvarMetaCmv,
 } from "../api/client";
-import { abaDoPainel, Alert, Button, EmptyState, idDoPainel, Money, Select, Table, Tabs, TextField } from "../design-system";
+import { abaDoPainel, Alert, Button, idDoPainel, Money, Select, Table, Tabs, TextField } from "../design-system";
 import { useSession } from "../context/SessionContext";
 import { Esqueleto, pct, Selo } from "./cmv-metas/compartilhado";
 import { DetalhePedidos } from "./cmv-metas/DetalhePedidos";
@@ -18,6 +18,8 @@ import { MargemParaComprar } from "./cmv-metas/MargemParaComprar";
 import { ResumoDoMes } from "./cmv-metas/ResumoDoMes";
 import { DistribuicaoCompras, ehAbaDistribuicao, type AbaDistribuicao } from "./cmv-metas/DistribuicaoCompras";
 import { HistoricoGrafico } from "./cmv-metas/HistoricoGrafico";
+import { MetasCadastradas } from "./cmv-metas/MetasCadastradas";
+import { descreverPeriodo, type FaixaDeMeta, type MetasDoEscopo } from "./cmv-metas/vigencias";
 import { RegrasDivisao } from "./cmv-metas/RegrasDivisao";
 import { RitmoDaMeta } from "./cmv-metas/RitmoDaMeta";
 import { DIVISOES } from "./cmv-metas/divisoes";
@@ -55,8 +57,9 @@ function EsqueletoDoPainel() {
 
 const ID_HISTORICO = "mt-historico";
 
-type FormMeta = { escopo: "GERAL" | "DIVISAO"; divisao: DivisaoCmv | ""; alvo: string; alerta: string; inicio: string; observacao: string };
+type FormMeta = { escopo: "GERAL" | "DIVISAO"; divisao: DivisaoCmv | ""; alvo: string; alerta: string; inicio: string; observacao: string; alterando?: boolean };
 const FORM_VAZIO = (inicio: string): FormMeta => ({ escopo: "GERAL", divisao: "", alvo: "", alerta: "", inicio, observacao: "" });
+const paraCampo = (v: number) => String(v).replace(".", ",");
 
 export function CmvMetas() {
   // Mesmo seletor e mesmo ?mes=aaaa-mm do Dashboard: o mês escolhido fica no endereço.
@@ -126,6 +129,7 @@ export function CmvMetas() {
 
   useEffect(() => { void carregar(); }, [carregar]);
 
+  const mesDeHoje = competenceOf(hoje);
   const geral = painel?.linhas.find((l) => l.escopo === "GERAL") ?? null;
   const opcoesDivisao = useMemo(() => DIVISOES.map((d) => ({ value: d.id, label: d.nome })), []);
   const [verRegras, setVerRegras] = useState(false);
@@ -163,16 +167,37 @@ export function CmvMetas() {
     }
   }
 
-  async function remover(id: string) {
-    if (!window.confirm("Remover esta vigência de meta? O histórico dos meses dela passa a aparecer como \"sem meta\".")) return;
+  // Alterar a meta que vale hoje é cadastrar a nova a partir deste mês (a antiga termina na véspera);
+  // na agendada, é trocar a própria agendada.
+  function alterarMeta(grupo: MetasDoEscopo, faixa: FaixaDeMeta) {
+    abrirForm({
+      escopo: grupo.escopo === "DIVISAO" ? "DIVISAO" : "GERAL",
+      divisao: grupo.escopo === "DIVISAO" ? grupo.divisao ?? "" : "",
+      alvo: paraCampo(faixa.alvoPercentual),
+      alerta: paraCampo(faixa.alertaPercentual),
+      inicio: faixa.situacao === "AGENDADA" ? faixa.inicio : mesDeHoje,
+      observacao: faixa.observacao ?? "",
+      alterando: true,
+    });
+  }
+
+  async function remover(grupo: MetasDoEscopo, faixa: FaixaDeMeta) {
+    const qual = `${grupo.escopo === "GERAL" ? "a meta geral" : `a meta de ${grupo.nome}`} (${pct(faixa.alvoPercentual)}, ${descreverPeriodo(faixa)})`;
+    const varios = faixa.ids.length > 1 ? ` São ${faixa.ids.length} meses cadastrados, e todos saem.` : "";
+    if (!window.confirm(`Remover ${qual}?${varios} Os meses dela passam a aparecer como "sem meta".`)) return;
     setErro(null);
+    let removidos = 0;
+    let falha: string | null = null;
     try {
-      await removerMetaCmv(id);
-      await carregar();
-      setAviso("Vigência removida.");
+      for (const id of faixa.ids) { await removerMetaCmv(id); removidos++; }
     } catch (e) {
-      setErro(mensagem(e, "Não foi possível remover a meta."));
+      falha = mensagem(e, "Não foi possível remover a meta.");
     }
+    // Mesmo se parar no meio, a lista volta a mostrar o que ficou de fato. O erro entra depois da recarga
+    // (que limpa os avisos), para não sumir da tela.
+    await carregar();
+    if (falha) setErro(removidos > 0 ? `${falha} ${removidos} de ${faixa.ids.length} meses chegaram a sair; a lista mostra o que ficou.` : falha);
+    else setAviso(faixa.ids.length > 1 ? `${faixa.ids.length} meses de meta removidos.` : "Meta removida.");
   }
 
   return (
@@ -191,20 +216,23 @@ export function CmvMetas() {
         onRefresh={() => void carregar()}
         actions={<Button onClick={() => abrirForm(FORM_VAZIO(mes))}><Plus size={16} aria-hidden /> Nova meta</Button>}
       />
-      <p className="mt-ajuda">Com o ciclo do mês já contado, a meta é conferida contra o CMV real. Antes disso (e nas divisões), contra compras ÷ faturamento, só para acompanhar o caminho.</p>
 
       {erro && <Alert tone="error">{erro}</Alert>}
       {aviso && <Alert tone="success" onClick={() => setAviso("")}>{aviso}</Alert>}
 
       {form && (
-        <div className="mt-cartao" role="group" aria-label="Nova meta de CMV">
-          <h3 ref={formRef} tabIndex={-1}>Nova meta</h3>
-          <p className="mt-ajuda">A meta vale a partir do mês escolhido. A que estava valendo termina na véspera, e o histórico dela se mantém.</p>
+        <div className="mt-cartao" role="group" aria-label={form.alterando ? "Alterar meta de CMV" : "Nova meta de CMV"}>
+          <h3 ref={formRef} tabIndex={-1}>{form.alterando ? "Alterar meta" : "Nova meta"}</h3>
+          <p className="mt-ajuda">
+            {form.alterando
+              ? "O valor novo vale a partir do mês escolhido. Os meses antes dele ficam com a meta que tinham."
+              : "A meta vale a partir do mês escolhido. A que estava valendo termina na véspera, e o histórico dela se mantém."}
+          </p>
           <div className="mt-form">
-            <Select label="Vale para" value={form.escopo} onChange={(e) => setForm({ ...form, escopo: e.target.value as "GERAL" | "DIVISAO", divisao: "" })}
+            <Select label="Vale para" value={form.escopo} disabled={form.alterando} onChange={(e) => setForm({ ...form, escopo: e.target.value as "GERAL" | "DIVISAO", divisao: "" })}
               options={[{ value: "GERAL", label: "Restaurante todo" }, { value: "DIVISAO", label: "Uma divisão da loja" }]} />
             {form.escopo === "DIVISAO" && (
-              <Select label="Divisão" value={form.divisao} onChange={(e) => setForm({ ...form, divisao: e.target.value as DivisaoCmv | "" })}
+              <Select label="Divisão" value={form.divisao} disabled={form.alterando} onChange={(e) => setForm({ ...form, divisao: e.target.value as DivisaoCmv | "" })}
                 options={[{ value: "", label: "Escolha…" }, ...opcoesDivisao]} />
             )}
             <TextField label="A partir de" type="month" value={form.inicio} onChange={(e) => setForm({ ...form, inicio: e.target.value })} />
@@ -308,41 +336,15 @@ export function CmvMetas() {
 
       <div className="mt-bloco">
         <h3>Metas cadastradas</h3>
-        {!cadastro && carregando && <div className="mt-esqueleto-lista" aria-hidden>{[0, 1, 2].map((i) => <Esqueleto key={i} altura={44} />)}</div>}
-        {cadastro && cadastro.metas.length === 0 ? (
-          <EmptyState title="Nenhuma meta cadastrada" description="Crie a meta geral do restaurante para o painel começar a classificar os meses." />
-        ) : (
-          cadastro && (
-            <Table className="mt-tabela" aria-label="Metas cadastradas">
-              <Table.Head>
-                <Table.Row>
-                  <Table.Th>Escopo</Table.Th>
-                  <Table.Th align="right">Meta</Table.Th>
-                  <Table.Th align="right">Alerta</Table.Th>
-                  <Table.Th>Vigência</Table.Th>
-                  <Table.Th>Observação</Table.Th>
-                  <Table.Th align="right"><span className="mt-sr">Ações</span></Table.Th>
-                </Table.Row>
-              </Table.Head>
-              <Table.Body>
-                {cadastro.metas.map((m) => (
-                  <Table.Row key={m.id}>
-                    <Table.Td className="mt-titulo">{m.escopo === "GERAL" ? "Geral" : m.divisaoNome ?? "Setor (antigo)"}</Table.Td>
-                    <Table.Td align="right" data-label="Meta">{pct(m.alvoPercentual)}</Table.Td>
-                    <Table.Td align="right" data-label="Alerta">{pct(m.alertaPercentual)}</Table.Td>
-                    <Table.Td data-label="Vigência">{m.vigenciaInicio.slice(0, 7).split("-").reverse().join("/")} até {m.vigenciaFim ? m.vigenciaFim.slice(0, 7).split("-").reverse().join("/") : "hoje"}</Table.Td>
-                    <Table.Td data-label="Observação" className={m.observacao ? undefined : "mt-vazia"}>{m.observacao ?? ""}</Table.Td>
-                    <Table.Td align="right">
-                      <Button variant="secondary" size="sm" onClick={() => void remover(m.id)} aria-label={`Remover meta ${m.escopo === "GERAL" ? "geral" : m.divisaoNome ?? ""} de ${m.vigenciaInicio.slice(0, 7)}`}>
-                        <Trash2 size={14} aria-hidden /> Remover
-                      </Button>
-                    </Table.Td>
-                  </Table.Row>
-                ))}
-              </Table.Body>
-            </Table>
-          )
-        )}
+        <MetasCadastradas
+          cadastro={cadastro}
+          carregando={carregando}
+          mesAtual={mesDeHoje}
+          podeAlterar={hasPermission("cmv-real", "create") && hasPermission("cmv-real", "edit")}
+          podeRemover={hasPermission("cmv-real", "delete")}
+          onAlterar={alterarMeta}
+          onRemover={(g, f) => void remover(g, f)}
+        />
       </div>
     </section>
   );
