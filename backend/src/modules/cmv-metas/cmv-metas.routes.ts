@@ -4,6 +4,9 @@ import { userHasPermission } from "../security/menu-permissions.js";
 import { auditLog, getSessionUser, requestIp, type SessionUser } from "../security/security-utils.js";
 import { impactoDoPedido, PedidoNaoEncontradoError } from "./cmv-metas-pedido.service.js";
 import { montarVisoes } from "./cmv-metas-visoes.service.js";
+import { DIVISOES } from "./cmv-divisoes.logic.js";
+import { cadastroDasDivisoes, RegraInvalidaError, removerRegra, salvarRegra, SemPermissaoParaEditarRegraError } from "./cmv-divisoes.service.js";
+import { hojeEmSaoPaulo } from "../payroll/extras-comum.js";
 import { listarMetas, MetaInvalidaError, montarPainel, removerMeta, salvarMeta, SemPermissaoParaEditarMetaError } from "./cmv-metas.service.js";
 
 // Montado em /monthly/cmv-real/metas: o controle de acesso resolve pelo prefixo /monthly/cmv-real
@@ -14,8 +17,8 @@ const auditoria = (request: Parameters<typeof requestIp>[0]) => ({ ipAddress: re
 const mesSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mês inválido (use aaaa-mm).");
 
 const metaSchema = z.object({
-  escopo: z.enum(["GERAL", "SETOR"]),
-  sectorId: z.string().min(1).nullish().transform((v) => v ?? null),
+  escopo: z.enum(["GERAL", "DIVISAO"]),
+  divisao: z.enum(DIVISOES).nullish().transform((v) => v ?? null),
   alvoPercentual: z.number().finite(),
   alertaPercentual: z.number().finite(),
   inicio: mesSchema,
@@ -80,11 +83,53 @@ cmvMetasRouter.post("/", async (request, response) => {
   }
 });
 
+// ─── Divisões do CMV: regras de rateio do custo por produto ─────────────────────
+// Mesmo controle de acesso do CMV Real (prefixo): GET ver, POST criar, DELETE excluir. Como nas metas,
+// o POST que troca uma regra existente exige também "editar".
+
+cmvMetasRouter.get("/divisoes", async (request, response) => {
+  const mes = request.query.mes == null ? null : mesSchema.safeParse(request.query.mes);
+  if (mes && !mes.success) return response.status(400).json({ message: mes.error.issues[0]?.message ?? "Mês inválido." });
+  return response.json(await cadastroDasDivisoes(hojeEmSaoPaulo(), mes?.data));
+});
+
+const regraSchema = z.object({
+  nivel: z.enum(["PRODUTO", "SUBCATEGORIA", "CATEGORIA", "CATEGORIA_DRE"]),
+  referenciaId: z.string().min(1),
+  cotas: z.record(z.unknown()),
+});
+
+cmvMetasRouter.post("/divisoes/regras", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  const dados = regraSchema.safeParse(request.body);
+  if (!dados.success) return response.status(400).json({ message: dados.error.issues[0]?.message ?? "Dados inválidos." });
+  try {
+    const podeEditar = await userHasPermission(user as SessionUser, "cmv-real", "edit");
+    const { regra, anterior } = await salvarRegra({ ...dados.data, userId: user.id, podeEditar });
+    await auditLog({ userId: user.id, action: "SAVE_CMV_DIVISION_RULE", entity: "CmvDivisaoRegra", entityId: regra.id, previousValue: anterior ?? undefined, newValue: dados.data, ...auditoria(request) });
+    return response.status(anterior ? 200 : 201).json({ id: regra.id });
+  } catch (error) {
+    if (error instanceof RegraInvalidaError) return response.status(400).json({ message: error.message });
+    if (error instanceof SemPermissaoParaEditarRegraError) return response.status(403).json({ message: error.message });
+    throw error;
+  }
+});
+
+cmvMetasRouter.delete("/divisoes/regras/:id", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  const removida = await removerRegra(String(request.params.id));
+  if (!removida) return response.status(404).json({ message: "Regra não encontrada." });
+  await auditLog({ userId: user.id, action: "DELETE_CMV_DIVISION_RULE", entity: "CmvDivisaoRegra", entityId: removida.id, previousValue: removida, ...auditoria(request) });
+  return response.json({ ok: true });
+});
+
 cmvMetasRouter.delete("/:id", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
   const removida = await removerMeta(String(request.params.id));
   if (!removida) return response.status(404).json({ message: "Meta não encontrada." });
-  await auditLog({ userId: user.id, action: "DELETE_CMV_GOAL", entity: "CmvMeta", entityId: removida.id, previousValue: { escopo: removida.escopo, sectorId: removida.sectorId, alvo: Number(removida.alvoPercentual) }, ...auditoria(request) });
+  await auditLog({ userId: user.id, action: "DELETE_CMV_GOAL", entity: "CmvMeta", entityId: removida.id, previousValue: { escopo: removida.escopo, divisao: removida.divisao, sectorId: removida.sectorId, alvo: Number(removida.alvoPercentual) }, ...auditoria(request) });
   return response.json({ ok: true });
 });

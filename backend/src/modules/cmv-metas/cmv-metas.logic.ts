@@ -3,10 +3,14 @@
 
 export type StatusMeta = "VERDE" | "AMARELO" | "VERMELHO" | "SEM_DADOS";
 
+export type EscopoMeta = "GERAL" | "SETOR" | "DIVISAO";
+
 export type MetaVigencia = {
   id: string;
-  escopo: "GERAL" | "SETOR";
+  escopo: EscopoMeta;
   sectorId: string | null;
+  /** Só no escopo DIVISAO (COZINHA, BUFFET, PIZZARIA, BAR, DELIVERY). */
+  divisao?: string | null;
   alvoPercentual: number;
   alertaPercentual: number;
   vigenciaInicio: string; // yyyy-mm-dd
@@ -30,10 +34,16 @@ export function classificarMeta(realizado: number | null, alvo: number, alerta: 
   return "VERDE";
 }
 
-/** Meta vigente no dia de referência: a de início mais recente que já começou e ainda não terminou. */
-export function metaVigente(metas: MetaVigencia[], escopo: "GERAL" | "SETOR", sectorId: string | null, dia: string): MetaVigencia | null {
+/** O que distingue metas do mesmo escopo: o setor (SETOR), a divisão (DIVISAO) ou nada (GERAL). */
+const chaveDaMeta = (m: MetaVigencia) => (m.escopo === "DIVISAO" ? m.divisao : m.sectorId) ?? null;
+
+/**
+ * Meta vigente no dia de referência: a de início mais recente que já começou e ainda não terminou.
+ * "chave" é o setor (escopo SETOR) ou a divisão (escopo DIVISAO); null na geral.
+ */
+export function metaVigente(metas: MetaVigencia[], escopo: EscopoMeta, chave: string | null, dia: string): MetaVigencia | null {
   const candidatas = metas
-    .filter((m) => m.escopo === escopo && (m.sectorId ?? null) === (sectorId ?? null))
+    .filter((m) => m.escopo === escopo && chaveDaMeta(m) === (chave ?? null))
     .filter((m) => m.vigenciaInicio <= dia && (m.vigenciaFim == null || m.vigenciaFim >= dia))
     .sort((a, b) => b.vigenciaInicio.localeCompare(a.vigenciaInicio));
   return candidatas[0] ?? null;

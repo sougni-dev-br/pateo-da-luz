@@ -3,31 +3,17 @@ import { prisma } from "../../config/database.js";
 import { cmvPurchasePredicate } from "../cmv-real/cmv-purchase-base.service.js";
 import { getCmvPeriod } from "../cmv-real/cmv-real.service.js";
 import { hojeEmSaoPaulo } from "../payroll/extras-comum.js";
+import { DIVISOES, ehDivisao, NOME_DIVISAO, type Divisao } from "./cmv-divisoes.logic.js";
+import { carregarIndiceDeRegras, comprasCmvPorProduto, faturamentoDasDivisoes, montarNumerosDasDivisoes, pedidosAbertosPorProduto, type NumerosDasDivisoes } from "./cmv-divisoes.service.js";
 import { arredondar, classificarMeta, classificarPedidos, type DetalhePedidos, metaVigente, percentualDe, projetarMes, razaoParaPercentual, validarPercentuais, type MetaVigencia, type Projecao, type StatusMeta } from "./cmv-metas.logic.js";
 
 // Metas de CMV % (compras ÷ faturamento). Só LÊ compras, pedidos e faturamento que já existem;
 // a única escrita é na tabela CmvMeta. Segue a visão contábil do CMV (mesma base do CMV Real).
 
 const VISAO = "accounting" as const;
-// Pedido que já foi para revisão/aprovação/envio: dinheiro comprometido que ainda não virou nota em Compras.
-// Rascunho não conta (ainda não é compromisso). Recebido em parte conta só o que falta receber.
-export const STATUS_PEDIDO_COMPROMETIDO = ["EM_REVISAO", "APROVADO", "ENVIADO", "RECEBIDO_PARCIAL"];
-
-/** Pedido parado há mais que isso provavelmente chegou sem vínculo com a nota ou foi esquecido: sai da conta. */
-export const JANELA_PEDIDO_DIAS = 30;
-
-/**
- * Valor que ainda falta chegar de um item de pedido (alias poi): o estimado vezes a fração não recebida.
- * O recebido vem das notas ligadas ao pedido; nota lançada sem vínculo não desconta aqui — por isso a janela.
- */
-export const valorEmAbertoDoItem = Prisma.sql`COALESCE(poi."totalEstimated" * GREATEST(0, 1 - COALESCE(poi."receivedQuantity", 0) / NULLIF(COALESCE(poi."approvedQuantity", poi."requestedQuantity"), 0)), 0)`;
-
-/** Pedido (alias po) com entrega prevista — ou, sem previsão, a última movimentação — a partir de "desde". */
-export const pedidoNaJanela = (desde: Date) =>
-  Prisma.sql`COALESCE(po."expectedDeliveryDate", po."sentAt", po."approvedAt", po."sentToReviewAt", po."createdAt") >= ${desde}`;
-
-/** Início da janela de pedidos: hoje (São Paulo) menos JANELA_PEDIDO_DIAS. */
-export const inicioDaJanelaDePedidos = (hoje: string) => new Date(paraData(hoje).getTime() - JANELA_PEDIDO_DIAS * 86_400_000);
+// Regras dos pedidos em andamento: ficam em cmv-pedidos-base.ts (reexportadas aqui para quem já importa daqui).
+import { inicioDaJanelaDePedidos, pedidoNaJanela, STATUS_PEDIDO_COMPROMETIDO, valorEmAbertoDoItem } from "./cmv-pedidos-base.js";
+export { inicioDaJanelaDePedidos, JANELA_PEDIDO_DIAS, pedidoNaJanela, STATUS_PEDIDO_COMPROMETIDO, valorEmAbertoDoItem } from "./cmv-pedidos-base.js";
 
 export class MetaInvalidaError extends Error {}
 /** Já existe meta no mesmo escopo e mês: salvar por cima é edição, e o usuário só tem permissão de criar. */
@@ -42,8 +28,9 @@ const ultimoDiaDoMes = (ano: number, mes: number) => new Date(Date.UTC(ano, mes,
 type LinhaMeta = Awaited<ReturnType<typeof prisma.cmvMeta.findMany>>[number];
 export const paraVigencia = (m: LinhaMeta): MetaVigencia => ({
   id: m.id,
-  escopo: m.escopo === "SETOR" ? "SETOR" : "GERAL",
+  escopo: m.escopo === "SETOR" ? "SETOR" : m.escopo === "DIVISAO" ? "DIVISAO" : "GERAL",
   sectorId: m.sectorId,
+  divisao: m.divisao,
   alvoPercentual: num(m.alvoPercentual),
   alertaPercentual: num(m.alertaPercentual),
   vigenciaInicio: isoDia(m.vigenciaInicio),
@@ -52,21 +39,23 @@ export const paraVigencia = (m: LinhaMeta): MetaVigencia => ({
 
 // ─── Metas (cadastro) ──────────────────────────────────────────────────────────
 
+// A loja se divide em Cozinha à la carte, Buffet, Pizzaria/Forneria, Bar e Delivery (decisão do dono, 27/11/2026);
+// as metas por setor de estoque deram lugar às metas por divisão.
 export async function listarMetas() {
-  const [metas, setores] = await Promise.all([
-    prisma.cmvMeta.findMany({ orderBy: [{ escopo: "asc" }, { vigenciaInicio: "desc" }] }),
-    prisma.inventorySector.findMany({ where: { isActive: true }, orderBy: [{ countOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } }),
-  ]);
-  const nomes = new Map(setores.map((s) => [s.id, s.name]));
+  const metas = await prisma.cmvMeta.findMany({ orderBy: [{ escopo: "asc" }, { vigenciaInicio: "desc" }] });
   return {
-    setores,
-    metas: metas.map((m) => ({ ...paraVigencia(m), setorNome: m.sectorId ? nomes.get(m.sectorId) ?? null : null, observacao: m.observacao })),
+    divisoes: DIVISOES.map((id) => ({ id, nome: NOME_DIVISAO[id] })),
+    metas: metas.map((m) => ({
+      ...paraVigencia(m),
+      divisaoNome: ehDivisao(m.divisao) ? NOME_DIVISAO[m.divisao] : null,
+      observacao: m.observacao,
+    })),
   };
 }
 
 export type EntradaMeta = {
-  escopo: "GERAL" | "SETOR";
-  sectorId: string | null;
+  escopo: "GERAL" | "DIVISAO";
+  divisao: string | null;
   alvoPercentual: number;
   alertaPercentual: number;
   /** yyyy-mm — a vigência sempre começa no dia 1 do mês, como a competência do CMV. */
@@ -82,6 +71,7 @@ const resumoDaMeta = (m: LinhaMeta) => ({
   id: m.id,
   escopo: m.escopo,
   sectorId: m.sectorId,
+  divisao: m.divisao,
   alvoPercentual: num(m.alvoPercentual),
   alertaPercentual: num(m.alertaPercentual),
   vigenciaInicio: isoDia(m.vigenciaInicio),
@@ -104,22 +94,20 @@ export async function salvarMeta(entrada: EntradaMeta): Promise<MetaSalva> {
   const erro = validarPercentuais(entrada.alvoPercentual, entrada.alertaPercentual);
   if (erro) throw new MetaInvalidaError(erro);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(entrada.inicio)) throw new MetaInvalidaError("Informe o mês de início da meta.");
-  if (entrada.escopo === "SETOR") {
-    if (!entrada.sectorId) throw new MetaInvalidaError("Escolha o setor da meta.");
-    const setor = await prisma.inventorySector.findUnique({ where: { id: entrada.sectorId }, select: { id: true } });
-    if (!setor) throw new MetaInvalidaError("Setor não encontrado.");
-  } else if (entrada.sectorId) {
-    throw new MetaInvalidaError("Meta geral não tem setor.");
+  if (entrada.escopo === "DIVISAO") {
+    if (!ehDivisao(entrada.divisao)) throw new MetaInvalidaError("Escolha a divisão da meta.");
+  } else if (entrada.divisao) {
+    throw new MetaInvalidaError("Meta geral não tem divisão.");
   }
 
   const inicio = `${entrada.inicio}-01`;
-  const sectorId = entrada.escopo === "SETOR" ? entrada.sectorId : null;
-  const mesmoEscopo = { escopo: entrada.escopo, sectorId };
+  const divisao = entrada.escopo === "DIVISAO" ? entrada.divisao : null;
+  const mesmoEscopo = { escopo: entrada.escopo, sectorId: null, divisao };
 
   return prisma.$transaction(async (tx) => {
     // Trava por escopo/setor até o fim da transação: dois salvamentos simultâneos (clique duplo, duas abas)
     // passam um de cada vez, e o segundo encontra a meta do primeiro em vez de gravar outra igual.
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`cmv-meta:${entrada.escopo}:${sectorId ?? ""}`}))::text`;
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`cmv-meta:${entrada.escopo}:${divisao ?? ""}`}))::text`;
     const igual = await tx.cmvMeta.findFirst({ where: { ...mesmoEscopo, vigenciaInicio: paraData(inicio) } });
     // Arredonda como o banco guarda, para o registro e a tela mostrarem o valor que de fato ficou.
     const dados = {
@@ -147,7 +135,7 @@ export async function salvarMeta(entrada: EntradaMeta): Promise<MetaSalva> {
     const meta = await tx.cmvMeta.create({
       data: {
         escopo: entrada.escopo,
-        sectorId,
+        divisao,
         ...dados,
         vigenciaInicio: paraData(inicio),
         vigenciaFim: seguinte ? paraData(diaAnterior(isoDia(seguinte.vigenciaInicio))) : null,
@@ -179,37 +167,6 @@ export async function faturamentoLiquido(inicio: Date, fim: Date) {
   return num(row?.total);
 }
 
-async function comprasPorSetor(inicio: Date, fim: Date) {
-  const rows = await prisma.$queryRaw<Array<{ sectorId: string | null; total: Prisma.Decimal | null }>>`
-    SELECT pr."inventorySectorId" AS "sectorId", COALESCE(SUM(pi."totalPrice"), 0) AS "total"
-    FROM "Purchase" p
-    JOIN "PurchaseItem" pi ON pi."purchaseId" = p."id"
-    JOIN "Product" pr ON pr."id" = pi."productId"
-    JOIN "DRECategory" dc ON dc."id" = pr."dreCategoryId"
-    WHERE p."status" = 'ACTIVE'
-      AND ${cmvPurchasePredicate(VISAO)}
-      AND p."purchaseDate" >= ${inicio}
-      AND p."purchaseDate" <= ${fim}
-    GROUP BY pr."inventorySectorId"
-  `;
-  return new Map(rows.map((r) => [r.sectorId, num(r.total)]));
-}
-
-async function pedidosAbertosPorSetor(hoje: string) {
-  const rows = await prisma.$queryRaw<Array<{ sectorId: string | null; total: Prisma.Decimal | null }>>`
-    SELECT pr."inventorySectorId" AS "sectorId", COALESCE(SUM(${valorEmAbertoDoItem}), 0) AS "total"
-    FROM "PurchaseOrder" po
-    JOIN "PurchaseOrderItem" poi ON poi."purchaseOrderId" = po."id"
-    JOIN "Product" pr ON pr."id" = poi."productId"
-    JOIN "DRECategory" dc ON dc."id" = pr."dreCategoryId"
-    WHERE po."status" IN (${Prisma.join(STATUS_PEDIDO_COMPROMETIDO)})
-      AND ${pedidoNaJanela(inicioDaJanelaDePedidos(hoje))}
-      AND ${cmvPurchasePredicate(VISAO)}
-    GROUP BY pr."inventorySectorId"
-  `;
-  return new Map(rows.map((r) => [r.sectorId, num(r.total)]));
-}
-
 /** Pedidos de compra com parte de CMV, com a data que decide a janela e o que falta receber. Para o detalhe na tela. */
 async function detalheDosPedidos(hoje: string): Promise<DetalhePedidos> {
   const rows = await prisma.$queryRaw<Array<{ id: string; codigo: string; status: string; referencia: Date; totalCmv: Prisma.Decimal | null; faltaCmv: Prisma.Decimal | null }>>`
@@ -236,9 +193,11 @@ async function detalheDosPedidos(hoje: string): Promise<DetalhePedidos> {
 export type BaseRealizado = "CMV_REAL" | "COMPRAS";
 
 export type LinhaPainel = {
-  escopo: "GERAL" | "SETOR";
-  sectorId: string | null;
+  escopo: "GERAL" | "DIVISAO";
+  divisao: Divisao | null;
   nome: string;
+  /** Faturamento líquido da linha no mês: o da loja toda na geral, o da divisão nas divisões. */
+  faturamento: number;
   meta: { id: string; alvoPercentual: number; alertaPercentual: number } | null;
   compras: number;
   pedidosAbertos: number;
@@ -341,6 +300,15 @@ export type Painel = {
   historico: HistoricoMes[];
   /** Quais pedidos entram nos "pedidos em andamento" (estado de hoje, vale para qualquer mês consultado). */
   pedidos: DetalhePedidos;
+  /** O que ficou fora das divisões no mês, para a tela avisar (produto sem regra de rateio, faturamento sem divisão). */
+  divisoes: {
+    comprasSemDivisao: number;
+    pedidosSemDivisao: number;
+    produtosSemDivisao: number;
+    faturamentoNaoDividido: number;
+    /** Fatia do delivery no faturamento de comida, que leva a mesma fatia do custo da cozinha e da pizzaria. */
+    fatiaDelivery: number | null;
+  };
 };
 
 export function intervaloDoMes(ano: number, mes: number, hoje: string) {
@@ -410,35 +378,63 @@ export async function ritmoDoFaturamento(iv: ReturnType<typeof intervaloDoMes>):
   return { faturamento: await faturamentoLiquido(iv.inicio, ontem), dias };
 }
 
+/** Faturamento por divisão até ontem, para o ritmo da projeção de cada divisão (mesmo motivo de ritmoDoFaturamento). */
+async function ritmoDasDivisoes(iv: ReturnType<typeof intervaloDoMes>): Promise<{ porDivisao: Record<Divisao, number>; dias: number } | null> {
+  const dias = iv.diasDecorridos - 1;
+  if (dias <= 0) return null;
+  const ontem = new Date(`${diaAnterior(iv.ateODia)}T23:59:59.999Z`);
+  return { porDivisao: (await faturamentoDasDivisoes(iv.inicio, ontem)).porDivisao, dias };
+}
+
+async function numerosDasDivisoesDoMes(iv: ReturnType<typeof intervaloDoMes>, hoje: string): Promise<NumerosDasDivisoes & { pedidosTotal: number }> {
+  const [indice, faturamento, compras, pedidos] = await Promise.all([
+    carregarIndiceDeRegras(),
+    faturamentoDasDivisoes(iv.inicio, iv.fim),
+    comprasCmvPorProduto(iv.inicio, iv.fim),
+    pedidosAbertosPorProduto(STATUS_PEDIDO_COMPROMETIDO, pedidoNaJanela(inicioDaJanelaDePedidos(hoje)), valorEmAbertoDoItem),
+  ]);
+  return { ...montarNumerosDasDivisoes(indice, faturamento, compras, pedidos), pedidosTotal: pedidos.reduce((a, p) => a + p.valor, 0) };
+}
+
+type EntradaLinha = {
+  escopo: "GERAL" | "DIVISAO";
+  divisao: Divisao | null;
+  nome: string;
+  faturamento: number;
+  compras: number;
+  abertos: number;
+  ritmo: { faturamento: number; dias: number } | null;
+  cmvReal?: number | null;
+};
+
 export async function montarPainel(ano: number, mes: number): Promise<Painel> {
   const hoje = hojeEmSaoPaulo();
   const iv = intervaloDoMes(ano, mes, hoje);
-  const [linhasMeta, setores, numeros, porSetor, pedidos, detalhePedidos, ritmo] = await Promise.all([
+  const [linhasMeta, numeros, divisoes, detalhePedidos, ritmo, ritmoDiv] = await Promise.all([
     prisma.cmvMeta.findMany({ orderBy: [{ vigenciaInicio: "asc" }, { createdAt: "asc" }] }),
-    prisma.inventorySector.findMany({ where: { isActive: true }, orderBy: [{ countOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } }),
     numerosDosMeses(ano, mes, hoje),
-    comprasPorSetor(iv.inicio, iv.fim),
-    pedidosAbertosPorSetor(hoje),
+    numerosDasDivisoesDoMes(iv, hoje),
     detalheDosPedidos(hoje),
     iv.mesCorrente ? ritmoDoFaturamento(iv) : Promise.resolve(null),
+    iv.mesCorrente ? ritmoDasDivisoes(iv) : Promise.resolve(null),
   ]);
   const metas = linhasMeta.map(paraVigencia);
-  const pedidosTotal = [...pedidos.values()].reduce((a, b) => a + b, 0);
   // O mês pedido é o último do histórico: mesmos números, sem consultar de novo.
   const doMes = numeros[numeros.length - 1];
   const fat = doMes.faturamento;
   const ciclo = doMes.ciclo;
 
-  // Só a linha geral tem CMV real (o ciclo é do restaurante todo); setor segue em compras ÷ faturamento.
-  const montar = (escopo: "GERAL" | "SETOR", sectorId: string | null, nome: string, compras: number, abertos: number, cmvReal: number | null = null): LinhaPainel => {
-    const meta = metaVigente(metas, escopo, sectorId, iv.ateODia);
-    const proxy = percentualDe(compras, fat);
+  // Só a linha geral tem CMV real (o ciclo é do restaurante todo); a divisão segue em compras ÷ faturamento DELA.
+  const montar = ({ escopo, divisao, nome, faturamento, compras, abertos, ritmo: ritmoDaLinha, cmvReal = null }: EntradaLinha): LinhaPainel => {
+    const meta = metaVigente(metas, escopo, divisao, iv.ateODia);
+    const proxy = percentualDe(compras, faturamento);
     const base: BaseRealizado = cmvReal != null ? "CMV_REAL" : "COMPRAS";
     const realizado = cmvReal ?? proxy;
     return {
       escopo,
-      sectorId,
+      divisao,
       nome,
+      faturamento: arredondar(faturamento),
       meta: meta ? { id: meta.id, alvoPercentual: meta.alvoPercentual, alertaPercentual: meta.alertaPercentual } : null,
       compras: arredondar(compras),
       pedidosAbertos: arredondar(abertos),
@@ -449,19 +445,21 @@ export async function montarPainel(ano: number, mes: number): Promise<Painel> {
       // Pedidos em aberto só entram na projeção do mês corrente (num mês passado já viraram nota ou foram esquecidos),
       // e a projeção é de compras: com o CMV real do ciclo já fechado não há mais o que projetar.
       // O ritmo do faturamento vai até ontem (ver ritmoDoFaturamento); as compras contam até hoje.
-      projecao: meta && ritmo && base === "COMPRAS"
-        ? projetarMes({ comprasAteHoje: compras, pedidosAbertos: abertos, faturamentoAteHoje: ritmo.faturamento, diasDecorridos: ritmo.dias, diasNoMes: iv.diasNoMes, alvoPercentual: meta.alvoPercentual })
+      projecao: meta && ritmoDaLinha && base === "COMPRAS"
+        ? projetarMes({ comprasAteHoje: compras, pedidosAbertos: abertos, faturamentoAteHoje: ritmoDaLinha.faturamento, diasDecorridos: ritmoDaLinha.dias, diasNoMes: iv.diasNoMes, alvoPercentual: meta.alvoPercentual })
         : null,
     };
   };
 
-  const linhas: LinhaPainel[] = [montar("GERAL", null, "Geral", doMes.compras, pedidosTotal, ciclo?.percentual ?? null)];
-  for (const setor of setores) {
-    const compras = porSetor.get(setor.id) ?? 0;
-    const abertos = pedidos.get(setor.id) ?? 0;
-    // Setor só aparece se tem meta ou movimento: evita um painel cheio de linhas vazias.
-    if (metaVigente(metas, "SETOR", setor.id, iv.ateODia) || compras > 0 || abertos > 0) linhas.push(montar("SETOR", setor.id, setor.name, compras, abertos));
-  }
+  const linhas: LinhaPainel[] = [
+    montar({ escopo: "GERAL", divisao: null, nome: "Geral", faturamento: fat, compras: doMes.compras, abertos: divisoes.pedidosTotal, ritmo, cmvReal: ciclo?.percentual ?? null }),
+    // As cinco divisões aparecem sempre, mesmo zeradas: a loja é feita delas.
+    ...DIVISOES.map((d) => montar({
+      escopo: "DIVISAO", divisao: d, nome: NOME_DIVISAO[d],
+      faturamento: divisoes.faturamento.porDivisao[d], compras: divisoes.compras[d], abertos: divisoes.pedidosAbertos[d],
+      ritmo: ritmoDiv ? { faturamento: ritmoDiv.porDivisao[d], dias: ritmoDiv.dias } : null,
+    })),
+  ];
 
   return {
     mes: iv.inicioIso.slice(0, 7),
@@ -473,5 +471,12 @@ export async function montarPainel(ano: number, mes: number): Promise<Painel> {
     linhas,
     historico: historicoGeral(numeros, metas),
     pedidos: detalhePedidos,
+    divisoes: {
+      comprasSemDivisao: divisoes.comprasSemDivisao,
+      pedidosSemDivisao: divisoes.pedidosSemDivisao,
+      produtosSemDivisao: divisoes.produtosSemDivisao,
+      faturamentoNaoDividido: divisoes.faturamento.naoDividido,
+      fatiaDelivery: divisoes.fatiaDelivery,
+    },
   };
 }

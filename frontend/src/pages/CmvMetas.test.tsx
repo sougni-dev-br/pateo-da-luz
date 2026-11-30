@@ -41,7 +41,7 @@ const visoes = (o: Partial<VisoesMetaCmv> = {}): VisoesMetaCmv => ({
 });
 
 const linhaGeral = (o: Partial<LinhaPainelMetaCmv> = {}): LinhaPainelMetaCmv => ({
-  escopo: "GERAL", sectorId: null, nome: "Geral",
+  escopo: "GERAL", divisao: null, nome: "Geral", faturamento: 100000,
   meta: { id: "m1", alvoPercentual: 30, alertaPercentual: 27 },
   compras: 33000, pedidosAbertos: 2000, base: "COMPRAS", comprasSobreFaturamento: 33, realizadoPercentual: 33, status: "VERMELHO",
   projecao: { faturamentoProjetado: 300000, comprasComprometidas: 35000, percentualProjetado: 11.67, tetoDeCompras: 90000, margemParaComprar: -5000 },
@@ -54,8 +54,8 @@ const painel = (linhas: LinhaPainelMetaCmv[]): PainelMetasCmv => ({
 });
 
 const cadastro: ListaMetasCmv = {
-  setores: [{ id: "s1", name: "Cozinha" }],
-  metas: [{ id: "m1", escopo: "GERAL", sectorId: null, setorNome: null, alvoPercentual: 30, alertaPercentual: 27, vigenciaInicio: "2026-01-01", vigenciaFim: null, observacao: null }],
+  divisoes: [{ id: "BUFFET", nome: "Buffet" }],
+  metas: [{ id: "m1", escopo: "GERAL", divisao: null, divisaoNome: null, alvoPercentual: 30, alertaPercentual: 27, vigenciaInicio: "2026-01-01", vigenciaFim: null, observacao: null }],
 };
 
 beforeEach(() => {
@@ -64,6 +64,41 @@ beforeEach(() => {
   salvarMetaCmv.mockResolvedValue({ id: "novo" });
   removerMetaCmv.mockResolvedValue({ ok: true });
   getVisoesMetasCmv.mockResolvedValue(visoes());
+});
+
+const linhaDivisao = (divisao: LinhaPainelMetaCmv["divisao"], nome: string, o: Partial<LinhaPainelMetaCmv> = {}): LinhaPainelMetaCmv =>
+  linhaGeral({ escopo: "DIVISAO", divisao, nome, meta: null, status: "SEM_DADOS", projecao: null, ...o });
+
+describe("CmvMetas — divisões", () => {
+  test("mostra cada divisão com o faturamento dela e avisa o que ficou sem regra de rateio", async () => {
+    getPainelMetasCmv.mockResolvedValue({
+      ...painel([
+        linhaGeral(),
+        linhaDivisao("BUFFET", "Buffet", { faturamento: 40000, compras: 14000, realizadoPercentual: 35 }),
+        linhaDivisao("DELIVERY", "Delivery", { faturamento: 20000, compras: 4000, realizadoPercentual: 20 }),
+      ]),
+      divisoes: { comprasSemDivisao: 1000, pedidosSemDivisao: 0, produtosSemDivisao: 3, faturamentoNaoDividido: 0, fatiaDelivery: 0.4 },
+    });
+    renderTela();
+    const tabela = await screen.findByRole("table", { name: "Realizado contra a meta" });
+    expect(within(tabela).getByText("Buffet")).toBeInTheDocument();
+    expect(within(tabela).getByText("Delivery")).toBeInTheDocument();
+    expect(within(tabela).getByRole("columnheader", { name: "Faturamento" })).toBeInTheDocument();
+    expect(screen.getByText(/3 produtos\) ainda sem regra de rateio/)).toBeInTheDocument();
+    expect(screen.getByText(/40,0% neste mês/)).toBeInTheDocument();
+  });
+
+  test("a meta nova pode ser de uma divisão", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    renderTela();
+    fireEvent.click(await screen.findByRole("button", { name: /Nova meta/ }));
+    fireEvent.change(screen.getByLabelText("Vale para"), { target: { value: "DIVISAO" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Divisão" }), { target: { value: "PIZZARIA" } });
+    fireEvent.change(screen.getByLabelText(/^Meta [(]%[)]/), { target: { value: "25" } });
+    fireEvent.change(screen.getByLabelText(/^Alerta [(]%[)]/), { target: { value: "22" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar meta" }));
+    await waitFor(() => expect(salvarMetaCmv).toHaveBeenCalledWith(expect.objectContaining({ escopo: "DIVISAO", divisao: "PIZZARIA", alvoPercentual: 25 })));
+  });
 });
 
 describe("CmvMetas", () => {
@@ -107,7 +142,7 @@ describe("CmvMetas", () => {
     fireEvent.change(within(form).getByLabelText(/^Alerta [(]%[)]/), { target: { value: "26" } });
     fireEvent.click(within(form).getByRole("button", { name: /salvar meta/i }));
     await waitFor(() => expect(salvarMetaCmv).toHaveBeenCalled());
-    expect(salvarMetaCmv).toHaveBeenCalledWith(expect.objectContaining({ escopo: "GERAL", sectorId: null, alvoPercentual: 28.5, alertaPercentual: 26 }));
+    expect(salvarMetaCmv).toHaveBeenCalledWith(expect.objectContaining({ escopo: "GERAL", divisao: null, alvoPercentual: 28.5, alertaPercentual: 26 }));
     expect(await screen.findByText("Meta salva.")).toBeInTheDocument();
   });
 
