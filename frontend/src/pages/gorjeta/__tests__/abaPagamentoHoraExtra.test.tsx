@@ -7,7 +7,7 @@ import { SessionContext, type SessionContextValue } from "../../../context/Sessi
 import { ApuracaoRescisaoPainel } from "../../../components/pessoal/ApuracaoRescisao";
 import { AbaPagamento } from "../AbaPagamento";
 import { celulaValorHoraExtra, linhaListaPagamento } from "../exportarPdf";
-import { toRows, valorHoraExtraTotal } from "../gorjetaUtils";
+import { estimarAdicionais, regraHoraExtra, toRows, valorHoraExtraTotal } from "../gorjetaUtils";
 
 beforeEach(() => { window.localStorage.clear(); window.sessionStorage.clear(); });
 
@@ -41,6 +41,22 @@ const render = (ui: ReactElement, sessao: SessionContextValue = SESSAO) => rende
 
 // Ana: 10h de HE (R$ 150) e 7h de noturno (R$ 16) sobre R$ 2.200 de base.
 const ANA = { employeeId: "a", employeeName: "Ana Hora Extra", horaExtra: "10:00", adicionalNoturno: "7:00", valorHoraExtra: 150, valorAdicionalNoturno: 16, totalAPagar: 2666 };
+
+describe("divisor do salário-hora vindo da apuração (EC 141/2026)", () => {
+  test("a regra mostra o divisor do período; sem ele (backend antigo), 220", () => {
+    expect(regraHoraExtra(210)).toContain("salário ÷ 210 × 1,5");
+    expect(regraHoraExtra(undefined)).toContain("salário ÷ 220 × 1,5");
+  });
+  test("a estimativa usa o divisor: R$ 2.100 ÷ 210 = R$ 10 a hora; 10h de HE = R$ 150", () => {
+    expect(estimarAdicionais(2100, 600, null, 210)?.he).toBe(150);
+    expect(estimarAdicionais(2200, 600, null, undefined)?.he).toBe(150);
+  });
+  test("período que termina depois de 16/12/2026: o título da coluna mostra ÷ 210", () => {
+    const c = { ...comp([pessoa(ANA)]), divisorHoras: 210 } as TipComputation;
+    render(<AbaPagamento comp={c} rows={toRows(c)} readonly={false} onRow={vi.fn()} onError={vi.fn()} />);
+    expect(screen.getByRole("columnheader", { name: /Valor HE\/noturno/ }).getAttribute("title")).toContain("salário ÷ 210 × 1,5");
+  });
+});
 
 describe("lista de pagamento: hora extra e adicional noturno do sem registro", () => {
   test("colunas com as horas digitadas, o valor calculado e os totais", () => {

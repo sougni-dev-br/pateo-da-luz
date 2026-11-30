@@ -94,7 +94,7 @@ export function ApuracaoRescisaoPainel({ apuracao: a, aberto = false }: { apurac
               <Linha rotulo={a.horaExtra.dsr !== undefined ? "Hora extra, adicional noturno e DSR" : "Hora extra e adicional noturno"}
                 valor={a.horaExtra.valor} sinal="+"
                 detalhe={`${[a.horaExtra.horaExtra && `HE ${a.horaExtra.horaExtra}`, a.horaExtra.adicionalNoturno && `noturno ${a.horaExtra.adicionalNoturno}`].filter(Boolean).join(" · ")}`
-                  + " na gorjeta do mês da saída: salário ÷ 220 × 1,5; noturno 20% sobre a hora de 52,5 min"
+                  + " na gorjeta do mês da saída: salário ÷ divisor de horas (220; 210 desde 16/12/2026; 200 desde 16/12/2027) × 1,5; noturno 20% sobre a hora de 52,5 min"
                   + (a.horaExtra.dsr !== undefined ? "; DSR = (hora extra + noturno) × domingos e feriados ÷ dias úteis do mês" : "")
                   + ". Entra nos créditos"
                   + (a.horaExtra.valor == null ? " (valor oculto: exige a permissão de ver Funcionários)" : "")} />

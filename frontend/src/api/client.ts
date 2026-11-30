@@ -8210,6 +8210,8 @@ export type TipComputation = {
   status: "OPEN" | "CLOSED" | null;
   periodStart: string;
   periodEnd: string;
+  /** Divisor do salário-hora do período (220, 210 ou 200: EC 141/2026). Ausente (backend antigo) = 220. */
+  divisorHoras?: number;
   grossPool: number;
   servicoFaturamento: number;
   ajusteServico: number;

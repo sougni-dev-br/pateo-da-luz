@@ -619,7 +619,7 @@ export function semDadosPessoais(a: ApuracaoRescisao | null): ApuracaoRescisao |
     gorjeta: a.gorjeta ? { ...a.gorjeta, salarioProporcional: null, diasSalario: null } : null,
     vales: { ...a.vales, itens: a.vales.itens.map((v) => ({ ...v, descricao: null })) },
     // O adiantamento é % do salário e a 1ª quinzena é metade dele: saem do desconto
-    // sugerido e da apuração. A hora extra (salário ÷ 220) também: sai dos créditos.
+    // sugerido e da apuração. A hora extra (salário ÷ divisor de horas) também: sai dos créditos.
     sugestao: {
       ...a.sugestao, salario: null, bruto: null, adiantamento: 0, primeiraQuinzena: 0,
       vales: round2(a.sugestao.vales - a.sugestao.adiantamento - (a.sugestao.primeiraQuinzena ?? 0)),

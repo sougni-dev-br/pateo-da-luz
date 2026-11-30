@@ -15,7 +15,7 @@ import { getOrDefaultSettings } from "./payroll.service.js";
 import { round2 } from "./vt-calc.js";
 import { proximoCodigoApuracao } from "./tip-fechamento.service.js";
 import { DIA_PRIMEIRA_QUINZENA, adiantamentoDoFechado, calcularRateio, destinoSobraValido, emTesteNaGorjeta, motivoGorjetaRealSemEfeito, type DestinoSobra, type ParticipanteEntrada, type RegrasPeriodo, regraEfetiva } from "./tip-rateio.js";
-import { fmtHoras, minutosValidos, parseHoras } from "./hora-extra.js";
+import { divisorHoras, fmtHoras, minutosValidos, parseHoras } from "./hora-extra.js";
 import { carregarPontoDaApuracao } from "./ponto-apuracao.js";
 import { apelidoDe, nomeCompleto } from "./nomes.js";
 import { diaDeReferencia } from "./cadastro-historico.js";
@@ -834,6 +834,7 @@ export async function computeTipCommission(
     status: period?.status ?? null,
     periodStart: start.toISOString(),
     periodEnd: end.toISOString(),
+    divisorHoras: divisorHoras(end),
     grossPool, servicoFaturamento, ajusteServico,
     ajusteServicoMotivo: period?.ajusteServicoMotivo ?? null,
     deductionPercent, quebraPercent, quebraValor, destinoSobra, destinoEfetivo, saldoAoFundo, netPool,

@@ -15,8 +15,8 @@ import { rotuloDoSaldoNaTela } from "./saldoPequeno";
 import { NomePessoa, textoPessoa } from "./NomePessoa";
 import { type Extratores, ThOrdenavel, aplicarOrdem, useOrdenacao } from "./ordenacao";
 import {
-  type LocalRow, type RowPatch, NOTA_ADIANTAMENTO_OCULTO, NOTA_DSR_OCULTO, NOTA_HORA_EXTRA_OCULTA, NOTA_QUINZENA_OCULTA, REGRA_DSR, REGRA_HORA_EXTRA,
-  REGRA_QUINZENA, adiantamentoOculto, estimarAdicionais, fmtDate, fmtHoras, inputStyle, money, mostraDsr, mostraQuinzena, mutedStyle, numInputStyle,
+  type LocalRow, type RowPatch, NOTA_ADIANTAMENTO_OCULTO, NOTA_DSR_OCULTO, NOTA_HORA_EXTRA_OCULTA, NOTA_QUINZENA_OCULTA, REGRA_DSR, regraHoraExtra,
+  REGRA_QUINZENA, adiantamentoOculto, divisorOuPadrao, estimarAdicionais, fmtDate, fmtHoras, inputStyle, money, mostraDsr, mostraQuinzena, mutedStyle, numInputStyle,
   ordenar, panelStyle,
   parseHoras, pts, quinzenaOculta, valorHoraExtraTotal, dicaDoPonto, horaExtraDe, horasDaLinha, noturnoDe,
 } from "./gorjetaUtils";
@@ -196,7 +196,7 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
     ...EXTRATORES,
     estimativa: (p) => {
       const r = rowPorFuncionario.get(p.employeeId);
-      return r ? estimarAdicionais(p.baseSalary, parseHoras(horasDaLinha(r.horaExtra, p.horaExtraPonto)), parseHoras(horasDaLinha(r.adicionalNoturno, p.adicionalNoturnoPonto)))?.total ?? null : null;
+      return r ? estimarAdicionais(p.baseSalary, parseHoras(horasDaLinha(r.horaExtra, p.horaExtraPonto)), parseHoras(horasDaLinha(r.adicionalNoturno, p.adicionalNoturnoPonto)), comp.divisorHoras)?.total ?? null : null;
     },
     justificada: (p) => (rowPorFuncionario.get(p.employeeId)?.justificada ? "Sim" : "Não"),
   };
@@ -344,7 +344,7 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
             {registradosOrd.map((p) => {
               const r = rowPorFuncionario.get(p.employeeId);
               if (!r) return null;
-              const est = estimarAdicionais(p.baseSalary, parseHoras(horasDaLinha(r.horaExtra, p.horaExtraPonto)), parseHoras(horasDaLinha(r.adicionalNoturno, p.adicionalNoturnoPonto)));
+              const est = estimarAdicionais(p.baseSalary, parseHoras(horasDaLinha(r.horaExtra, p.horaExtraPonto)), parseHoras(horasDaLinha(r.adicionalNoturno, p.adicionalNoturnoPonto)), comp.divisorHoras);
               return (
                 <Table.Row key={p.employeeId}>
                   <Table.Td>
@@ -420,7 +420,7 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
           </Table.Body>
         </Table>
         <span style={mutedStyle}>
-          Horas em h:mm (também aceita "7,5"). A estimativa é interna: hora = salário ÷ 220, HE 50%, noturno 20% sobre a hora de 52,5 min.
+          Horas em h:mm (também aceita "7,5"). A estimativa é interna: hora = salário ÷ {divisorOuPadrao(comp.divisorHoras)}, HE 50%, noturno 20% sobre a hora de 52,5 min.
         </span>
       </div>
 
@@ -501,7 +501,7 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
                   <ThOrdenavel {...thP("noturno")} title="Horas noturnas do período, em h:mm">Ad. noturno</ThOrdenavel>
 )}
 {vp("valorHe") && (
-                  <ThOrdenavel {...thP("valorHe")} title={`${REGRA_HORA_EXTRA} Já soma no A pagar.`}>Valor HE/noturno</ThOrdenavel>
+                  <ThOrdenavel {...thP("valorHe")} title={`${regraHoraExtra(comp.divisorHoras)} Já soma no A pagar.`}>Valor HE/noturno</ThOrdenavel>
 )}
 {vd && (
                   <ThOrdenavel {...thP("dsr")} title={`${REGRA_DSR} Já soma no A pagar.`}>DSR</ThOrdenavel>
@@ -630,7 +630,7 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
           )}
         {semRegistro.length > 0 && (
           <span style={mutedStyle}>
-            Horas em h:mm (também aceita "7,5"); o valor recalcula ao gravar (automático). {REGRA_HORA_EXTRA} Entra no A pagar.
+            Horas em h:mm (também aceita "7,5"); o valor recalcula ao gravar (automático). {regraHoraExtra(comp.divisorHoras)} Entra no A pagar.
             {heOculta && ` Valor oculto (sem permissão): ${NOTA_HORA_EXTRA_OCULTA}`}
             {comDsr && ` ${REGRA_DSR} Também entra no A pagar.`}
           </span>

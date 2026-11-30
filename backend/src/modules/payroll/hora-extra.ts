@@ -1,7 +1,7 @@
 // Hora extra e adicional noturno de quem não tem registro, pagos na lista da gorjeta
 // (regras do dono, out/2026). Funções puras.
 //
-//   hora normal         = salário base ÷ 220
+//   hora normal         = salário base ÷ divisor (220; 210 desde 16/12/2026; 200 desde 16/12/2027)
 //   hora extra          = horas × hora normal × 1,5 (sempre +50%)
 //   adicional noturno   = horas × hora normal × 20% × 60 ÷ 52,5 (hora noturna reduzida)
 //
@@ -17,7 +17,19 @@
 import { holidaysForYear } from "./holidays.js";
 import { round2 } from "./vt-calc.js";
 
-export const HORAS_MES = 220;
+// Divisor do salário-hora pela jornada semanal máxima (EC 141/2026, art. 6º; Decreto 13.173/2026, art. 5º):
+// 44h → 220; 42h a partir de 16/12/2026 → 210; 40h a partir de 16/12/2027 → 200. Vale o dia civil (UTC).
+const DIVISORES_POR_DATA: ReadonlyArray<{ desde: string; divisor: number }> = [
+  { desde: "2027-12-16", divisor: 200 },
+  { desde: "2026-12-16", divisor: 210 },
+];
+export const DIVISOR_ANTES_EC141 = 220;
+
+export function divisorHoras(dia: Date): number {
+  const iso = dia.toISOString().slice(0, 10);
+  return DIVISORES_POR_DATA.find((d) => iso >= d.desde)?.divisor ?? DIVISOR_ANTES_EC141;
+}
+
 export const FATOR_HORA_EXTRA = 1.5;
 export const PERCENTUAL_NOTURNO = 0.2;
 export const MINUTOS_HORA_NOTURNA = 52.5;
@@ -57,9 +69,9 @@ export function normalizarHorasDigitadas(valor: unknown, rotulo: string): { text
   return { texto: fmtHoras(min) };
 }
 
-export function valoresAdicionais(salarioBase: number | null, horaExtraMin: number, noturnoMin: number) {
-  if (!salarioBase || salarioBase <= 0) return { valorHoraExtra: 0, valorAdicionalNoturno: 0 };
-  const hora = salarioBase / HORAS_MES;
+export function valoresAdicionais(salarioBase: number | null, horaExtraMin: number, noturnoMin: number, divisor: number) {
+  if (!salarioBase || salarioBase <= 0 || divisor <= 0) return { valorHoraExtra: 0, valorAdicionalNoturno: 0 };
+  const hora = salarioBase / divisor;
   return {
     valorHoraExtra: round2((Math.max(0, horaExtraMin) / 60) * hora * FATOR_HORA_EXTRA),
     valorAdicionalNoturno: round2((Math.max(0, noturnoMin) / 60) * hora * PERCENTUAL_NOTURNO * (60 / MINUTOS_HORA_NOTURNA)),
