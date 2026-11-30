@@ -95,15 +95,17 @@ function EditorDeRegra({ edicao, alcance, salvando, erro, onMudar, onSalvar, onC
       </p>
       <div className="mt-atalhos" role="group" aria-label="Tudo em uma divisão">
         {DIVISOES.map((d) => (
-          <button key={d.id} type="button" className="mt-link" onClick={() => onMudar({ ...paraTexto(cotasZeradas()), [d.id]: "100" })}>
+          <button key={d.id} type="button" className={`mt-link mt-atalho mt-div--${d.id.toLowerCase()}`} onClick={() => onMudar({ ...paraTexto(cotasZeradas()), [d.id]: "100" })}>
             Tudo em {d.nome}
           </button>
         ))}
       </div>
       <div className="mt-form mt-form--cotas">
         {DIVISOES.map((d) => (
-          <TextField key={d.id} label={`${d.nome} (%)`} inputMode="decimal" placeholder="0" value={edicao.cotas[d.id] ?? ""}
-            onChange={(e) => onMudar({ ...edicao.cotas, [d.id]: e.target.value })} />
+          <div key={d.id} className={`mt-cota mt-div--${d.id.toLowerCase()}`}>
+            <TextField label={`${d.nome} (%)`} inputMode="decimal" placeholder="0" value={edicao.cotas[d.id] ?? ""}
+              onChange={(e) => onMudar({ ...edicao.cotas, [d.id]: e.target.value })} />
+          </div>
         ))}
       </div>
       <p className={soma === 100 ? "mt-ajuda" : "mt-ajuda mt-estouro"} aria-live="polite">

@@ -17,6 +17,9 @@ export type CamposComHistorico = {
   inicioGorjeta?: string;
   /** Regime de escala (6×1 / 5×2). Ausente = não compara. */
   scheduleRegime?: WorkScheduleRegime;
+  /** Turno da Escala (HH:MM). Ausente = não compara. O Ponto apura cada dia com o turno que valia nele. */
+  shiftStart?: string;
+  shiftEnd?: string;
 };
 
 // "2.200,00" e "2200" são o mesmo salário: compara o número, não o texto da máscara.
@@ -39,7 +42,9 @@ export function mudouCampoComHistorico(original: CamposComHistorico | null, atua
     || original.recebeAdiantamento !== atual.recebeAdiantamento
     || (original.pagamentoQuinzenal ?? false) !== (atual.pagamentoQuinzenal ?? false)
     || (original.inicioGorjeta ?? "") !== (atual.inicioGorjeta ?? "")
-    || (original.scheduleRegime !== undefined && original.scheduleRegime !== atual.scheduleRegime);
+    || (original.scheduleRegime !== undefined && original.scheduleRegime !== atual.scheduleRegime)
+    || (original.shiftStart !== undefined && (original.shiftStart ?? "").trim() !== (atual.shiftStart ?? "").trim())
+    || (original.shiftEnd !== undefined && (original.shiftEnd ?? "").trim() !== (atual.shiftEnd ?? "").trim());
 }
 
 /**
@@ -69,7 +74,9 @@ export function motivoObrigatorio(
   return dinheiro(original.baseSalary) !== dinheiro(atual.baseSalary)
     || (atual.modality === "CLT" && dinheiro(original.salarioCombinado) !== dinheiro(atual.salarioCombinado))
     || (atual.modality === "CLT" && dinheiro(original.tetoIrGorjeta ?? "") !== dinheiro(atual.tetoIrGorjeta ?? ""))
-    || original.modality !== atual.modality;
+    || original.modality !== atual.modality
+    || (original.shiftStart !== undefined && (original.shiftStart ?? "").trim() !== (atual.shiftStart ?? "").trim())
+    || (original.shiftEnd !== undefined && (original.shiftEnd ?? "").trim() !== (atual.shiftEnd ?? "").trim());
 }
 
 /**

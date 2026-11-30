@@ -7,7 +7,7 @@
 
 export const CAMPOS_HISTORICO = [
   "baseSalary", "salarioCombinado", "tetoIrGorjeta", "modality", "companyId", "position", "recebeAdiantamento", "pagamentoQuinzenal",
-  "inicioGorjeta", "scheduleRegime",
+  "inicioGorjeta", "scheduleRegime", "shiftStart", "shiftEnd",
 ] as const;
 export type CampoHistorico = (typeof CAMPOS_HISTORICO)[number];
 
@@ -31,6 +31,8 @@ export const ROTULO_CAMPO: Record<CampoHistorico, string> = {
   pagamentoQuinzenal: "Pagamento por quinzena",
   inicioGorjeta: "Entrada na gorjeta",
   scheduleRegime: "Regime de escala",
+  shiftStart: "Turno — entrada",
+  shiftEnd: "Turno — saída",
 };
 
 export type LinhaHistorico = {
@@ -72,6 +74,8 @@ export type ValorCadastro = {
   // AAAA-MM-DD (como no histórico).
   inicioGorjeta: string | null;
   scheduleRegime: string;
+  shiftStart: string | null;
+  shiftEnd: string | null;
 };
 
 // Texto do histórico de volta ao tipo do cadastro.
@@ -176,7 +180,8 @@ export function lerVigenteDesde(
 // Salário e vínculo alterados valendo desde um mês ANTERIOR ao atual mudam a folha, a
 // gorjeta e a rescisão de meses já calculados. Sem motivo, ninguém sabe depois por que o
 // mês passado mudou: exige pelo menos 5 letras. Mudança no próprio mês (ou futura) não.
-export const CAMPOS_RETROATIVO_EXIGE_MOTIVO: ReadonlySet<CampoHistorico> = new Set(["baseSalary", "salarioCombinado", "tetoIrGorjeta", "modality"]);
+// O turno também: mudar a jornada de um mês já apurado no Ponto mexe em extra, atraso e banco de horas.
+export const CAMPOS_RETROATIVO_EXIGE_MOTIVO: ReadonlySet<CampoHistorico> = new Set(["baseSalary", "salarioCombinado", "tetoIrGorjeta", "modality", "shiftStart", "shiftEnd"]);
 const MIN_LETRAS_MOTIVO = 5;
 const temMotivo = (motivo: string | null | undefined) => ((motivo ?? "").match(/\p{L}/gu)?.length ?? 0) >= MIN_LETRAS_MOTIVO;
 

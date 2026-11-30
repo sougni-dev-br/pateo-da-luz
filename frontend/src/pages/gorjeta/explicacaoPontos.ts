@@ -1,5 +1,5 @@
 // A conta dos pontos de quem não trabalhou o ciclo inteiro, em palavras de quem opera.
-// pontos apurados = base × dias computados ÷ dias de referência (26 no mês cheio); o que a
+// pontos apurados = base × dias computados ÷ dias de referência (os dias padrão no mês cheio: 26 na 6×1, 22 na 5×2); o que a
 // pessoa trabalhou (previstos) é proporcional aos dias corridos do vínculo no ciclo, e as
 // ocorrências (faltas, atestados, férias…) tiram dos previstos.
 type Pontuado = {

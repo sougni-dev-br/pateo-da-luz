@@ -134,6 +134,15 @@ describe("regime de escala no histórico (fim da 6×1)", () => {
   });
 });
 
+describe("turno no histórico (8h da 5×2)", () => {
+  test("trocar o turno na ficha pede \"vale a partir de\"; o mesmo turno não", () => {
+    const original: CamposComHistorico = { baseSalary: "", salarioCombinado: "", modality: "CLT", position: "", recebeAdiantamento: false, shiftStart: "08:00", shiftEnd: "16:20" };
+    expect(mudouCampoComHistorico(original, { ...original, shiftEnd: "17:00" })).toBe(true);
+    expect(mudouCampoComHistorico(original, { ...original })).toBe(false);
+    expect(textoDoValor("shiftEnd", "17:00")).toBe("17:00");
+  });
+});
+
 describe("motivo obrigatório para data retroativa (antecipa o 400 do backend)", () => {
   const original: CamposComHistorico = { baseSalary: "2.200,00", salarioCombinado: "", modality: "CLT", position: "Garçom", recebeAdiantamento: false };
   const HOJE = "2026-09-30";

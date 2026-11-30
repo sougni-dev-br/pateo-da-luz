@@ -7849,7 +7849,7 @@ export type EmployeePayload = {
   motivoAlteracao?: string;
 } & Partial<EmployeeFichaCampos>;
 
-export type CampoHistoricoCadastro = "baseSalary" | "salarioCombinado" | "tetoIrGorjeta" | "modality" | "companyId" | "position" | "recebeAdiantamento" | "pagamentoQuinzenal" | "inicioGorjeta" | "scheduleRegime";
+export type CampoHistoricoCadastro = "baseSalary" | "salarioCombinado" | "tetoIrGorjeta" | "modality" | "companyId" | "position" | "recebeAdiantamento" | "pagamentoQuinzenal" | "inicioGorjeta" | "scheduleRegime" | "shiftStart" | "shiftEnd";
 
 /** Uma alteração do cadastro. Sem permissão de ver Funcionários, salário vem com oculto=true e sem valores. */
 export type EmployeeHistoricoLinha = {
@@ -7948,6 +7948,8 @@ export type ScheduleEmployee = {
   holidayCompBalance: number;
   /** A parte do saldo lancada a mao (o resto vem da escala). */
   holidayCompManual?: number;
+  /** De onde vem o saldo: feriados trabalhados (desde o corte) e folgas de feriado tiradas, AAAA-MM-DD. */
+  folgaFeriado?: { trabalhados: string[]; tiradas: string[] };
   /** "Entra na escala" desligado: sem turno, só falta/atestado/férias/folga. */
   somenteOcorrencias?: boolean;
 };
@@ -10913,7 +10915,7 @@ export function getPontoMes(year: number, month: number, signal?: AbortSignal) {
   return request<{ year: number; month: number; pessoas: PessoaPonto[] }>(`/payroll/ponto/mes?year=${year}&month=${month}`, { signal });
 }
 export function getPontoDias(employeeId: string, year: number, month: number, signal?: AbortSignal) {
-  return request<{ dias: DiaPontoLancado[]; escala: EscalaDoDia[]; turno: string | null; jornadaMin: number | null; mesMontado: boolean }>(`/payroll/ponto/dias?employeeId=${encodeURIComponent(employeeId)}&year=${year}&month=${month}`, { signal });
+  return request<{ dias: DiaPontoLancado[]; escala: EscalaDoDia[]; turno: string | null; jornadaMin: number | null; jornadaPorDia?: Record<string, number | null>; mesMontado: boolean }>(`/payroll/ponto/dias?employeeId=${encodeURIComponent(employeeId)}&year=${year}&month=${month}`, { signal });
 }
 export function salvarPontoDia(employeeId: string, date: string, marcacoes: string[], notes?: string) {
   return request<{ employeeId: string; date: string; marcacoes: string[] }>("/payroll/ponto/dia", json("PUT", { employeeId, date, marcacoes, notes }));

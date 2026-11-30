@@ -264,6 +264,7 @@ export function Funcionarios() {
       pagamentoQuinzenal: e.pagamentoQuinzenal ?? false,
       inicioGorjeta: toDateInput(e.inicioGorjeta ?? null),
       scheduleRegime: e.scheduleRegime,
+      shiftStart: e.shiftStart ?? "", shiftEnd: e.shiftEnd ?? "",
     });
     setShowForm(true);
     setMotivoCombinadoTocado(false);
@@ -760,7 +761,7 @@ export function Funcionarios() {
               {pedeVigencia && (
                 <div className="stack" style={{ gap: 8, marginTop: 12 }}>
                   <Alert tone="info">
-                    Salário, vínculo, cargo, adiantamento, entrada na gorjeta ou regime de escala mudou. Gorjeta, folha e rescisão de meses anteriores continuam com o valor que valia na época; o novo vale a partir da data abaixo.
+                    Salário, vínculo, cargo, adiantamento, entrada na gorjeta, regime de escala ou turno mudou. Gorjeta, folha e rescisão de meses anteriores continuam com o valor que valia na época; o novo vale a partir da data abaixo.
                   </Alert>
                   <FormGrid cols={2}>
                     <FormField label="Vale a partir de" required hint="aumento retroativo: a data em que passou a valer">

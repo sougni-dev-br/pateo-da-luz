@@ -125,11 +125,14 @@ async function domingosAnteriores(
 // quer dizer "trabalhou", e uma falta marcada no mês faria cada feriado dele
 // virar feriado trabalhado. Continua com o ajuste manual, e a folga de feriado
 // marcada debita normalmente.
+// O saldo e de onde ele vem: a Escala lista quem tem folga de feriado a tirar.
+type SaldoFolgaFeriado = { saldo: number; trabalhados: string[]; tiradas: string[] };
+
 async function saldosDeFolgaFeriado(
   employees: Array<{ id: string; holidayCompBalance: number; admissionDate: Date | null; terminationDate: Date | null; includeInSchedule: boolean }>,
-): Promise<Map<string, number>> {
+): Promise<Map<string, SaldoFolgaFeriado>> {
   const ids = employees.map((e) => e.id);
-  const saldos = new Map<string, number>();
+  const saldos = new Map<string, SaldoFolgaFeriado>();
   if (ids.length === 0) return saldos;
 
   const [rows, ffRows] = await Promise.all([
@@ -141,7 +144,7 @@ async function saldosDeFolgaFeriado(
     // Para o débito: todas as folgas de feriado, sem corte.
     prisma.employeeScheduleDay.findMany({
       where: { employeeId: { in: ids }, type: "FOLGA_FERIADO" },
-      select: { employeeId: true },
+      select: { employeeId: true, date: true },
     }),
   ]);
 
@@ -154,8 +157,8 @@ async function saldosDeFolgaFeriado(
     if (!(TIPOS_NAO_TRABALHADOS as readonly string[]).includes(r.type)) continue;
     naoTrabalhado.add(`${r.employeeId}|${r.date.toISOString().slice(0, 10)}`);
   }
-  const ffTiradas = new Map<string, number>();
-  for (const r of ffRows) ffTiradas.set(r.employeeId, (ffTiradas.get(r.employeeId) ?? 0) + 1);
+  const ffTiradas = new Map<string, string[]>();
+  for (const r of ffRows) ffTiradas.set(r.employeeId, [...(ffTiradas.get(r.employeeId) ?? []), r.date.toISOString().slice(0, 10)]);
 
   const hoje = new Date();
   const anos = new Set<number>();
@@ -170,15 +173,16 @@ async function saldosDeFolgaFeriado(
   }
 
   for (const emp of employees) {
-    let trabalhados = 0;
+    const trabalhados: string[] = [];
     for (const f of emp.includeInSchedule ? feriados : []) {
       if (!mesesComEscala.has(`${emp.id}|${f.getUTCFullYear()}-${f.getUTCMonth()}`)) continue;
       if (emp.admissionDate && f < emp.admissionDate) continue;
       if (emp.terminationDate && f > emp.terminationDate) continue;
       if (naoTrabalhado.has(`${emp.id}|${f.toISOString().slice(0, 10)}`)) continue;
-      trabalhados += 1;
+      trabalhados.push(f.toISOString().slice(0, 10));
     }
-    saldos.set(emp.id, emp.holidayCompBalance + trabalhados - (ffTiradas.get(emp.id) ?? 0));
+    const tiradas = [...(ffTiradas.get(emp.id) ?? [])].sort();
+    saldos.set(emp.id, { saldo: emp.holidayCompBalance + trabalhados.length - tiradas.length, trabalhados: trabalhados.sort(), tiradas });
   }
   return saldos;
 }
@@ -321,7 +325,9 @@ scheduleRouter.get("/", async (request, response) => {
     regimeNoMes: regimeNoMes(e),
     /** Fora da escala: a tela mostra numa seção à parte, sem turno. */
     somenteOcorrencias: !includeInSchedule,
-    holidayCompBalance: saldos.get(e.id) ?? e.holidayCompBalance,
+    holidayCompBalance: saldos.get(e.id)?.saldo ?? e.holidayCompBalance,
+    /** Feriados trabalhados (crédito, desde o corte) e folgas de feriado tiradas (débito), AAAA-MM-DD. */
+    folgaFeriado: { trabalhados: saldos.get(e.id)?.trabalhados ?? [], tiradas: saldos.get(e.id)?.tiradas ?? [] },
     /** A parte lançada à mão, para a tela poder explicar de onde vem o saldo. */
     holidayCompManual: e.holidayCompBalance,
   }));

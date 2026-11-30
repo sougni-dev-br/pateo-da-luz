@@ -16,6 +16,8 @@ import {
 } from "./escala/marcas";
 import { SoOcorrencias } from "./escala/SoOcorrencias";
 import { type OrigemDasFerias, TITULO_DAS_FERIAS } from "./escala/feriasOrigem";
+import { FolgasDeFeriado } from "./escala/FolgasDeFeriado";
+import { semanasDaGrade } from "./escala/semanasDaGrade";
 import { INICIO_5X2, folgasPrevistasDoMes, limiteDeDiasSeguidos, regimeVencido } from "./escala/regraDescanso";
 
 const PRINT_DOW = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -141,6 +143,8 @@ export function Escala() {
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [comp, setComp] = useState<Map<string, number>>(new Map());
+  // A parte manual do saldo (o +/− mexe só nela; o resto vem da escala, calculado no servidor).
+  const [compManual, setCompManual] = useState<Map<string, number>>(new Map());
   // Turno/evento de quando a pessoa ainda estava na escala: não vale na seção "só
   // ocorrências" (o servidor recusaria o salvamento inteiro), então sai ao carregar.
   const [descartadas, setDescartadas] = useState(0);
@@ -204,15 +208,30 @@ export function Escala() {
       const de = new Map<number, EventSize>();
       d.dateEvents.forEach((e) => de.set(e.day, e.size));
       setDateEvents(de);
-      const cm = new Map<string, number>();
-      d.employees.forEach((e) => cm.set(e.id, e.holidayCompBalance));
-      setComp(cm);
+      aplicarSaldos(d);
       setRegraDomingo(d.regraDomingo ?? { mulher: 2, geral: 3 });
       setDirty(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao carregar escala.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  function aplicarSaldos(d: ScheduleData) {
+    setComp(new Map(d.employees.map((e) => [e.id, e.holidayCompBalance])));
+    setCompManual(new Map(d.employees.map((e) => [e.id, e.holidayCompManual ?? 0])));
+  }
+
+  // Depois de salvar: as folgas de feriado marcadas mudam o saldo (calculado no servidor). Só os saldos são
+  // recarregados; a grade continua como está.
+  async function atualizarSaldos() {
+    try {
+      const d = await getSchedule(year, month);
+      setData((prev) => (prev ? { ...prev, employees: d.employees } : d));
+      aplicarSaldos(d);
+    } catch {
+      // O saldo velho continua na tela; recarregar a página traz o novo.
     }
   }
 
@@ -400,6 +419,7 @@ export function Escala() {
       });
       setDirty(false);
       setDescartadas(0);
+      void atualizarSaldos();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao salvar escala.");
     } finally {
@@ -411,7 +431,10 @@ export function Escala() {
     if (!canEdit) return;
     try {
       const res = await adjustHolidayComp(employeeId, delta);
-      setComp((prev) => new Map(prev).set(employeeId, res.holidayCompBalance));
+      // A resposta é o novo ajuste MANUAL: o saldo mostrado anda a diferença, não vira o manual.
+      const antes = compManual.get(employeeId) ?? 0;
+      setComp((prev) => new Map(prev).set(employeeId, (prev.get(employeeId) ?? 0) + (res.holidayCompBalance - antes)));
+      setCompManual((prev) => new Map(prev).set(employeeId, res.holidayCompBalance));
     } catch (err) {
       setNotice({ tone: "error", message: err instanceof Error ? err.message : "Erro ao ajustar folga." });
     }
@@ -742,6 +765,8 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
   // Em tela cheia a coluna de nome encolhe: sem o menu lateral, o que importa é
   // caber o mês inteiro sem rolar pro lado (os nomes exibidos são curtos).
   const NAME_COL = fullscreen ? 130 : 172;
+  // Faixa das semanas acima dos dias (só na tela): a linha dos dias desce essa altura no cabeçalho fixo.
+  const FAIXA_SEMANA = 18;
   const TRAB_COL = fullscreen ? 44 : 52;
   const CELL = 34;
 
@@ -764,7 +789,7 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
     const eventBg = event ? EVENT_COLOR[event] : null;
     const bg = eventBg ?? (m.isHoliday ? COLORS.feriado : m.isSunday ? COLORS.domingo : "var(--surface)");
     return {
-      position: "sticky", top: 0, zIndex: 4,
+      position: "sticky", top: FAIXA_SEMANA, zIndex: 4,
       minWidth: CELL, width: CELL, textAlign: "center", padding: "4px 0", fontSize: 11,
       background: bg,
       color: eventBg || m.isSunday || m.isHoliday ? "#1f2937" : "var(--muted)",
@@ -892,6 +917,21 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
           </div>
         )}
 
+        {data && (
+          // Sempre à vista (também em tela cheia): quem ainda tem folga de feriado a tirar, para montar o mês.
+          <FolgasDeFeriado
+            // Em tela cheia começa recolhida (só o total), para não empurrar a grade para fora da tela.
+            key={fullscreen ? "cheia" : "normal"}
+            recolhidaDeInicio={fullscreen}
+            pessoas={data.employees.map((e) => ({
+              id: e.id, nome: fullName(e), saldo: comp.get(e.id) ?? e.holidayCompBalance,
+              trabalhados: e.folgaFeriado?.trabalhados ?? [], tiradas: e.folgaFeriado?.tiradas ?? [],
+            }))}
+            podeEditar={canEdit}
+            onAjustar={handleComp}
+          />
+        )}
+
         {canEdit && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", margin: "0 0 10px" }}>
             <span style={{ fontSize: 12, color: "var(--muted)", marginRight: 2 }}>Marcar com:</span>
@@ -973,8 +1013,27 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
             <table style={{ borderCollapse: "collapse", fontSize: 12 }}>
               <thead>
                 <tr>
-                  <th style={{ ...stickyNameStyle, top: 0, zIndex: 6, boxShadow: "inset 0 -1px 0 var(--border)", fontSize: 11, color: "var(--muted)" }}>Funcionário</th>
-                  <th style={{ position: "sticky", top: 0, zIndex: 5, background: "var(--surface)", minWidth: TRAB_COL, maxWidth: TRAB_COL, textAlign: "center", padding: "4px 2px", fontSize: 10, fontWeight: 500, color: "var(--muted)", boxShadow: "inset 0 -1px 0 var(--border)", borderLeft: "1px solid var(--border)" }} title="Total de dias trabalhados no mês (só na tela)">Trab.</th>
+                  {/* Faixa das semanas (domingo a sábado, como a conta das folgas): só na tela, ajuda a fechar as 2 folgas de cada semana. */}
+                  <th aria-hidden style={{ ...stickyNameStyle, top: 0, zIndex: 6, height: FAIXA_SEMANA, padding: 0 }} />
+                  <th aria-hidden style={{ position: "sticky", top: 0, zIndex: 5, background: "var(--surface)", height: FAIXA_SEMANA, padding: 0, borderLeft: "1px solid var(--border)" }} />
+                  {semanasDaGrade(year, month, data.days).map((s, i) => (
+                    <th
+                      key={s.primeiroDia}
+                      colSpan={s.dias}
+                      title={s.titulo}
+                      style={{
+                        position: "sticky", top: 0, zIndex: 5, height: FAIXA_SEMANA, padding: "0 4px",
+                        fontSize: 10, fontWeight: 600, letterSpacing: "0.02em", whiteSpace: "nowrap", overflow: "hidden",
+                        color: "var(--muted)", textAlign: "center",
+                        background: i % 2 === 0 ? "var(--surface-2, #f3f4f6)" : "var(--surface)",
+                        borderLeft: "2px solid var(--border-strong, var(--border))",
+                      }}
+                    >{s.rotulo}</th>
+                  ))}
+                </tr>
+                <tr>
+                  <th style={{ ...stickyNameStyle, top: FAIXA_SEMANA, zIndex: 6, boxShadow: "inset 0 -1px 0 var(--border)", fontSize: 11, color: "var(--muted)" }}>Funcionário</th>
+                  <th style={{ position: "sticky", top: FAIXA_SEMANA, zIndex: 5, background: "var(--surface)", minWidth: TRAB_COL, maxWidth: TRAB_COL, textAlign: "center", padding: "4px 2px", fontSize: 10, fontWeight: 500, color: "var(--muted)", boxShadow: "inset 0 -1px 0 var(--border)", borderLeft: "1px solid var(--border)" }} title="Total de dias trabalhados no mês (só na tela)">Trab.</th>
                   {data.days.map((d) => {
                     const ev = dateEvents.get(d.day);
                     const evTitle = ev ? `${EVENT_LABEL[ev]}${canEdit ? " — clique para trocar" : ""}` : (canEdit ? "Clique para marcar evento" : undefined);
