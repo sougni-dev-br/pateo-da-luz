@@ -53,6 +53,9 @@ export function RitmoDaMeta({ visoes, realizadoPeloCmvReal = false }: Props) {
   const { hidden } = useHideValues();
   const [ref, largura] = useLargura<HTMLDivElement>();
   const [diaFoco, setDiaFoco] = useState<number | null>(null);
+  // O leitor de tela só anuncia o dia quando ele foi escolhido pelas setas; com o mouse, anunciaria a cada pixel.
+  const [pelaTecla, setPelaTecla] = useState(false);
+  const apontar = (e: PointerEvent<SVGSVGElement>) => { setPelaTecla(false); setDiaFoco(diaDoPonteiro(e)); };
 
   const compras = useMemo(() => acumular(visoes.ritmo.atual, "compras"), [visoes]);
   const anterior = useMemo(() => acumular(visoes.ritmo.anterior, "compras"), [visoes]);
@@ -83,6 +86,7 @@ export function RitmoDaMeta({ visoes, realizadoPeloCmvReal = false }: Props) {
   function teclar(e: KeyboardEvent<SVGSVGElement>) {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
+    setPelaTecla(true);
     const passo = e.key === "ArrowLeft" ? -1 : 1;
     setDiaFoco((d) => Math.min(Math.max((d ?? Math.max(hoje, 1)) + passo, 1), dias));
   }
@@ -120,8 +124,8 @@ export function RitmoDaMeta({ visoes, realizadoPeloCmvReal = false }: Props) {
             role="img"
             aria-label={`Compras de CMV acumuladas em ${mesAtual}${visoes.meta ? ", teto da meta" : ""} e ${mesAnterior}. Use as setas para percorrer os dias.`}
             tabIndex={0}
-            onPointerDown={(e) => setDiaFoco(diaDoPonteiro(e))}
-            onPointerMove={(e) => setDiaFoco(diaDoPonteiro(e))}
+            onPointerDown={apontar}
+            onPointerMove={apontar}
             // No toque o dedo sai da tela e dispara o "leave": o valor do dia fica até o próximo toque.
             onPointerLeave={(e) => { if (e.pointerType !== "touch") setDiaFoco(null); }}
             onKeyDown={teclar}
@@ -151,7 +155,7 @@ export function RitmoDaMeta({ visoes, realizadoPeloCmvReal = false }: Props) {
           </svg>
         )}
         {diaFoco !== null && (
-          <div className="mt-ritmo-tooltip" style={{ left: tooltipEsq }} aria-live="polite">
+          <div className="mt-ritmo-tooltip" style={{ left: tooltipEsq }} aria-live={pelaTecla ? "polite" : "off"} aria-atomic="true">
             <span className="mt-sub">Até o dia {diaFoco}</span>
             <span className="mt-ritmo-chave--compras"><strong>{focoCompras ? fmt(focoCompras.valor, { decimals: 0 }) : "—"}</strong> compras {mesAtual}</span>
             {visoes.meta && <span className="mt-ritmo-chave--teto"><strong>{focoTeto ? fmt(focoTeto.valor, { decimals: 0 }) : "—"}</strong> teto</span>}

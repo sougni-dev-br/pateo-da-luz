@@ -28,7 +28,7 @@ export type { PageHeaderProps } from "./components/PageHeader";
 export { PanelEyebrow } from "./components/PanelEyebrow";
 export type { PanelEyebrowProps } from "./components/PanelEyebrow";
 
-export { Tabs } from "./components/Tabs";
+export { Tabs, abaDoPainel, idDoPainel } from "./components/Tabs";
 export type { TabsProps, TabItem } from "./components/Tabs";
 
 export { TextField } from "./components/TextField";

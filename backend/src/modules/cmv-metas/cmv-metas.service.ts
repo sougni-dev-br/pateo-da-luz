@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
-import { cmvPurchasePredicate, getCmvPurchaseTotalsByPurchaseDateRange } from "../cmv-real/cmv-purchase-base.service.js";
+import { cmvPurchasePredicate } from "../cmv-real/cmv-purchase-base.service.js";
 import { getCmvPeriod } from "../cmv-real/cmv-real.service.js";
 import { hojeEmSaoPaulo } from "../payroll/extras-comum.js";
 import { arredondar, classificarMeta, classificarPedidos, type DetalhePedidos, metaVigente, percentualDe, projetarMes, razaoParaPercentual, validarPercentuais, type MetaVigencia, type Projecao, type StatusMeta } from "./cmv-metas.logic.js";
@@ -30,6 +30,8 @@ export const pedidoNaJanela = (desde: Date) =>
 export const inicioDaJanelaDePedidos = (hoje: string) => new Date(paraData(hoje).getTime() - JANELA_PEDIDO_DIAS * 86_400_000);
 
 export class MetaInvalidaError extends Error {}
+/** Já existe meta no mesmo escopo e mês: salvar por cima é edição, e o usuário só tem permissão de criar. */
+export class SemPermissaoParaEditarMetaError extends Error {}
 
 const num = (v: Prisma.Decimal | bigint | number | null | undefined) => (v == null ? 0 : Number(v));
 const isoDia = (d: Date) => d.toISOString().slice(0, 10);
@@ -71,12 +73,34 @@ export type EntradaMeta = {
   inicio: string;
   observacao: string | null;
   userId: string;
+  /** Pode salvar por cima de uma meta que já existe (permissão "editar" do CMV Real). */
+  podeEditar: boolean;
+};
+
+/** Valores de uma meta para o registro de auditoria. */
+const resumoDaMeta = (m: LinhaMeta) => ({
+  id: m.id,
+  escopo: m.escopo,
+  sectorId: m.sectorId,
+  alvoPercentual: num(m.alvoPercentual),
+  alertaPercentual: num(m.alertaPercentual),
+  vigenciaInicio: isoDia(m.vigenciaInicio),
+  vigenciaFim: m.vigenciaFim ? isoDia(m.vigenciaFim) : null,
+  observacao: m.observacao,
+});
+
+export type MetaSalva = {
+  meta: LinhaMeta;
+  /** Como a meta ficou gravada (valores arredondados), para o registro de auditoria. */
+  atual: ReturnType<typeof resumoDaMeta>;
+  /** Como estavam as metas que este salvamento mudou: a mesma (edição) e/ou a que foi encerrada na véspera. */
+  anterior: { editada: ReturnType<typeof resumoDaMeta> | null; encerradas: Array<ReturnType<typeof resumoDaMeta>> };
 };
 
 const diaAnterior = (iso: string) => isoDia(new Date(paraData(iso).getTime() - 86_400_000));
 
 /** Grava uma vigência nova. A anterior é encerrada na véspera; a seguinte (se existir) limita o fim desta. */
-export async function salvarMeta(entrada: EntradaMeta) {
+export async function salvarMeta(entrada: EntradaMeta): Promise<MetaSalva> {
   const erro = validarPercentuais(entrada.alvoPercentual, entrada.alertaPercentual);
   if (erro) throw new MetaInvalidaError(erro);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(entrada.inicio)) throw new MetaInvalidaError("Informe o mês de início da meta.");
@@ -97,21 +121,30 @@ export async function salvarMeta(entrada: EntradaMeta) {
     // passam um de cada vez, e o segundo encontra a meta do primeiro em vez de gravar outra igual.
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`cmv-meta:${entrada.escopo}:${sectorId ?? ""}`}))::text`;
     const igual = await tx.cmvMeta.findFirst({ where: { ...mesmoEscopo, vigenciaInicio: paraData(inicio) } });
+    // Arredonda como o banco guarda, para o registro e a tela mostrarem o valor que de fato ficou.
     const dados = {
-      alvoPercentual: entrada.alvoPercentual,
-      alertaPercentual: entrada.alertaPercentual,
+      alvoPercentual: arredondar(entrada.alvoPercentual),
+      alertaPercentual: arredondar(entrada.alertaPercentual),
       observacao: entrada.observacao,
     };
     if (igual) {
-      return tx.cmvMeta.update({ where: { id: igual.id }, data: dados });
+      if (!entrada.podeEditar) throw new SemPermissaoParaEditarMetaError("Já existe meta para este escopo e mês. Alterar uma meta exige a permissão de editar o CMV Real.");
+      const meta = await tx.cmvMeta.update({ where: { id: igual.id }, data: dados });
+      return { meta, atual: resumoDaMeta(meta), anterior: { editada: resumoDaMeta(igual), encerradas: [] } };
     }
-    // Encerra a vigência que estava valendo na véspera do novo início.
-    await tx.cmvMeta.updateMany({
-      where: { ...mesmoEscopo, vigenciaInicio: { lt: paraData(inicio) }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: paraData(inicio) } }] },
-      data: { vigenciaFim: paraData(diaAnterior(inicio)) },
-    });
+    // Encerra a vigência que estava valendo na véspera do novo início (guardando como estava, para a auditoria).
+    const encerrar = { ...mesmoEscopo, vigenciaInicio: { lt: paraData(inicio) }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: paraData(inicio) } }] };
+    const encerradas = await tx.cmvMeta.findMany({ where: encerrar });
+    // Encerrar a meta que vale hoje (ou num mês passado) muda o que o painel mostra: é edição, não criação.
+    // Agendar para um mês futuro continua sendo criação.
+    if (encerradas.length > 0 && !entrada.podeEditar && entrada.inicio <= hojeEmSaoPaulo().slice(0, 7)) {
+      throw new SemPermissaoParaEditarMetaError("Já existe meta valendo neste mês. Trocar a meta do mês atual ou de um mês passado exige a permissão de editar o CMV Real; sem ela, dá para agendar uma meta a partir de um mês futuro.");
+    }
+    if (encerradas.length > 0) {
+      await tx.cmvMeta.updateMany({ where: { id: { in: encerradas.map((m) => m.id) } }, data: { vigenciaFim: paraData(diaAnterior(inicio)) } });
+    }
     const seguinte = await tx.cmvMeta.findFirst({ where: { ...mesmoEscopo, vigenciaInicio: { gt: paraData(inicio) } }, orderBy: { vigenciaInicio: "asc" } });
-    return tx.cmvMeta.create({
+    const meta = await tx.cmvMeta.create({
       data: {
         escopo: entrada.escopo,
         sectorId,
@@ -121,6 +154,7 @@ export async function salvarMeta(entrada: EntradaMeta) {
         createdById: entrada.userId,
       },
     });
+    return { meta, atual: resumoDaMeta(meta), anterior: { editada: null, encerradas: encerradas.map(resumoDaMeta) } };
   });
 }
 
@@ -223,22 +257,76 @@ export type HistoricoMes = {
 
 type CicloDoMes = { percentual: number; periodo: string; status: string };
 
+
 /**
- * CMV real do ciclo que terminou dentro do mês (até o dia de referência). Ciclo fechado vale pelo valor
- * congelado; aberto é recalculado agora, porque o valor gravado nele fica velho. Sem ciclo, devolve null.
+ * CMV real do ciclo. Fechado vale pelo valor congelado; aberto é recalculado agora, porque o valor
+ * gravado nele fica velho. Sem percentual, devolve null.
  */
-async function cicloDoMes(inicio: Date, fim: Date): Promise<CicloDoMes | null> {
-  const ciclo = await prisma.cmvPeriod.findFirst({ where: { dataFinal: { gte: inicio, lte: fim } }, orderBy: { dataFinal: "desc" } });
-  if (!ciclo) return null;
+async function valorDoCiclo(ciclo: { id: string; name: string; status: string; cmvPercentual: Prisma.Decimal | number | null }): Promise<CicloDoMes | null> {
   let razao = ciclo.cmvPercentual == null ? null : num(ciclo.cmvPercentual);
   if (ciclo.status !== "CLOSED") {
     try {
       razao = (await getCmvPeriod(ciclo.id)).cmvPercentual ?? razao;
-    } catch {
+    } catch (error) {
       // Sem recálculo, o valor gravado ainda é melhor que nada; a tela mostra o ciclo como "em aberto".
+      console.error(`[cmv-metas] recálculo do ciclo ${ciclo.id} falhou; usando o valor gravado:`, error instanceof Error ? error.message : error);
     }
   }
   return razao == null ? null : { percentual: razaoParaPercentual(razao), periodo: ciclo.name, status: ciclo.status };
+}
+
+type Intervalo = ReturnType<typeof intervaloDoMes>;
+
+/**
+ * Por mês (aaaa-mm): o ciclo que terminou mais tarde dentro do intervalo do mês (o corrente para em hoje),
+ * já com o CMV real. Uma consulta para os meses todos.
+ */
+async function ciclosPorMes(meses: Intervalo[]): Promise<Map<string, CicloDoMes | null>> {
+  const ciclos = await prisma.cmvPeriod.findMany({ where: { dataFinal: { gte: meses[0].inicio, lte: meses[meses.length - 1].fim } }, orderBy: { dataFinal: "desc" } });
+  const ultimoDoMes = new Map<string, (typeof ciclos)[number]>();
+  for (const iv of meses) {
+    const c = ciclos.find((x) => x.dataFinal >= iv.inicio && x.dataFinal <= iv.fim);
+    if (c) ultimoDoMes.set(iv.inicioIso.slice(0, 7), c);
+  }
+  const valores = await Promise.all([...ultimoDoMes].map(async ([mes, c]) => [mes, await valorDoCiclo(c)] as const));
+  return new Map(valores);
+}
+
+/** Soma por mês os totais diários (aaaa-mm-dd), cada mês só até o seu "ateODia": o corrente para em hoje. */
+function somarPorMes(porDia: Array<{ dia: string; total: Prisma.Decimal | null }>, meses: Intervalo[]): Map<string, number> {
+  return new Map(meses.map((iv) => [
+    iv.inicioIso.slice(0, 7),
+    porDia.filter((r) => r.dia >= iv.inicioIso && r.dia <= iv.ateODia).reduce((soma, r) => soma + num(r.total), 0),
+  ]));
+}
+
+async function faturamentoPorMes(meses: Intervalo[]): Promise<Map<string, number>> {
+  const rows = await prisma.$queryRaw<Array<{ dia: string; total: Prisma.Decimal | null }>>`
+    SELECT to_char("date", 'YYYY-MM-DD') AS "dia", COALESCE(SUM("netAmount"), 0) AS "total"
+    FROM "RevenueEntry"
+    WHERE "status" <> 'CANCELLED'
+      AND "date" >= CAST(${meses[0].inicio} AS timestamp)
+      AND "date" <= CAST(${meses[meses.length - 1].fim} AS timestamp)
+    GROUP BY 1
+  `;
+  return somarPorMes(rows, meses);
+}
+
+/** Mesma base de getCmvPurchaseTotalsByPurchaseDateRange (CMV Real), separada por dia da compra e somada por mês. */
+async function comprasCmvPorMes(meses: Intervalo[]): Promise<Map<string, number>> {
+  const rows = await prisma.$queryRaw<Array<{ dia: string; total: Prisma.Decimal | null }>>`
+    SELECT to_char(p."purchaseDate", 'YYYY-MM-DD') AS "dia", COALESCE(SUM(pi."totalPrice"), 0) AS "total"
+    FROM "Purchase" p
+    JOIN "PurchaseItem" pi ON pi."purchaseId" = p."id"
+    JOIN "Product" pr ON pr."id" = pi."productId"
+    JOIN "DRECategory" dc ON dc."id" = pr."dreCategoryId"
+    WHERE p."status" = 'ACTIVE'
+      AND ${cmvPurchasePredicate(VISAO)}
+      AND p."purchaseDate" >= ${meses[0].inicio}
+      AND p."purchaseDate" <= ${meses[meses.length - 1].fim}
+    GROUP BY 1
+  `;
+  return somarPorMes(rows, meses);
 }
 
 export type Painel = {
@@ -273,51 +361,73 @@ export function intervaloDoMes(ano: number, mes: number, hoje: string) {
   };
 }
 
-async function historicoGeral(ano: number, mes: number, metas: MetaVigencia[], hoje: string): Promise<HistoricoMes[]> {
-  const meses = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(Date.UTC(ano, mes - 1 - (5 - i), 1));
-    return { ano: d.getUTCFullYear(), mes: d.getUTCMonth() + 1 };
+const MESES_NO_HISTORICO = 6;
+
+type NumerosDoMes = { mes: string; inicioIso: string; faturamento: number; compras: number; ciclo: CicloDoMes | null };
+
+/**
+ * Faturamento, compras de CMV e ciclo dos 6 meses que terminam no mês pedido: três consultas para o
+ * intervalo todo (por dia), em vez de três por mês. Cada mês usa o seu intervalo: o corrente para em hoje.
+ */
+async function numerosDosMeses(ano: number, mes: number, hoje: string): Promise<NumerosDoMes[]> {
+  const meses = Array.from({ length: MESES_NO_HISTORICO }, (_, i) => {
+    const d = new Date(Date.UTC(ano, mes - 1 - (MESES_NO_HISTORICO - 1 - i), 1));
+    return intervaloDoMes(d.getUTCFullYear(), d.getUTCMonth() + 1, hoje);
   });
-  return Promise.all(
-    meses.map(async (m) => {
-      const iv = intervaloDoMes(m.ano, m.mes, hoje);
-      const [fat, compras, ciclo] = await Promise.all([
-        faturamentoLiquido(iv.inicio, iv.fim),
-        getCmvPurchaseTotalsByPurchaseDateRange(iv.inicio, iv.fim, VISAO),
-        cicloDoMes(iv.inicio, iv.fim),
-      ]);
-      const meta = metaVigente(metas, "GERAL", null, iv.inicioIso);
-      const proxy = percentualDe(compras.total, fat);
-      const realizado = ciclo?.percentual ?? proxy;
-      return {
-        mes: iv.inicioIso.slice(0, 7),
-        faturamento: arredondar(fat),
-        compras: arredondar(compras.total),
-        base: ciclo ? "CMV_REAL" : "COMPRAS",
-        comprasSobreFaturamento: proxy,
-        realizadoPercentual: realizado,
-        alvoPercentual: meta?.alvoPercentual ?? null,
-        status: meta ? classificarMeta(realizado, meta.alvoPercentual, meta.alertaPercentual) : "SEM_DADOS",
-      };
-    }),
-  );
+  const [fat, compras, ciclos] = await Promise.all([faturamentoPorMes(meses), comprasCmvPorMes(meses), ciclosPorMes(meses)]);
+  return meses.map((iv) => {
+    const chave = iv.inicioIso.slice(0, 7);
+    return { mes: chave, inicioIso: iv.inicioIso, faturamento: fat.get(chave) ?? 0, compras: compras.get(chave) ?? 0, ciclo: ciclos.get(chave) ?? null };
+  });
+}
+
+function historicoGeral(numeros: NumerosDoMes[], metas: MetaVigencia[]): HistoricoMes[] {
+  return numeros.map((n) => {
+    const meta = metaVigente(metas, "GERAL", null, n.inicioIso);
+    const proxy = percentualDe(n.compras, n.faturamento);
+    const realizado = n.ciclo?.percentual ?? proxy;
+    return {
+      mes: n.mes,
+      faturamento: arredondar(n.faturamento),
+      compras: arredondar(n.compras),
+      base: n.ciclo ? "CMV_REAL" : "COMPRAS",
+      comprasSobreFaturamento: proxy,
+      realizadoPercentual: realizado,
+      alvoPercentual: meta?.alvoPercentual ?? null,
+      status: meta ? classificarMeta(realizado, meta.alvoPercentual, meta.alertaPercentual) : "SEM_DADOS",
+    };
+  });
+}
+
+/**
+ * Faturamento que entra no ritmo da projeção: até ontem. O salão do dia só entra no ERP à noite, então
+ * contar hoje dividiria o faturamento por um dia a mais e projetaria o mês para baixo (e o CMV para cima).
+ */
+export async function ritmoDoFaturamento(iv: ReturnType<typeof intervaloDoMes>): Promise<{ faturamento: number; dias: number }> {
+  const dias = iv.diasDecorridos - 1;
+  if (dias <= 0) return { faturamento: 0, dias: 0 };
+  const ontem = new Date(`${diaAnterior(iv.ateODia)}T23:59:59.999Z`);
+  return { faturamento: await faturamentoLiquido(iv.inicio, ontem), dias };
 }
 
 export async function montarPainel(ano: number, mes: number): Promise<Painel> {
   const hoje = hojeEmSaoPaulo();
   const iv = intervaloDoMes(ano, mes, hoje);
-  const [linhasMeta, setores, fat, geral, porSetor, pedidos, ciclo, detalhePedidos] = await Promise.all([
+  const [linhasMeta, setores, numeros, porSetor, pedidos, detalhePedidos, ritmo] = await Promise.all([
     prisma.cmvMeta.findMany({ orderBy: [{ vigenciaInicio: "asc" }, { createdAt: "asc" }] }),
     prisma.inventorySector.findMany({ where: { isActive: true }, orderBy: [{ countOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } }),
-    faturamentoLiquido(iv.inicio, iv.fim),
-    getCmvPurchaseTotalsByPurchaseDateRange(iv.inicio, iv.fim, VISAO),
+    numerosDosMeses(ano, mes, hoje),
     comprasPorSetor(iv.inicio, iv.fim),
     pedidosAbertosPorSetor(hoje),
-    cicloDoMes(iv.inicio, iv.fim),
     detalheDosPedidos(hoje),
+    iv.mesCorrente ? ritmoDoFaturamento(iv) : Promise.resolve(null),
   ]);
   const metas = linhasMeta.map(paraVigencia);
   const pedidosTotal = [...pedidos.values()].reduce((a, b) => a + b, 0);
+  // O mês pedido é o último do histórico: mesmos números, sem consultar de novo.
+  const doMes = numeros[numeros.length - 1];
+  const fat = doMes.faturamento;
+  const ciclo = doMes.ciclo;
 
   // Só a linha geral tem CMV real (o ciclo é do restaurante todo); setor segue em compras ÷ faturamento.
   const montar = (escopo: "GERAL" | "SETOR", sectorId: string | null, nome: string, compras: number, abertos: number, cmvReal: number | null = null): LinhaPainel => {
@@ -338,13 +448,14 @@ export async function montarPainel(ano: number, mes: number): Promise<Painel> {
       status: meta ? classificarMeta(realizado, meta.alvoPercentual, meta.alertaPercentual) : "SEM_DADOS",
       // Pedidos em aberto só entram na projeção do mês corrente (num mês passado já viraram nota ou foram esquecidos),
       // e a projeção é de compras: com o CMV real do ciclo já fechado não há mais o que projetar.
-      projecao: meta && iv.mesCorrente && base === "COMPRAS"
-        ? projetarMes({ comprasAteHoje: compras, pedidosAbertos: abertos, faturamentoAteHoje: fat, diasDecorridos: iv.diasDecorridos, diasNoMes: iv.diasNoMes, alvoPercentual: meta.alvoPercentual })
+      // O ritmo do faturamento vai até ontem (ver ritmoDoFaturamento); as compras contam até hoje.
+      projecao: meta && ritmo && base === "COMPRAS"
+        ? projetarMes({ comprasAteHoje: compras, pedidosAbertos: abertos, faturamentoAteHoje: ritmo.faturamento, diasDecorridos: ritmo.dias, diasNoMes: iv.diasNoMes, alvoPercentual: meta.alvoPercentual })
         : null,
     };
   };
 
-  const linhas: LinhaPainel[] = [montar("GERAL", null, "Geral", geral.total, pedidosTotal, ciclo?.percentual ?? null)];
+  const linhas: LinhaPainel[] = [montar("GERAL", null, "Geral", doMes.compras, pedidosTotal, ciclo?.percentual ?? null)];
   for (const setor of setores) {
     const compras = porSetor.get(setor.id) ?? 0;
     const abertos = pedidos.get(setor.id) ?? 0;
@@ -360,7 +471,7 @@ export async function montarPainel(ano: number, mes: number): Promise<Painel> {
     faturamento: arredondar(fat),
     cmvRealCiclo: ciclo,
     linhas,
-    historico: await historicoGeral(ano, mes, metas, hoje),
+    historico: historicoGeral(numeros, metas),
     pedidos: detalhePedidos,
   };
 }

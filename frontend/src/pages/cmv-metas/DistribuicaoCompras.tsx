@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { DimensaoRankingMetaCmv, RankingMetaCmv, VisoesMetaCmv } from "../../api/client";
-import { Money, Tabs } from "../../design-system";
+import { abaDoPainel, idDoPainel, Money, Tabs } from "../../design-system";
 import { pontosDeCmv, rotuloDaComparacao, variacao } from "./logic";
 
 export type AbaDistribuicao = "setor" | DimensaoRankingMetaCmv;
@@ -62,6 +62,8 @@ function Barras({ ranking, faturamento, contra }: { ranking: RankingMetaCmv; fat
   );
 }
 
+const ID_ABAS = "mt-distribuicao";
+
 type Props = {
   visoes: VisoesMetaCmv | null;
   aba: AbaDistribuicao;
@@ -76,8 +78,8 @@ export function DistribuicaoCompras({ visoes, aba, onAba, setores }: Props) {
   return (
     <div className="mt-bloco">
       <h3>Onde foram as compras</h3>
-      <Tabs tabs={ABAS_DISTRIBUICAO} value={aba} onChange={(v) => onAba(v as AbaDistribuicao)} aria-label="Distribuir compras de CMV por" />
-      <div role="tabpanel" aria-label={`Compras de CMV por ${ABAS_DISTRIBUICAO.find((a) => a.value === aba)?.label.toLowerCase()}`}>
+      <Tabs tabs={ABAS_DISTRIBUICAO} value={aba} onChange={(v) => onAba(v as AbaDistribuicao)} aria-label="Distribuir compras de CMV por" idBase={ID_ABAS} />
+      <div role="tabpanel" id={idDoPainel(ID_ABAS)} aria-labelledby={abaDoPainel(ID_ABAS, aba)} tabIndex={0}>
         {aba === "setor" ? (
           setores
         ) : !visoes ? (

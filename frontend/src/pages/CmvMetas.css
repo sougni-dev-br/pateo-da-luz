@@ -173,3 +173,5 @@
   .mt-pedidos-linha > .mt-sub { grid-column: 1 / -1; grid-row: 2; }
 }
 .mt-ritmo-area.is-vazia { height: auto; }
+.mt-erro-form { outline: none; margin-bottom: 12px; }
+.mt-tela [role="tabpanel"]:focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 2px; }

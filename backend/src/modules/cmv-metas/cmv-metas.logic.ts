@@ -72,10 +72,16 @@ export function projetarMes(e: EntradaProjecao): Projecao {
   };
 }
 
+/**
+ * Valida os percentuais já arredondados a 2 casas, como o banco guarda (Decimal(6,2)): 0,004% vira 0,00
+ * e seria recusado pela restrição da tabela com erro 500 — aqui sai como mensagem para o usuário.
+ */
 export function validarPercentuais(alvo: number, alerta: number): string | null {
   if (!Number.isFinite(alvo) || !Number.isFinite(alerta)) return "Informe a meta e o alerta em %.";
-  if (alvo <= 0 || alvo > 100) return "A meta deve ficar entre 0 e 100%.";
-  if (alerta <= 0 || alerta > alvo) return "O alerta deve ser maior que 0 e não passar da meta.";
+  const a = arredondar(alvo);
+  const b = arredondar(alerta);
+  if (a <= 0 || a > 100) return "A meta deve ficar entre 0,01 e 100%.";
+  if (b <= 0 || b > a) return "O alerta deve ser de pelo menos 0,01% e não passar da meta.";
   return null;
 }
 

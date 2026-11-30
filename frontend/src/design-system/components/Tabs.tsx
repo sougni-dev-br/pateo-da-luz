@@ -11,9 +11,17 @@ export type TabsProps = Omit<HTMLAttributes<HTMLDivElement>, "onChange"> & {
   tabs: TabItem[];
   value: string;
   onChange?: (value: string) => void;
+  /**
+   * Liga as abas a um painel (padrão WAI-ARIA): cada aba ganha o id `${idBase}-aba-${value}` e aponta para
+   * `${idBase}-painel`. Quem usa põe esse id no painel, com aria-labelledby igual a abaDoPainel(idBase, value).
+   */
+  idBase?: string;
 };
 
-export function Tabs({ tabs, value, onChange, className, onKeyDown, ...rest }: TabsProps) {
+export const abaDoPainel = (idBase: string, value: string) => `${idBase}-aba-${value}`;
+export const idDoPainel = (idBase: string) => `${idBase}-painel`;
+
+export function Tabs({ tabs, value, onChange, className, onKeyDown, idBase, ...rest }: TabsProps) {
   const classes = ["ds-tabs", className].filter(Boolean).join(" ");
   const lista = useRef<HTMLDivElement>(null);
   // Sem nenhuma aba ativa, a primeira continua alcançável pelo Tab.
@@ -47,6 +55,8 @@ export function Tabs({ tabs, value, onChange, className, onKeyDown, ...rest }: T
             key={tab.value}
             type="button"
             role="tab"
+            id={idBase ? abaDoPainel(idBase, tab.value) : undefined}
+            aria-controls={idBase ? idDoPainel(idBase) : undefined}
             aria-selected={active}
             tabIndex={active || (!temAtiva && tab === tabs[0]) ? 0 : -1}
             disabled={tab.disabled}

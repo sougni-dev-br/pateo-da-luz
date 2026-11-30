@@ -3,7 +3,7 @@ import { prisma } from "../../config/database.js";
 import { cmvPurchasePredicate, getCmvPurchaseTotalsByPurchaseDateRange } from "../cmv-real/cmv-purchase-base.service.js";
 import { hojeEmSaoPaulo } from "../payroll/extras-comum.js";
 import { arredondar, classificarMeta, metaVigente, projetarMes, type Projecao, type StatusMeta } from "./cmv-metas.logic.js";
-import { faturamentoLiquido, inicioDaJanelaDePedidos, intervaloDoMes, paraVigencia, pedidoNaJanela, STATUS_PEDIDO_COMPROMETIDO, valorEmAbertoDoItem } from "./cmv-metas.service.js";
+import { inicioDaJanelaDePedidos, intervaloDoMes, paraVigencia, pedidoNaJanela, ritmoDoFaturamento, STATUS_PEDIDO_COMPROMETIDO, valorEmAbertoDoItem } from "./cmv-metas.service.js";
 
 // Aviso no pedido de compra: se este pedido entrar, as compras comprometidas do mês corrente cabem
 // na meta geral de CMV? Só lê; quem chama já passou pela permissão do CMV Real (rota em /monthly/cmv-real).
@@ -80,12 +80,13 @@ export async function impactoDoPedido(id: string): Promise<ImpactoDoPedido> {
   const meta = metaVigente(metas, "GERAL", null, iv.ateODia);
   if (!meta) return { situacao: "SEM_META", pedido };
 
-  const [fat, compras, outros] = await Promise.all([
-    faturamentoLiquido(iv.inicio, iv.fim),
+  const [ritmo, compras, outros] = await Promise.all([
+    ritmoDoFaturamento(iv),
     getCmvPurchaseTotalsByPurchaseDateRange(iv.inicio, iv.fim, VISAO),
     outrosPedidosComprometidos(id, hoje),
   ]);
-  const base = { comprasAteHoje: compras.total, faturamentoAteHoje: fat, diasDecorridos: iv.diasDecorridos, diasNoMes: iv.diasNoMes, alvoPercentual: meta.alvoPercentual };
+  // Faturamento até ontem (o de hoje ainda não entrou); compras até hoje.
+  const base = { comprasAteHoje: compras.total, faturamentoAteHoje: ritmo.faturamento, diasDecorridos: ritmo.dias, diasNoMes: iv.diasNoMes, alvoPercentual: meta.alvoPercentual };
   const antes = projetarMes({ ...base, pedidosAbertos: outros });
   const depois = projetarMes({ ...base, pedidosAbertos: arredondar(outros + pedido.totalCmv) });
   return {

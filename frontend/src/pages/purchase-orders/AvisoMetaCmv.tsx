@@ -53,7 +53,7 @@ export function AvisoMetaCmv({ orderId, versao }: Props) {
   return (
     <Alert tone={TOM[statusDepois]} title={TITULO[statusDepois]} data-testid="aviso-meta-cmv">
       {semRitmo ? (
-        <>Ainda não há faturamento no mês para projetar o teto. Com este pedido, as compras comprometidas vão a <Money value={depois.comprasComprometidas} />.</>
+        <>Ainda não há um dia de faturamento fechado no mês para projetar o teto. Com este pedido, as compras comprometidas vão a <Money value={depois.comprasComprometidas} />.</>
       ) : (
         <>
           Com este pedido, as compras comprometidas do mês vão a <Money value={depois.comprasComprometidas} /> — {pct(depois.percentualProjetado)} do

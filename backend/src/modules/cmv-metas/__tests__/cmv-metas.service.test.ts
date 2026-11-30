@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const tx = {
   $queryRaw: vi.fn(),
-  cmvMeta: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
+  cmvMeta: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
 };
 vi.mock("../../../config/database.js", () => ({
   prisma: {
@@ -12,16 +12,25 @@ vi.mock("../../../config/database.js", () => ({
   },
 }));
 
-import { prisma } from "../../../config/database.js";
-import { MetaInvalidaError, removerMeta, salvarMeta, type EntradaMeta } from "../cmv-metas.service.js";
+vi.mock("../../payroll/extras-comum.js", () => ({ hojeEmSaoPaulo: () => "2026-11-27" }));
 
-const base: EntradaMeta = { escopo: "GERAL", sectorId: null, alvoPercentual: 30, alertaPercentual: 27, inicio: "2026-12", observacao: null, userId: "u1" };
+import { prisma } from "../../../config/database.js";
+import { MetaInvalidaError, removerMeta, salvarMeta, SemPermissaoParaEditarMetaError, type EntradaMeta } from "../cmv-metas.service.js";
+
+const base: EntradaMeta = { escopo: "GERAL", sectorId: null, alvoPercentual: 30, alertaPercentual: 27, inicio: "2026-12", observacao: null, userId: "u1", podeEditar: true };
+
+const linha = (id: string, alvo: number, inicio: string, fim: string | null = null) => ({
+  id, escopo: "GERAL", sectorId: null, alvoPercentual: alvo, alertaPercentual: alvo - 3, observacao: null,
+  vigenciaInicio: new Date(`${inicio}T00:00:00.000Z`), vigenciaFim: fim ? new Date(`${fim}T00:00:00.000Z`) : null,
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
   tx.cmvMeta.findFirst.mockResolvedValue(null);
-  tx.cmvMeta.create.mockResolvedValue({ id: "novo" });
-  tx.cmvMeta.update.mockResolvedValue({ id: "igual" });
+  tx.cmvMeta.findMany.mockResolvedValue([]);
+  // Devolvem a linha como o banco devolveria: com os dados gravados.
+  tx.cmvMeta.create.mockImplementation(async ({ data }: { data: object }) => ({ id: "novo", sectorId: null, vigenciaFim: null, observacao: null, ...data }));
+  tx.cmvMeta.update.mockImplementation(async ({ data }: { data: object }) => ({ ...linha("igual", 30, "2026-12-01"), ...data }));
 });
 
 describe("salvarMeta", () => {
@@ -44,10 +53,13 @@ describe("salvarMeta", () => {
     await expect(salvarMeta({ ...base, sectorId: "s1" })).rejects.toThrow("Meta geral não tem setor.");
   });
 
-  test("vigência nova encerra a anterior na véspera do início", async () => {
-    await salvarMeta(base);
+  test("vigência nova encerra a anterior na véspera do início e devolve como ela estava, para a auditoria", async () => {
+    tx.cmvMeta.findMany.mockResolvedValue([linha("antiga", 32, "2026-01-01")]);
+    const { anterior } = await salvarMeta(base);
     const encerra = tx.cmvMeta.updateMany.mock.calls[0][0];
+    expect(encerra.where).toEqual({ id: { in: ["antiga"] } });
     expect(encerra.data.vigenciaFim.toISOString().slice(0, 10)).toBe("2026-11-30");
+    expect(anterior).toEqual({ editada: null, encerradas: [expect.objectContaining({ id: "antiga", alvoPercentual: 32, vigenciaFim: null })] });
     const criada = tx.cmvMeta.create.mock.calls[0][0].data;
     expect(criada.vigenciaInicio.toISOString().slice(0, 10)).toBe("2026-12-01");
     expect(criada.vigenciaFim).toBeNull();
@@ -63,12 +75,49 @@ describe("salvarMeta", () => {
     expect(criada.vigenciaFim.toISOString().slice(0, 10)).toBe("2027-02-28");
   });
 
-  test("mesmo escopo e mesmo início atualiza em vez de duplicar", async () => {
-    tx.cmvMeta.findFirst.mockResolvedValueOnce({ id: "igual" });
-    await salvarMeta({ ...base, alvoPercentual: 28, alertaPercentual: 25 });
+  test("mesmo escopo e mesmo início atualiza em vez de duplicar, guardando o valor de antes", async () => {
+    tx.cmvMeta.findFirst.mockResolvedValueOnce(linha("igual", 30, "2026-12-01"));
+    const { anterior } = await salvarMeta({ ...base, alvoPercentual: 28, alertaPercentual: 25 });
     expect(tx.cmvMeta.update).toHaveBeenCalledOnce();
     expect(tx.cmvMeta.create).not.toHaveBeenCalled();
     expect(tx.cmvMeta.updateMany).not.toHaveBeenCalled();
+    expect(anterior.editada).toMatchObject({ id: "igual", alvoPercentual: 30, alertaPercentual: 27, vigenciaInicio: "2026-12-01" });
+  });
+
+  test("sem permissão de editar, não salva por cima de meta existente", async () => {
+    tx.cmvMeta.findFirst.mockResolvedValueOnce(linha("igual", 30, "2026-12-01"));
+    await expect(salvarMeta({ ...base, podeEditar: false })).rejects.toBeInstanceOf(SemPermissaoParaEditarMetaError);
+    expect(tx.cmvMeta.update).not.toHaveBeenCalled();
+  });
+
+  test("sem permissão de editar, não troca a meta que vale no mês atual (encerrar a vigente é edição)", async () => {
+    tx.cmvMeta.findMany.mockResolvedValue([linha("vigente", 30, "2026-01-01")]);
+    await expect(salvarMeta({ ...base, inicio: "2026-11", podeEditar: false })).rejects.toBeInstanceOf(SemPermissaoParaEditarMetaError);
+    expect(tx.cmvMeta.updateMany).not.toHaveBeenCalled();
+    expect(tx.cmvMeta.create).not.toHaveBeenCalled();
+  });
+
+  test("sem permissão de editar, agenda meta para mês futuro mesmo encerrando a vigente", async () => {
+    tx.cmvMeta.findMany.mockResolvedValue([linha("vigente", 30, "2026-01-01")]);
+    await salvarMeta({ ...base, inicio: "2026-12", podeEditar: false });
+    expect(tx.cmvMeta.create).toHaveBeenCalledOnce();
+  });
+
+  test("devolve a meta como ficou gravada, para a auditoria", async () => {
+    tx.cmvMeta.create.mockResolvedValue({ ...linha("novo", 30, "2026-12-01"), alertaPercentual: 27 });
+    const { atual } = await salvarMeta({ ...base, alvoPercentual: 29.999 });
+    expect(atual).toMatchObject({ id: "novo", alvoPercentual: 30, vigenciaInicio: "2026-12-01" });
+  });
+
+  test("sem permissão de editar, ainda cria meta nova", async () => {
+    await salvarMeta({ ...base, podeEditar: false });
+    expect(tx.cmvMeta.create).toHaveBeenCalledOnce();
+  });
+
+  test("percentual abaixo de 0,01% é recusado com mensagem, e o valor gravado é o arredondado", async () => {
+    await expect(salvarMeta({ ...base, alvoPercentual: 0.004, alertaPercentual: 0.004 })).rejects.toBeInstanceOf(MetaInvalidaError);
+    await salvarMeta({ ...base, alvoPercentual: 29.999, alertaPercentual: 27.004 });
+    expect(tx.cmvMeta.create.mock.calls[0][0].data).toMatchObject({ alvoPercentual: 30, alertaPercentual: 27 });
   });
 
   test("trava o escopo antes de procurar a meta, para clique duplo não gravar duas", async () => {
