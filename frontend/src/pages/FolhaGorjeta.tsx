@@ -229,7 +229,7 @@ export function FolhaGorjeta() {
       await updateTipPeriod(id, {
         deductionPercent: Number(params.deduction),
         pointsTotal: Math.max(1, Math.round(Number(params.pointsTotal) || 100)),
-        diasPadrao: Math.round(Number(params.diasPadrao) || 26),
+        diasPadrao: Math.round(Number(params.diasPadrao) || comp.diasPadrao),
         descontaFalta: params.descontaFalta, descontaAtestado: params.descontaAtestado,
         descontaFerias: params.descontaFerias, descontaOutros: params.descontaOutros,
         descontaAfastamento: params.descontaAfastamento,

@@ -31,6 +31,13 @@ import { round2 } from "./vt-calc.js";
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 
+// Mês cheio da gorjeta (dias padrão de trabalho): 26 na 6×1; 22 na 5×2, adotada pelo Pateo em 01/12/2026.
+// Vale para o período que nasce sem número; o campo "Dias padrão de trabalho" da apuração continua editável.
+const PRIMEIRA_COMPETENCIA_5X2 = 2026 * 12 + 12;
+export function diasPadraoDaCompetencia(ano: number, mes: number): number {
+  return ano * 12 + mes >= PRIMEIRA_COMPETENCIA_5X2 ? 22 : 26;
+}
+
 export type RegrasPeriodo = {
   start: Date;
   end: Date;
@@ -164,7 +171,7 @@ export type ParticipanteCalculado = {
   foraDaGorjeta: boolean;
   diasElegiveis: number;
   diasPrevistos: number;
-  // Base da proporção: 26 no mês cheio; menos para quem saiu (até a saída).
+  // Base da proporção: os dias padrão no mês cheio (26 na 6×1, 22 na 5×2); menos para quem saiu (até a saída).
   diasReferencia: number;
   diasComputados: number;
   fatorPresenca: number;
@@ -263,13 +270,13 @@ export function regraEfetiva(regras: RegrasPeriodo, p: ParticipanteEntrada) {
 // Presença:
 //   previstos  = dias padrão × (dias no vínculo ÷ dias corridos) — o que a pessoa deveria trabalhar
 //   computados = previstos − ocorrências que descontam
-//   referência = base da proporção. Mês cheio = 26. Admitido no meio conta desde o
+//   referência = base da proporção. Mês cheio = dias padrão (26 na 6×1, 22 na 5×2). Admitido no meio conta desde o
 //                início do período (recebe proporcional); desligado conta só até a
 //                saída, porque o valor do ponto dele já é proporcional ao serviço
 //                até ali. Sem proporcional de entrada, referência = previstos.
 //   fator      = computados ÷ referência
 // Afastamento não remunerado vem em dias corridos: quando desconta, converte na proporção
-// dos dias-padrão (26 de 31 corridos ≈ 22 dos 26). Quem fecha pode dar a gorjeta integral.
+// dos dias-padrão (na 6×1, 26 de 31 corridos ≈ 22 dos 26; na 5×2, 22 de 31 ≈ 19 dos 22). Quem fecha pode dar a gorjeta integral.
 function presenca(regras: RegrasPeriodo, p: ParticipanteEntrada) {
   const r = regraEfetiva(regras, p);
   const corridos = diasEntre(regras.start, regras.end);

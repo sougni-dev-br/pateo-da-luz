@@ -16,7 +16,7 @@ import { round2 } from "./vt-calc.js";
 import { proximoCodigoApuracao } from "./tip-fechamento.service.js";
 import { TETO_COBRANCA_PADRAO, parcelasDoPeriodo, rotuloDaParcela, type ParcelaCobranca } from "./tip-cobranca.js";
 import { cobrancasAbertas } from "./tip-cobranca.service.js";
-import { DIA_PRIMEIRA_QUINZENA, adiantamentoDoFechado, calcularRateio, destinoSobraValido, emTesteNaGorjeta, motivoGorjetaRealSemEfeito, type DestinoSobra, type ParticipanteEntrada, type RegrasPeriodo, regraEfetiva } from "./tip-rateio.js";
+import { DIA_PRIMEIRA_QUINZENA, adiantamentoDoFechado, calcularRateio, diasPadraoDaCompetencia, destinoSobraValido, emTesteNaGorjeta, motivoGorjetaRealSemEfeito, type DestinoSobra, type ParticipanteEntrada, type RegrasPeriodo, regraEfetiva } from "./tip-rateio.js";
 import { divisorHoras, fmtHoras, minutosValidos, parseHoras, textosDoMes } from "./hora-extra.js";
 import { carregarPontoDaApuracao } from "./ponto-apuracao.js";
 import { apelidoDe, nomeCompleto } from "./nomes.js";
@@ -360,7 +360,7 @@ export async function computeTipCommission(
   const regras: RegrasPeriodo = {
     start, end, netPool, deductionPercent: deducaoEfetivaPercent, pointsTotal: pointsBudget,
     destinoSobra, reservaPontos: Number(period?.reservaPontos ?? 0),
-    diasPadrao: period?.diasPadrao ?? 26,
+    diasPadrao: period?.diasPadrao ?? diasPadraoDaCompetencia(year, month),
     descontaFalta: period?.descontaFalta ?? true,
     descontaAtestado: period?.descontaAtestado ?? true,
     descontaFerias: period?.descontaFerias ?? true,
@@ -981,6 +981,8 @@ export async function ensureTipPeriod(year: number, month: number, userId: strin
           competenceYear: year, competenceMonth: month,
           periodStart: start, periodEnd: end, label,
           grossPool, servicoFaturamento: grossPool, poolSource: "REVENUE", deductionPercent: 20, netPool,
+          // 26 na 6×1; 22 na 5×2 (desde a competência 12/2026). Sem isto valeria o @default(26) do banco.
+          diasPadrao: diasPadraoDaCompetencia(year, month),
           createdById: userId,
         },
       });
