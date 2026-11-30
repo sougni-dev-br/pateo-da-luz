@@ -6,17 +6,21 @@ import { acumular, tetoAcumulado, type PontoAcumulado } from "./logic";
 const ALTURA = 188;
 const PAD = { top: 12, right: 12, bottom: 22, left: 66 };
 
-function compacto(valor: number): string {
+export function compacto(valor: number): string {
   if (Math.abs(valor) >= 1_000_000) return `R$ ${(valor / 1_000_000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mi`;
-  if (Math.abs(valor) >= 1_000) return `R$ ${Math.round(valor / 1_000).toLocaleString("pt-BR")} mil`;
-  return `R$ ${Math.round(valor)}`;
+  if (Math.abs(valor) >= 1_000) return `R$ ${(valor / 1_000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil`;
+  return `R$ ${valor.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}`;
 }
 
-function topoRedondo(valor: number): number {
-  if (valor <= 0) return 1;
-  const magnitude = 10 ** Math.floor(Math.log10(valor));
-  const passo = [1, 2, 2.5, 5, 10].find((s) => s * magnitude >= valor / 4) ?? 10;
-  return Math.ceil(valor / (passo * magnitude)) * passo * magnitude;
+/**
+ * Eixo do valor: o menor passo "redondo" (1, 2, 2,5 ou 5 × 10ⁿ) que cubra o maior valor em até 4 intervalos,
+ * e o topo no primeiro múltiplo dele. Com R$ 120 mil, dá passo de 50 mil e topo de 150 mil (não 200 mil).
+ */
+export function escalaDoRitmo(valor: number): { topo: number; passo: number } {
+  if (valor <= 0) return { topo: 1, passo: 1 };
+  const magnitude = 10 ** Math.floor(Math.log10(valor / 4));
+  const passo = [1, 2, 2.5, 5, 10].map((b) => b * magnitude).find((p) => valor / p <= 4) ?? 10 * magnitude;
+  return { topo: Math.ceil(valor / passo) * passo, passo };
 }
 
 function useLargura<T extends HTMLElement>() {
@@ -32,9 +36,11 @@ function useLargura<T extends HTMLElement>() {
   return [ref, largura] as const;
 }
 
-const nomeCurto = (mes: string) => {
+/** "Nov/26" a partir de "2026-11". */
+export const nomeCurto = (mes: string) => {
   const [a, m] = mes.split("-").map(Number);
-  return new Date(Date.UTC(a, m - 1, 1)).toLocaleDateString("pt-BR", { month: "short", year: "2-digit", timeZone: "UTC" });
+  const nome = new Date(Date.UTC(a, m - 1, 1)).toLocaleDateString("pt-BR", { month: "short", timeZone: "UTC" }).replace(".", "");
+  return `${nome.charAt(0).toUpperCase()}${nome.slice(1)}/${String(a).slice(2)}`;
 };
 
 /**
@@ -66,7 +72,8 @@ export function RitmoDaMeta({ visoes, realizadoPeloCmvReal = false }: Props) {
   const maior = Math.max(ultimo(compras)?.valor ?? 0, ultimo(anterior)?.valor ?? 0, ultimo(teto)?.valor ?? 0);
   // Mês sem nenhum lançamento (nem no anterior): não há o que desenhar, e o eixo sairia "R$ 1".
   const semDados = maior <= 0;
-  const maximo = topoRedondo(maior);
+  const { topo: maximo, passo } = escalaDoRitmo(maior);
+  const marcas = Array.from({ length: Math.round(maximo / passo) + 1 }, (_, i) => i * passo);
   const larguraUtil = Math.max(largura - PAD.left - PAD.right, 10);
   const alturaUtil = ALTURA - PAD.top - PAD.bottom;
   const x = (dia: number) => PAD.left + ((dia - 1) / Math.max(dias - 1, 1)) * larguraUtil;
@@ -131,10 +138,10 @@ export function RitmoDaMeta({ visoes, realizadoPeloCmvReal = false }: Props) {
             onKeyDown={teclar}
             onBlur={() => setDiaFoco(null)}
           >
-            {[0, 0.5, 1].map((f) => (
-              <g key={f}>
-                <line className="mt-ritmo-grade" x1={PAD.left} x2={largura - PAD.right} y1={y(f * maximo)} y2={y(f * maximo)} />
-                {!hidden && <text className="mt-ritmo-eixo" x={PAD.left - 8} y={y(f * maximo) + 4} textAnchor="end">{compacto(f * maximo)}</text>}
+            {marcas.map((v) => (
+              <g key={v}>
+                <line className="mt-ritmo-grade" x1={PAD.left} x2={largura - PAD.right} y1={y(v)} y2={y(v)} />
+                {!hidden && <text className="mt-ritmo-eixo" x={PAD.left - 8} y={y(v) + 4} textAnchor="end">{compacto(v)}</text>}
               </g>
             ))}
             {[1, 10, 20, visoes.diasNoMes].map((d) => (
