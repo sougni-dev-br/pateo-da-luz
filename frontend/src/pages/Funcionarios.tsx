@@ -113,7 +113,7 @@ const emptyEmployee = {
   bankName: "", bankAgency: "", bankAccount: "", bankAccountDigit: "", bankAccountType: "CONTA_CORRENTE" as EmployeeBankAccountType,
   gender: "NAO_INFORMADO" as EmployeeGender,
   pixKeyType: "", pixKey: "", sector: "", subgroup: "", position: "", baseSalary: "", salarioCombinado: "", salarioCombinadoMotivo: "", tetoIrGorjeta: "", recebeAdiantamento: false, pagamentoQuinzenal: false, shiftStart: "", shiftEnd: "",
-  modality: "CLT" as EmployeeModality, scheduleRegime: "SEIS_POR_UM" as WorkScheduleRegime, includeInSchedule: true, registraPonto: true, recebeDecimoTerceiro: true, admissionDate: "", admissaoCarteira: "", decimoTerceiroInicio: "",
+  modality: "CLT" as EmployeeModality, scheduleRegime: "CINCO_POR_DOIS" as WorkScheduleRegime, includeInSchedule: true, registraPonto: true, recebeDecimoTerceiro: true, admissionDate: "", admissaoCarteira: "", decimoTerceiroInicio: "",
   // Entra na gorjeta em: cadastro novo nasce vazio (em teste).
   inicioGorjeta: "",
   vtType: "TRANSPORTE_PUBLICO" as VtType, vtPeriodicity: "QUINZENAL" as VtPeriodicity,
@@ -708,7 +708,7 @@ export function Funcionarios() {
                       options={[{ value: "S", label: "Recebe adiantamento salarial" }, { value: "N", label: "Recebe só no pagamento" }]} />
                   </FormField>
                 )}
-                <FormField label="Regime de escala">
+                <FormField label="Regime de escala" hint={form.scheduleRegime === "SEIS_POR_UM" ? "fim da 6×1 em 16/12/2026 (EC 141/2026): dois descansos por semana a partir dessa data" : undefined}>
                   <Select value={form.scheduleRegime} onChange={(e) => setForm({ ...form, scheduleRegime: e.target.value as WorkScheduleRegime })} options={toOptions(REGIME_LABELS)} />
                 </FormField>
                 <FormField label="Entra na escala" hint="desligue p/ quem não tem escala (gerência/administrativo) ou p/ tirar um desligado da escala do mês em que saiu">
@@ -717,7 +717,7 @@ export function Funcionarios() {
                     <span style={{ fontSize: 13, color: "var(--muted)" }}>{form.includeInSchedule ? "Sim" : "Não"}</span>
                   </div>
                 </FormField>
-                <FormField label="Bate ponto" hint="desligue p/ quem não registra ponto (ex.: 5x2 fixo): some da apuração do RH > Ponto">
+                <FormField label="Bate ponto" hint="desligue p/ quem não registra ponto (ex.: horário fixo de escritório): some da apuração do RH > Ponto">
                   <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 38 }}>
                     <Switch checked={form.registraPonto} onChange={(v) => setForm({ ...form, registraPonto: v })} label="Bate ponto" />
                     <span style={{ fontSize: 13, color: "var(--muted)" }}>{form.registraPonto ? "Sim" : "Não"}</span>

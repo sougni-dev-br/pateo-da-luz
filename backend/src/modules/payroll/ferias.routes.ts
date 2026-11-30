@@ -11,7 +11,7 @@ import {
   DIAS_ABONO, diaValido, periodosDeFerias, piorNivel, somarDias, somarMeses,
   type HistoricoFerias, type NivelAlerta, type PeriodoFerias, type Programacao, type ProgramacaoNoPeriodo, type Solicitacao,
 } from "./ferias-calc.js";
-import { SEMANAS_DE_ESCALA_LIDAS, feriadosEntre, motivoInicioVedado, repousoDaPessoa } from "./ferias-vedados.js";
+import { FIM_DA_6X1, SEMANAS_DE_ESCALA_LIDAS, feriadosEntre, motivoInicioVedado, repousoDaPessoa } from "./ferias-vedados.js";
 
 // ─── Programação de férias ──────────────────────────────────────────────────────
 //
@@ -108,7 +108,9 @@ export function montarPessoa(e: LinhaPessoa, hoje: string): PessoaFerias {
     dias: x.dias, diasAbono: x.diasAbono, observacao: x.observacao, registradaEm: x.createdAt.toISOString(),
   }));
   const periodos = base ? periodosDeFerias({ admissao: base, hoje, programacoes, historico, solicitacoes }) : [];
-  const repouso = repousoDaPessoa((e.scheduleDays ?? []).map((d) => isoDia(d.date) as string), e.scheduleRegime === "CINCO_POR_DOIS");
+  // Dois repousos por semana no 5×2 e, a partir do fim da 6×1, para todos, mesmo com o cadastro atrasado.
+  const doisRepousos = e.scheduleRegime === "CINCO_POR_DOIS" || hoje >= FIM_DA_6X1;
+  const repouso = repousoDaPessoa((e.scheduleDays ?? []).map((d) => isoDia(d.date) as string), doisRepousos);
   return {
     employeeId: e.id, nome: nomeDe(e), nomeCompleto: `${e.firstName} ${e.lastName}`.trim(), empresa: e.company?.tradeName ?? null, setor: e.sector?.trim() || null,
     repousoSemanal: repouso.repousos, repousoPelaEscala: repouso.inferido,

@@ -16,6 +16,7 @@ import {
 } from "./escala/marcas";
 import { SoOcorrencias } from "./escala/SoOcorrencias";
 import { type OrigemDasFerias, TITULO_DAS_FERIAS } from "./escala/feriasOrigem";
+import { FIM_DA_6X1, folgasPrevistasDoMes, limiteDeDiasSeguidos, regimeVencido } from "./escala/regraDescanso";
 
 const PRINT_DOW = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -42,17 +43,13 @@ const SUBGROUP_ORDER: Record<string, string[]> = {
   "Pia": ["Manhã", "Tarde"],
 };
 
-// Descanso Semanal Remunerado (CLT art. 67 / Lei 605/49): um repouso de 24h por
-// SEMANA. Daí sair 4 ou 5 folgas no mês, conforme quantas semanas ele tem.
+// Descanso Semanal Remunerado: até 15/12/2026 um repouso por semana no 6×1 (CLT art. 67);
+// a partir de 16/12/2026 dois para todos (EC 141/2026). As regras ficam em escala/regraDescanso.
 //
-// Tudo aqui é ALERTA, nunca trava: o Pateo não segue o 6×1 à risca (cobertura,
-// troca entre a equipe, evento), então a tela aponta a diferença e quem decide
-// é quem monta a escala. Salvar nunca fica bloqueado.
-const REGRA_REGIME: Record<string, { maxSeguidos: number; folgasPorSemana: number }> = {
-  SEIS_POR_UM: { maxSeguidos: 6, folgasPorSemana: 1 },
-  CINCO_POR_DOIS: { maxSeguidos: 5, folgasPorSemana: 2 },
-};
-const REGRA_PADRAO = REGRA_REGIME.SEIS_POR_UM;
+// Tudo aqui é ALERTA, nunca trava: a cobertura, a troca entre a equipe e o evento mudam a
+// escala de propósito, então a tela aponta a diferença e quem decide é quem monta a escala.
+// Salvar nunca fica bloqueado.
+const DATA_FIM_DA_6X1 = FIM_DA_6X1.split("-").reverse().join("/");
 
 // Com que frequência a folga precisa cair num DOMINGO (os prazos vêm das
 // configurações da folha, porque quem os fecha na prática é a convenção
@@ -70,7 +67,8 @@ function limiteDomingos(gender: string, cfg: { mulher: number; geral: number }):
   return Math.max(0, semanas - 1);
 }
 
-// Quantas semanas o mês tem, contando os domingos: cada domingo abre uma semana.
+// Quantas semanas o mês tem, contando os domingos: cada domingo abre uma semana (a mesma varredura de
+// folgasPrevistasDoMes, em escala/regraDescanso: mudar uma pede mudar a outra).
 // É o que faz um mês prever 4 folgas e outro 5 — e é uma contagem que dá para
 // conferir no calendário, diferente de dividir dias por 7 (que dá 4 para
 // qualquer mês de 28 a 34 dias e nunca produziria o caso das 5 folgas).
@@ -466,8 +464,9 @@ export function Escala() {
   // metade parece inofensiva.
   type Validacao = { maiorSequencia: number; folgas: number; previstas: number; semanas: number; maxSeguidos: number; excede: boolean; compensacoes: number; diferenca: number; domingosSeguidos: number; piorDomingos: number; limiteDomingos: number; excedeDomingo: boolean; sexoIgnorado: boolean };
   function validacao(emp: ScheduleEmployee): Validacao {
-    const regra = REGRA_REGIME[emp.scheduleRegime] ?? REGRA_PADRAO;
-    if (!data) return { maiorSequencia: 0, folgas: 0, previstas: 0, semanas: 0, maxSeguidos: regra.maxSeguidos, excede: false, compensacoes: 0, diferenca: 0, domingosSeguidos: 0, piorDomingos: 0, limiteDomingos: 1, excedeDomingo: false, sexoIgnorado: false };
+    const regime = emp.scheduleRegime;
+    const limiteDoMes = limiteDeDiasSeguidos(regime, `${year}-${String(month).padStart(2, "0")}-01`);
+    if (!data) return { maiorSequencia: 0, folgas: 0, previstas: 0, semanas: 0, maxSeguidos: limiteDoMes, excede: false, compensacoes: 0, diferenca: 0, domingosSeguidos: 0, piorDomingos: 0, limiteDomingos: 1, excedeDomingo: false, sexoIgnorado: false };
 
     const inicio = new Date(Date.UTC(year, month - 1, 1 - 10));
     const fim = new Date(Date.UTC(year, month - 1, data.daysInMonth + 10));
@@ -475,6 +474,16 @@ export function Escala() {
     let maior = 0;
     let sequenciaTocaOMes = false;
     let inicioSeqNoMes = false;
+    let ultimoIso = "";
+    // O limite depende do dia em que a sequência termina: 6 seguidos ainda cabem no 6×1 até
+    // 15/12/2026; a sequência que chega a 16/12 já tem limite de 5.
+    let excedente: { seq: number; limite: number } | null = null;
+    const fecharSequencia = () => {
+      if (!sequenciaTocaOMes) return;
+      maior = Math.max(maior, seq);
+      const limite = limiteDeDiasSeguidos(regime, ultimoIso);
+      if (seq > limite && (!excedente || seq - limite > excedente.seq - excedente.limite)) excedente = { seq, limite };
+    };
 
     for (let t = inicio.getTime(); t <= fim.getTime(); t += 86400000) {
       const dia = new Date(t);
@@ -485,7 +494,7 @@ export function Escala() {
       // Dia de mês vizinho sem escala montada: não dá para afirmar que foi
       // trabalhado. Corta a sequência em vez de chutar.
       if (!noMes && !mesesVizinhosComEscala.has(`${emp.id}|${iso.slice(0, 7)}`)) {
-        if (sequenciaTocaOMes) maior = Math.max(maior, seq);
+        fecharSequencia();
         seq = 0;
         sequenciaTocaOMes = false;
         continue;
@@ -499,24 +508,27 @@ export function Escala() {
         || (!!marca && marca !== "TURNO");
 
       if (descansa) {
-        if (sequenciaTocaOMes) maior = Math.max(maior, seq);
+        fecharSequencia();
         seq = 0;
         sequenciaTocaOMes = false;
         inicioSeqNoMes = false;
         continue;
       }
       seq += 1;
+      ultimoIso = iso;
       if (noMes) sequenciaTocaOMes = true;
       if (seq === 1 && noMes) inicioSeqNoMes = true;
     }
-    if (sequenciaTocaOMes) maior = Math.max(maior, seq);
+    fecharSequencia();
     void inicioSeqNoMes;
+    const pior = excedente as { seq: number; limite: number } | null;
 
     // Folgas previstas = semanas do mês × folgas por semana. Só as semanas
     // dentro do vínculo contam: quem entrou dia 20 não deve as 4 do mês cheio.
     // Semana cujo domingo a pessoa está afastada também não deve folga.
-    const semanas = semanasDoMes(year, month, (d) => withinEmployment(emp, year, month, d) && !isAfastamento(emp.id, d));
-    const previstas = semanas * regra.folgasPorSemana;
+    const semanaConta = (d: number) => withinEmployment(emp, year, month, d) && !isAfastamento(emp.id, d);
+    const semanas = semanasDoMes(year, month, semanaConta);
+    const previstas = folgasPrevistasDoMes(year, month, regime, semanaConta);
 
     // O DSR conta SÓ a folga comum (F). FF e FBH são COMPENSAÇÃO — de feriado
     // trabalhado e de banco de horas — e não substituem o descanso da semana.
@@ -555,12 +567,12 @@ export function Escala() {
     }
 
     return {
-      maiorSequencia: maior,
+      maiorSequencia: pior ? pior.seq : maior,
       folgas,
       previstas,
       semanas,
-      maxSeguidos: regra.maxSeguidos,
-      excede: maior > regra.maxSeguidos,
+      maxSeguidos: pior ? pior.limite : limiteDoMes,
+      excede: pior !== null,
       compensacoes,
       diferenca: folgas - previstas,
       domingosSeguidos: domSeguidos,
@@ -587,6 +599,23 @@ export function Escala() {
       .filter((x) => x.v.excede || x.v.diferenca !== 0 || x.v.excedeDomingo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, naEscala, marks, feriasSet, borderByKey, year, month]);
+
+  // Resumo do mês: o que se espera de folga por pessoa e quem ainda está cadastrado no 6×1
+  // depois do fim da escala (EC 141/2026).
+  const semanasNoMes = semanasDoMes(year, month);
+  const previstas6x1 = folgasPrevistasDoMes(year, month, "SEIS_POR_UM");
+  const previstas5x2 = folgasPrevistasDoMes(year, month, "CINCO_POR_DOIS");
+  const mesDepoisDa6x1 = regimeVencido("SEIS_POR_UM", year, month);
+  const aindaNo6x1 = naEscala.filter((e) => regimeVencido(e.scheduleRegime, year, month));
+  const NOMES_NO_AVISO = 5;
+  const nomesAindaNo6x1 = aindaNo6x1.slice(0, NOMES_NO_AVISO).map(fullName).join(", ")
+    + (aindaNo6x1.length > NOMES_NO_AVISO ? ` e mais ${aindaNo6x1.length - NOMES_NO_AVISO}` : "");
+  const resumoDoMes = !mesDepoisDa6x1
+    ? `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas6x1} folga(s) por pessoa no 6×1`
+      + (naEscala.some((e) => e.scheduleRegime === "CINCO_POR_DOIS") ? ` e ${previstas5x2} no 5×2.` : ".")
+    : previstas6x1 === previstas5x2
+      ? `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas5x2} folga(s) por pessoa: dois descansos por semana desde ${DATA_FIM_DA_6X1} (fim da 6×1, EC 141/2026).`
+      : `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas6x1} folga(s) por pessoa (${previstas5x2} no 5×2): uma por semana até a véspera e duas por semana a partir de ${DATA_FIM_DA_6X1} (fim da 6×1, EC 141/2026).`;
 
   // Impressão para o mural: HTML autocontido, sem qualquer info de gratuidade
   // (domingo/feriado aparecem só como destaque neutro). Impresso via iframe.
@@ -805,11 +834,14 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
 
         {data && (
           <div style={{ margin: "0 0 10px" }}>
-            <Alert tone={problemas.length > 0 ? "warning" : "info"}>
-              <strong>
-                {MONTHS[month - 1]} tem {semanasDoMes(year, month)} semanas — prevê {semanasDoMes(year, month)} folga(s) por pessoa no 6×1
-                {naEscala.some((e) => e.scheduleRegime === "CINCO_POR_DOIS") && ` e ${semanasDoMes(year, month) * 2} no 5×2`}.
-              </strong>
+            <Alert tone={problemas.length > 0 || aindaNo6x1.length > 0 ? "warning" : "info"}>
+              <strong>{resumoDoMes}</strong>
+              {aindaNo6x1.length > 0 && (
+                <div style={{ marginTop: 3, fontSize: "0.92em" }}>
+                  {aindaNo6x1.length} pessoa(s) ainda com regime 6×1 no cadastro: {nomesAindaNo6x1}.
+                  {" "}Fim da 6×1 em {DATA_FIM_DA_6X1}: troque para 5×2 em Funcionários (Regime de escala).
+                </div>
+              )}
               {problemas.length === 0 ? (
                 <div style={{ marginTop: 3, fontSize: "0.92em" }}>Todo mundo bate com o previsto.</div>
               ) : !conferenciaAberta ? (

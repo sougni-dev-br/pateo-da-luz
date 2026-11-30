@@ -108,7 +108,8 @@ function buildEmployeeData(b: Record<string, unknown>) {
     shiftStart: str(b.shiftStart),
     shiftEnd: str(b.shiftEnd),
     modality: oneOf(MODALITIES, b.modality, "CLT"),
-    scheduleRegime: oneOf(REGIMES, b.scheduleRegime, "SEIS_POR_UM"),
+    // Sem regime informado: 5×2 (a 6×1 acabou em 16/12/2026, EC 141/2026).
+    scheduleRegime: oneOf(REGIMES, b.scheduleRegime, "CINCO_POR_DOIS"),
     includeInSchedule: b.includeInSchedule === undefined ? true : Boolean(b.includeInSchedule),
     // Ausente = não mexe (padrão do cadastro novo: bate ponto).
     ...(typeof b.registraPonto === "boolean" ? { registraPonto: b.registraPonto } : {}),

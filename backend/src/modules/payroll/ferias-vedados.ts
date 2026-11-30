@@ -45,6 +45,9 @@ const MIN_FOLGAS_PARA_CONCLUIR = 4;
  * em que ela mais folga (dois dias, no 5x2). Sem folgas suficientes ou sem um dia que se destaque,
  * volta ao domingo, e `inferido` fica falso para a tela dizer que é a regra padrão.
  */
+// Fim da 6×1 (EC 141/2026): a partir deste dia todo mundo tem dois repousos por semana.
+export const FIM_DA_6X1 = "2026-12-16";
+
 export function repousoDaPessoa(folgas: string[], doisDias: boolean): { repousos: number[]; inferido: boolean } {
   const contagem = new Array<number>(7).fill(0);
   for (const dia of folgas) contagem[diaDaSemana(dia)] += 1;
