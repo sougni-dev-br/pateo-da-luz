@@ -16,7 +16,7 @@ import {
 } from "./escala/marcas";
 import { SoOcorrencias } from "./escala/SoOcorrencias";
 import { type OrigemDasFerias, TITULO_DAS_FERIAS } from "./escala/feriasOrigem";
-import { FIM_DA_6X1, folgasPrevistasDoMes, limiteDeDiasSeguidos, regimeVencido } from "./escala/regraDescanso";
+import { INICIO_5X2, folgasPrevistasDoMes, limiteDeDiasSeguidos, regimeVencido } from "./escala/regraDescanso";
 
 const PRINT_DOW = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -44,12 +44,12 @@ const SUBGROUP_ORDER: Record<string, string[]> = {
 };
 
 // Descanso Semanal Remunerado: até 15/12/2026 um repouso por semana no 6×1 (CLT art. 67);
-// a partir de 16/12/2026 dois para todos (EC 141/2026). As regras ficam em escala/regraDescanso.
+// a partir de 01/12/2026 dois para todos (5×2 no Pateo; a EC 141/2026 exige desde 16/12/2026). As regras ficam em escala/regraDescanso.
 //
 // Tudo aqui é ALERTA, nunca trava: a cobertura, a troca entre a equipe e o evento mudam a
 // escala de propósito, então a tela aponta a diferença e quem decide é quem monta a escala.
 // Salvar nunca fica bloqueado.
-const DATA_FIM_DA_6X1 = FIM_DA_6X1.split("-").reverse().join("/");
+const DATA_INICIO_5X2 = INICIO_5X2.split("-").reverse().join("/");
 
 // Com que frequência a folga precisa cair num DOMINGO (os prazos vêm das
 // configurações da folha, porque quem os fecha na prática é a convenção
@@ -464,7 +464,7 @@ export function Escala() {
   // metade parece inofensiva.
   type Validacao = { maiorSequencia: number; folgas: number; previstas: number; semanas: number; maxSeguidos: number; excede: boolean; compensacoes: number; diferenca: number; domingosSeguidos: number; piorDomingos: number; limiteDomingos: number; excedeDomingo: boolean; sexoIgnorado: boolean };
   function validacao(emp: ScheduleEmployee): Validacao {
-    // Regime vigente no mês (histórico): a troca para 5×2 vale desde 16/12/2026, e o início de dezembro ainda é 6×1.
+    // Regime vigente no mês (histórico): a troca para 5×2 vale desde 01/12/2026 (início no Pateo).
     const regime = emp.regimeNoMes ?? emp.scheduleRegime;
     const limiteDoMes = limiteDeDiasSeguidos(regime, `${year}-${String(month).padStart(2, "0")}-01`);
     if (!data) return { maiorSequencia: 0, folgas: 0, previstas: 0, semanas: 0, maxSeguidos: limiteDoMes, excede: false, compensacoes: 0, diferenca: 0, domingosSeguidos: 0, piorDomingos: 0, limiteDomingos: 1, excedeDomingo: false, sexoIgnorado: false };
@@ -477,7 +477,7 @@ export function Escala() {
     let inicioSeqNoMes = false;
     let ultimoIso = "";
     // O limite depende do dia em que a sequência termina: 6 seguidos ainda cabem no 6×1 até
-    // 15/12/2026; a sequência que chega a 16/12 já tem limite de 5.
+    // 30/11/2026; a sequência que chega a 01/12 (5×2 no Pateo) já tem limite de 5.
     let excedente: { seq: number; limite: number } | null = null;
     const fecharSequencia = () => {
       if (!sequenciaTocaOMes) return;
@@ -615,8 +615,8 @@ export function Escala() {
     ? `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas6x1} folga(s) por pessoa no 6×1`
       + (naEscala.some((e) => e.scheduleRegime === "CINCO_POR_DOIS") ? ` e ${previstas5x2} no 5×2.` : ".")
     : previstas6x1 === previstas5x2
-      ? `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas5x2} folga(s) por pessoa: dois descansos por semana desde ${DATA_FIM_DA_6X1} (fim da 6×1, EC 141/2026).`
-      : `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas6x1} folga(s) por pessoa (${previstas5x2} no 5×2): uma por semana até a véspera e duas por semana a partir de ${DATA_FIM_DA_6X1} (fim da 6×1, EC 141/2026).`;
+      ? `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas5x2} folga(s) por pessoa: dois descansos por semana desde ${DATA_INICIO_5X2} (escala 5×2 do Pateo; EC 141/2026).`
+      : `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas6x1} folga(s) por pessoa (${previstas5x2} no 5×2): uma por semana até a véspera e duas por semana a partir de ${DATA_INICIO_5X2} (escala 5×2 do Pateo; EC 141/2026).`;
 
   // Impressão para o mural: HTML autocontido, sem qualquer info de gratuidade
   // (domingo/feriado aparecem só como destaque neutro). Impresso via iframe.
@@ -840,7 +840,7 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
               {aindaNo6x1.length > 0 && (
                 <div style={{ marginTop: 3, fontSize: "0.92em" }}>
                   {aindaNo6x1.length} pessoa(s) ainda com regime 6×1 no cadastro: {nomesAindaNo6x1}.
-                  {" "}Fim da 6×1 em {DATA_FIM_DA_6X1}: troque para 5×2 em Funcionários (Regime de escala).
+                  {" "}O Pateo está em 5×2 desde {DATA_INICIO_5X2}: troque para 5×2 em Funcionários (Regime de escala).
                 </div>
               )}
               {problemas.length === 0 ? (

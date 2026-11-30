@@ -17,7 +17,7 @@ import { proximoCodigoApuracao } from "./tip-fechamento.service.js";
 import { TETO_COBRANCA_PADRAO, parcelasDoPeriodo, rotuloDaParcela, type ParcelaCobranca } from "./tip-cobranca.js";
 import { cobrancasAbertas } from "./tip-cobranca.service.js";
 import { DIA_PRIMEIRA_QUINZENA, adiantamentoDoFechado, calcularRateio, destinoSobraValido, emTesteNaGorjeta, motivoGorjetaRealSemEfeito, type DestinoSobra, type ParticipanteEntrada, type RegrasPeriodo, regraEfetiva } from "./tip-rateio.js";
-import { divisorHoras, fmtHoras, minutosValidos, parseHoras } from "./hora-extra.js";
+import { divisorHoras, fmtHoras, minutosValidos, parseHoras, textosDoMes } from "./hora-extra.js";
 import { carregarPontoDaApuracao } from "./ponto-apuracao.js";
 import { apelidoDe, nomeCompleto } from "./nomes.js";
 import { diaDeReferencia } from "./cadastro-historico.js";
@@ -517,6 +517,8 @@ export async function computeTipCommission(
       gorjetaReal: num(r.gorjetaReal),
       horaExtraMin: semTexto(r.horaExtra) && ponto.horas ? ponto.horas.horaExtraMin : minutosValidos(r.horaExtra),
       adicionalNoturnoMin: semTexto(r.adicionalNoturno) && ponto.horas ? ponto.horas.noturnoMin : minutosValidos(r.adicionalNoturno),
+      // Como as horas se dividem nas faixas do mês (viradas da EC 141/2026): pelo Ponto, mesmo quando digitadas.
+      pesosFaixas: ponto.horas?.pesos ?? null,
       foraDaGorjeta: foraDe(r),
       vales: r.vales.map((v) => ({ type: v.type, amount: Number(v.amount) })),
     };
@@ -876,7 +878,13 @@ export async function computeTipCommission(
     status: period?.status ?? null,
     periodStart: start.toISOString(),
     periodEnd: end.toISOString(),
-    divisorHoras: divisorHoras(end),
+    // Divisor do fim do mês do salário (as horas são do mês civil); o texto mostra as duas regras quando o mês tem a virada.
+    divisorHoras: divisorHoras(regras.mesSalario?.end ?? end),
+    ...(() => {
+      const ref = regras.mesSalario?.start ?? end;
+      const t = textosDoMes(ref.getUTCFullYear(), ref.getUTCMonth() + 1);
+      return { regraHoraExtra: t.horaExtra, regraDsr: t.dsr };
+    })(),
     grossPool, servicoFaturamento, ajusteServico,
     ajusteServicoMotivo: period?.ajusteServicoMotivo ?? null,
     deductionPercent, quebraPercent, quebraValor, destinoSobra, destinoEfetivo, saldoAoFundo, netPool,

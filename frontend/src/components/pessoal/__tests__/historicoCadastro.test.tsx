@@ -112,12 +112,12 @@ describe("regime de escala no histórico (fim da 6×1)", () => {
     vi.mocked(getEmployeeHistorico).mockReset();
     vi.mocked(getEmployeeHistorico).mockResolvedValue([
       linha({ id: "r1", campo: "scheduleRegime", rotulo: "Regime de escala", valorAnterior: "SEIS_POR_UM", valorNovo: "CINCO_POR_DOIS",
-        vigenteDesde: "2026-12-16", motivo: "Fim da escala 6×1 (EC 141/2026)", origem: "AJUSTE_EM_LOTE", criadoPorNome: "Ajuste em lote (pedido do Eli)" }),
+        vigenteDesde: "2026-12-01", motivo: "Escala 5×2 adotada pelo Pateo a partir de 01/12/2026", origem: "AJUSTE_EM_LOTE", criadoPorNome: "Ajuste em lote (pedido do Eli)" }),
     ]);
     render(<HistoricoCadastro employeeId="e1" />);
     await waitFor(() => expect(screen.getByText("Regime de escala")).toBeTruthy());
     expect(screen.getByText("6×1 → 5×2")).toBeTruthy();
-    expect(screen.getByText("16/12/2026")).toBeTruthy();
+    expect(screen.getByText("01/12/2026")).toBeTruthy();
     expect(screen.getByText(/^Ajuste em lote · Ajuste em lote \(pedido do Eli\) em/)).toBeTruthy();
   });
   test("trocar o regime na ficha pede \"vale a partir de\"", () => {
@@ -126,9 +126,9 @@ describe("regime de escala no histórico (fim da 6×1)", () => {
     expect(mudouCampoComHistorico(original, { ...original })).toBe(false);
     expect(textoDoValor("scheduleRegime", "CINCO_POR_DOIS")).toBe("5×2");
   });
-  test("6×1 → 5×2 antes de 16/12/2026 sugere 16/12/2026 como \"vale a partir de\"", () => {
-    expect(vigenciaSugeridaDoRegime("SEIS_POR_UM", "CINCO_POR_DOIS", "2026-11-30")).toBe("2026-12-16");
-    expect(vigenciaSugeridaDoRegime("SEIS_POR_UM", "CINCO_POR_DOIS", "2026-12-16")).toBeNull();
+  test("6×1 → 5×2 antes de 01/12/2026 sugere 01/12/2026 (início da 5×2 no Pateo) como \"vale a partir de\"", () => {
+    expect(vigenciaSugeridaDoRegime("SEIS_POR_UM", "CINCO_POR_DOIS", "2026-11-30")).toBe("2026-12-01");
+    expect(vigenciaSugeridaDoRegime("SEIS_POR_UM", "CINCO_POR_DOIS", "2026-12-01")).toBeNull();
     expect(vigenciaSugeridaDoRegime("CINCO_POR_DOIS", "SEIS_POR_UM", "2026-11-30")).toBeNull();
     expect(vigenciaSugeridaDoRegime(undefined, "CINCO_POR_DOIS", "2026-11-30")).toBeNull();
   });

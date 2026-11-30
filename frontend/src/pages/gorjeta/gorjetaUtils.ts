@@ -50,7 +50,7 @@ export function fmtHoras(min: number | null): string {
   return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 }
 
-// Divisor do salário-hora que a apuração manda (220; 210 desde 16/12/2026; 200 desde 16/12/2027).
+// Divisor do salário-hora que a apuração manda (220; 210 desde 01/12/2026 no Pateo; 200 desde 16/12/2027).
 // Ausente (backend antigo) = 220, o de antes da EC 141/2026.
 export const divisorOuPadrao = (divisor: number | null | undefined): number => (divisor && divisor > 0 ? divisor : 220);
 

@@ -3,6 +3,7 @@ import { prisma } from "../../config/database.js";
 import { assertPeriodWritableForRange } from "../cmv-real/cmv-real.service.js";
 import { agruparBatidasPorDia, ehAfdt, lerAfd671, lerAfdt } from "./afd-parser.js";
 import { holidaysForYear } from "./holidays.js";
+import { pesosPorFaixa, type PesoDaFaixa } from "./hora-extra.js";
 import type { ResumoFechamento } from "./ponto-banco.js";
 import { decidirFolgaBanco, jornadaDaPessoa, jornadaDiariaMin, jornadaDoDiaMin, rotuloTurno, type TipoDiaEscala } from "./ponto-jornada.js";
 import { apurarMesPessoa, diasDoMes, type MesPessoa } from "./ponto-mes.js";
@@ -493,6 +494,8 @@ export interface PontoFechadoDaPessoa {
   faltaDias: string[];
   extraAPagarMin: number;
   noturnoMin: number;
+  /** Extra e noturno feitos em cada faixa do mês (viradas da EC 141/2026): repartem o pago pela regra de cada faixa. */
+  pesos: PesoDaFaixa[];
 }
 
 /** O que o Ponto fechou no mês, por pessoa: só quem está FECHADO entra. É daqui que a apuração da gorjeta e a lista de pagamento leem. */
@@ -501,7 +504,10 @@ export async function pontoFechadoDoMes(year: number, month: number, cliente: Cl
   return new Map(
     linhas
       .filter((l) => l.status === "FECHADO" && !l.semJornada)
-      .map((l) => [l.employeeId, { faltaDias: l.periodo.dias.filter((d) => d.falta).map((d) => d.data), extraAPagarMin: l.resumo.extraAPagarMin, noturnoMin: l.resumo.noturnoMin }]),
+      .map((l) => [l.employeeId, {
+        faltaDias: l.periodo.dias.filter((d) => d.falta).map((d) => d.data), extraAPagarMin: l.resumo.extraAPagarMin, noturnoMin: l.resumo.noturnoMin,
+        pesos: pesosPorFaixa(year, month, l.periodo.dias),
+      }]),
   );
 }
 

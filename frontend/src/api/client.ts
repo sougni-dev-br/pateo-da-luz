@@ -8215,6 +8215,9 @@ export type TipComputation = {
   periodEnd: string;
   /** Divisor do salário-hora do período (220, 210 ou 200: EC 141/2026). Ausente (backend antigo) = 220. */
   divisorHoras?: number;
+  /** Regra da hora extra/noturno e do DSR do mês do salário, em texto (dez/2026 tem duas). Ausente (backend antigo) = textos fixos. */
+  regraHoraExtra?: string;
+  regraDsr?: string;
   grossPool: number;
   servicoFaturamento: number;
   ajusteServico: number;

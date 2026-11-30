@@ -73,12 +73,12 @@ export function motivoObrigatorio(
 }
 
 /**
- * Trocar 6×1 por 5×2 antes do fim da 6×1 (EC 141/2026): o "vale a partir de" sugerido é 16/12/2026.
+ * Trocar 6×1 por 5×2 antes do início da 5×2 no Pateo: o "vale a partir de" sugerido é 01/12/2026.
  * Com a data de hoje, a escala do começo de dezembro (ainda 6×1) passaria a dar alerta falso.
  */
 export function vigenciaSugeridaDoRegime(antes: WorkScheduleRegime | undefined, depois: WorkScheduleRegime, hojeIso: string): string | null {
-  const FIM_DA_6X1 = "2026-12-16";
-  return antes === "SEIS_POR_UM" && depois === "CINCO_POR_DOIS" && hojeIso < FIM_DA_6X1 ? FIM_DA_6X1 : null;
+  const INICIO_5X2 = "2026-12-01";
+  return antes === "SEIS_POR_UM" && depois === "CINCO_POR_DOIS" && hojeIso < INICIO_5X2 ? INICIO_5X2 : null;
 }
 
 export const ROTULO_ORIGEM: Record<string, string> = {

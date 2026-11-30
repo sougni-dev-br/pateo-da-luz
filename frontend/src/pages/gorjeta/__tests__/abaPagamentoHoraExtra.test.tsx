@@ -51,6 +51,14 @@ describe("divisor do salário-hora vindo da apuração (EC 141/2026)", () => {
     expect(estimarAdicionais(2100, 600, null, 210)?.he).toBe(150);
     expect(estimarAdicionais(2200, 600, null, undefined)?.he).toBe(150);
   });
+  test("dezembro/2026: os títulos mostram as duas regras que vêm da apuração", () => {
+    const c = { ...comp([pessoa({ ...ANA, valorDsr: 30 })]), divisorHoras: 210,
+      regraHoraExtra: "Hora extra = salário ÷ 220 até 15/12/2026 e ÷ 210 a partir de 16/12/2026, × 1,5; adicional noturno.",
+      regraDsr: "DSR = (hora extra + noturno) × domingos e feriados ÷ dias úteis até 15/12/2026 e 1/6 a partir de 16/12/2026." } as TipComputation;
+    render(<AbaPagamento comp={c} rows={toRows(c)} readonly={false} onRow={vi.fn()} onError={vi.fn()} />);
+    expect(screen.getByRole("columnheader", { name: /Valor HE\/noturno/ }).getAttribute("title")).toContain("÷ 220 até 15/12/2026 e ÷ 210 a partir de 16/12/2026");
+    expect(screen.getByRole("columnheader", { name: /^DSR/ }).getAttribute("title")).toContain("1/6 a partir de 16/12/2026");
+  });
   test("período que termina depois de 16/12/2026: o título da coluna mostra ÷ 210", () => {
     const c = { ...comp([pessoa(ANA)]), divisorHoras: 210 } as TipComputation;
     render(<AbaPagamento comp={c} rows={toRows(c)} readonly={false} onRow={vi.fn()} onError={vi.fn()} />);

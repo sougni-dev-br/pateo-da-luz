@@ -3,6 +3,7 @@
 
 import { prisma } from "../../config/database.js";
 import { pontoFechadoDoMes, type PontoFechadoDaPessoa } from "./ponto.service.js";
+import type { PesoDaFaixa } from "./hora-extra.js";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -29,7 +30,7 @@ export interface PontoDaApuracao {
    */
   faltas(employeeId: string, ini: Date, fim: Date): number | null;
   /** Hora extra paga em folha e adicional noturno do mês do salário; null = Ponto do mês não fechado para a pessoa. */
-  horas(employeeId: string): { horaExtraMin: number; noturnoMin: number } | null;
+  horas(employeeId: string): { horaExtraMin: number; noturnoMin: number; pesos: PesoDaFaixa[] } | null;
 }
 
 /** Junta o Ponto fechado e a Escala para o ciclo da gorjeta e para o mês civil do salário. */
@@ -71,7 +72,7 @@ export async function carregarPontoDaApuracao(
     },
     horas(employeeId) {
       const ponto = porMes.get(`${mesDoSalario.year}-${mesDoSalario.month}`)?.get(employeeId);
-      return ponto ? { horaExtraMin: ponto.extraAPagarMin, noturnoMin: ponto.noturnoMin } : null;
+      return ponto ? { horaExtraMin: ponto.extraAPagarMin, noturnoMin: ponto.noturnoMin, pesos: ponto.pesos ?? [] } : null;
     },
   };
 }

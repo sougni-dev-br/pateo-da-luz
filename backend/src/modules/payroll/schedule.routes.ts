@@ -312,8 +312,7 @@ scheduleRouter.get("/", async (request, response) => {
   const regraDomingo = { mulher: cfg?.dsrDomingoMulherSemanas ?? 2, geral: cfg?.dsrDomingoGeralSemanas ?? 3 };
   const sundayHistory = await domingosAnteriores(idsNaEscala, monthStart);
   const saldos = await saldosDeFolgaFeriado(employees);
-  // Regime vigente no 1º dia do mês (histórico do cadastro): a troca para 5×2 vale desde 16/12/2026,
-  // e a primeira metade de dezembro ainda segue o 6×1. O `scheduleRegime` continua o do cadastro atual.
+  // Regime vigente no 1º dia do mês (histórico do cadastro): a troca para 5×2 vale desde 01/12/2026 (início no Pateo). O `scheduleRegime` continua o do cadastro atual.
   const historico = await carregarHistorico(empIds);
   const regimeNoMes = (e: { id: string; scheduleRegime: string }) =>
     valorVigenteEm((historico.get(e.id) ?? []).filter((l) => l.campo === "scheduleRegime"), e.scheduleRegime, monthStart) ?? e.scheduleRegime;

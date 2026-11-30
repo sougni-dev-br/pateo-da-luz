@@ -51,7 +51,7 @@ describe("carregarPontoDaApuracao", () => {
 
   test("as horas são as do mês do salário", async () => {
     const ponto = await carregar();
-    expect(ponto.horas("e1")).toEqual({ horaExtraMin: 300, noturnoMin: 74 });
+    expect(ponto.horas("e1")).toEqual({ horaExtraMin: 300, noturnoMin: 74, pesos: [] });
   });
 
   test("só uma parte do ciclo com Ponto fechado: conta o fechado e a Escala do resto", async () => {
