@@ -1,0 +1,52 @@
+/* Cardápio → Radar de insumos. */
+.ri-tela { display: grid; gap: 16px; min-width: 0; }
+.ri-intro { margin: 0; color: var(--muted); font-size: var(--fs-sm); max-width: 70ch; }
+
+.ri-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.ri-resumo > div { display: grid; gap: 2px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); }
+.ri-resumo strong { font-size: var(--fs-xl, 1.5rem); font-weight: var(--fw-semibold, 600); }
+.ri-resumo small { color: var(--muted); }
+
+.ri-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
+
+.ri-tabela-rolagem { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.ri-tabela { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.ri-tabela th, .ri-tabela td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.ri-tabela thead th { position: sticky; top: 0; background: var(--paper-soft); font-weight: var(--fw-medium); white-space: nowrap; }
+.ri-tabela tbody tr:last-child > * { border-bottom: 0; }
+.ri-tabela tbody tr:hover > * { background: var(--paper-soft); }
+.ri-tabela .ri-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ri-tabela small { display: block; color: var(--muted); font-weight: normal; }
+.ri-tabela td small { display: inline; margin-left: 2px; }
+.ri-nome { font-weight: var(--fw-medium); }
+.ri-nome small { margin-top: 2px; }
+.ri-efeito--alta { color: var(--danger); }
+.ri-efeito--queda { color: var(--success); }
+.ri-so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.ri-link { background: none; border: 0; padding: 4px 0; color: var(--info); font: inherit; font-weight: var(--fw-medium); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.ri-link:hover { color: var(--gold); }
+.ri-link:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 2px; }
+.ri-link:disabled { color: var(--muted); cursor: not-allowed; text-decoration: none; }
+
+.ri-simulador { display: grid; gap: 16px; }
+.ri-simulador-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end; }
+.ri-busca { position: relative; }
+.ri-resultados { position: absolute; z-index: 5; left: 0; right: 0; margin: 4px 0 0; padding: 4px; list-style: none; max-height: 260px; overflow-y: auto; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: 0 8px 24px rgb(0 0 0 / 12%); }
+.ri-resultados button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 10px; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-sm, 4px); }
+.ri-resultados button:hover, .ri-resultados button:focus-visible { background: var(--paper-soft); outline: none; }
+.ri-un { color: var(--muted); font-size: var(--fs-sm); }
+.ri-erro-curto { margin: 4px 0 0; color: var(--danger); font-size: var(--fs-sm); }
+.ri-escolhido { display: grid; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper-soft); }
+.ri-escolhido-rotulo { color: var(--muted); font-size: var(--fs-sm); }
+
+.ri-sugestoes h3, .ri-resultado h3 { margin: 0 0 8px; font-size: var(--fs-md, 1rem); }
+.ri-sugestoes ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.ri-sugestoes li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); }
+.ri-sugestoes p { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.ri-economia { color: var(--success); font-weight: var(--fw-medium); }
+.ri-sem-economia { color: var(--warning); font-weight: var(--fw-medium); }
+.ri-aviso { margin: 8px 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.ri-ignoradas { margin-top: 12px; font-size: var(--fs-sm); color: var(--muted); }
+.ri-ignoradas summary { cursor: pointer; }
+.ri-ignoradas ul { margin: 8px 0 0; padding-left: 18px; }

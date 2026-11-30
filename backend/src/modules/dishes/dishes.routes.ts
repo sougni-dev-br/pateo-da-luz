@@ -17,6 +17,7 @@ import { userHasPermission } from "../security/menu-permissions.js";
 import { MENUS, registrarRotasDeCategoria } from "./dish-categories.js";
 import { registrarRevisao } from "./dish-revisions.js";
 import { registrarRotasDeListagem } from "./dish-listings.js";
+import { registrarRotasDeInsumos } from "./insumos-radar.routes.js";
 import { registrarRotaDeRazaoLiquida } from "./dish-net-ratios.js";
 
 export const dishesRouter = Router();
@@ -190,6 +191,8 @@ registrarRotasDeCategoria(dishesRouter);
 registrarRotasDeListagem(dishesRouter);
 // Quanto do preço de tabela da 99 chega ao caixa (para o CMV sobre o líquido); também antes de GET /:id.
 registrarRotaDeRazaoLiquida(dishesRouter);
+// Radar de insumos e simulador de troca: também antes de GET /:id.
+registrarRotasDeInsumos(dishesRouter);
 
 // ──────────────────────────────────────────────
 // DISHES

@@ -11509,3 +11509,48 @@ export function removerRegraDivisaoCmv(id: string) {
 export function removerMetaCmv(id: string) {
   return request<{ ok: boolean }>(`/monthly/cmv-real/metas/${id}`, { method: "DELETE" });
 }
+
+// ── Radar de insumos e simulador de troca (Fichas Técnicas) ──
+export type SituacaoDoPreco = "SUBIU" | "CAIU" | "ESTAVEL";
+
+export type LinhaDoRadar = {
+  productId: string;
+  name: string;
+  category: string | null;
+  unit: string | null;
+  precoRecente: number;
+  precoBase: number;
+  variacao: number;
+  situacao: SituacaoDoPreco;
+  gastoRecente: number;
+  impacto: number;
+  comprasBase: number;
+  comprasRecentes: number;
+  ultimaCompra: string;
+};
+
+export type ProdutoDaTroca = { id: string; name: string; unit: string | null; averageCost: number | null };
+
+export type SugestaoDeTroca = { produto: ProdutoDaTroca; nota: string; economia: number | null };
+
+export type EfeitoDaTroca = { dishId: string; name: string; menu: string; custoAntes: number; custoDepois: number; diferenca: number };
+
+export type SimulacaoDeTroca = {
+  de: { id: string; name: string };
+  para: { id: string; name: string };
+  fator: number;
+  fichas: EfeitoDaTroca[];
+  ignoradas: Array<{ dishId: string; name: string; motivo: string }>;
+};
+
+export function getRadarDeInsumos() {
+  return request<{ hoje: string; linhas: LinhaDoRadar[] }>("/dishes/insumos/radar");
+}
+
+export function getSugestoesDeTroca(productId: string) {
+  return request<{ original: ProdutoDaTroca; sugestoes: SugestaoDeTroca[] }>(`/dishes/insumos/${encodeURIComponent(productId)}/sugestoes`);
+}
+
+export function getSimulacaoDeTroca(de: string, para: string, fator: number) {
+  return request<SimulacaoDeTroca>(`/dishes/insumos/simulacao${toQueryString({ de, para, fator: String(fator) })}`);
+}

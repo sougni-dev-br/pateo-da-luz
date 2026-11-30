@@ -126,6 +126,7 @@ const ConversoesDeUnidade = lazy(() => import("./pages/ConversoesDeUnidade").the
 const Users = lazy(() => import("./pages/Users").then((module) => ({ default: module.Users })));
 const FichasTecnicas = lazy(() => import("./pages/cardapio/fichas/FichasTecnicas").then((module) => ({ default: module.FichasTecnicas })));
 const PainelEventos = lazy(() => import("./pages/operacao/eventos/PainelEventos").then((module) => ({ default: module.PainelEventos })));
+const RadarInsumos = lazy(() => import("./pages/cardapio/radar/RadarInsumos").then((module) => ({ default: module.RadarInsumos })));
 const Plaquinhas = lazy(() => import("./pages/cardapio/plaquinhas/Plaquinhas").then((module) => ({ default: module.Plaquinhas })));
 const DRE = lazy(() => import("./pages/DRE").then((module) => ({ default: module.DRE })));
 const SupplierCycles = lazy(() => import("./pages/SupplierCycles").then((module) => ({ default: module.SupplierCycles })));
@@ -212,6 +213,7 @@ const sections = [
   // e quem acerta a unidade são as mesmas pessoas, e o servidor mapeia /inventory/requisitions/conversions para ela.
   { id: "inventory-conversions", label: "Conversões", icon: Scale, showInSidebar: true, group: "Estoque", path: "/estoque/conversoes", matchers: ["/estoque/conversoes"], permissionId: "requisitions", description: "Produtos que ainda não têm a conversão de unidade cadastrada: quanto pesa 1 peça, quantas unidades tem 1 caixa" },
   { id: "dishes", label: "Fichas Técnicas", icon: ChefHat, showInSidebar: true, group: "Cardápio", path: "/cardapio/fichas-tecnicas", matchers: ["/cardapio/fichas-tecnicas"] },
+  { id: "radar-insumos", label: "Radar de insumos", icon: TrendingUp, showInSidebar: true, group: "Cardápio", path: "/cardapio/radar-insumos", matchers: ["/cardapio/radar-insumos"], permissionId: "dishes", description: "Quais insumos subiram ou caíram nas compras e quanto muda o custo das fichas se um for trocado por outro" },
   { id: "buffet-plates", label: "Plaquinhas do buffet", icon: Tags, showInSidebar: true, group: "Cardápio", path: "/cardapio/plaquinhas", matchers: ["/cardapio/plaquinhas"], description: "Monte a lista do buffet ou do coffee break e imprima as plaquinhas em português e inglês" },
   { id: "dre", label: "DRE Gerencial", icon: BarChart3, showInSidebar: true, group: "Financeiro", path: "/financeiro/dre", matchers: ["/financeiro/dre"] },
   { id: "tax-payments", label: "Impostos e Guias", icon: ScrollText, showInSidebar: true, group: "Financeiro", path: "/financeiro/impostos", matchers: ["/financeiro/impostos"] },
@@ -799,6 +801,7 @@ export function App() {
               <Route path="/estoque/conversoes" element={<ConversoesDeUnidade />} />
               <Route path="/estoque/desperdicio" element={<Desperdicio />} />
               <Route path="/cardapio/fichas-tecnicas" element={<FichasTecnicas />} />
+              <Route path="/cardapio/radar-insumos" element={<RadarInsumos />} />
               <Route path="/cardapio/plaquinhas" element={<Plaquinhas />} />
               <Route path="/operacao/eventos" element={<PainelEventos />} />
               <Route path="/financeiro/dre" element={<DRE />} />
