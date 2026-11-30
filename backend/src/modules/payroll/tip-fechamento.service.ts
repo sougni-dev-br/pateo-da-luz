@@ -48,6 +48,7 @@ export function montarRetrato(comp: TipComputation, reservaLancada: Array<{ type
     deductionPercent: comp.deductionPercent,
     quebraPercent: comp.quebraPercent,
     destinoSobra: comp.destinoSobra,
+    tetoCobrancaPct: comp.tetoCobrancaPct,
     pointsTotal: comp.pointsBudget,
     diasPadrao: comp.diasPadrao,
     descontaFalta: comp.descontaFalta,

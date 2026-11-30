@@ -21,6 +21,7 @@ import { tipConferenciaRouter } from "./tip-conferencia.routes.js";
 import { sincronizarSalariosCombinados } from "./salario-combinado.service.js";
 import { type ResultadoAcertos, lancarAcertosDaLista } from "./acerto-lista.service.js";
 import { tipValesRouter } from "./tip-vales.routes.js";
+import { tipCobrancasRouter } from "./tip-cobrancas.routes.js";
 import { tipRecibosRouter } from "./recibo-pagamento.routes.js";
 import { nomeCompleto } from "./nomes.js";
 import { normalizarHorasDigitadas } from "./hora-extra.js";
@@ -34,6 +35,7 @@ export const tipCommissionRouter = Router();
 // Envio à contabilidade, conferência dos extratos, etapas e folha de líquidos.
 tipCommissionRouter.use(tipConferenciaRouter);
 tipCommissionRouter.use(tipValesRouter);
+tipCommissionRouter.use(tipCobrancasRouter);
 // Recibo do pagamento do mês (lista de pagamento) de quem não tem registro: só leitura.
 tipCommissionRouter.use(tipRecibosRouter);
 // Extratos do RH guardados (PDF + holerite por pessoa) para consulta e relatórios.
@@ -101,7 +103,7 @@ tipCommissionRouter.put("/periods/:id", async (request, response) => {
       grossPool: true, servicoFaturamento: true, ajusteServico: true, ajusteServicoMotivo: true, deductionPercent: true,
       pointsTotal: true, periodStart: true, periodEnd: true, diasPadrao: true, reservaPontos: true,
       descontaFalta: true, descontaAtestado: true, descontaFerias: true, descontaOutros: true, descontaAfastamento: true, proporcionalEntrada: true,
-      sobraRescisaoParaSaldo: true, quebraPct: true, destinoSobra: true,
+      sobraRescisaoParaSaldo: true, quebraPct: true, destinoSobra: true, tetoCobrancaPct: true,
     },
   });
   const gross = numOrNull(b.grossPool);
@@ -214,6 +216,7 @@ tipCommissionRouter.put("/periods/:id", async (request, response) => {
       sobraRescisaoParaSaldo: boolOrUndefined(b.sobraRescisaoParaSaldo),
       quebraPct: (() => { const n = numOrNull(b.quebraPct); return n == null ? undefined : Math.min(100, Math.max(0, n)); })(),
       destinoSobra: destinoSobraPut,
+      tetoCobrancaPct: (() => { const n = numOrNull(b.tetoCobrancaPct); return n == null ? undefined : Math.min(100, Math.max(0, n)); })(),
       reservaPontos: (() => { const n = numOrNull(b.reservaPontos); return n == null ? undefined : Math.max(0, n); })(),
       periodStart,
       periodEnd,
@@ -231,7 +234,7 @@ tipCommissionRouter.put("/periods/:id", async (request, response) => {
       periodStart: period.periodStart, periodEnd: period.periodEnd, diasPadrao: period.diasPadrao, reservaPontos: period.reservaPontos,
       descontaFalta: period.descontaFalta, descontaAtestado: period.descontaAtestado, descontaFerias: period.descontaFerias, descontaOutros: period.descontaOutros, descontaAfastamento: period.descontaAfastamento,
       proporcionalEntrada: period.proporcionalEntrada, sobraRescisaoParaSaldo: period.sobraRescisaoParaSaldo,
-      quebraPct: period.quebraPct, destinoSobra: period.destinoSobra,
+      quebraPct: period.quebraPct, destinoSobra: period.destinoSobra, tetoCobrancaPct: period.tetoCobrancaPct,
     },
     ipAddress: requestIp(request), userAgent: String(request.headers["user-agent"] ?? ""),
   });

@@ -9,7 +9,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 // reabrir o período (que desmarcaria tudo) também.
 vi.mock("../../../config/database.js", () => ({
   prisma: {
-    tipPeriod: { findUnique: vi.fn() },
+    tipPeriod: { findUnique: vi.fn() , findMany: vi.fn(async () => []) },
+    // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
+    tipCobrancaErrada: { findMany: vi.fn(async () => []) },
     tipPeriodEtapa: { findMany: vi.fn(), create: vi.fn() },
     tipExtrato: { findMany: vi.fn(async () => []), findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn() },
     tipConferenciaAceite: { findMany: vi.fn(async () => []) },

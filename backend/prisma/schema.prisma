@@ -3079,6 +3079,7 @@ model Employee {
   tipFunctionId          String?
   tipFunction            TipFunction?               @relation(fields: [tipFunctionId], references: [id])
   tipParticipations      TipParticipant[]
+  tipCobrancasErradas    TipCobrancaErrada[]
   tipHistory             EmployeeTipHistory[]
   historicoCadastro      EmployeeHistorico[]
   tipReserveMovements    TipReserveMovement[]
@@ -3423,6 +3424,8 @@ enum TipValeType {
   OUTRO
   // Único tipo que SOMA ao valor a receber (ajuste a favor do funcionário).
   CREDITO
+  // Parcela de uma cobrança errada (TipCobrancaErrada): gerada pelo fechamento, não à mão.
+  COBRANCA_ERRADA
 }
 
 // Função/nível e seus pontos-base no rateio (aba "Regras e Pontos" da planilha).
@@ -3736,6 +3739,8 @@ model TipPeriod {
   quebraPct              Decimal                @default(0) @db.Decimal(5, 2)
   // Destino dos pontos não distribuídos: FUNDO (fundo de reserva) | LIVRE (fica no período, sem ir ao fundo) | REDISTRIBUIR (sobe o valor do ponto).
   destinoSobra           String                 @default("FUNDO")
+  // Teto da parcela de cobrança errada: % da gorjeta da pessoa no período (o resto passa ao próximo).
+  tetoCobrancaPct        Decimal                @default(30) @db.Decimal(5, 2)
   reserveMovements       TipReserveMovement[]
   closings               TipPeriodClosing[]
   extratos               TipExtrato[]
@@ -3842,9 +3847,45 @@ model TipVale {
   reciboImpressoPor String?
   reciboImpressoes  Int                 @default(0)
   reserveMovement   TipReserveMovement?
+  // Parcela de cobrança errada: gravada no fechamento, apagada ao reabrir.
+  cobrancaId        String?
+  cobranca          TipCobrancaErrada?  @relation(fields: [cobrancaId], references: [id], onDelete: Restrict)
 
   @@index([participantId])
   @@index([canceledAt])
+  @@index([cobrancaId])
+}
+
+// Cobrança errada de um funcionário (cobrou a menos, esqueceu item): o prejuízo volta para a
+// casa descontado da gorjeta, em parcelas limitadas ao teto do período. Só desconta da
+// gorjeta, nunca do salário. Na saída, o restante desconta da gorjeta da rescisão e o que
+// não couber fica registrado como perdoado.
+model TipCobrancaErrada {
+  id               String    @id
+  employeeId       String
+  employee         Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  ocorrenciaEm     DateTime  @db.Date
+  // Mesa, comanda ou número da venda no PDV.
+  referencia       String?
+  descricao        String
+  valorTotal       Decimal   @db.Decimal(14, 2)
+  // ABERTA | QUITADA | CANCELADA
+  status           String    @default("ABERTA")
+  // Parte não descontada na saída (perdoada) e o período cujo fechamento quitou ou perdoou.
+  perdoadoValor    Decimal   @default(0) @db.Decimal(14, 2)
+  encerradaPeriodId String?
+  canceledAt       DateTime?
+  canceledById     String?
+  canceledByName   String?
+  cancelReason     String?
+  createdById      String
+  createdByName    String?
+  createdAt        DateTime  @default(now())
+  updatedById      String?
+  updatedAt        DateTime?
+  parcelas         TipVale[]
+
+  @@index([employeeId, status])
 }
 
 /// Ciclo operacional de estoque: o intervalo real entre duas contagens de

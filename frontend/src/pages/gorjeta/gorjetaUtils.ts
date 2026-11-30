@@ -5,7 +5,7 @@ export const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho
 
 export const VALE_LABELS: Record<TipValeType, string> = {
   REFEICAO: "Refeição", VALE_CONSUMO: "Vale consumo", RETIRADA_CAIXA: "Retirada de caixa",
-  ADIANTAMENTO: "Adiantamento", OUTRO: "Outro desconto", CREDITO: "Crédito (soma)",
+  ADIANTAMENTO: "Adiantamento", OUTRO: "Outro desconto", CREDITO: "Crédito (soma)", COBRANCA_ERRADA: "Cobrança errada",
 };
 
 export const inputStyle: CSSProperties = {

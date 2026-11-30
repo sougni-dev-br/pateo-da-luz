@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("../../../config/database.js", () => ({
   prisma: {
     employeeHistorico: { findMany: vi.fn(async () => []) },
-    tipPeriod: { findUnique: vi.fn() },
+    tipPeriod: { findUnique: vi.fn() , findMany: vi.fn(async () => []) },
+    // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
+    tipCobrancaErrada: { findMany: vi.fn(async () => []) },
     employeeScheduleDay: { groupBy: vi.fn(), findMany: vi.fn() },
     revenueEntry: { aggregate: vi.fn() },
     payrollItem: { findMany: vi.fn() },

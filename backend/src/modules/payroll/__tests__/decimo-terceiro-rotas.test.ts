@@ -10,6 +10,8 @@ const prismaFalso = vi.hoisted(() => ({
   employee: { findMany: vi.fn() },
   payrollItem: { findMany: vi.fn() },
   tipPeriod: { findMany: vi.fn() },
+  // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
+  tipCobrancaErrada: { findMany: vi.fn(async () => []) },
   employeeScheduleDay: { findMany: vi.fn(async () => []) },
   decimoTerceiroVariavel: { findMany: vi.fn(async () => []) },
   dRECategory: { findFirst: vi.fn() },

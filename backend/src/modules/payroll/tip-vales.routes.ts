@@ -64,7 +64,7 @@ async function barradoPorFechamento(periodId: string, response: Response, acao: 
 function valeParaTela(v: {
   id: string; participantId: string; type: string; amount: unknown; date: Date | null; notes: string | null;
   createdAt: Date; createdByName: string | null; updatedAt: Date | null; canceledAt: Date | null; canceledByName: string | null;
-  cancelReason: string | null; reserveMovement?: { id: string } | null;
+  cancelReason: string | null; reserveMovement?: { id: string } | null; cobrancaId?: string | null;
   codigo: string | null; reciboImpressoEm: Date | null; reciboImpressoes: number;
 }) {
   return {
@@ -73,6 +73,7 @@ function valeParaTela(v: {
     lancadoEm: v.createdAt.toISOString(), lancadoPor: v.createdByName, alteradoEm: v.updatedAt?.toISOString() ?? null,
     canceladoEm: v.canceledAt?.toISOString() ?? null, canceladoPor: v.canceledByName, motivoCancelamento: v.cancelReason,
     doFundo: Boolean(v.reserveMovement),
+    cobrancaId: v.cobrancaId ?? null,
     codigo: v.codigo, reciboImpressoEm: v.reciboImpressoEm?.toISOString() ?? null, reciboImpressoes: v.reciboImpressoes,
   };
 }
@@ -93,7 +94,16 @@ tipValesRouter.get("/periods/:year/:month/vales", async (request: Request, respo
   ]);
   response.json({
     code: periodo.code, status: periodo.status,
-    vales: vales.map((v) => ({ ...valeParaTela(v), employeeId: v.participant.employeeId, nome: nomeDe(v.participant.employee), apelido: apelidoDe(v.participant.employee) })),
+    vales: [
+      ...vales.map((v) => ({ ...valeParaTela(v), employeeId: v.participant.employeeId, nome: nomeDe(v.participant.employee), apelido: apelidoDe(v.participant.employee), automatico: false })),
+      // Parcelas de cobrança errada do período aberto: calculadas, viram vale no fechamento.
+      ...comp.participants.flatMap((p) => p.vales.filter((v) => v.id.startsWith("cobranca:")).map((v) => ({
+        id: v.id, participantId: p.participantId, type: v.type, amount: v.amount, date: null, notes: v.notes,
+        lancadoEm: null, lancadoPor: "Fechamento (automático)", alteradoEm: null, canceladoEm: null, canceladoPor: null, motivoCancelamento: null,
+        doFundo: false, cobrancaId: v.cobrancaId ?? null, codigo: null, reciboImpressoEm: null, reciboImpressoes: 0,
+        employeeId: p.employeeId, nome: p.employeeName, apelido: p.apelido, automatico: true,
+      }))),
+    ],
     pessoas: comp.participants.filter((p) => p.tipoCalculo !== "FORA_DO_PERIODO").map((p) => ({
       participantId: p.participantId, employeeId: p.employeeId, nome: p.employeeName, apelido: p.apelido, semRegistro: p.semRegistro,
       // Só salário: o vale desconta do salário na lista de pagamento.
@@ -145,6 +155,7 @@ tipValesRouter.put("/vales/:id", async (request, response) => {
   if (!antes) return response.status(404).json({ message: "Vale não encontrado." });
   if (antes.canceledAt) return response.status(409).json({ message: "Este vale foi cancelado; lance um novo." });
   if (antes.reserveMovement) return response.status(409).json({ message: "Crédito da distribuição do fundo: corrija pela aba Relatórios → Fundo de reserva." });
+  if (antes.cobrancaId) return response.status(409).json({ message: "Parcela de cobrança errada: é calculada pelo fechamento. Corrija a cobrança em Vales → Cobranças erradas (reabrindo o período, se preciso)." });
   if (await barradoPorFechamento(antes.participant.periodId, response, "Corrigir um vale")) return;
   await prisma.tipVale.update({ where: { id: antes.id }, data: { ...lido.dados, updatedById: user.id, updatedAt: new Date() } });
   await auditLog({
@@ -168,6 +179,7 @@ tipValesRouter.post("/vales/:id/cancelar", async (request, response) => {
   const antes = await prisma.tipVale.findUnique({ where: { id: request.params.id }, include: { participant: { select: { periodId: true, employeeId: true } }, reserveMovement: true } });
   if (!antes) return response.status(404).json({ message: "Vale não encontrado." });
   if (antes.canceledAt) return response.status(409).json({ message: "Este vale já está cancelado." });
+  if (antes.cobrancaId) return response.status(409).json({ message: "Parcela de cobrança errada: reabra o período e cancele ou corrija a cobrança em Vales → Cobranças erradas." });
   if (await barradoPorFechamento(antes.participant.periodId, response, "Cancelar um vale")) return;
   await prisma.$transaction(async (tx) => {
     if (antes.reserveMovement) {
