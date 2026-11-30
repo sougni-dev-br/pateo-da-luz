@@ -1,5 +1,6 @@
 // Tipos de saída da Folha da Gorjeta (o que computeTipCommission devolve).
 
+import type { ParcelaCobranca } from "./tip-cobranca.js";
 import type { DestinoSobra, ParticipanteEntrada, TipoCalculo, regraEfetiva } from "./tip-rateio.js";
 
 // ─── Tipos de saída ─────────────────────────────────────────────────────────
@@ -15,7 +16,8 @@ export type ReciboGravado = {
   importadoEm: string;
   importadoPor: string;
 };
-export type ComputedVale = { id: string; type: string; amount: number; date: string | null; notes: string | null };
+// cobrancaId: parcela de cobrança errada; com o período aberto o id é "cobranca:<id>" (ainda não gravada).
+export type ComputedVale = { id: string; type: string; amount: number; date: string | null; notes: string | null; cobrancaId?: string | null };
 export type Origem = "ESCALA" | "MANUAL" | "PONTO";
 
 export type RescisaoContasPagar = {
@@ -167,6 +169,9 @@ export type TipComputation = {
   destinoEfetivo: DestinoSobra;
   // Parte do saldo que entra no fundo de reserva ao fechar (só no destino FUNDO).
   saldoAoFundo: number;
+  // Teto da parcela de cobrança errada (% da gorjeta) e as parcelas calculadas (só com o período aberto).
+  tetoCobrancaPct: number;
+  parcelasCobranca: ParcelaCobranca[];
   netPool: number;
   fixedTotal: number;
   // O que as rescisões levam, em reais e em pontos. Só sai da apuração do mês no

@@ -38,6 +38,7 @@ type Parametros = {
   sobraRescisaoParaSaldo: boolean;
   reservaPontos: string;
   quebraPct: string;
+  tetoCobrancaPct: string;
   destinoSobra: DestinoSobra;
 };
 
@@ -51,6 +52,7 @@ function parametrosDe(c: TipComputation): Parametros {
     sobraRescisaoParaSaldo: c.sobraRescisaoParaSaldo === true,
     reservaPontos: String(c.reservaPontos),
     quebraPct: String(c.quebraPercent ?? 0),
+    tetoCobrancaPct: String(c.tetoCobrancaPct ?? 30),
     destinoSobra: c.destinoSobra ?? "FUNDO",
   };
 }
@@ -233,6 +235,7 @@ export function FolhaGorjeta() {
         sobraRescisaoParaSaldo: params.sobraRescisaoParaSaldo,
         reservaPontos: Math.max(0, Number(params.reservaPontos.replace(",", ".")) || 0),
         quebraPct: Math.min(100, Math.max(0, Number(params.quebraPct.replace(",", ".")) || 0)),
+        tetoCobrancaPct: Math.min(100, Math.max(0, Number(params.tetoCobrancaPct.replace(",", ".")) || 0)),
         destinoSobra: params.destinoSobra,
         ...(datasMudaram ? { periodStart: params.start, periodEnd: params.end } : {}),
       });
@@ -396,7 +399,7 @@ export function FolhaGorjeta() {
       )}
 
       {aba === "vales" && comp?.periodId && (
-        <AbaVales year={year} month={month} canEdit={canEdit} pedidoPessoa={pedidoVales}
+        <AbaVales year={year} month={month} canEdit={canEdit} pedidoPessoa={pedidoVales} tetoCobrancaPct={comp.tetoCobrancaPct ?? null}
           onNotice={(tone, message) => setNotice({ tone, message })} onChanged={() => void load()} />
       )}
       {aba === "vales" && !comp?.periodId && (
@@ -486,6 +489,7 @@ export function FolhaGorjeta() {
                     <FormField label="Retenção (%)"><input style={inputStyle} type="number" step="0.01" value={params.deduction} disabled={readonly} onChange={(e) => setParams({ ...params, deduction: e.target.value })} /></FormField>
                     <FormField label="Pontos de referência"><input style={inputStyle} type="number" step="1" min="1" value={params.pointsTotal} disabled={readonly} onChange={(e) => setParams({ ...params, pointsTotal: e.target.value })} /></FormField>
                     <FormField label="Quebra (%)"><input style={inputStyle} type="number" step="0.01" min="0" max="100" value={params.quebraPct} disabled={readonly} title="Retenção da casa para quebra de pratos, utensílios etc.: sai do serviço além da retenção e não vira ponto" onChange={(e) => setParams({ ...params, quebraPct: e.target.value })} /></FormField>
+                    <FormField label="Teto da cobrança errada (%)"><input style={inputStyle} type="number" step="1" min="0" max="100" value={params.tetoCobrancaPct} disabled={readonly} title="Quanto da gorjeta de cada pessoa a cobrança errada pode descontar por período; o resto passa ao próximo" onChange={(e) => setParams({ ...params, tetoCobrancaPct: e.target.value })} /></FormField>
                     <FormField label="Dias padrão de trabalho"><input style={inputStyle} type="number" step="1" min="1" max="31" value={params.diasPadrao} disabled={readonly} onChange={(e) => setParams({ ...params, diasPadrao: e.target.value })} /></FormField>
                     <FormField label="Pontos da reserva da casa"><input style={inputStyle} type="number" step="0.5" min="0" value={params.reservaPontos} disabled={readonly} title="Vão para o fundo de reserva: pontos × valor do ponto" onChange={(e) => setParams({ ...params, reservaPontos: e.target.value })} /></FormField>
                   </FormGrid>

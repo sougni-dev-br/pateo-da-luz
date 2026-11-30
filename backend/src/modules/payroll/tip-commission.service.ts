@@ -14,6 +14,8 @@ import { prisma } from "../../config/database.js";
 import { getOrDefaultSettings } from "./payroll.service.js";
 import { round2 } from "./vt-calc.js";
 import { proximoCodigoApuracao } from "./tip-fechamento.service.js";
+import { TETO_COBRANCA_PADRAO, parcelasDoPeriodo, rotuloDaParcela, type ParcelaCobranca } from "./tip-cobranca.js";
+import { cobrancasAbertas } from "./tip-cobranca.service.js";
 import { DIA_PRIMEIRA_QUINZENA, adiantamentoDoFechado, calcularRateio, destinoSobraValido, emTesteNaGorjeta, motivoGorjetaRealSemEfeito, type DestinoSobra, type ParticipanteEntrada, type RegrasPeriodo, regraEfetiva } from "./tip-rateio.js";
 import { divisorHoras, fmtHoras, minutosValidos, parseHoras } from "./hora-extra.js";
 import { carregarPontoDaApuracao } from "./ponto-apuracao.js";
@@ -520,7 +522,31 @@ export async function computeTipCommission(
     };
   });
 
-  const rateio = calcularRateio(regras, entradas);
+  let rateio = calcularRateio(regras, entradas);
+  // Cobrança errada: com o período aberto, a parcela é calculada sobre a gorjeta de cada um
+  // e entra como vale; o fechamento grava esses vales. Fechado, eles já vêm do banco.
+  const tetoCobrancaPct = period ? Number(period.tetoCobrancaPct ?? TETO_COBRANCA_PADRAO) : TETO_COBRANCA_PADRAO;
+  let parcelasCobranca: ParcelaCobranca[] = [];
+  let cobrancasDoPeriodo: Array<{ id: string; employeeId: string }> = [];
+  if (period && !periodoFechado) {
+    const abertas = await cobrancasAbertas(rows.map((r) => r.employeeId), end, period.id);
+    cobrancasDoPeriodo = abertas;
+    parcelasCobranca = parcelasDoPeriodo(abertas, rows.map((r, i) => {
+      const l = rateio.linhas[i];
+      return {
+        employeeId: r.employeeId, gorjeta: l.rateio, descontos: l.descontos, creditos: l.creditos,
+        saida: l.tipoCalculo === "RESCISAO" || l.tipoCalculo === "RESCISAO_QUITADA",
+        semGorjeta: l.foraDaGorjeta || l.tipoCalculo === "FORA_DO_PERIODO" || l.pagoNaRescisao,
+      };
+    }), tetoCobrancaPct);
+    if (parcelasCobranca.some((pc) => pc.valor > 0)) {
+      rows.forEach((r, i) => {
+        const minhas = parcelasCobranca.filter((pc) => pc.employeeId === r.employeeId && pc.valor > 0);
+        if (minhas.length) entradas[i] = { ...entradas[i], vales: [...entradas[i].vales, ...minhas.map((pc) => ({ type: "COBRANCA_ERRADA", amount: pc.valor }))] };
+      });
+      rateio = calcularRateio(regras, entradas);
+    }
+  }
   const closed = periodoFechado;
   const folgasFechadas = registro ? folgasDoRetrato(registro.participants) : null;
   const adicionaisFechados = registro ? adicionaisDoRetrato(registro.participants) : null;
@@ -660,10 +686,17 @@ export async function computeTipCommission(
       horaExtraPonto: pontoDe(r).horas ? fmtHoras(pontoDe(r).horas!.horaExtraMin) : null,
       adicionalNoturnoPonto: pontoDe(r).horas ? fmtHoras(pontoDe(r).horas!.noturnoMin) : null,
       justificada: Boolean(r.justificada),
-      vales: r.vales.map((v) => ({
-        id: v.id, type: v.type, amount: Number(v.amount),
-        date: v.date ? v.date.toISOString() : null, notes: v.notes ?? null,
-      })),
+      vales: [
+        ...r.vales.map((v) => ({
+          id: v.id, type: v.type, amount: Number(v.amount),
+          date: v.date ? v.date.toISOString() : null, notes: v.notes ?? null, cobrancaId: v.cobrancaId ?? null,
+        })),
+        // Parcela calculada (período aberto): só vira vale no fechamento.
+        ...parcelasCobranca.filter((pc) => pc.employeeId === r.employeeId && pc.valor > 0).map((pc) => ({
+          id: `cobranca:${pc.cobrancaId}`, type: "COBRANCA_ERRADA", amount: pc.valor,
+          date: null, notes: rotuloDaParcela(pc), cobrancaId: pc.cobrancaId,
+        })),
+      ],
     };
   });
 
@@ -688,6 +721,14 @@ export async function computeTipCommission(
     itens.push({ gravidade: "AVISO", texto, employeeIds: pessoas.map((p) => p.employeeId) });
   };
   const noPeriodo = participants.filter((p) => p.tipoCalculo !== "FORA_DO_PERIODO");
+  // Saiu com cobrança errada em aberto e a gorjeta já foi paga no termo: não há de onde descontar.
+  const saiuComCobranca = participants.filter((p) => p.pagoNaRescisao
+    && (p.tipoCalculo === "RESCISAO" || p.tipoCalculo === "RESCISAO_QUITADA")
+    && cobrancasDoPeriodo.some((c) => c.employeeId === p.employeeId)
+    && !parcelasCobranca.some((pc) => pc.employeeId === p.employeeId));
+  if (saiuComCobranca.length) {
+    aviso(`Cobrança errada em aberto de quem saiu e já recebeu a gorjeta na rescisão (nada a descontar): ${saiuComCobranca.map((p) => p.employeeName).join(", ")}. Encerre a cobrança em Vales → Cobranças erradas.`, saiuComCobranca);
+  }
   // Avisos da gorjeta (pontos, rescisão, gorjeta real) não valem para quem só recebe salário.
   const naGorjeta = noPeriodo.filter((p) => !p.foraDaGorjeta);
   // Um aviso por tipo de problema, com os nomes juntos — um por pessoa afoga a tela.
@@ -838,6 +879,7 @@ export async function computeTipCommission(
     grossPool, servicoFaturamento, ajusteServico,
     ajusteServicoMotivo: period?.ajusteServicoMotivo ?? null,
     deductionPercent, quebraPercent, quebraValor, destinoSobra, destinoEfetivo, saldoAoFundo, netPool,
+    tetoCobrancaPct, parcelasCobranca,
     fixedTotal: rateio.totalCotasFixas,
     rescisoes: rateio.rescisoes,
     pontosDisponiveis: rateio.pontosDisponiveis,

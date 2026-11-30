@@ -7,6 +7,46 @@ import { motivoParaNaoRetirar, saldoReserva, travarFundo } from "./tip-historico
 import { registrarFechamento, registrarReabertura } from "./tip-fechamento.service.js";
 import { parseHoras } from "./hora-extra.js";
 import { computeTipCommission } from "./tip-commission.service.js";
+import { rotuloDaParcela } from "./tip-cobranca.js";
+import type { TipComputation } from "./tip-commission.types.js";
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+// Cobrança errada: a parcela calculada vira vale gravado; zerou o saldo (ou a pessoa saiu e
+// o resto foi perdoado), a cobrança fica quitada por este período.
+async function gravarParcelasDeCobranca(tx: Tx, comp: TipComputation, usuario: { id: string; name: string }) {
+  await tx.tipVale.deleteMany({ where: { cobrancaId: { not: null }, participant: { periodId: comp.periodId! } } });
+  const participanteDe = new Map(comp.participants.map((p) => [p.employeeId, p.participantId]));
+  for (const pc of comp.parcelasCobranca) {
+    const participantId = participanteDe.get(pc.employeeId);
+    if (!participantId) continue;
+    const cobranca = await tx.tipCobrancaErrada.findUnique({ where: { id: pc.cobrancaId }, select: { status: true } });
+    if (cobranca?.status !== "ABERTA") throw new Error("Uma cobrança errada mudou durante o fechamento. Recarregue a apuração e feche de novo.");
+    if (pc.valor > 0) {
+      await tx.tipVale.create({
+        data: {
+          id: crypto.randomUUID(), participantId, type: "COBRANCA_ERRADA", amount: pc.valor, date: new Date(comp.periodEnd),
+          notes: rotuloDaParcela(pc), cobrancaId: pc.cobrancaId, createdById: usuario.id, createdByName: usuario.name,
+        },
+      });
+    }
+    if (pc.saldoDepois <= 0) {
+      await tx.tipCobrancaErrada.update({
+        where: { id: pc.cobrancaId },
+        data: { status: "QUITADA", perdoadoValor: pc.perdoar, encerradaPeriodId: comp.periodId!, updatedById: usuario.id, updatedAt: new Date() },
+      });
+    }
+  }
+}
+
+// Reabrir: as parcelas deste período deixam de existir e o que ele quitou volta a ficar aberto.
+async function desfazerParcelasDeCobranca(tx: Tx, periodId: string) {
+  await tx.tipVale.deleteMany({ where: { cobrancaId: { not: null }, participant: { periodId } } });
+  await tx.tipCobrancaErrada.updateMany({
+    where: { encerradaPeriodId: periodId, status: "QUITADA" },
+    data: { status: "ABERTA", perdoadoValor: 0, encerradaPeriodId: null },
+  });
+}
 
 // ─── Fechar: recalcula, grava os valores e trava ─────────────────────────────
 // Grava também as ocorrências e o serviço da rescisão que vieram da Escala e do
@@ -44,6 +84,7 @@ export async function closeTipPeriod(year: number, month: number, usuario: { id:
         },
       });
     }
+    await gravarParcelasDeCobranca(tx, comp, usuario);
     // Fundo de reserva: o que o fechamento guarda. Refazer um fechamento troca os lançamentos dele.
     await travarFundo(tx);
     const anteriores = await tx.tipReserveMovement.findMany({
@@ -121,6 +162,7 @@ export async function reopenTipPeriod(year: number, month: number, usuario: { id
     if (bloqueio) throw new Error(bloqueio);
     await tx.tipReserveMovement.deleteMany({ where: { periodId: period.id, type: { in: ["FECHAMENTO_RESERVA", "FECHAMENTO_SALDO"] } } });
     await registrarReabertura(tx, period.id, usuario, texto);
+    await desfazerParcelasDeCobranca(tx, period.id);
     // Reabrir pode mudar valores já enviados: as etapas marcadas (envio, OK, folha
     // paga) são desmarcadas e a conferência tem de ser refeita.
     const etapas = await tx.tipPeriodEtapa.findMany({ where: { periodId: period.id }, orderBy: { em: "asc" } });

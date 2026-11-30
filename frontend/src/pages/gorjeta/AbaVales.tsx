@@ -9,6 +9,7 @@ import {
   emitirReciboVale, getTipCompanies, getTipValeDescricoes, getTipVales,
 } from "../../api/client";
 import { FormLancarVale, type NovoVale } from "./FormLancarVale";
+import { CobrancasErradas } from "./CobrancasErradas";
 import { imprimirReciboVale } from "./reciboVale";
 import { Button, StatusBadge, Table } from "../../design-system";
 import { type ColunaOpcional, SeletorColunas, useColunas } from "./colunas";
@@ -29,6 +30,8 @@ type Props = {
    * cada clique). Limpar o filtro depois vale; ao sair da aba, a pessoa do atalho sai junto.
    */
   pedidoPessoa?: { pessoa: string; n: number } | null;
+  /** Teto da parcela de cobrança errada do período (% da gorjeta). */
+  tetoCobrancaPct?: number | null;
 };
 
 type PessoaVales = TipValesPeriodo["pessoas"][number];
@@ -63,7 +66,7 @@ const COLUNAS_PESSOA: ColunaOpcional[] = [
   { chave: "liquida", rotulo: "Gorjeta líquida" },
 ];
 
-export function AbaVales({ year, month, canEdit, onNotice, onChanged, pedidoPessoa = null }: Props) {
+export function AbaVales({ year, month, canEdit, onNotice, onChanged, pedidoPessoa = null, tetoCobrancaPct = null }: Props) {
   const [dados, setDados] = useState<TipValesPeriodo | null>(null);
   const [descricoes, setDescricoes] = useState<TipValeDescricao[]>([]);
   const [empresas, setEmpresas] = useState<Array<{ id: string; tradeName: string }>>([]);
@@ -279,6 +282,14 @@ export function AbaVales({ year, month, canEdit, onNotice, onChanged, pedidoPess
         </div>
       )}
 
+      {dados && (
+        <CobrancasErradas canEdit={canEdit} tetoPct={tetoCobrancaPct} onNotice={onNotice}
+          onChanged={() => { void carregar(); onChanged(); }}
+          pessoas={dados.pessoas.map((p) => ({
+            participantId: p.employeeId, nome: p.nome, apelido: p.apelido, funcao: p.funcao, empresa: p.empresa, semRegistro: p.semRegistro, foraDaGorjeta: p.foraDaGorjeta, liquida: p.liquida,
+          }))} />
+      )}
+
       {ultimoRecibo && (
         <div className="aviso-recibo" role="status">
           <Printer size={14} /> Recibo {ultimoRecibo.codigo} enviado para impressão.
@@ -432,7 +443,7 @@ export function AbaVales({ year, month, canEdit, onNotice, onChanged, pedidoPess
                             {TIPOS.map((t) => <option key={t} value={t}>{VALE_LABELS[t]}</option>)}
                           </select>
                         )
-                        : <>{VALE_LABELS[v.type]}{v.doFundo && <div style={mutedStyle}>distribuição do fundo</div>}</>}</Table.Td>
+                        : <>{VALE_LABELS[v.type]}{v.doFundo && <div style={mutedStyle}>distribuição do fundo</div>}{v.automatico && <div style={mutedStyle}>calculada; grava ao fechar</div>}</>}</Table.Td>
                     )}
                     {vc("obs") && (
                       <Table.Td style={{ textAlign: "left" }}>
@@ -470,14 +481,14 @@ export function AbaVales({ year, month, canEdit, onNotice, onChanged, pedidoPess
                           </>
                         ) : (
                           <>
-                            {v.type !== "CREDITO" && (
+                            {v.type !== "CREDITO" && !v.cobrancaId && (
                               <button type="button" className="botao-recibo" onClick={() => pedirRecibo(v.id, v.participantId, v.nome)}
                                 aria-label={`Imprimir recibo do vale de ${v.nome}`}
                                 title={v.reciboImpressoEm ? `Impresso ${v.reciboImpressoes}× · último em ${quando(v.reciboImpressoEm)}` : "Imprimir recibo para assinatura"}>
                                 <Printer size={13} /> {v.reciboImpressoes ? `imprimir de novo (${v.reciboImpressoes}×)` : "imprimir"}
                               </button>
                             )}
-                            {pode && (
+                            {pode && !v.cobrancaId && (
                           <>
                             {!v.doFundo && (
                               <button type="button" className="botao-desfazer" aria-label={`Corrigir vale de ${v.nome}`} title="Corrigir"

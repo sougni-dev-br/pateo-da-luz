@@ -8,6 +8,8 @@ vi.mock("../../../config/database.js", () => ({
     payrollItem: { findMany: vi.fn(), createMany: vi.fn(), updateMany: vi.fn() },
     employeeScheduleDay: { findMany: vi.fn() },
     tipPeriod: { findMany: vi.fn() },
+    // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
+    tipCobrancaErrada: { findMany: vi.fn(async () => []) },
     decimoTerceiroVariavel: { findMany: vi.fn() },
     gorjetaIntegralInformada: { findMany: vi.fn(async () => []) },
     rhExtractPessoa: { findMany: vi.fn(async () => []) },

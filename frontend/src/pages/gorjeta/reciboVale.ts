@@ -12,10 +12,11 @@ const TITULO: Record<TipValeType, string> = {
   VALE_CONSUMO: "RECIBO DE CONSUMO",
   OUTRO: "RECIBO DE DESCONTO",
   CREDITO: "RECIBO",
+  COBRANCA_ERRADA: "RECIBO DE DESCONTO POR COBRANÇA ERRADA",
 };
 const NOME_TIPO: Record<TipValeType, string> = {
   ADIANTAMENTO: "adiantamento", RETIRADA_CAIXA: "retirada de caixa", REFEICAO: "refeição",
-  VALE_CONSUMO: "consumo", OUTRO: "desconto", CREDITO: "crédito",
+  VALE_CONSUMO: "consumo", OUTRO: "desconto", CREDITO: "crédito", COBRANCA_ERRADA: "cobrança errada",
 };
 
 const cnpjFormatado = (c: string) => {

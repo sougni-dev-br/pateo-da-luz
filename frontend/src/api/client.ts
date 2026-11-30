@@ -8080,7 +8080,8 @@ export function savePayrollSettings(payload: Partial<PayrollSettings>) {
 
 // ─── Folha da Gorjeta (Comissão) — Fase A ────────────────────────────────────
 export type TipParticipantKind = "FIXO" | "PONTOS";
-export type TipValeType = "REFEICAO" | "VALE_CONSUMO" | "RETIRADA_CAIXA" | "ADIANTAMENTO" | "OUTRO" | "CREDITO";
+/** COBRANCA_ERRADA: parcela de cobrança errada, gerada pela apuração (não se lança à mão). */
+export type TipValeType = "REFEICAO" | "VALE_CONSUMO" | "RETIRADA_CAIXA" | "ADIANTAMENTO" | "OUTRO" | "CREDITO" | "COBRANCA_ERRADA";
 
 export type TipComputedVale = { id: string; type: TipValeType; amount: number; date: string | null; notes: string | null };
 export type TipOrigem = "ESCALA" | "MANUAL" | "PONTO";
@@ -8226,6 +8227,8 @@ export type TipComputation = {
   destinoSobra?: DestinoSobra;
   /** O destino que vale de fato (REDISTRIBUIR sem pontos para dividir age como LIVRE). */
   destinoEfetivo?: DestinoSobra;
+  /** Teto da parcela de cobrança errada: % da gorjeta da pessoa no período. */
+  tetoCobrancaPct?: number;
   /** Parte do saldo que entra no fundo de reserva ao fechar. */
   saldoAoFundo?: number;
   netPool: number;
@@ -8335,6 +8338,7 @@ export type TipPeriodPayload = {
   sobraRescisaoParaSaldo?: boolean;
   reservaPontos?: number;
   quebraPct?: number;
+  tetoCobrancaPct?: number;
   destinoSobra?: DestinoSobra;
   ajusteServico?: number;
   ajusteServicoMotivo?: string | null;
@@ -8552,9 +8556,13 @@ export function addTipVale(participantId: string, payload: { type: TipValeType; 
 export type TipValeLancado = {
   id: string; participantId: string; employeeId: string; nome: string; apelido?: string | null;
   type: TipValeType; amount: number; date: string | null; notes: string | null;
-  lancadoEm: string; lancadoPor: string | null; alteradoEm: string | null;
+  /** null: parcela de cobrança calculada, ainda não gravada. */
+  lancadoEm: string | null; lancadoPor: string | null; alteradoEm: string | null;
   canceladoEm: string | null; canceladoPor: string | null; motivoCancelamento: string | null;
   doFundo: boolean;
+  /** Parcela de cobrança errada; automatico = calculada (período aberto), ainda não gravada. */
+  cobrancaId?: string | null;
+  automatico?: boolean;
   /** Número impresso no recibo (VALE-AAAA-NNNNN). */
   codigo: string | null;
   reciboImpressoEm: string | null;
@@ -8570,6 +8578,35 @@ export type TipValesPeriodo = {
     gorjeta: number; descontos: number; creditos: number; liquida: number; pagoNaRescisao: boolean }>;
 };
 export type TipValeRelatorio = TipValeLancado & { periodo: string; competencia: string };
+
+export type TipCobrancaStatus = "ABERTA" | "QUITADA" | "CANCELADA";
+export type TipCobranca = {
+  id: string; employeeId: string; nome: string;
+  ocorrenciaEm: string; referencia: string | null; descricao: string;
+  valorTotal: number; jaDescontado: number; perdoado: number; saldo: number; status: TipCobrancaStatus;
+  parcelas: Array<{ valor: number; periodo: string; competencia: string }>;
+  lancadoEm: string; lancadoPor: string | null;
+  canceladoEm: string | null; canceladoPor: string | null; motivoCancelamento: string | null;
+};
+export type TipCobrancaPayload = { employeeId?: string; ocorrenciaEm: string; referencia: string | null; descricao: string; valorTotal: number };
+export function getTipCobrancas(status?: TipCobrancaStatus) {
+  return request<{ cobrancas: TipCobranca[] }>(`/payroll/tip/cobrancas${status ? `?status=${status}` : ""}`);
+}
+export function criarTipCobranca(payload: TipCobrancaPayload) {
+  return request<{ id: string }>("/payroll/tip/cobrancas", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+export function editarTipCobranca(id: string, payload: TipCobrancaPayload) {
+  return request<{ ok: boolean }>(`/payroll/tip/cobrancas/${id}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+export function cancelarTipCobranca(id: string, motivo: string) {
+  return request<{ ok: boolean; jaDescontado: number }>(`/payroll/tip/cobrancas/${id}/cancelar`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motivo }),
+  });
+}
 
 export function getTipVales(year: number, month: number) {
   return request<TipValesPeriodo>(`/payroll/tip/periods/${year}/${month}/vales`);

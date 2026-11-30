@@ -10,6 +10,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("../../../config/database.js", () => ({
   prisma: {
     tipPeriod: { findUnique: vi.fn() },
+    // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
+    tipCobrancaErrada: { findMany: vi.fn(async () => []) },
     tipPeriodEtapa: { findMany: vi.fn(), create: vi.fn() },
     tipExtrato: { findMany: vi.fn(async () => []), findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn() },
     tipConferenciaAceite: { findMany: vi.fn(async () => []) },

@@ -8,6 +8,8 @@ vi.mock("../../../config/database.js", () => ({
     employee: { findFirst: vi.fn() },
     payrollItem: { findMany: vi.fn() },
     tipPeriod: { findFirst: vi.fn() },
+    // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
+    tipCobrancaErrada: { findMany: vi.fn(async () => []) },
     tipVale: { findMany: vi.fn() },
   },
 }));
