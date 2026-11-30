@@ -671,8 +671,9 @@ employeeRouter.patch("/:id/terminate", async (request, response) => {
 });
 
 // ─── SALDO DE FOLGA POR FERIADO (banco de folgas) ─────────────────────────────────
-// Ajusta o saldo (delta +/-). Feriado trabalhado gera folga a mais; ao tirar a
-// folga, debita. Nunca fica negativo.
+// Ajuste MANUAL do saldo de folga de feriado (delta +/-). O saldo da Escala é este ajuste + feriados
+// trabalhados − folgas de feriado marcadas (schedule.routes.ts); o ajuste pode ser negativo, para tirar um
+// crédito automático que não vale (ex.: feriado sem marca em que a casa não abriu).
 employeeRouter.patch("/:id/holiday-comp", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
@@ -681,7 +682,7 @@ employeeRouter.patch("/:id/holiday-comp", async (request, response) => {
   if (!existing) return response.status(404).json({ message: "Funcionário não encontrado." });
 
   const delta = intOrNull((request.body as { delta?: unknown }).delta) ?? 0;
-  const newBalance = Math.max(0, existing.holidayCompBalance + delta);
+  const newBalance = existing.holidayCompBalance + delta;
 
   const updated = await prisma.employee.update({
     where: { id: request.params.id },
