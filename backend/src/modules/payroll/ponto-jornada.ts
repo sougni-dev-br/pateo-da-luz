@@ -10,6 +10,7 @@
 //   FALTA                                 jornada prevista (sem batida vira falta)
 //   sem lançamento                        jornada prevista, mas sem batida NÃO vira falta (aviso)
 
+import { type LinhaHistorico, valorVigenteEm } from "./cadastro-historico.js";
 import type { DiaPontoEntrada } from "./ponto-calc.js";
 
 export interface JornadaCadastro {
@@ -216,6 +217,23 @@ export function jornadaDaPessoa(f: DadosDeTurno): JornadaDaPessoa {
       intervaloInicio: f.intervaloInicio,
       intervaloFim: f.intervaloFim,
     },
+  };
+}
+
+/**
+ * O turno da Escala que valia no dia (AAAA-MM-DD), pelo histórico do cadastro: a troca para 8h da 5×2 vale
+ * desde 01/12/2026, e o mês anterior continua apurado com o turno de antes.
+ */
+export function turnoNoDia<T extends DadosDeTurno>(f: T, historico: LinhaHistorico[], data: string): T {
+  const quando = new Date(`${data}T00:00:00Z`);
+  const doCampo = (campo: "shiftStart" | "shiftEnd") => historico.filter((l) => l.campo === campo);
+  const inicio = doCampo("shiftStart");
+  const fim = doCampo("shiftEnd");
+  if (inicio.length === 0 && fim.length === 0) return f;
+  return {
+    ...f,
+    shiftStart: inicio.length > 0 ? valorVigenteEm(inicio, f.shiftStart, quando) : f.shiftStart,
+    shiftEnd: fim.length > 0 ? valorVigenteEm(fim, f.shiftEnd, quando) : f.shiftEnd,
   };
 }
 

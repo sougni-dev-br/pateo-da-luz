@@ -94,6 +94,13 @@ describe("regime de escala no histórico (fim da 6×1)", () => {
   });
 });
 
+describe("turno com data retroativa", () => {
+  test("turno vigente num mês anterior pede motivo", () => {
+    expect(faltaMotivoRetroativo(["shiftEnd"], d("2026-10-01"), "2026-11-30", null)).not.toBeNull();
+    expect(faltaMotivoRetroativo(["shiftEnd"], d("2026-12-01"), "2026-11-30", null)).toBeNull();
+  });
+});
+
 describe("vale a partir de", () => {
   const hoje = "2026-09-30";
   test("padrão hoje (São Paulo)", () => {

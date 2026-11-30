@@ -7849,7 +7849,7 @@ export type EmployeePayload = {
   motivoAlteracao?: string;
 } & Partial<EmployeeFichaCampos>;
 
-export type CampoHistoricoCadastro = "baseSalary" | "salarioCombinado" | "tetoIrGorjeta" | "modality" | "companyId" | "position" | "recebeAdiantamento" | "pagamentoQuinzenal" | "inicioGorjeta" | "scheduleRegime";
+export type CampoHistoricoCadastro = "baseSalary" | "salarioCombinado" | "tetoIrGorjeta" | "modality" | "companyId" | "position" | "recebeAdiantamento" | "pagamentoQuinzenal" | "inicioGorjeta" | "scheduleRegime" | "shiftStart" | "shiftEnd";
 
 /** Uma alteração do cadastro. Sem permissão de ver Funcionários, salário vem com oculto=true e sem valores. */
 export type EmployeeHistoricoLinha = {
@@ -10911,7 +10911,7 @@ export function getPontoMes(year: number, month: number, signal?: AbortSignal) {
   return request<{ year: number; month: number; pessoas: PessoaPonto[] }>(`/payroll/ponto/mes?year=${year}&month=${month}`, { signal });
 }
 export function getPontoDias(employeeId: string, year: number, month: number, signal?: AbortSignal) {
-  return request<{ dias: DiaPontoLancado[]; escala: EscalaDoDia[]; turno: string | null; jornadaMin: number | null; mesMontado: boolean }>(`/payroll/ponto/dias?employeeId=${encodeURIComponent(employeeId)}&year=${year}&month=${month}`, { signal });
+  return request<{ dias: DiaPontoLancado[]; escala: EscalaDoDia[]; turno: string | null; jornadaMin: number | null; jornadaPorDia?: Record<string, number | null>; mesMontado: boolean }>(`/payroll/ponto/dias?employeeId=${encodeURIComponent(employeeId)}&year=${year}&month=${month}`, { signal });
 }
 export function salvarPontoDia(employeeId: string, date: string, marcacoes: string[], notes?: string) {
   return request<{ employeeId: string; date: string; marcacoes: string[] }>("/payroll/ponto/dia", json("PUT", { employeeId, date, marcacoes, notes }));

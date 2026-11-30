@@ -5,7 +5,8 @@ import { agruparBatidasPorDia, ehAfdt, lerAfd671, lerAfdt } from "./afd-parser.j
 import { holidaysForYear } from "./holidays.js";
 import { pesosPorFaixa, type PesoDaFaixa } from "./hora-extra.js";
 import type { ResumoFechamento } from "./ponto-banco.js";
-import { decidirFolgaBanco, jornadaDaPessoa, jornadaDiariaMin, jornadaDoDiaMin, rotuloTurno, type TipoDiaEscala } from "./ponto-jornada.js";
+import { decidirFolgaBanco, jornadaDaPessoa, jornadaDiariaMin, jornadaDoDiaMin, rotuloTurno, turnoNoDia, type TipoDiaEscala } from "./ponto-jornada.js";
+import { carregarHistorico } from "./cadastro-historico.service.js";
 import { apurarMesPessoa, diasDoMes, type MesPessoa } from "./ponto-mes.js";
 import { chaveTravaMes, foiGravadoPeloPonto, notaDoPonto, tipoAnteriorDoPonto, travarMeses } from "./ponto-trava.js";
 
@@ -426,6 +427,8 @@ export async function apurarMes(year: number, month: number, cliente: Cliente = 
     cliente.pontoFechamento.findMany({ where: { employeeId: { in: ids }, ...anterior, status: "FECHADO" } }),
     cliente.pontoFechamento.findMany({ where: { employeeId: { in: ids }, year, month } }),
   ]);
+  // Turno com vigência (histórico do cadastro): cada dia é apurado com o turno que valia nele.
+  const historicoDe = await carregarHistorico(ids, cliente);
   const pontosDe = porPessoa(pontos);
   const escalaDe = porPessoa(escala);
   const anteriorDe = new Map(anteriores.map((a) => [a.employeeId, a]));
@@ -435,8 +438,11 @@ export async function apurarMes(year: number, month: number, cliente: Cliente = 
   for (const f of funcionarios) {
     const batidasPorDia = new Map((pontosDe.get(f.id) ?? []).map((p) => [isoDia(p.date), p.marcacoes]));
     const abonoPorDia = new Map((pontosDe.get(f.id) ?? []).filter((p) => p.abonoMin > 0).map((p) => [isoDia(p.date), p.abonoMin]));
-    const { jornada, fonte } = jornadaDaPessoa(f);
+    const historico = (historicoDe.get(f.id) ?? []).filter((l) => l.campo === "shiftStart" || l.campo === "shiftEnd");
+    // O turno que a tela mostra é o do último dia do mês; cada dia usa o que valia nele.
+    const { jornada, fonte } = jornadaDaPessoa(turnoNoDia(f, historico, dias[dias.length - 1]));
     const turno = rotuloTurno(jornada);
+    const jornadaDoDia = historico.length > 0 ? (data: string) => jornadaDaPessoa(turnoNoDia(f, historico, data)).jornada : undefined;
     // Entra quem monta escala e tem turno, e quem tem batida. Fora disso, sem turno e sem batida, não há o que apurar.
     if (batidasPorDia.size === 0 && !(f.includeInSchedule && turno)) continue;
     const marcas = escalaDe.get(f.id) ?? [];
@@ -444,6 +450,7 @@ export async function apurarMes(year: number, month: number, cliente: Cliente = 
     const mes = apurarMesPessoa({
       year, month,
       jornada,
+      jornadaDoDia,
       naEscala: f.includeInSchedule,
       escalaMontada: mesMontadoPorMarcasDaEscala(marcas),
       batidasPorDia,
@@ -594,15 +601,31 @@ export async function batidasDoMes(employeeId: string, year: number, month: numb
       select: { shiftStart: true, shiftEnd: true, jornadaInicio: true, jornadaFim: true, intervaloInicio: true, intervaloFim: true, includeInSchedule: true },
     }),
   ]);
-  const turno = pessoa ? rotuloTurno(jornadaDaPessoa(pessoa).jornada) : null;
-  const jornadaMin = pessoa ? jornadaDiariaMin(jornadaDaPessoa(pessoa).jornada) : null;
+  // Turno com vigência (histórico do cadastro): cada dia com o turno que valia nele; o do mês é o do último dia.
+  const historico = pessoa
+    ? ((await carregarHistorico([employeeId])).get(employeeId) ?? []).filter((l) => l.campo === "shiftStart" || l.campo === "shiftEnd")
+    : [];
+  const jornadaNoDia = (data: string) => (pessoa ? jornadaDaPessoa(turnoNoDia(pessoa, historico, data)).jornada : null);
+  const doMes = jornadaNoDia(dias[dias.length - 1]);
+  const turno = doMes ? rotuloTurno(doMes) : null;
+  const jornadaMin = doMes ? jornadaDiariaMin(doMes) : null;
+  const previstoDoDia = (data: string, marcacoes: string[]) => {
+    const j = jornadaNoDia(data);
+    const min = j ? jornadaDiariaMin(j) : null;
+    return min == null ? null : jornadaDoDiaMin(min, marcacoes);
+  };
   return {
     // A anotação livre (pode trazer dado de saúde) não sai desta resposta.
-    dias: rows.map((r) => ({ date: isoDia(r.date), origem: r.origem, marcacoes: r.marcacoes, editadoManual: r.editadoManual, abonoMin: r.abonoMin, abonoMotivo: r.abonoMotivo, previstoMin: jornadaMin == null ? null : jornadaDoDiaMin(jornadaMin, r.marcacoes) })),
+    dias: rows.map((r) => ({ date: isoDia(r.date), origem: r.origem, marcacoes: r.marcacoes, editadoManual: r.editadoManual, abonoMin: r.abonoMin, abonoMotivo: r.abonoMotivo, previstoMin: previstoDoDia(isoDia(r.date), r.marcacoes) })),
     escala: [...escalaEfetiva(employeeId, marcas, ferias)].map(([date, tipo]) => ({ date, tipo })),
     turno,
     /** Jornada diária em minutos (null = sem jornada cadastrada): a tela sugere o abono pelo que faltou. */
     jornadaMin,
+    /** Jornada de cada dia do mês (o turno pode mudar com vigência no meio do mês, como a 5×2 em 01/12/2026). */
+    jornadaPorDia: Object.fromEntries(dias.map((dia) => {
+      const j = jornadaNoDia(dia);
+      return [dia, j ? jornadaDiariaMin(j) : null];
+    })),
     mesMontado: Boolean(pessoa?.includeInSchedule) && mesMontadoPorMarcasDaEscala(marcas),
   };
 }
