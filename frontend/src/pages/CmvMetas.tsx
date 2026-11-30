@@ -6,13 +6,16 @@ import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  type DivisaoCmv, type LinhaPainelMetaCmv, type ListaMetasCmv, type PainelMetasCmv, type StatusMetaCmv, type VisoesMetaCmv,
+  type DivisaoCmv, type ListaMetasCmv, type PainelMetasCmv, type VisoesMetaCmv,
   getMetasCmv, getPainelMetasCmv, getVisoesMetasCmv, removerMetaCmv, salvarMetaCmv,
 } from "../api/client";
-import { abaDoPainel, Alert, Button, EmptyState, idDoPainel, Money, Select, StatusBadge, Table, Tabs, TextField } from "../design-system";
-import type { StatusTone } from "../design-system";
+import { abaDoPainel, Alert, Button, EmptyState, idDoPainel, Money, Select, Table, Tabs, TextField } from "../design-system";
 import { useSession } from "../context/SessionContext";
+import { Esqueleto, pct, Selo } from "./cmv-metas/compartilhado";
 import { DetalhePedidos } from "./cmv-metas/DetalhePedidos";
+import { DivisoesDoMes } from "./cmv-metas/DivisoesDoMes";
+import { MargemParaComprar } from "./cmv-metas/MargemParaComprar";
+import { ResumoDoMes } from "./cmv-metas/ResumoDoMes";
 import { DistribuicaoCompras, ehAbaDistribuicao, type AbaDistribuicao } from "./cmv-metas/DistribuicaoCompras";
 import { HistoricoGrafico } from "./cmv-metas/HistoricoGrafico";
 import { RegrasDivisao } from "./cmv-metas/RegrasDivisao";
@@ -23,49 +26,30 @@ import { competenceOf, isValidCompetence, monthInfo, shiftCompetence } from "./d
 import "./CmvMetas.css";
 
 const mensagem = (e: unknown, padrao: string) => (e instanceof Error ? e.message : padrao);
-const pct = (v: number | null | undefined) => (v == null ? "—" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}%`);
 const nomeDoMes = (mes: string) => {
   const [a, m] = mes.split("-").map(Number);
   return new Date(Date.UTC(a, m - 1, 1)).toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
 };
 const decimal = (texto: string) => Number(texto.replace(",", "."));
 
-const ROTULO: Record<Exclude<StatusMetaCmv, "SEM_DADOS">, string> = { VERDE: "Dentro da meta", AMARELO: "Em alerta", VERMELHO: "Acima da meta" };
-const TOM: Record<StatusMetaCmv, StatusTone> = { VERDE: "success", AMARELO: "warning", VERMELHO: "danger", SEM_DADOS: "neutral" };
-
-// SEM_DADOS tem duas causas, e o texto diz qual: sem meta cadastrada, ou meta sem faturamento para comparar.
-function Selo({ status, temMeta }: { status: StatusMetaCmv; temMeta: boolean }) {
-  const texto = status === "SEM_DADOS" ? (temMeta ? "Sem faturamento no mês" : "Sem meta") : ROTULO[status];
-  return <StatusBadge tone={TOM[status]}>{texto}</StatusBadge>;
-}
-
 const ROTULO_BASE = { CMV_REAL: "CMV real", COMPRAS: "compras" } as const;
 const DICA_BASE = { CMV_REAL: "CMV real do ciclo contado", COMPRAS: "Compras ÷ faturamento do mês" } as const;
 
-function Barra({ linha }: { linha: LinhaPainelMetaCmv }) {
-  if (!linha.meta || linha.realizadoPercentual == null) return null;
-  const { alvoPercentual, alertaPercentual } = linha.meta;
-  // A escala vai até 120% da meta, para o estouro continuar visível.
-  const escala = alvoPercentual * 1.2;
-  const largura = Math.min(100, (linha.realizadoPercentual / escala) * 100);
+/** Esqueleto da tela enquanto o painel do mês chega: mesmo formato dos blocos, sem a página pular. */
+function EsqueletoDoPainel() {
   return (
-    <div className="mt-barra" role="img" aria-label={`Realizado ${pct(linha.realizadoPercentual)} para meta de ${pct(alvoPercentual)}`}>
-      <div className={`mt-barra-cheia mt-${linha.status.toLowerCase()}`} style={{ width: `${largura}%` }} />
-      <span className="mt-barra-marca" style={{ left: `${(alertaPercentual / escala) * 100}%` }} title={`Alerta ${pct(alertaPercentual)}`} />
-      <span className="mt-barra-marca mt-barra-meta" style={{ left: `${(alvoPercentual / escala) * 100}%` }} title={`Meta ${pct(alvoPercentual)}`} />
+    <div className="mt-esqueleto-painel" aria-hidden>
+      <div className="mt-resumo">
+        <Esqueleto altura={196} />
+        <div className="mt-numeros">
+          {[0, 1, 2, 3].map((i) => <Esqueleto key={i} altura={70} />)}
+        </div>
+      </div>
+      <Esqueleto altura={88} />
+      <div className="mt-divs">
+        {[0, 1, 2, 3, 4].map((i) => <Esqueleto key={i} altura={180} />)}
+      </div>
     </div>
-  );
-}
-
-function Margem({ linha }: { linha: LinhaPainelMetaCmv }) {
-  const p = linha.projecao;
-  if (!p || p.margemParaComprar == null) return <span className="mt-sub">—</span>;
-  const estourou = p.margemParaComprar < 0;
-  return (
-    <span className={estourou ? "mt-estouro" : undefined}>
-      {estourou ? "Estourou em " : "Ainda dá para comprar "}
-      <Money value={Math.abs(p.margemParaComprar)} />
-    </span>
   );
 }
 
@@ -84,7 +68,7 @@ export function CmvMetas() {
   const setParam = (chave: string, valor: string) => setParams((p) => { const n = new URLSearchParams(p); n.set(chave, valor); return n; }, { replace: true });
   const setMes = (novo: string) => setParam("mes", novo);
   const abaDaUrl = params.get("visao");
-  const aba: AbaDistribuicao = ehAbaDistribuicao(abaDaUrl) ? abaDaUrl : "divisao";
+  const aba: AbaDistribuicao = ehAbaDistribuicao(abaDaUrl) ? abaDaUrl : "categoria";
   const historicoEmTabela = params.get("historico") === "tabela";
   const [visoes, setVisoes] = useState<VisoesMetaCmv | null>(null);
   const [erroVisoes, setErroVisoes] = useState<string | null>(null);
@@ -100,7 +84,15 @@ export function CmvMetas() {
   const [erroForm, setErroForm] = useState<string | null>(null);
   const erroFormRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (erroForm) erroFormRef.current?.focus(); }, [erroForm]);
-  const abrirForm = (f: FormMeta | null) => { setErroForm(null); setForm(f); };
+  const formRef = useRef<HTMLHeadingElement>(null);
+  const abrirForm = (f: FormMeta | null) => {
+    setErroForm(null);
+    setForm(f);
+    if (f) requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+      formRef.current?.focus({ preventScroll: true });
+    });
+  };
 
   // Cada carga tem um número; resposta de carga antiga (mês trocado no meio) é descartada.
   const cargaAtual = useRef(0);
@@ -185,6 +177,8 @@ export function CmvMetas() {
 
   return (
     <section className="mt-tela">
+      {/* Sempre montado e fora da área ocupada: o leitor de tela anuncia quando o texto muda. */}
+      <p className="mt-sr" role="status">{carregando && !painel ? "Carregando as metas do mês…" : ""}</p>
       <PeriodBar
         eyebrow="Metas de CMV · meta × realizado"
         competence={mes}
@@ -204,7 +198,7 @@ export function CmvMetas() {
 
       {form && (
         <div className="mt-cartao" role="group" aria-label="Nova meta de CMV">
-          <h3>Nova meta</h3>
+          <h3 ref={formRef} tabIndex={-1}>Nova meta</h3>
           <p className="mt-ajuda">A meta vale a partir do mês escolhido. A que estava valendo termina na véspera, e o histórico dela se mantém.</p>
           <div className="mt-form">
             <Select label="Vale para" value={form.escopo} onChange={(e) => setForm({ ...form, escopo: e.target.value as "GERAL" | "DIVISAO", divisao: "" })}
@@ -230,34 +224,11 @@ export function CmvMetas() {
         </div>
       )}
 
-      {!painel && carregando && <p className="mt-ajuda">Carregando…</p>}
+      {!painel && carregando && <EsqueletoDoPainel />}
 
       {painel && geral && (
         <>
-          <div className="mt-resumo">
-            <div className={`mt-destaque mt-${geral.status.toLowerCase()}`}>
-              <span className="mt-sub">{geral.base === "CMV_REAL" ? "CMV real do ciclo" : "Compras ÷ faturamento (ciclo ainda sem contagem)"} · {nomeDoMes(painel.mes)}{painel.mesCorrente ? ` · até ${painel.ateODia.split("-").reverse().join("/")}` : ""}</span>
-              <strong>{pct(geral.realizadoPercentual)}</strong>
-              <span>{geral.meta ? `Meta ${pct(geral.meta.alvoPercentual)} · alerta ${pct(geral.meta.alertaPercentual)}` : "Sem meta para este mês"}</span>
-              <Selo status={geral.status} temMeta={Boolean(geral.meta)} />
-              <Barra linha={geral} />
-            </div>
-            <dl className="mt-numeros">
-              <div><dt>Faturamento líquido</dt><dd><Money value={painel.faturamento} /></dd></div>
-              <div><dt>Compras no mês</dt><dd><Money value={geral.compras} /></dd></div>
-              <div>
-                <dt>Pedidos em andamento</dt>
-                <dd><Money value={geral.pedidosAbertos} /></dd>
-                {painel.pedidos && (
-                  <button type="button" className="mt-link" aria-expanded={verPedidos} aria-controls="mt-detalhe-pedidos" onClick={() => setVerPedidos((v) => !v)}>
-                    {verPedidos ? "Esconder pedidos" : `Ver pedidos (${painel.pedidos.contados.length} na conta)`}
-                  </button>
-                )}
-              </div>
-              <div><dt>CMV real do ciclo</dt><dd>{painel.cmvRealCiclo ? `${pct(painel.cmvRealCiclo.percentual)} (${painel.cmvRealCiclo.status === "CLOSED" ? "fechado" : "em aberto"})` : "—"}</dd></div>
-              <div><dt>Compras ÷ faturamento</dt><dd>{pct(geral.comprasSobreFaturamento)}</dd></div>
-            </dl>
-          </div>
+          <ResumoDoMes painel={painel} geral={geral} verPedidos={verPedidos} onAlternarPedidos={() => setVerPedidos((v) => !v)} />
 
           {verPedidos && painel.pedidos && (
             <div id="mt-detalhe-pedidos" className="mt-cartao" role="region" aria-label="Pedidos de compra na conta">
@@ -266,70 +237,20 @@ export function CmvMetas() {
             </div>
           )}
 
-          {geral.projecao && geral.projecao.margemParaComprar != null && (
-            <Alert tone={geral.projecao.margemParaComprar < 0 ? "error" : "info"}>
-              No ritmo atual o mês fecha com <Money value={geral.projecao.faturamentoProjetado} /> de faturamento. O teto de compras na meta é <Money value={geral.projecao.tetoDeCompras} />;
-              {geral.projecao.margemParaComprar < 0
-                ? <> já estourou em <Money value={Math.abs(geral.projecao.margemParaComprar)} /> contando os pedidos em andamento.</>
-                : <> ainda dá para comprar <Money value={geral.projecao.margemParaComprar} /> contando os pedidos em andamento.</>}
-              {" "}<span className="mt-sub">O ritmo usa o faturamento até ontem, porque o de hoje só entra à noite. O delivery costuma chegar com alguns dias de atraso, então a projeção tende a sair um pouco acima.</span>
-            </Alert>
-          )}
+          {geral.projecao && geral.meta && <MargemParaComprar projecao={geral.projecao} alvoPercentual={geral.meta.alvoPercentual} />}
+
+          <DivisoesDoMes
+            painel={painel}
+            onDefinirMeta={(divisao) => abrirForm({ ...FORM_VAZIO(mes), escopo: "DIVISAO", divisao })}
+            onVerRegras={abrirRegras}
+          />
 
           <div className="mt-bloco">
             <h3>Ritmo do mês</h3>
-            {erroVisoes ? <Alert tone="error">{erroVisoes}</Alert> : visoes ? <RitmoDaMeta key={visoes.mes} visoes={visoes} realizadoPeloCmvReal={geral.base === "CMV_REAL"} /> : <p className="mt-ajuda">Carregando…</p>}
+            {erroVisoes ? <Alert tone="error">{erroVisoes}</Alert> : visoes ? <RitmoDaMeta key={visoes.mes} visoes={visoes} realizadoPeloCmvReal={geral.base === "CMV_REAL"} /> : <Esqueleto altura={250} />}
           </div>
 
-          <DistribuicaoCompras
-            visoes={erroVisoes ? null : visoes}
-            aba={aba}
-            onAba={(v) => setParam("visao", v)}
-            divisoes={<>
-            <Table className="mt-tabela" aria-label="Realizado contra a meta">
-              <Table.Head>
-                <Table.Row>
-                  <Table.Th>Escopo</Table.Th>
-                  <Table.Th align="right">Meta</Table.Th>
-                  <Table.Th align="right">Realizado</Table.Th>
-                  <Table.Th align="right">Faturamento</Table.Th>
-                  <Table.Th align="right">Compras</Table.Th>
-                  <Table.Th>Situação</Table.Th>
-                  <Table.Th>Margem para comprar</Table.Th>
-                </Table.Row>
-              </Table.Head>
-              <Table.Body>
-                {painel.linhas.map((l) => (
-                  <Table.Row key={l.divisao ?? "geral"}>
-                    <Table.Td className="mt-titulo">{l.nome}</Table.Td>
-                    <Table.Td align="right" data-label="Meta">{l.meta ? pct(l.meta.alvoPercentual) : "—"}</Table.Td>
-                    <Table.Td align="right" data-label="Realizado"><span className="mt-celula">{pct(l.realizadoPercentual)}<span className="mt-sub" title={DICA_BASE[l.base]}>{ROTULO_BASE[l.base]}</span></span></Table.Td>
-                    <Table.Td align="right" data-label="Faturamento"><Money value={l.faturamento} /></Table.Td>
-                    <Table.Td align="right" data-label="Compras"><Money value={l.compras} /></Table.Td>
-                    <Table.Td data-label="Situação"><Selo status={l.status} temMeta={Boolean(l.meta)} /></Table.Td>
-                    <Table.Td data-label="Margem para comprar"><Margem linha={l} /></Table.Td>
-                  </Table.Row>
-                ))}
-              </Table.Body>
-            </Table>
-            <p className="mt-ajuda">
-              O realizado da divisão é o custo dela ÷ o faturamento dela. O salão é dividido pelos itens vendidos no PDV (bebida, sempre no Bar; eventos, no Buffet)
-              e o Delivery leva a parte do custo da cozinha e da pizzaria proporcional ao que vendeu de comida
-              {painel.divisoes?.fatiaDelivery != null && ` (${pct(Math.round(painel.divisoes.fatiaDelivery * 1000) / 10)} neste mês)`}.
-            </p>
-            {painel.divisoes && (painel.divisoes.comprasSemDivisao > 0 || painel.divisoes.pedidosSemDivisao > 0 || painel.divisoes.faturamentoNaoDividido > 0) && (
-              <Alert tone="warning">
-                {(painel.divisoes.comprasSemDivisao > 0 || painel.divisoes.pedidosSemDivisao > 0) && <>
-                  <Money value={painel.divisoes.comprasSemDivisao} /> de compras
-                  {painel.divisoes.pedidosSemDivisao > 0 && <> e <Money value={painel.divisoes.pedidosSemDivisao} /> em pedidos</>}
-                  {" "}({painel.divisoes.produtosSemDivisao} {painel.divisoes.produtosSemDivisao === 1 ? "produto" : "produtos"}) ainda sem regra de rateio: entram no Geral, mas em nenhuma divisão.{" "}
-                </>}
-                {painel.divisoes.faturamentoNaoDividido > 0 && <><Money value={painel.divisoes.faturamentoNaoDividido} /> de faturamento sem divisão (canal desconhecido ou salão sem itens do PDV). </>}
-                <button type="button" className="mt-link" aria-controls="mt-regras" onClick={abrirRegras}>Ver as regras de rateio</button>
-              </Alert>
-            )}
-            </>}
-          />
+          <DistribuicaoCompras visoes={erroVisoes ? null : visoes} erro={erroVisoes} aba={aba} onAba={(v) => setParam("visao", v)} />
 
           <div className="mt-bloco">
             <div className="mt-bloco-cabeca">
@@ -387,6 +308,7 @@ export function CmvMetas() {
 
       <div className="mt-bloco">
         <h3>Metas cadastradas</h3>
+        {!cadastro && carregando && <div className="mt-esqueleto-lista" aria-hidden>{[0, 1, 2].map((i) => <Esqueleto key={i} altura={44} />)}</div>}
         {cadastro && cadastro.metas.length === 0 ? (
           <EmptyState title="Nenhuma meta cadastrada" description="Crie a meta geral do restaurante para o painel começar a classificar os meses." />
         ) : (

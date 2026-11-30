@@ -1,12 +1,11 @@
-import type { ReactNode } from "react";
 import type { DimensaoRankingMetaCmv, RankingMetaCmv, VisoesMetaCmv } from "../../api/client";
 import { abaDoPainel, idDoPainel, Money, Tabs } from "../../design-system";
+import { Esqueleto } from "./compartilhado";
 import { pontosDeCmv, rotuloDaComparacao, variacao } from "./logic";
 
-export type AbaDistribuicao = "divisao" | DimensaoRankingMetaCmv;
+export type AbaDistribuicao = DimensaoRankingMetaCmv;
 
 export const ABAS_DISTRIBUICAO: Array<{ value: AbaDistribuicao; label: string }> = [
-  { value: "divisao", label: "Divisão" },
   { value: "categoria", label: "Categoria" },
   { value: "subcategoria", label: "Subcategoria" },
   { value: "fornecedor", label: "Fornecedor" },
@@ -68,22 +67,24 @@ type Props = {
   visoes: VisoesMetaCmv | null;
   aba: AbaDistribuicao;
   onAba: (aba: AbaDistribuicao) => void;
-  /** Tabela das divisões da loja com meta e situação. */
-  divisoes: ReactNode;
+  /** Falha ao carregar as visões: mostra o aviso no lugar do esqueleto, que senão piscaria para sempre. */
+  erro?: string | null;
 };
 
 /** Onde foram as compras do mês, como no Dashboard: uma dimensão por aba, com peso no CMV e variação. */
-export function DistribuicaoCompras({ visoes, aba, onAba, divisoes }: Props) {
+export function DistribuicaoCompras({ visoes, erro = null, aba, onAba }: Props) {
   const contra = visoes ? rotuloDaComparacao(visoes.mesAnterior, visoes.comparacaoAteODia, visoes.diasNoMesAnterior) : "";
   return (
     <div className="mt-bloco">
       <h3>Onde foram as compras</h3>
       <Tabs tabs={ABAS_DISTRIBUICAO} value={aba} onChange={(v) => onAba(v as AbaDistribuicao)} aria-label="Distribuir compras de CMV por" idBase={ID_ABAS} />
       <div role="tabpanel" id={idDoPainel(ID_ABAS)} aria-labelledby={abaDoPainel(ID_ABAS, aba)} tabIndex={0}>
-        {aba === "divisao" ? (
-          divisoes
+        {erro ? (
+          <p className="mt-ajuda">Não foi possível carregar a distribuição das compras.</p>
         ) : !visoes ? (
-          <p className="mt-ajuda">Carregando…</p>
+          <div className="mt-esqueleto-lista" aria-hidden>
+            {[0, 1, 2, 3, 4].map((i) => <Esqueleto key={i} altura={34} />)}
+          </div>
         ) : (
           <>
             <Barras ranking={visoes.distribuicao[aba]} faturamento={visoes.faturamento} contra={contra} />

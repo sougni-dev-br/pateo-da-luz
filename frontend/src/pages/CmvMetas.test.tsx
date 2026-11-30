@@ -80,12 +80,39 @@ describe("CmvMetas — divisões", () => {
       divisoes: { comprasSemDivisao: 1000, pedidosSemDivisao: 0, produtosSemDivisao: 3, faturamentoNaoDividido: 0, fatiaDelivery: 0.4 },
     });
     renderTela();
-    const tabela = await screen.findByRole("table", { name: "Realizado contra a meta" });
-    expect(within(tabela).getByText("Buffet")).toBeInTheDocument();
-    expect(within(tabela).getByText("Delivery")).toBeInTheDocument();
-    expect(within(tabela).getByRole("columnheader", { name: "Faturamento" })).toBeInTheDocument();
+    const bloco = await screen.findByRole("region", { name: "Divisões da loja" });
+    const buffet = within(bloco).getByRole("heading", { name: "Buffet" }).closest("li")!;
+    expect(within(buffet).getByText("35,0%")).toBeInTheDocument();
+    // Faturamento da divisão e o peso dela na loja (40 mil de 100 mil).
+    expect(within(buffet).getByText("Peso na loja").nextElementSibling).toHaveTextContent("40,0%");
+    expect(within(bloco).getByRole("heading", { name: "Delivery" })).toBeInTheDocument();
+    // O Geral não se repete entre as divisões: ele já está no destaque.
+    expect(within(bloco).queryByRole("heading", { name: "Geral" })).toBeNull();
     expect(screen.getByText(/3 produtos\) ainda sem regra de rateio/)).toBeInTheDocument();
     expect(screen.getByText(/40,0% neste mês/)).toBeInTheDocument();
+  });
+
+  test("divisão sem meta oferece definir a meta já com a divisão escolhida", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral(), linhaDivisao("PIZZARIA", "Pizzaria/Forneria")]));
+    renderTela();
+    fireEvent.click(await screen.findByRole("button", { name: "Definir meta para Pizzaria/Forneria" }));
+    expect(screen.getByLabelText("Vale para")).toHaveValue("DIVISAO");
+    expect(screen.getByRole("combobox", { name: "Divisão" })).toHaveValue("PIZZARIA");
+  });
+
+  test("divisão com meta mostra a situação e a margem dela", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([
+      linhaGeral(),
+      linhaDivisao("BAR", "Bar", {
+        meta: { id: "b", alvoPercentual: 25, alertaPercentual: 22 }, status: "VERDE", realizadoPercentual: 20,
+        projecao: { faturamentoProjetado: 50000, comprasComprometidas: 9000, percentualProjetado: 18, tetoDeCompras: 12500, margemParaComprar: 3500 },
+      }),
+    ]));
+    renderTela();
+    const bar = (await screen.findByRole("heading", { name: "Bar" })).closest("li")!;
+    expect(within(bar).getByText("Dentro da meta")).toBeInTheDocument();
+    expect(within(bar).getByText(/ainda dá/)).toHaveTextContent(/3\.500/);
+    expect(within(bar).queryByRole("button", { name: /Definir meta/ })).toBeNull();
   });
 
   test("a meta nova pode ser de uma divisão", async () => {
@@ -106,7 +133,26 @@ describe("CmvMetas", () => {
     getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
     renderTela();
     expect((await screen.findAllByText("Acima da meta")).length).toBeGreaterThan(0);
-    expect(screen.getByText(/já estourou em/)).toBeInTheDocument();
+    const margem = screen.getByRole("region", { name: "Margem para comprar" });
+    expect(within(margem).getByText("Passou do teto em")).toBeInTheDocument();
+    // A conta fica recolhida, mas está lá: faturamento previsto e teto.
+    expect(within(margem).getByText("Como é calculado")).toBeInTheDocument();
+    expect(within(margem).getByText(/Teto de compras na meta/)).toBeInTheDocument();
+  });
+
+  test("a barra diz qual marca é o alerta e qual é a meta", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    renderTela();
+    expect(await screen.findByText("alerta 27,0%")).toBeInTheDocument();
+    expect(screen.getByText("meta 30,0%")).toBeInTheDocument();
+  });
+
+  test("enquanto o painel chega, mostra o esqueleto e avisa o leitor de tela", async () => {
+    getPainelMetasCmv.mockReturnValue(new Promise(() => undefined));
+    renderTela();
+    expect(await screen.findByText("Carregando as metas do mês…")).toBeInTheDocument();
+    expect(document.querySelector(".mt-esqueleto-painel")).not.toBeNull();
+    expect(screen.queryByText("Carregando…")).toBeNull();
   });
 
   test("com ciclo contado, a tela diz que o realizado é o CMV real e mostra compras ÷ faturamento à parte", async () => {
@@ -115,21 +161,60 @@ describe("CmvMetas", () => {
       mesCorrente: false, cmvRealCiclo: { percentual: 65, periodo: "CMV abr", status: "CLOSED" },
     });
     renderTela();
-    expect(await screen.findByText(/^CMV real do ciclo · /, { selector: ".mt-destaque .mt-sub" })).toBeInTheDocument();
+    expect(await screen.findByText("CMV real · ciclo fechado", { selector: ".mt-destaque .mt-chip" })).toBeInTheDocument();
+    // Mês que não é o corrente: "mês inteiro", nunca "mês fechado" (o ciclo pode estar em aberto).
+    expect(screen.getByText("mês inteiro")).toBeInTheDocument();
     expect(screen.getAllByText("65,0%").length).toBeGreaterThan(0);
+    // O outro jeito de medir aparece uma vez, como número de apoio.
     expect(screen.getByText("47,5%")).toBeInTheDocument();
+  });
+
+  test("ciclo ainda em aberto aparece como em aberto no destaque", async () => {
+    getPainelMetasCmv.mockResolvedValue({
+      ...painel([linhaGeral({ base: "CMV_REAL", realizadoPercentual: 58, projecao: null })]),
+      mesCorrente: false, cmvRealCiclo: { percentual: 58, periodo: "CMV mai", status: "OPEN" },
+    });
+    renderTela();
+    expect(await screen.findByText("CMV real · ciclo em aberto", { selector: ".mt-destaque .mt-chip" })).toBeInTheDocument();
+  });
+
+  test("meta cadastrada sem faturamento no mês continua mostrando a meta no topo", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral({ realizadoPercentual: null, status: "SEM_DADOS", projecao: null })]));
+    renderTela();
+    expect(await screen.findByText("Meta 30,0% · alerta 27,0%")).toBeInTheDocument();
+    expect(screen.getByText("Sem faturamento no mês")).toBeInTheDocument();
+  });
+
+  test("link antigo com a aba Divisão abre a distribuição em Categoria", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    renderTela("/cmv/metas?mes=2026-11&visao=divisao");
+    expect(await screen.findByRole("tab", { name: "Categoria" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: "Divisão" })).toBeNull();
+  });
+
+  test("falha nas visões mostra aviso na distribuição, sem esqueleto piscando", async () => {
+    getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
+    getVisoesMetasCmv.mockRejectedValue(new Error("fora do ar"));
+    renderTela();
+    expect(await screen.findByText("Não foi possível carregar a distribuição das compras.")).toBeInTheDocument();
+    expect(document.querySelector(".mt-esqueleto-lista")).toBeNull();
   });
 
   test("sem ciclo contado, avisa que o realizado é compras ÷ faturamento", async () => {
     getPainelMetasCmv.mockResolvedValue(painel([linhaGeral()]));
     renderTela();
-    expect(await screen.findByText(/ciclo ainda sem contagem/)).toBeInTheDocument();
+    expect(await screen.findByText("compras ÷ faturamento", { selector: ".mt-destaque .mt-chip" })).toBeInTheDocument();
+    // Sem ciclo, nem o cartão vazio "CMV real do ciclo —" nem o número repetido do destaque.
+    expect(screen.queryByText("CMV real do ciclo")).toBeNull();
+    expect(screen.queryByText("Compras ÷ faturamento", { selector: "dt" })).toBeNull();
   });
 
   test("mês sem meta aparece como sem meta, sem inventar semáforo", async () => {
     getPainelMetasCmv.mockResolvedValue(painel([linhaGeral({ meta: null, status: "SEM_DADOS", projecao: null, realizadoPercentual: 33 })]));
     renderTela();
-    expect(await screen.findByText("Sem meta para este mês")).toBeInTheDocument();
+    expect(await screen.findByText("Cadastre a meta geral para acompanhar o mês.")).toBeInTheDocument();
+    expect(screen.getAllByText("Sem meta").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("region", { name: "Margem para comprar" })).toBeNull();
   });
 
   test("salvar manda a meta com vírgula decimal convertida e o escopo escolhido", async () => {

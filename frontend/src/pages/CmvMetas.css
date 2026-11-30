@@ -26,7 +26,7 @@
 .mt-destaque.mt-sem_dados { border-left-color: var(--line); }
 
 .mt-numeros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
-.mt-numeros div { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md, 8px); }
+.mt-numeros > div:not(.mt-esqueleto) { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md, 8px); }
 .mt-numeros dt { font-size: var(--fs-xs); color: var(--muted); }
 .mt-numeros dd { margin: 2px 0 0; font-size: var(--fs-lg, 1.1rem); font-variant-numeric: tabular-nums; }
 
@@ -197,3 +197,99 @@
 }
 .mt-pend-valor { justify-self: end; white-space: nowrap; }
 .mt-tela h3[tabindex="-1"]:focus { outline: none; }
+
+/* ═══ Fase 1 do redesenho (30/11): resumo enxuto, margem em destaque, divisões em cartões, esqueleto ═══ */
+
+/* Cor fixa de cada divisão: identifica a divisão (não é semáforo, por isso evita verde/amarelo/vermelho). */
+.mt-tela {
+  --mt-div-cozinha: #b4532a;
+  --mt-div-buffet: #3d6fa8;
+  --mt-div-pizzaria: #7b4f9d;
+  --mt-div-bar: #1f8a8a;
+  --mt-div-delivery: #5b6b80;
+}
+
+/* Destaque do mês */
+.mt-destaque { gap: 10px; padding: 18px 20px; background: var(--paper); box-shadow: 0 1px 2px rgba(22, 21, 18, 0.04); }
+.mt-destaque-cabeca { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mt-destaque-rotulo { font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.mt-chip { padding: 2px 8px; border-radius: 999px; background: var(--paper-soft); color: var(--ink); font-size: var(--fs-xs); font-weight: 600; }
+.mt-destaque strong.mt-destaque-valor { font-size: 3rem; }
+.mt-destaque-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+
+/* Barra com legenda das marcas */
+.mt-barra-bloco { display: grid; gap: 6px; }
+.mt-barra-legenda { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--muted); font-size: var(--fs-xs); }
+.mt-barra-chave { display: inline-flex; align-items: center; gap: 6px; }
+.mt-barra-chave::before { content: ""; width: 2px; height: 12px; background: var(--muted); opacity: 0.6; }
+.mt-barra-chave--meta { color: var(--ink); font-weight: 600; }
+.mt-barra-chave--meta::before { width: 3px; background: var(--ink); opacity: 1; }
+
+.mt-numeros > div:not(.mt-esqueleto) { background: var(--paper); }
+.mt-numeros dd .mt-sub { margin-left: 4px; }
+
+/* Margem para comprar */
+.mt-margem {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 18px;
+  padding: 14px 18px; border: 1px solid var(--tint-success-border, var(--line)); border-radius: var(--radius-lg);
+  background: var(--tint-success, var(--paper));
+}
+.mt-margem.is-estouro { border-color: var(--tint-danger-border, var(--line)); background: var(--tint-danger, var(--paper)); }
+.mt-margem-numero { display: grid; gap: 2px; }
+.mt-margem-rotulo { font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--success); }
+.mt-margem.is-estouro .mt-margem-rotulo { color: var(--danger); }
+.mt-margem-numero strong { font-size: 1.75rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.mt-margem-frase { margin: 0; color: var(--ink); font-size: var(--fs-sm); }
+.mt-margem-conta { grid-column: 1 / -1; font-size: var(--fs-sm); }
+.mt-margem-conta summary { width: fit-content; color: var(--gold-dark); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.mt-margem-conta summary:focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 2px; }
+.mt-margem-conta dl { display: grid; gap: 4px; margin: 8px 0 6px; max-width: 460px; }
+.mt-margem-conta dl div { display: flex; justify-content: space-between; gap: 12px; }
+.mt-margem-conta dt { color: var(--muted); }
+.mt-margem-conta dd { margin: 0; font-variant-numeric: tabular-nums; }
+.mt-margem-conta .mt-sub { display: block; max-width: 640px; }
+@container (max-width: 560px) {
+  .mt-margem { grid-template-columns: 1fr; }
+}
+
+/* Divisões da loja */
+.mt-divs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.mt-div {
+  --mt-div-cor: var(--line-strong);
+  position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  padding: 16px 16px 14px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper);
+  box-shadow: 0 1px 2px rgba(22, 21, 18, 0.04);
+}
+.mt-div::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: var(--mt-div-cor); }
+.mt-div--cozinha { --mt-div-cor: var(--mt-div-cozinha); }
+.mt-div--buffet { --mt-div-cor: var(--mt-div-buffet); }
+.mt-div--pizzaria { --mt-div-cor: var(--mt-div-pizzaria); }
+.mt-div--bar { --mt-div-cor: var(--mt-div-bar); }
+.mt-div--delivery { --mt-div-cor: var(--mt-div-delivery); }
+.mt-div-cabeca { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 46px; }
+.mt-div-nome { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-sm); font-weight: 700; }
+.mt-div-nome::before { content: ""; width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--mt-div-cor); }
+.mt-div-valor { font-size: 1.9rem; line-height: 1; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.mt-div .mt-link { align-self: flex-start; margin-top: 0; }
+.mt-div-numeros { display: grid; gap: 4px; margin: auto 0 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.mt-div-numeros div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+.mt-div-numeros dt { color: var(--muted); font-size: var(--fs-xs); }
+.mt-div-numeros dd { margin: 0 0 0 auto; font-size: var(--fs-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mt-link--inline { margin-top: 0; font-size: inherit; }
+@container (max-width: 560px) {
+  .mt-divs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .mt-div { padding: 14px 12px 12px; }
+  .mt-div-valor { font-size: 1.6rem; }
+}
+
+/* Esqueleto de carregamento (mesmo brilho do Dashboard) */
+.mt-esqueleto {
+  border-radius: var(--radius-lg);
+  background: linear-gradient(90deg, #f0f2f5 0%, #e8eaed 50%, #f0f2f5 100%);
+  background-size: 200% 100%;
+  animation: mt-brilho 1.4s ease-in-out infinite;
+}
+.mt-esqueleto-painel, .mt-esqueleto-lista { display: grid; gap: 14px; }
+.mt-esqueleto-lista { gap: 6px; }
+@keyframes mt-brilho { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .mt-esqueleto { animation: none; } }
