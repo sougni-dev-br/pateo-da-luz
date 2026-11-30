@@ -1,0 +1,91 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Pessoas → Ocorrências — prefixo oc-. Só tokens de styles/tokens.
+═══════════════════════════════════════════════════════════════════ */
+
+.oc-tela { display: grid; gap: 14px; min-width: 0; container-type: inline-size; }
+.oc-tela :is(button, a, input, select, textarea):focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 2px; }
+.oc-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.oc-sub { margin: 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.4; }
+
+.oc-topo { display: flex; align-items: flex-end; justify-content: flex-start; gap: 12px 20px; flex-wrap: wrap; }
+.oc-topo h2 { margin: 0; font-size: var(--fs-h2); }
+.oc-topo p { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-sm); max-width: 60ch; }
+
+/* Navegação do ciclo: o mês da gorjeta em destaque, as datas embaixo. */
+.oc-ciclo { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-width: 0; }
+.oc-ciclo-nav { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.oc-ciclo-texto { display: grid; text-align: center; min-width: 0; padding: 0 4px; }
+.oc-ciclo-texto strong { font-size: var(--fs-base); }
+.oc-ciclo-texto strong::first-letter { text-transform: uppercase; }
+.oc-ciclo-texto span { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+
+/* Cartões: o de registro ganha a borda dourada; corrigindo, fica âmbar. */
+.oc-cartao { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper-soft); }
+.oc-cartao h3 { margin: 0; font-size: var(--fs-base); }
+.oc-cartao h3[tabindex]:focus { outline: none; }
+.oc-cartao--editando { border-color: var(--warning); box-shadow: inset 3px 0 0 var(--warning); }
+
+.oc-form { display: grid; gap: 10px; }
+.oc-form-linha { display: flex; gap: 10px 12px; flex-wrap: wrap; align-items: flex-start; }
+.oc-campo-pessoa { flex: 2 1 220px; }
+.oc-campo-tipo { flex: 2 1 220px; }
+.oc-campo-data { flex: 0 1 160px; }
+.oc-campo-pontos { flex: 0 1 140px; }
+.oc-form-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.oc-tela .oc-aviso { margin: 0; color: var(--ink); padding: 8px 10px; border-radius: var(--radius-md); background: var(--gold-tint); font-size: var(--fs-sm); }
+.oc-tela .oc-erro { margin: 0; color: var(--danger); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+
+/* Corpo: placar à esquerda, lista à direita; empilha em telas estreitas. */
+.oc-corpo { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@container (max-width: 760px) { .oc-corpo { grid-template-columns: minmax(0, 1fr); } }
+
+.oc-placar { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); }
+.oc-placar h3 { margin: 0; display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-sm); }
+.oc-placar h3 span { color: var(--danger); font-variant-numeric: tabular-nums; }
+.oc-placar ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.oc-placar-linha {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left;
+  padding: 8px 10px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent;
+  color: var(--ink); font: inherit; cursor: pointer; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.oc-placar-linha:hover { background: var(--row-hover, var(--paper-soft)); }
+.oc-placar-linha[aria-pressed="true"] { background: var(--gold-tint); border-color: var(--gold-dark); }
+.oc-placar-nome { display: grid; font-size: var(--fs-sm); font-weight: var(--fw-semibold); min-width: 0; }
+.oc-placar-nome small { font-weight: var(--fw-regular, 400); color: var(--muted); font-size: var(--fs-xs); }
+.oc-placar-linha strong { color: var(--danger); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.oc-lista-bloco { display: grid; gap: 10px; min-width: 0; }
+.oc-lista-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.oc-lista-topo h3 { margin: 0; font-size: var(--fs-base); }
+.oc-lista-filtros { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Cada ocorrência: os pontos numa coluna fixa à esquerda, para ler de cima a baixo. */
+.oc-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.oc-item {
+  display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 12px; align-items: start;
+  padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--danger); border-radius: var(--radius-md); background: var(--paper);
+}
+.oc-item-pontos { font-weight: var(--fw-semibold); color: var(--danger); font-variant-numeric: tabular-nums; padding-top: 1px; }
+.oc-item-corpo { display: grid; gap: 3px; min-width: 0; }
+.oc-tela .oc-item-titulo { margin: 0; color: var(--ink); display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; font-size: var(--fs-sm); }
+.oc-tela .oc-item-texto { margin: 0; color: var(--ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.oc-chip { padding: 1px 8px; border-radius: 999px; background: var(--paper-soft); border: 1px solid var(--line); font-size: var(--fs-xs); }
+.oc-item-acoes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.oc-item--cancelada { border-left-color: var(--line-strong); background: var(--paper-soft); }
+.oc-tela .oc-item--cancelada .oc-item-texto, .oc-item--cancelada .oc-item-pontos { color: var(--muted); text-decoration: line-through; }
+.oc-cancelar { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-top: 6px; }
+.oc-cancelar-motivo { flex: 1 1 220px; }
+@container (max-width: 520px) {
+  .oc-item { grid-template-columns: 56px minmax(0, 1fr); }
+  .oc-item-acoes { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
+/* Tipos */
+.oc-tipos { display: grid; gap: 10px; }
+.oc-tipos-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.oc-tipo { display: flex; gap: 8px 10px; align-items: flex-end; flex-wrap: wrap; }
+.oc-tipo-nome { flex: 1 1 200px; }
+.oc-tipo-pontos { flex: 0 1 100px; }
+.oc-tipo-ativo { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); min-height: 36px; }
+.oc-tipo--inativo .oc-tipo-nome input { color: var(--muted); }
+.oc-tipo--novo { padding-top: 10px; border-top: 1px dashed var(--line); }

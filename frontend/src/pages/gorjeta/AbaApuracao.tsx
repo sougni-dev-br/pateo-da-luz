@@ -12,7 +12,7 @@ import { DialogoGorjetaReal } from "./GorjetaReal";
 import { BarraFiltro, opcoesDe, useFiltro } from "./filtro";
 import { NomePessoa, textoPessoa } from "./NomePessoa";
 import { type Extratores, ThOrdenavel, aplicarOrdem, useOrdenacao } from "./ordenacao";
-import { explicarPontos } from "./explicacaoPontos";
+import { explicarPontos, textoDosAjustes } from "./explicacaoPontos";
 import { idLinhaDaPessoa } from "./irParaPessoa";
 import { BotoesConferencia } from "./BotoesConferencia";
 import { compararComAnterior, resumirComparacao } from "./comparacaoMesAnterior";
@@ -342,11 +342,16 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
                 aria-label={`Ajuste de pontos de ${p.employeeName}`} placeholder="0" title="Acréscimo (+) ou desconto (−) do mês, sem mudar a base"
                 onChange={(e) => set({ pointsAdjustment: e.target.value })} />
             : "—"}
+          {p.kind === "PONTOS" && p.pontosOcorrencias > 0 && (
+            <div style={{ ...mutedStyle, fontSize: 11, color: "var(--danger)" }} title="Descontado pelas ocorrências do ciclo (Pessoas → Ocorrências)">
+              −{pts(p.pontosOcorrencias)} ocorr.
+            </div>
+          )}
         </Table.Td>
 )}
 {v("pontos") && (
         <Table.Td align="center" style={{ ...num, fontWeight: 700 }}
-          title={p.kind === "PONTOS" ? (explicacao?.longa ?? `${pts(p.basePoints)} pts, mês cheio${p.pointsAdjustment ? ` ${p.pointsAdjustment > 0 ? "+" : "−"} ${pts(Math.abs(p.pointsAdjustment))} de ajuste` : ""}`) : undefined}>
+          title={p.kind === "PONTOS" ? (explicacao?.longa ?? `${pts(p.basePoints)} pts, mês cheio${textoDosAjustes(p)}`) : undefined}>
           {p.kind === "PONTOS" ? pts(p.points) : "—"}
           {p.kind === "PONTOS" && p.pontosApurados !== p.basePoints && (
             <div style={{ ...mutedStyle, fontSize: 11, fontWeight: 400 }}>de {pts(p.basePoints)}{explicacao ? ` · ${explicacao.curta}` : ""}</div>
@@ -537,7 +542,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
       </Table>
       <span style={mutedStyle}>
         Ocorrências em cinza vêm da Escala; digite só para corrigir (em negrito = digitado; "escala: N" embaixo = a Escala tem outro número).
-        Folgas da Escala só aparecem: a folga normal já está nos dias padrão. Pontos finais = base × trabalhados ÷ previstos + ajuste.
+        Folgas da Escala só aparecem: a folga normal já está nos dias padrão. Pontos finais = base × trabalhados ÷ previstos + ajuste − ocorrências (Pessoas → Ocorrências).
         O total distribuído é o mesmo do resumo acima.
       </span>
 
