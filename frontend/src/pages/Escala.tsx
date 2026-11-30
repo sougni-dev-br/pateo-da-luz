@@ -17,6 +17,7 @@ import {
 import { SoOcorrencias } from "./escala/SoOcorrencias";
 import { type OrigemDasFerias, TITULO_DAS_FERIAS } from "./escala/feriasOrigem";
 import { FolgasDeFeriado } from "./escala/FolgasDeFeriado";
+import { semanasDaGrade } from "./escala/semanasDaGrade";
 import { INICIO_5X2, folgasPrevistasDoMes, limiteDeDiasSeguidos, regimeVencido } from "./escala/regraDescanso";
 
 const PRINT_DOW = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -764,6 +765,8 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
   // Em tela cheia a coluna de nome encolhe: sem o menu lateral, o que importa é
   // caber o mês inteiro sem rolar pro lado (os nomes exibidos são curtos).
   const NAME_COL = fullscreen ? 130 : 172;
+  // Faixa das semanas acima dos dias (só na tela): a linha dos dias desce essa altura no cabeçalho fixo.
+  const FAIXA_SEMANA = 18;
   const TRAB_COL = fullscreen ? 44 : 52;
   const CELL = 34;
 
@@ -786,7 +789,7 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
     const eventBg = event ? EVENT_COLOR[event] : null;
     const bg = eventBg ?? (m.isHoliday ? COLORS.feriado : m.isSunday ? COLORS.domingo : "var(--surface)");
     return {
-      position: "sticky", top: 0, zIndex: 4,
+      position: "sticky", top: FAIXA_SEMANA, zIndex: 4,
       minWidth: CELL, width: CELL, textAlign: "center", padding: "4px 0", fontSize: 11,
       background: bg,
       color: eventBg || m.isSunday || m.isHoliday ? "#1f2937" : "var(--muted)",
@@ -1010,8 +1013,27 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
             <table style={{ borderCollapse: "collapse", fontSize: 12 }}>
               <thead>
                 <tr>
-                  <th style={{ ...stickyNameStyle, top: 0, zIndex: 6, boxShadow: "inset 0 -1px 0 var(--border)", fontSize: 11, color: "var(--muted)" }}>Funcionário</th>
-                  <th style={{ position: "sticky", top: 0, zIndex: 5, background: "var(--surface)", minWidth: TRAB_COL, maxWidth: TRAB_COL, textAlign: "center", padding: "4px 2px", fontSize: 10, fontWeight: 500, color: "var(--muted)", boxShadow: "inset 0 -1px 0 var(--border)", borderLeft: "1px solid var(--border)" }} title="Total de dias trabalhados no mês (só na tela)">Trab.</th>
+                  {/* Faixa das semanas (domingo a sábado, como a conta das folgas): só na tela, ajuda a fechar as 2 folgas de cada semana. */}
+                  <th aria-hidden style={{ ...stickyNameStyle, top: 0, zIndex: 6, height: FAIXA_SEMANA, padding: 0 }} />
+                  <th aria-hidden style={{ position: "sticky", top: 0, zIndex: 5, background: "var(--surface)", height: FAIXA_SEMANA, padding: 0, borderLeft: "1px solid var(--border)" }} />
+                  {semanasDaGrade(year, month, data.days).map((s, i) => (
+                    <th
+                      key={s.primeiroDia}
+                      colSpan={s.dias}
+                      title={s.titulo}
+                      style={{
+                        position: "sticky", top: 0, zIndex: 5, height: FAIXA_SEMANA, padding: "0 4px",
+                        fontSize: 10, fontWeight: 600, letterSpacing: "0.02em", whiteSpace: "nowrap", overflow: "hidden",
+                        color: "var(--muted)", textAlign: "center",
+                        background: i % 2 === 0 ? "var(--surface-2, #f3f4f6)" : "var(--surface)",
+                        borderLeft: "2px solid var(--border-strong, var(--border))",
+                      }}
+                    >{s.rotulo}</th>
+                  ))}
+                </tr>
+                <tr>
+                  <th style={{ ...stickyNameStyle, top: FAIXA_SEMANA, zIndex: 6, boxShadow: "inset 0 -1px 0 var(--border)", fontSize: 11, color: "var(--muted)" }}>Funcionário</th>
+                  <th style={{ position: "sticky", top: FAIXA_SEMANA, zIndex: 5, background: "var(--surface)", minWidth: TRAB_COL, maxWidth: TRAB_COL, textAlign: "center", padding: "4px 2px", fontSize: 10, fontWeight: 500, color: "var(--muted)", boxShadow: "inset 0 -1px 0 var(--border)", borderLeft: "1px solid var(--border)" }} title="Total de dias trabalhados no mês (só na tela)">Trab.</th>
                   {data.days.map((d) => {
                     const ev = dateEvents.get(d.day);
                     const evTitle = ev ? `${EVENT_LABEL[ev]}${canEdit ? " — clique para trocar" : ""}` : (canEdit ? "Clique para marcar evento" : undefined);
