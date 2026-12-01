@@ -37,7 +37,7 @@ export function lerCobranca(b: Record<string, unknown>) {
   return { dados: { ocorrenciaEm, descricao, referencia, valorTotal: Math.round(valorTotal * 100) / 100 } };
 }
 
-const incluirParcelas = {
+export const incluirParcelas = {
   employee: { select: { displayName: true, firstName: true, lastName: true } },
   parcelas: {
     where: { canceledAt: null },
@@ -48,7 +48,7 @@ const incluirParcelas = {
 type CobrancaComParcelas = Awaited<ReturnType<typeof buscar>>;
 const buscar = (id: string) => prisma.tipCobrancaErrada.findUnique({ where: { id }, include: incluirParcelas });
 
-function paraTela(c: NonNullable<CobrancaComParcelas>) {
+export function cobrancaParaTela(c: NonNullable<CobrancaComParcelas>) {
   const jaDescontado = round2(c.parcelas.reduce((a, p) => a + Number(p.amount), 0));
   const perdoado = Number(c.perdoadoValor);
   return {
@@ -74,7 +74,7 @@ tipCobrancasRouter.get("/cobrancas", async (request, response) => {
     orderBy: [{ ocorrenciaEm: "desc" }, { createdAt: "desc" }],
     take: 500,
   });
-  response.json({ cobrancas: lista.map(paraTela) });
+  response.json({ cobrancas: lista.map(cobrancaParaTela) });
 });
 
 tipCobrancasRouter.post("/cobrancas", async (request, response) => {
@@ -110,7 +110,7 @@ tipCobrancasRouter.put("/cobrancas/:id", async (request, response) => {
     const antes = await tx.tipCobrancaErrada.findUnique({ where: { id: request.params.id }, include: incluirParcelas });
     if (!antes) return { status: 404, message: "Cobrança não encontrada." } as const;
     if (antes.status !== "ABERTA") return { status: 409, message: "Só a cobrança em aberto pode ser corrigida." } as const;
-    const tela = paraTela(antes);
+    const tela = cobrancaParaTela(antes);
     if (lido.dados.valorTotal < tela.jaDescontado) {
       return { status: 422, message: `Já foram descontados R$ ${tela.jaDescontado.toFixed(2).replace(".", ",")} desta cobrança: o valor não pode ficar abaixo disso.` } as const;
     }
@@ -150,7 +150,7 @@ tipCobrancasRouter.post("/cobrancas/:id/cancelar", async (request, response) => 
   });
   if (resultado.status !== 200) return response.status(resultado.status).json({ message: resultado.message });
   const { antes } = resultado;
-  const tela = paraTela(antes);
+  const tela = cobrancaParaTela(antes);
   await auditLog({
     userId: user.id, action: "CANCEL_TIP_COBRANCA", entity: "TipCobrancaErrada", entityId: antes.id,
     previousValue: { employeeId: antes.employeeId, valorTotal: tela.valorTotal, jaDescontado: tela.jaDescontado, saldo: tela.saldo },

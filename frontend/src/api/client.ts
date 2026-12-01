@@ -11324,7 +11324,13 @@ export type CicloOcorrencias = {
   tipos: TipoOcorrencia[];
   funcionarios: FuncionarioOcorrencia[];
   ocorrencias: Ocorrencia[];
+  /** Ocorrências em R$: cobranças erradas com data no ciclo (ausente em backend antigo). */
+  cobrancas?: TipCobranca[];
   resumo: Array<{ employeeId: string; quantidade: number; pontos: number }>;
+};
+export type DadosCobrancaOcorrencia = {
+  data: string; descricao: string; referencia: string | null; valorTotal: number;
+  divisao: Array<{ employeeId: string; valor: number }>;
 };
 export type DadosOcorrencia = {
   employeeId: string; tipoId: string; data: string; descricao: string; pontos?: number | null; motivoPontos?: string | null;
@@ -11342,6 +11348,9 @@ export function corrigirOcorrencia(id: string, payload: DadosOcorrencia) {
 }
 export function cancelarOcorrencia(id: string, motivo: string) {
   return request<{ id: string }>(`/payroll/ocorrencias/${id}`, { method: "DELETE", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify({ motivo }) });
+}
+export function criarCobrancaOcorrencia(payload: DadosCobrancaOcorrencia) {
+  return request<{ ids: string[] }>("/payroll/ocorrencias/cobrancas", { method: "POST", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });
 }
 export function criarTipoOcorrencia(payload: { nome: string; pontos: number }) {
   return request<{ id: string }>("/payroll/ocorrencias/tipos", { method: "POST", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });

@@ -11,10 +11,12 @@ vi.mock("../../../api/client", async (importOriginal) => ({
   corrigirOcorrencia: vi.fn(async () => ({ id: "o1" })),
   cancelarOcorrencia: vi.fn(async () => ({ id: "o1" })),
   criarTipoOcorrencia: vi.fn(async () => ({ id: "t9" })),
+  criarCobrancaOcorrencia: vi.fn(async () => ({ ids: ["c1", "c2", "c3"] })),
   salvarTipoOcorrencia: vi.fn(async () => ({ id: "t1" })),
 }));
 
-import { type CicloOcorrencias, type Ocorrencia, cancelarOcorrencia, corrigirOcorrencia, criarOcorrencia, criarTipoOcorrencia, getCicloOcorrencias } from "../../../api/client";
+import { type CicloOcorrencias, type Ocorrencia, type TipCobranca, cancelarOcorrencia, criarCobrancaOcorrencia, corrigirOcorrencia, criarOcorrencia, criarTipoOcorrencia, getCicloOcorrencias } from "../../../api/client";
+import { HideValuesProvider } from "../../../design-system";
 import { Ocorrencias } from "../Ocorrencias";
 
 const tudo = { view: true, create: true, edit: true, delete: true, approve: false, admin: false };
@@ -36,7 +38,7 @@ const ciclo = (o: Partial<CicloOcorrencias> = {}): CicloOcorrencias => ({
   resumo: [{ employeeId: "a", quantidade: 1, pontos: 2 }],
   ...o,
 });
-const abrir = () => render(<MemoryRouter initialEntries={["/rh/ocorrencias?ciclo=2026-12"]}><Ocorrencias /></MemoryRouter>);
+const abrir = () => render(<HideValuesProvider><MemoryRouter initialEntries={["/rh/ocorrencias?ciclo=2026-12"]}><Ocorrencias /></MemoryRouter></HideValuesProvider>);
 const preencher = (rotulo: string | RegExp, valor: string) => fireEvent.change(screen.getByLabelText(rotulo), { target: { value: valor } });
 
 beforeEach(() => {
@@ -51,7 +53,7 @@ describe("Ocorrências", () => {
     expect(await screen.findByText("Gorjeta de dezembro de 2026")).toBeInTheDocument();
     expect(getCicloOcorrencias).toHaveBeenCalledWith(2026, 12);
     expect(screen.getByText("26/11/2026 a 25/12/2026")).toBeInTheDocument();
-    const placar = screen.getByRole("complementary", { name: /Pontos perdidos/ });
+    const placar = screen.getByRole("complementary", { name: /Descontos no ciclo/ });
     expect(within(placar).getByRole("button", { name: /Ana Teste/ })).toHaveTextContent("−2 pts");
     expect(screen.getByText("Chegou 20 min atrasado")).toBeInTheDocument();
   });
@@ -160,6 +162,77 @@ describe("Ocorrências", () => {
     await screen.findByText("Gorjeta de dezembro de 2026");
     preencher("Data", "2026-11-20");
     expect(screen.getByText(/é de outro ciclo da gorjeta/)).toBeInTheDocument();
+  });
+
+  describe("ocorrência em R$", () => {
+    const equipe = [
+      { id: "a", nome: "Ana Teste", apelido: null, ativo: true, saidaEm: null, participaGorjeta: true },
+      { id: "b", nome: "Bruno Teste", apelido: null, ativo: true, saidaEm: null, participaGorjeta: false },
+      { id: "c", nome: "Carla Teste", apelido: null, ativo: true, saidaEm: null, participaGorjeta: true },
+      { id: "d", nome: "Duda Teste", apelido: null, ativo: true, saidaEm: null, participaGorjeta: true },
+    ];
+    const abrirEmReais = async () => {
+      vi.mocked(getCicloOcorrencias).mockResolvedValue(ciclo({ funcionarios: equipe }));
+      abrir();
+      await screen.findByText("Gorjeta de dezembro de 2026");
+      fireEvent.click(screen.getByRole("tab", { name: "Valor em R$" }));
+    };
+    const marcar = (nome: string) => fireEvent.click(screen.getByRole("checkbox", { name: nome }));
+
+    test("divide igual entre as pessoas marcadas e grava uma parte por pessoa", async () => {
+      await abrirEmReais();
+      expect(screen.queryByRole("checkbox", { name: "Bruno Teste" })).not.toBeInTheDocument();
+      preencher("Valor total (R$)", "280");
+      marcar("Ana Teste"); marcar("Carla Teste"); marcar("Duda Teste");
+      expect(screen.getByLabelText("Parte de Ana Teste (R$)")).toHaveValue("93,34");
+      expect(screen.getByLabelText("Parte de Carla Teste (R$)")).toHaveValue("93,33");
+      expect(screen.getByLabelText("Parte de Duda Teste (R$)")).toHaveValue("93,33");
+      expect(screen.getByText(/dividido entre 3 pessoas/)).toBeInTheDocument();
+      preencher("O que foi cobrado errado", "Erros de cobrança do salão");
+      fireEvent.click(screen.getByRole("button", { name: "Registrar cobrança" }));
+      await waitFor(() => expect(criarCobrancaOcorrencia).toHaveBeenCalledWith({
+        data: "2026-11-30", descricao: "Erros de cobrança do salão", referencia: null, valorTotal: 280,
+        divisao: [{ employeeId: "a", valor: 93.34 }, { employeeId: "c", valor: 93.33 }, { employeeId: "d", valor: 93.33 }],
+      }));
+    });
+
+    test("ajuste que não fecha a soma não é enviado; Dividir igual refaz as partes", async () => {
+      await abrirEmReais();
+      preencher("Valor total (R$)", "280,00");
+      marcar("Ana Teste"); marcar("Carla Teste");
+      preencher("Parte de Ana Teste (R$)", "100");
+      expect(screen.getByText(/faltam R\$\s?40,00/)).toBeInTheDocument();
+      preencher("O que foi cobrado errado", "Mesa 12 sem a sobremesa");
+      fireEvent.click(screen.getByRole("button", { name: "Registrar cobrança" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/somam R\$\s?240,00/);
+      expect(criarCobrancaOcorrencia).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Dividir igual" }));
+      expect(screen.getByLabelText("Parte de Ana Teste (R$)")).toHaveValue("140,00");
+      preencher("Parte de Ana Teste (R$)", "180");
+      preencher("Parte de Carla Teste (R$)", "100");
+      fireEvent.click(screen.getByRole("button", { name: "Registrar cobrança" }));
+      await waitFor(() => expect(criarCobrancaOcorrencia).toHaveBeenCalledWith(expect.objectContaining({
+        divisao: [{ employeeId: "a", valor: 180 }, { employeeId: "c", valor: 100 }],
+      })));
+    });
+
+    test("cobranças do ciclo aparecem na lista e no placar", async () => {
+      const cobranca = (o: Partial<TipCobranca>): TipCobranca => ({
+        id: "c1", employeeId: "c", nome: "Carla Teste", ocorrenciaEm: "2026-11-28", referencia: null,
+        descricao: "Erros de cobrança do salão (rateio de R$ 280,00 entre 3)", valorTotal: 93.33, jaDescontado: 0, perdoado: 0,
+        saldo: 93.33, status: "ABERTA", parcelas: [], lancadoEm: "2026-11-30T12:00:00Z", lancadoPor: "Gerente",
+        canceladoEm: null, canceladoPor: null, motivoCancelamento: null, ...o,
+      });
+      vi.mocked(getCicloOcorrencias).mockResolvedValue(ciclo({
+        funcionarios: equipe,
+        cobrancas: [cobranca({}), cobranca({ id: "c2", status: "CANCELADA", valorTotal: 50, canceladoPor: "Gerente", motivoCancelamento: "Lançada errado" })],
+      }));
+      abrir();
+      expect(await screen.findByText("Cobranças em R$ do ciclo")).toBeInTheDocument();
+      const placar = screen.getByRole("complementary", { name: /Descontos no ciclo/ });
+      expect(within(placar).getByRole("button", { name: /Carla Teste/ })).toHaveTextContent(/1 cobrança.*R\$\s?93,33/);
+      expect(screen.getByText(/Cancelada por Gerente: Lançada errado/)).toBeInTheDocument();
+    });
   });
 
   test("quem administra cadastra tipos", async () => {

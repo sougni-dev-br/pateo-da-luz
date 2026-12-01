@@ -52,6 +52,7 @@
 .oc-placar-linha[aria-pressed="true"] { background: var(--gold-tint); border-color: var(--gold-dark); }
 .oc-placar-nome { display: grid; font-size: var(--fs-sm); font-weight: var(--fw-semibold); min-width: 0; }
 .oc-placar-nome small { font-weight: var(--fw-regular, 400); color: var(--muted); font-size: var(--fs-xs); }
+.oc-placar-valores { display: grid; justify-items: end; gap: 1px; }
 .oc-placar-linha strong { color: var(--danger); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .oc-lista-bloco { display: grid; gap: 10px; min-width: 0; }
@@ -80,6 +81,26 @@
   .oc-item-acoes { grid-column: 1 / -1; justify-content: flex-start; }
 }
 
+/* Ocorrência em R$: modo do registro, divisão entre pessoas e itens em dinheiro. */
+.oc-campo-valor { flex: 0 1 170px; }
+.oc-sub-inline { color: var(--muted); font-size: var(--fs-xs); font-weight: var(--fw-regular, 400); }
+.oc-divisao { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); display: grid; gap: 8px; min-width: 0; }
+.oc-divisao legend { padding: 0 4px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.oc-divisao-pessoas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 10px; }
+.oc-divisao-pessoa {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; padding: 2px 4px 2px 8px;
+  border-radius: var(--radius-md); border: 1px solid transparent; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.oc-divisao-pessoa:hover { background: var(--paper-soft); }
+.oc-divisao-pessoa--marcada, .oc-divisao-pessoa--marcada:hover { background: var(--gold-tint); border-color: var(--gold-dark); }
+.oc-divisao-nome { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); cursor: pointer; min-width: 0; overflow-wrap: anywhere; flex: 1; min-height: 38px; }
+.oc-divisao-nome input { width: 18px; height: 18px; accent-color: var(--gold-dark); flex: none; }
+.oc-tela .oc-divisao-valor { flex: 0 0 96px; width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+.oc-divisao-soma { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-sm); color: var(--ink); }
+.oc-divisao-soma--erro { color: var(--danger); font-weight: var(--fw-semibold); }
+.oc-item--reais { border-left-color: var(--warning); }
+.oc-item--reais .oc-item-pontos { font-size: var(--fs-sm); }
+
 /* Tipos */
 .oc-tipos { display: grid; gap: 10px; }
 .oc-tipos-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -89,3 +110,5 @@
 .oc-tipo-ativo { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); min-height: 36px; }
 .oc-tipo--inativo .oc-tipo-nome input { color: var(--muted); }
 .oc-tipo--novo { padding-top: 10px; border-top: 1px dashed var(--line); }
+.oc-lista .oc-item--reais { grid-template-columns: 92px minmax(0, 1fr); }
+@container (max-width: 520px) { .oc-lista .oc-item--reais { grid-template-columns: 80px minmax(0, 1fr); } }

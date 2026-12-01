@@ -4,9 +4,11 @@ import { prisma } from "../../config/database.js";
 import { auditLog, getSessionUser, requestIp } from "../security/security-utils.js";
 import { hojeEmSaoPaulo } from "./extras-comum.js";
 import { apelidoDe, nomeCompleto } from "./nomes.js";
-import { cancelarSchema, ocorrenciaSchema, pontosDaOcorrencia, resumirPorPessoa, tipoSchema } from "./ocorrencias.js";
+import crypto from "node:crypto";
+import { cancelarSchema, cobrancaSchema, descricaoDaParte, erroDaDivisao, ocorrenciaSchema, pontosDaOcorrencia, resumirPorPessoa, tipoSchema } from "./ocorrencias.js";
 import { cicloFechadoDaData } from "./ocorrencias.service.js";
 import { tipPeriodBounds } from "./tip-commission.service.js";
+import { cobrancaParaTela, incluirParcelas } from "./tip-cobrancas.routes.js";
 
 // ─── Ocorrências de funcionários (Pessoas → Ocorrências) ────────────────────────
 // Montado em /payroll/ocorrencias; o controle de acesso resolve pelo módulo "employee-occurrences".
@@ -71,11 +73,16 @@ ocorrenciasRouter.get("/", async (request, response) => {
   const start = periodo?.periodStart ?? bounds.start;
   const end = periodo?.periodEnd ?? bounds.end;
 
-  const [tipos, ocorrencias] = await Promise.all([
+  const [tipos, ocorrencias, cobrancas] = await Promise.all([
     prisma.ocorrenciaTipo.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
     buscarOcorrencias(start, end),
+    // Ocorrências em R$: as cobranças erradas com data no ciclo (o desconto segue as regras da gorjeta).
+    prisma.tipCobrancaErrada.findMany({
+      where: { ocorrenciaEm: { gte: start, lte: end } }, include: incluirParcelas,
+      orderBy: [{ ocorrenciaEm: "desc" }, { createdAt: "desc" }], take: 500,
+    }),
   ]);
-  const comOcorrencia = [...new Set(ocorrencias.map((o) => o.employeeId))];
+  const comOcorrencia = [...new Set([...ocorrencias.map((o) => o.employeeId), ...cobrancas.map((c) => c.employeeId)])];
   const funcionarios = await prisma.employee.findMany({
     where: { OR: [{ isActive: true }, { terminationDate: { gte: start } }, ...(comOcorrencia.length ? [{ id: { in: comOcorrencia } }] : [])] },
     select: { id: true, firstName: true, lastName: true, displayName: true, isActive: true, terminationDate: true, participaGorjeta: true },
@@ -94,6 +101,7 @@ ocorrenciasRouter.get("/", async (request, response) => {
       }))
       .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
     ocorrencias: linhas,
+    cobrancas: cobrancas.map(cobrancaParaTela),
     resumo: resumirPorPessoa(linhas.map((o) => ({ employeeId: o.employeeId, pontos: o.pontos, cancelada: o.canceladoEm != null }))),
   });
 });
@@ -132,6 +140,47 @@ ocorrenciasRouter.post("/", async (request, response) => {
   });
   await auditLog({ userId: user.id, action: "CREATE_EMPLOYEE_OCCURRENCE", entity: "Ocorrencia", entityId: criada.id, newValue: { ...dados, data: isoDia(dados.data) }, ...auditoria(request) });
   return response.status(201).json({ id: criada.id });
+});
+
+// ─── POST /payroll/ocorrencias/cobrancas — ocorrência em R$ dividida entre pessoas ──
+// Cada parte vira uma cobrança errada da pessoa, descontada da gorjeta em parcelas com o teto
+// do período (como em Gorjeta → Vales → Cobranças erradas, onde se corrige e cancela).
+// Ciclo fechado não barra: a cobrança cai no próximo período aberto, como as lançadas lá.
+const DIAS_PARA_TRAS = 366;
+ocorrenciasRouter.post("/cobrancas", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  const lido = cobrancaSchema.safeParse(request.body ?? {});
+  if (!lido.success) return response.status(400).json(invalido(lido.error));
+  const dados = lido.data;
+  const hoje = hojeEmSaoPaulo();
+  if (dados.data > hoje) return response.status(400).json({ message: "A data não pode ser futura." });
+  if (paraData(dados.data).getTime() < paraData(hoje).getTime() - DIAS_PARA_TRAS * 86_400_000) {
+    return response.status(400).json({ message: "A data passa de um ano: confira." });
+  }
+  const erroDivisao = erroDaDivisao(dados.valorTotal, dados.divisao);
+  if (erroDivisao) return response.status(400).json({ message: erroDivisao });
+  const ids = dados.divisao.map((d) => d.employeeId);
+  const pessoas = await prisma.employee.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true, displayName: true, participaGorjeta: true } });
+  if (pessoas.length !== ids.length) return response.status(404).json({ message: "Funcionário não encontrado." });
+  const fora = pessoas.filter((p) => !p.participaGorjeta).map((p) => nomeCompleto(p));
+  if (fora.length) return response.status(400).json({ message: `${fora.join(", ")} não participa da gorjeta: a cobrança não teria de onde ser descontada.` });
+
+  const ocorrenciaEm = paraData(dados.data);
+  const descricao = descricaoDaParte(dados.descricao, dados.valorTotal, dados.divisao.length);
+  const linhas = dados.divisao.map((d) => ({
+    id: crypto.randomUUID(), employeeId: d.employeeId, ocorrenciaEm, referencia: dados.referencia, descricao,
+    valorTotal: d.valor, createdById: user.id, createdByName: user.name,
+  }));
+  await prisma.$transaction(linhas.map((data) => prisma.tipCobrancaErrada.create({ data })));
+  for (const l of linhas) {
+    await auditLog({
+      userId: user.id, action: "CREATE_TIP_COBRANCA", entity: "TipCobrancaErrada", entityId: l.id,
+      newValue: { employeeId: l.employeeId, ocorrenciaEm: dados.data, descricao, referencia: dados.referencia, valorTotal: l.valorTotal, origem: "Ocorrências", totalDividido: dados.valorTotal },
+      ...auditoria(request),
+    });
+  }
+  return response.status(201).json({ ids: linhas.map((l) => l.id) });
 });
 
 // ─── PUT /payroll/ocorrencias/:id — corrigir ────────────────────────────────────
