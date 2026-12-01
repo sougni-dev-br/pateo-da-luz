@@ -4,6 +4,7 @@ import { cmvPurchasePredicate } from "../cmv-real/cmv-purchase-base.service.js";
 import { hojeEmSaoPaulo } from "../payroll/extras-comum.js";
 import { arredondar, metaVigente } from "./cmv-metas.logic.js";
 import { intervaloDoMes, paraVigencia } from "./cmv-metas.service.js";
+import { type LinhaDeCompra, SEM_UNIDADE } from "./cmv-metas-preco.logic.js";
 
 // Visões extras da tela de Metas, no mesmo espírito do Dashboard: o ritmo do mês dia a dia contra o teto
 // da meta, e onde foram as compras (categoria, fornecedor, produto) contra o mês anterior.
@@ -115,6 +116,38 @@ export async function linhasDeCompras(dimensao: DimensaoRanking, atual: Trecho, 
     GROUP BY 1, 2
   `;
   return rows.map((r) => ({ id: r.id, nome: r.nome, compras: num(r.atual), comprasAnterior: num(r.anterior) }));
+}
+
+/**
+ * Linhas das notas de compra de CMV nos dois trechos, para separar preço e quantidade. A unidade é a de
+ * comparação: a convertida quando a conversão existe (CX → KG), senão a da nota.
+ */
+export async function linhasDePrecoEQuantidade(atual: Trecho, anterior: Trecho): Promise<LinhaDeCompra[]> {
+  const rows = await prisma.$queryRaw<Array<{ produtoId: string; nome: string; unidade: string | null; atual: boolean; quantidade: Prisma.Decimal | null; valor: Prisma.Decimal | null }>>`
+    SELECT pr."id" AS "produtoId", pr."name" AS "nome",
+      CASE WHEN pi."convertedQuantity" IS NOT NULL AND NOT pi."conversionMissing" THEN UPPER(TRIM(pi."convertedUnit"))
+           ELSE UPPER(TRIM(pi."unit")) END AS "unidade",
+      (p."purchaseDate" >= ${atual.inicio} AND p."purchaseDate" <= ${atual.fim}) AS "atual",
+      CASE WHEN pi."convertedQuantity" IS NOT NULL AND NOT pi."conversionMissing" THEN pi."convertedQuantity"
+           ELSE pi."quantity" END AS "quantidade",
+      pi."totalPrice" AS "valor"
+    FROM "Purchase" p
+    JOIN "PurchaseItem" pi ON pi."purchaseId" = p."id"
+    JOIN "Product" pr ON pr."id" = pi."productId"
+    JOIN "DRECategory" dc ON dc."id" = pr."dreCategoryId"
+    WHERE p."status" = 'ACTIVE'
+      AND ${cmvPurchasePredicate(VISAO)}
+      AND ((p."purchaseDate" >= ${atual.inicio} AND p."purchaseDate" <= ${atual.fim})
+        OR (p."purchaseDate" >= ${anterior.inicio} AND p."purchaseDate" <= ${anterior.fim}))
+  `;
+  return rows.map((r) => ({
+    produtoId: r.produtoId,
+    nome: r.nome,
+    unidade: r.unidade || SEM_UNIDADE,
+    trecho: r.atual ? "atual" : "anterior",
+    quantidade: num(r.quantidade),
+    valor: num(r.valor),
+  }));
 }
 
 export type Alta = LinhaRanking & { aumento: number };

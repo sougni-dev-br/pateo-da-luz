@@ -1,8 +1,9 @@
 import { useState } from "react";
 import type { AltaMetaCmv, AnalisePeriodoMetasCmv, PeriodoMetasCmv, ResumoComparadoMetaCmv } from "../../api/client";
 import { abaDoPainel, Alert, idDoPainel, Money, Table, Tabs } from "../../design-system";
-import { Esqueleto, pct, Selo } from "./compartilhado";
+import { Esqueleto, motivoIncompleto, pct, Selo } from "./compartilhado";
 import { mesCurto } from "./VisaoDoPeriodo";
+import { PrecoOuQuantidade } from "./PrecoOuQuantidade";
 
 // Análise do período para decisão: onde o CMV passou da meta (divisões, em R$), como o período se compara
 // com o anterior e com o mesmo período do ano passado, e o que mais cresceu nas compras.
@@ -18,16 +19,7 @@ export function ValorDoDesvio({ valor }: { valor: number | null }) {
   return <span className={valor > 0 ? "mt-desvio-valor is-acima" : "mt-desvio-valor"}>{valor > 0 ? "+ " : "− "}<Money value={Math.abs(valor)} decimals={0} /></span>;
 }
 
-/** Por que um comparativo não serve para comparar (dados faltando no ERP); null se serve. */
-export function motivoIncompleto(r: { poucasNotas?: { meses: Array<{ mes: string; notas: number }>; semBase?: boolean }; mesesSemFaturamento?: number }): string | null {
-  // Sem um mês normal para comparar, não dá para saber se as notas estão lançadas: não é tratado como completo.
-  if (r.poucasNotas?.semBase) return "Não dá para conferir se as compras estão lançadas (sem um mês normal de referência)";
-  const partes: string[] = [];
-  const poucas = r.poucasNotas?.meses.length ?? 0;
-  if (poucas > 0) partes.push(`${poucas} ${poucas === 1 ? "mês" : "meses"} com poucas notas lançadas`);
-  if (r.mesesSemFaturamento) partes.push(`${r.mesesSemFaturamento} sem faturamento`);
-  return partes.length > 0 ? `Incompleto no ERP: ${partes.join(" e ")}` : null;
-}
+export { motivoIncompleto };
 
 function Divisoes({ analise, periodo }: { analise: AnalisePeriodoMetasCmv; periodo: PeriodoMetasCmv }) {
   const incompleto = motivoIncompleto({ poucasNotas: periodo.consolidado.poucasNotas });
@@ -202,7 +194,7 @@ function MaioresAltas({ analise }: { analise: AnalisePeriodoMetasCmv }) {
   );
 }
 
-/** Os três blocos de decisão do período. Carregam à parte (são mais pesados); se falharem, o erro fica no lugar deles. */
+/** Os blocos de decisão do período. Carregam à parte (são mais pesados); se falharem, o erro fica no lugar deles. */
 export function AnaliseDoPeriodo({ analise, periodo, erro }: Props) {
   if (erro) return <Alert tone="error">{erro}</Alert>;
   if (!analise) return <div className="mt-esqueleto-lista" aria-hidden><Esqueleto altura={220} /><Esqueleto altura={160} /><Esqueleto altura={220} /></div>;
@@ -211,6 +203,7 @@ export function AnaliseDoPeriodo({ analise, periodo, erro }: Props) {
       <Divisoes analise={analise} periodo={periodo} />
       <Comparativos analise={analise} periodo={periodo} />
       <MaioresAltas analise={analise} />
+      <PrecoOuQuantidade analise={analise} periodo={periodo} />
     </>
   );
 }

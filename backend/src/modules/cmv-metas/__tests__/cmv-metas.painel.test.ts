@@ -241,7 +241,12 @@ describe("montarAnaliseDoPeriodo", () => {
   test("divisões somadas mês a mês com o desvio em R$, maiores altas e os dois comparativos", async () => {
     const original = queryRaw.getMockImplementation()!;
     queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...valores: unknown[]) => {
-      if (strings.join(" ").includes('AS "atual"')) return [{ id: "p1", nome: "Peixe Exemplo", atual: 9000, anterior: 1000 }];
+      const sql = strings.join(" ");
+      if (sql.includes('AS "produtoId"')) return [
+        { produtoId: "p1", nome: "Peixe Exemplo", unidade: "KG", atual: false, quantidade: 10, valor: 1000 },
+        { produtoId: "p1", nome: "Peixe Exemplo", unidade: "KG", atual: true, quantidade: 60, valor: 9000 },
+      ];
+      if (sql.includes('AS "atual"')) return [{ id: "p1", nome: "Peixe Exemplo", atual: 9000, anterior: 1000 }];
       return original(strings, ...valores);
     });
     const a = await montarAnaliseDoPeriodo("2026-08", "2026-09");
@@ -258,6 +263,8 @@ describe("montarAnaliseDoPeriodo", () => {
     expect(a.altas.comparacao).toEqual({ de: "2026-06", ate: "2026-07", ateODia: "2026-07-31" });
     expect(a.comparativos.anterior).toMatchObject({ de: "2026-06", ate: "2026-07", faturamento: 200000, compras: 100000 });
     expect(a.comparativos.anoAnterior).toMatchObject({ de: "2025-08", ate: "2025-09", faturamento: 0, mesesSemFaturamento: 2 });
+    // Peixe: 10 kg a R$ 100 → 60 kg a R$ 150. Preço +50 × 60 = 3 mil; quantidade 100 × 50 = 5 mil.
+    expect(a.precoOuQuantidade).toMatchObject({ comprasAtual: 9000, comprasAnterior: 1000, efeitoPreco: 3000, efeitoQuantidade: 5000 });
   });
 
   test("período inválido não consulta nada", async () => {

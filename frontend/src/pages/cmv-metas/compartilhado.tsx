@@ -61,3 +61,14 @@ export function Barra({ linha, legenda = true }: { linha: Pick<LinhaPainelMetaCm
 export function Esqueleto({ altura, largura, className }: { altura: number; largura?: string; className?: string }) {
   return <div className={["mt-esqueleto", className].filter(Boolean).join(" ")} style={{ height: altura, width: largura }} aria-hidden />;
 }
+
+/** Por que um comparativo não serve para comparar (dados faltando no ERP); null se serve. */
+export function motivoIncompleto(r: { poucasNotas?: { meses: Array<{ mes: string; notas: number }>; semBase?: boolean }; mesesSemFaturamento?: number }): string | null {
+  // Sem um mês normal para comparar, não dá para saber se as notas estão lançadas: não é tratado como completo.
+  if (r.poucasNotas?.semBase) return "Não dá para conferir se as compras estão lançadas (sem um mês normal de referência)";
+  const partes: string[] = [];
+  const poucas = r.poucasNotas?.meses.length ?? 0;
+  if (poucas > 0) partes.push(`${poucas} ${poucas === 1 ? "mês" : "meses"} com poucas notas lançadas`);
+  if (r.mesesSemFaturamento) partes.push(`${r.mesesSemFaturamento} sem faturamento`);
+  return partes.length > 0 ? `Incompleto no ERP: ${partes.join(" e ")}` : null;
+}

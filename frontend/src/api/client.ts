@@ -11416,6 +11416,22 @@ export type AnalisePeriodoMetasCmv = {
   divisoes: DivisaoNoPeriodoMetaCmv[]; comprasSemDivisao: number;
   altas: { comparacao: { de: string; ate: string; ateODia: string }; categoria: AltaMetaCmv[]; fornecedor: AltaMetaCmv[]; produto: AltaMetaCmv[] };
   comparativos: { anterior: ResumoComparadoMetaCmv; anoAnterior: ResumoComparadoMetaCmv };
+  /** Preço ou quantidade (backend anterior não manda). */
+  precoOuQuantidade?: PrecoOuQuantidadeMetaCmv;
+};
+export type ItemComparadoMetaCmv = {
+  produtoId: string; nome: string; unidade: string;
+  precoAnterior: number; precoAtual: number; variacaoPreco: number;
+  quantidadeAnterior: number; quantidadeAtual: number;
+  efeitoPreco: number; efeitoQuantidade: number;
+};
+export type PrecoOuQuantidadeMetaCmv = {
+  comprasAtual: number; comprasAnterior: number; variacao: number;
+  efeitoPreco: number; efeitoQuantidade: number;
+  novos: { valor: number; itens: number }; sairam: { valor: number; itens: number };
+  semSeparacao: { variacao: number; itens: Array<{ produtoId: string; nome: string; valorAtual: number; valorAnterior: number; motivo: string }> };
+  cobertura: number | null;
+  maisSubiram: ItemComparadoMetaCmv[]; maisCairam: ItemComparadoMetaCmv[]; maisCompraram: ItemComparadoMetaCmv[];
 };
 export function getAnalisePeriodoMetasCmv(de: string, ate: string) {
   return request<AnalisePeriodoMetasCmv>(`/monthly/cmv-real/metas/periodo/analise?de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}`);
