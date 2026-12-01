@@ -6,6 +6,8 @@ import {
   diasDoAgile,
   diasSemDado,
   filtrarPorDias,
+  andarCompetencia,
+  intervaloDaCompetencia,
   intervaloDoMesAnterior,
   intervaloDoPreset,
   variacao,
@@ -36,30 +38,38 @@ function dia(date: string, extra: Partial<RevenueEntry> = {}): RevenueEntry {
   } as RevenueEntry;
 }
 
-const filtroBase: Filtro = { preset: "custom", dateStart: "2026-11-01", dateEnd: "2026-11-05", dias: "todos", turno: "all", comparar: false };
+const filtroBase: Filtro = { competencia: "2026-11", preset: "custom", dateStart: "2026-11-01", dateEnd: "2026-11-05", dias: "todos", turno: "all", comparar: false };
+
+describe("mês do cabeçalho", () => {
+  const now = new Date(2026, 11, 1, 15, 0); // 01/12/2026
+
+  it("mês em andamento vai do dia 1 até hoje", () => {
+    expect(intervaloDaCompetencia("2026-12", now)).toEqual({ dateStart: "2026-12-01", dateEnd: "2026-12-01" });
+  });
+
+  it("mês encerrado cobre o mês inteiro", () => {
+    expect(intervaloDaCompetencia("2026-02", now)).toEqual({ dateStart: "2026-02-01", dateEnd: "2026-02-28" });
+  });
+
+  it("as setas atravessam a virada de ano", () => {
+    expect(andarCompetencia("2026-12", 1)).toBe("2027-01");
+    expect(andarCompetencia("2026-01", -1)).toBe("2025-12");
+  });
+});
 
 describe("intervaloDoPreset", () => {
   const now = new Date(2026, 11, 1, 15, 0); // 01/12/2026
 
-  it("este mês vai do dia 1 até hoje", () => {
-    expect(intervaloDoPreset("monthCurrent", now)).toEqual({ dateStart: "2026-12-01", dateEnd: "2026-12-01" });
-  });
-
-  it("mês passado cobre o mês inteiro, atravessando a virada de ano", () => {
-    expect(intervaloDoPreset("monthPrevious", new Date(2027, 0, 10))).toEqual({ dateStart: "2026-12-01", dateEnd: "2026-12-31" });
+  it("mês do cabeçalho usa a competência escolhida", () => {
+    expect(intervaloDoPreset("month", now, { ...filtroBase, competencia: "2026-10" })).toEqual({ dateStart: "2026-10-01", dateEnd: "2026-10-31" });
   });
 
   it("últimos 7 dias incluem hoje", () => {
-    expect(intervaloDoPreset("last7", now)).toEqual({ dateStart: "2026-11-25", dateEnd: "2026-12-01" });
+    expect(intervaloDoPreset("last7", now, filtroBase)).toEqual({ dateStart: "2026-11-25", dateEnd: "2026-12-01" });
   });
 
-  it("personalizado mantém o intervalo atual", () => {
-    const atual = { dateStart: "2026-10-03", dateEnd: "2026-10-09" };
-    expect(intervaloDoPreset("custom", now, atual)).toEqual(atual);
-  });
-
-  it("personalizado devolve só as datas, mesmo recebendo o filtro inteiro", () => {
-    const filtro: Filtro = { ...filtroBase, preset: "monthCurrent" };
+  it("personalizado devolve só as datas atuais, mesmo recebendo o filtro inteiro", () => {
+    const filtro: Filtro = { ...filtroBase, preset: "month" };
     expect(intervaloDoPreset("custom", now, filtro)).toEqual({ dateStart: filtroBase.dateStart, dateEnd: filtroBase.dateEnd });
   });
 });

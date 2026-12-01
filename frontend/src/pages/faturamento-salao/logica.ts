@@ -5,11 +5,12 @@ import { deltaDirection, formatDeltaText } from "../revenueView";
 
 export const AGILE_PLATFORM = "AGILE_PDV";
 
-export type Preset = "monthCurrent" | "monthPrevious" | "last30" | "last7" | "yesterday" | "today" | "custom";
+// O mês é escolhido no cabeçalho (setas e seletor, como no Dashboard); "Mês do cabeçalho" é esse mês.
+// Os demais são intervalos livres, e aí o cabeçalho mostra o intervalo no lugar do mês.
+export type Preset = "month" | "last30" | "last7" | "yesterday" | "today" | "custom";
 
 export const PRESETS: Array<{ value: Preset; label: string }> = [
-  { value: "monthCurrent", label: "Este mês" },
-  { value: "monthPrevious", label: "Mês passado" },
+  { value: "month", label: "Mês do cabeçalho" },
   { value: "last30", label: "Últimos 30 dias" },
   { value: "last7", label: "Últimos 7 dias" },
   { value: "yesterday", label: "Ontem" },
@@ -42,6 +43,8 @@ export const DIAS: Array<{ value: string; label: string; dias: number[] }> = [
 ];
 
 export type Filtro = {
+  /** Mês do cabeçalho, "AAAA-MM". */
+  competencia: string;
   preset: Preset;
   dateStart: string;
   dateEnd: string;
@@ -60,17 +63,30 @@ function addDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
-/** "Este mês" termina hoje, não no último dia do mês: o dono quer ver como está indo até agora. */
-export function intervaloDoPreset(preset: Preset, now: Date, atual?: Intervalo): Intervalo {
+export function competenciaDe(date: Date): string {
+  return isoDay(date).slice(0, 7);
+}
+
+/** Mês "AAAA-MM" deslocado em `delta` meses. */
+export function andarCompetencia(competencia: string, delta: number): string {
+  const [y, m] = competencia.split("-").map(Number);
+  return competenciaDe(new Date(y, m - 1 + delta, 1));
+}
+
+/** O mês em andamento termina hoje, não no último dia: o dono quer ver como está indo até agora. */
+export function intervaloDaCompetencia(competencia: string, now: Date): Intervalo {
+  const [y, m] = competencia.split("-").map(Number);
+  const inicio = isoDay(new Date(y, m - 1, 1));
+  const ultimoDia = isoDay(new Date(y, m, 0));
+  const hoje = isoDay(now);
+  return { dateStart: inicio, dateEnd: inicio <= hoje && hoje < ultimoDia ? hoje : ultimoDia };
+}
+
+export function intervaloDoPreset(preset: Preset, now: Date, atual: Intervalo & { competencia: string }): Intervalo {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   switch (preset) {
-    case "monthCurrent":
-      return { dateStart: isoDay(new Date(today.getFullYear(), today.getMonth(), 1)), dateEnd: isoDay(today) };
-    case "monthPrevious":
-      return {
-        dateStart: isoDay(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
-        dateEnd: isoDay(new Date(today.getFullYear(), today.getMonth(), 0))
-      };
+    case "month":
+      return intervaloDaCompetencia(atual.competencia, now);
     case "last30":
       return { dateStart: isoDay(addDays(today, -29)), dateEnd: isoDay(today) };
     case "last7":
@@ -80,7 +96,7 @@ export function intervaloDoPreset(preset: Preset, now: Date, atual?: Intervalo):
     case "today":
       return { dateStart: isoDay(today), dateEnd: isoDay(today) };
     case "custom":
-      return atual ? { dateStart: atual.dateStart, dateEnd: atual.dateEnd } : intervaloDoPreset("monthCurrent", now);
+      return { dateStart: atual.dateStart, dateEnd: atual.dateEnd };
   }
 }
 
