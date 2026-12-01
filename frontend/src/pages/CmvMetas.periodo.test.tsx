@@ -1,0 +1,192 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { HistoricoMetaCmv, LinhaPainelMetaCmv, PainelMetasCmv, PeriodoMetasCmv, VisoesMetaCmv } from "../api/client";
+
+const getPainelMetasCmv = vi.fn();
+const getPeriodoMetasCmv = vi.fn();
+const getMetasCmv = vi.fn();
+const getVisoesMetasCmv = vi.fn();
+vi.mock("../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/client")>()),
+  getPainelMetasCmv: (...a: unknown[]) => getPainelMetasCmv(...a),
+  getPeriodoMetasCmv: (...a: unknown[]) => getPeriodoMetasCmv(...a),
+  getMetasCmv: (...a: unknown[]) => getMetasCmv(...a),
+  getVisoesMetasCmv: (...a: unknown[]) => getVisoesMetasCmv(...a),
+}));
+
+import { HideValuesProvider } from "../design-system";
+import { SessionContext, type SessionContextValue } from "../context/SessionContext";
+import { MemoryRouter } from "react-router-dom";
+import { CmvMetas } from "./CmvMetas";
+import { periodoDoAtalho } from "./cmv-metas/periodo";
+import { competenceOf } from "./dashboard/logic";
+import { avisosDoPeriodo, textoDoPlacar } from "./cmv-metas/VisaoDoPeriodo";
+
+const sessao = (o: Partial<SessionContextValue> = {}) => ({
+  user: { name: "Pessoa Exemplo" }, setUser: () => undefined, hideSensitiveValues: false, toggleSensitiveValues: () => undefined,
+  canAccessSection: () => true, hasPermission: () => true, ...o,
+}) as unknown as SessionContextValue;
+const renderTela = (url: string, s = sessao()) => render(
+  <SessionContext.Provider value={s}><HideValuesProvider><MemoryRouter initialEntries={[url]}><CmvMetas /></MemoryRouter></HideValuesProvider></SessionContext.Provider>
+);
+
+const mes = (m: string, o: Partial<HistoricoMetaCmv> = {}): HistoricoMetaCmv => ({
+  mes: m, faturamento: 100000, compras: 30000, base: "COMPRAS", comprasSobreFaturamento: 30, realizadoPercentual: 30,
+  alvoPercentual: 32, alertaPercentual: 30, status: "AMARELO", ...o,
+});
+const periodo = (o: Partial<PeriodoMetasCmv> = {}): PeriodoMetasCmv => ({
+  de: "2026-07", ate: "2026-09", hoje: "2026-12-01", incluiMesCorrente: false,
+  meses: [mes("2026-07"), mes("2026-08", { base: "CMV_REAL", realizadoPercentual: 35, status: "VERMELHO" }), mes("2026-09", { realizadoPercentual: 25, status: "VERDE" })],
+  consolidado: {
+    faturamento: 300000, compras: 90000, comprasSobreFaturamento: 30, realizadoPercentual: 30, custoConsiderado: 90000,
+    meta: { alvoPercentual: 32, alertaPercentual: 30 }, status: "AMARELO",
+    placar: { verde: 1, amarelo: 1, vermelho: 1, semMeta: 0 }, meses: { total: 3, cmvReal: 1, compras: 2 },
+  },
+  ...o,
+});
+
+const geral: LinhaPainelMetaCmv = {
+  escopo: "GERAL", divisao: null, nome: "Geral", faturamento: 100000, meta: { id: "m1", alvoPercentual: 30, alertaPercentual: 27 },
+  compras: 33000, pedidosAbertos: 2000, base: "COMPRAS", comprasSobreFaturamento: 33, realizadoPercentual: 33, status: "VERMELHO", projecao: null,
+};
+const painel = (m = "2026-11"): PainelMetasCmv => ({
+  mes: m, hoje: "2026-12-01", ateODia: `${m}-30`, mesCorrente: false, faturamento: 100000, cmvRealCiclo: null,
+  linhas: [geral, { ...geral, escopo: "DIVISAO", divisao: "BUFFET", nome: "Buffet", faturamento: 40000, compras: 14000, realizadoPercentual: 35, meta: null, status: "SEM_DADOS" }],
+  historico: [mes("2026-10"), mes(m)],
+});
+const vazio = { linhas: [], outros: { quantidade: 0, compras: 0, comprasAnterior: 0 }, total: 0, totalAnterior: 0 };
+const visoes = (m = "2026-11"): VisoesMetaCmv => ({
+  mes: m, mesAnterior: "2026-10", ateODia: `${m}-30`, mesCorrente: false, diasNoMes: 30, diasNoMesAnterior: 31, comparacaoAteODia: 30,
+  meta: { alvoPercentual: 30, alertaPercentual: 27 }, faturamento: 100000, faturamentoAnterior: 90000, ritmo: { atual: [], anterior: [] },
+  distribuicao: { categoria: vazio, subcategoria: vazio, produto: vazio, fornecedor: { ...vazio, linhas: [{ id: "f1", nome: "Hortifruti Exemplo", compras: 20000, comprasAnterior: 10000 }], total: 20000, totalAnterior: 10000 } },
+});
+
+let imprimir: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  vi.clearAllMocks();
+  getMetasCmv.mockResolvedValue({ divisoes: [], metas: [] });
+  getPeriodoMetasCmv.mockImplementation(async (de: string, ate: string) => periodo({ de, ate }));
+  getPainelMetasCmv.mockImplementation(async (m: string) => painel(m));
+  getVisoesMetasCmv.mockImplementation(async (m: string) => visoes(m));
+  imprimir = vi.fn();
+  window.print = imprimir as unknown as typeof window.print;
+});
+afterEach(() => { document.body.classList.remove("imprimindo-metas-cmv"); });
+
+describe("CmvMetas — período", () => {
+  test("com de e até no endereço, mostra o período somado e não o painel do mês", async () => {
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    expect(await screen.findByText("CMV do período")).toBeInTheDocument();
+    expect(getPeriodoMetasCmv).toHaveBeenCalledWith("2026-07", "2026-09");
+    expect(getPainelMetasCmv).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { level: 1, name: "jul/2026 a set/2026 · 3 meses" })).toBeInTheDocument();
+    expect(screen.getByText("1 dentro")).toBeInTheDocument();
+    expect(screen.getByText("1 acima")).toBeInTheDocument();
+    // Mistura de bases vira aviso, não fica escondida.
+    expect(screen.getByText(/1 mês entra pelo CMV real do ciclo e 2 por compras/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Mês a mês (geral)" })).toBeInTheDocument();
+  });
+
+  test("o botão Período parte dos 3 meses que terminam no mês da tela; Um mês volta ao último mês", async () => {
+    renderTela("/cmv/metas?mes=2026-11");
+    await screen.findByText("CMV do mês");
+    fireEvent.click(screen.getByRole("button", { name: "Período" }));
+    await waitFor(() => expect(getPeriodoMetasCmv).toHaveBeenCalledWith("2026-09", "2026-11"));
+    await screen.findByText("CMV do período");
+    getPainelMetasCmv.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Um mês" }));
+    await waitFor(() => expect(getPainelMetasCmv).toHaveBeenCalledWith("2026-11"));
+  });
+
+  test("atalho escolhe o período e fica marcado", async () => {
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    await screen.findByText("CMV do período");
+    fireEvent.click(screen.getByRole("button", { name: "Ano passado" }));
+    const esperado = periodoDoAtalho("ano-passado", competenceOf(new Date()));
+    await waitFor(() => expect(getPeriodoMetasCmv).toHaveBeenCalledWith(esperado.de, esperado.ate));
+    expect(screen.getByRole("button", { name: "Ano passado" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("período inválido mostra o motivo e não consulta", async () => {
+    renderTela("/cmv/metas?de=2026-09&ate=2026-07");
+    expect(await screen.findByText("O mês inicial vem depois do final.")).toBeInTheDocument();
+    await waitFor(() => expect(getMetasCmv).toHaveBeenCalled());
+    expect(getPeriodoMetasCmv).not.toHaveBeenCalled();
+  });
+
+  test("de/até à mão: só consulta quando o período fecha", async () => {
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    await screen.findByText("CMV do período");
+    getPeriodoMetasCmv.mockClear();
+    fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-10" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("O mês inicial vem depois do final.");
+    expect(getPeriodoMetasCmv).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-05" } });
+    await waitFor(() => expect(getPeriodoMetasCmv).toHaveBeenCalledWith("2026-05", "2026-09"));
+  });
+});
+
+describe("CmvMetas — PDF", () => {
+  test("do período: a folha traz o resultado em palavras e o mês a mês, e abre a impressão", async () => {
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    await screen.findByText("CMV do período");
+    fireEvent.click(screen.getByRole("button", { name: /Gerar PDF/ }));
+    await waitFor(() => expect(imprimir).toHaveBeenCalledOnce());
+    const folha = document.querySelector(".fmt")!;
+    expect(folha).toHaveTextContent("No período: CMV de 30,0% contra a meta de 32,0% (alerta em 30,0%). Em alerta, 2 pontos abaixo da meta.");
+    expect(folha).toHaveTextContent("Gerado em");
+    expect(folha).toHaveTextContent("por Pessoa Exemplo");
+    expect(folha.querySelectorAll(".fmt-tabela tbody tr")).toHaveLength(3);
+    expect(document.title).toBe("Metas de CMV - jul/2026 a set/2026 · 3 meses - Pateo da Luz");
+    // Fechar a impressão desmonta a folha e devolve o título.
+    fireEvent(window, new Event("afterprint"));
+    await waitFor(() => expect(document.querySelector(".fmt")).toBeNull());
+    expect(document.title).not.toContain("Metas de CMV");
+    expect(document.body).not.toHaveClass("imprimindo-metas-cmv");
+  });
+
+  test("do mês: divisões e onde foram as compras entram na folha", async () => {
+    renderTela("/cmv/metas?mes=2026-11");
+    await screen.findByText("CMV do mês");
+    await waitFor(() => expect(getVisoesMetasCmv).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /Gerar PDF/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /Gerar PDF/ }));
+    const folha = document.querySelector(".fmt")!;
+    expect(folha).toHaveTextContent("No mês: CMV de 33,0% contra a meta de 30,0%");
+    expect(folha).toHaveTextContent("Buffet");
+    expect(folha).toHaveTextContent("Hortifruti Exemplo");
+    expect(folha).toHaveTextContent("+100%");
+  });
+
+  test("bloqueado com os valores ocultos e enquanto os números não chegam", async () => {
+    let soltar: (p: PeriodoMetasCmv) => void = () => undefined;
+    getPeriodoMetasCmv.mockReturnValue(new Promise<PeriodoMetasCmv>((r) => { soltar = r; }));
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    expect(screen.getByRole("button", { name: /Gerar PDF/ })).toBeDisabled();
+    soltar(periodo());
+    await screen.findByText("CMV do período");
+    expect(screen.getByRole("button", { name: /Gerar PDF/ })).toBeEnabled();
+  });
+
+  test("com ocultar valores ligado o PDF não sai", async () => {
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09", sessao({ hideSensitiveValues: true }));
+    await screen.findByText("CMV do período");
+    expect(screen.getByRole("button", { name: /Gerar PDF/ })).toBeDisabled();
+  });
+});
+
+describe("avisos e placar do período", () => {
+  const c = periodo().consolidado;
+  test("mês sem meta e sem faturamento não tira a meta do período, e o aviso diz isso", () => {
+    const p = periodo({ consolidado: { ...c, placar: { ...c.placar, semMeta: 2 }, meses: { total: 5, cmvReal: 1, compras: 4 } } });
+    expect(avisosDoPeriodo(p)[0]).toBe("2 meses do período não têm meta geral, mas também não tiveram faturamento: não pesam na meta do período.");
+  });
+  test("sem meta no período, o aviso diz que não há com o que comparar", () => {
+    const p = periodo({ consolidado: { ...c, meta: null, status: "SEM_DADOS", placar: { ...c.placar, semMeta: 1 } } });
+    expect(avisosDoPeriodo(p)[0]).toBe("1 mês do período não tem meta geral: o período fica sem meta para comparar.");
+  });
+  test("placar fecha com o total: mês com meta e sem faturamento aparece à parte", () => {
+    const p = periodo({ consolidado: { ...c, meses: { total: 4, cmvReal: 1, compras: 3 } } });
+    expect(textoDoPlacar(p)).toEqual(["1 dentro", "1 em alerta", "1 acima", "1 sem faturamento"]);
+  });
+});

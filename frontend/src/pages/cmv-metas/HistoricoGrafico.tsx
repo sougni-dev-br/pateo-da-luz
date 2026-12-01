@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import type { HistoricoMetaCmv } from "../../api/client";
 
 const pct = (v: number) => `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
@@ -31,12 +32,28 @@ export function escalaDoHistorico(historico: HistoricoMetaCmv[]): { topo: number
 export function HistoricoGrafico({ historico }: { historico: HistoricoMetaCmv[] }) {
   const { topo, marcas } = escalaDoHistorico(historico);
   const altura = (v: number) => `${(v / topo) * 100}%`;
+  // Uma coluna por mês (6 no histórico do mês; até 24 no período). Com muitos meses a coluna fica estreita:
+  // some a linha de apoio e, acima de 13, o número em cima da coluna (a tabela traz os valores).
+  const n = historico.length;
+  const densidade = n > 13 ? " mt-hist--muito-denso" : n > 8 ? " mt-hist--denso" : "";
+  // Quando não cabe e rola de lado, abre mostrando os meses mais recentes (o fim do período).
+  const rolagem = useRef<HTMLDivElement>(null);
+  const ultimoMes = historico[n - 1]?.mes;
+  useLayoutEffect(() => {
+    const r = rolagem.current;
+    if (r) r.scrollLeft = r.scrollWidth;
+  }, [n, ultimoMes]);
   return (
     <div className="mt-hist-quadro">
       <div className="mt-hist-eixo" aria-hidden>
         {marcas.map((m) => <span key={m} style={{ bottom: altura(m) }}>{pctInteiro(m)}</span>)}
       </div>
-      <ol className="mt-hist" aria-label="Realizado de CMV por mês, com a meta de cada mês">
+      <div
+        className="mt-hist-rolagem"
+        ref={rolagem}
+        {...(densidade ? { tabIndex: 0, role: "region", "aria-label": "Gráfico mês a mês; role para os lados para ver os outros meses" } : {})}
+      >
+      <ol className={`mt-hist${densidade}`} style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))`, ["--mt-hist-n" as string]: n }} aria-label="Realizado de CMV por mês, com a meta de cada mês">
         {historico.map((h) => (
           <li key={h.mes} className="mt-hist-mes">
             <div className="mt-hist-area">
@@ -60,6 +77,7 @@ export function HistoricoGrafico({ historico }: { historico: HistoricoMetaCmv[] 
           </li>
         ))}
       </ol>
+      </div>
     </div>
   );
 }

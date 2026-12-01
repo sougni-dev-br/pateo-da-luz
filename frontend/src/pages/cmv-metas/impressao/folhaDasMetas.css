@@ -1,0 +1,45 @@
+/* Folha impressa das Metas de CMV. Prefixo fmt-. Cores fixas de papel; a situação vai sempre escrita. */
+.fmt-area { position: absolute; left: -99999px; top: 0; width: 186mm; visibility: hidden; }
+.fmt { color: #111; background: #fff; font-family: Arial, Helvetica, sans-serif; font-size: 9pt; line-height: 1.35; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.fmt h1 { margin: 0; font-size: 17pt; }
+.fmt h2 { margin: 5mm 0 2mm; padding-bottom: 0.8mm; border-bottom: 0.4mm solid #111; font-size: 10pt; text-transform: uppercase; letter-spacing: 0.04em; break-after: avoid; }
+.fmt section { break-inside: auto; }
+.fmt-topo { padding-bottom: 2mm; border-bottom: 0.7mm solid #111; }
+.fmt-casa { margin: 0 0 1mm; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.12em; color: #444; }
+.fmt-apoio { margin: 1mm 0 0; color: #222; }
+.fmt-gerado { margin: 0.5mm 0 0; font-size: 7.5pt; color: #555; }
+.fmt-veredito { margin: 3mm 0 0; font-size: 10.5pt; font-weight: 700; }
+.fmt-numeros { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2mm; margin: 3mm 0 0; }
+.fmt-numeros div { padding: 1.5mm 2mm; border: 0.25mm solid #bbb; border-radius: 1mm; }
+.fmt-numeros dt { font-size: 7pt; text-transform: uppercase; letter-spacing: 0.04em; color: #555; }
+.fmt-numeros dd { margin: 0.5mm 0 0; font-size: 11pt; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fmt-numeros dd.fmt-texto { font-size: 8.5pt; font-weight: 600; line-height: 1.3; }
+.fmt-tabela { width: 100%; margin-top: 1mm; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.fmt-tabela + .fmt-tabela { margin-top: 3mm; }
+.fmt-tabela thead { display: table-header-group; }
+.fmt-tabela tr { break-inside: avoid; page-break-inside: avoid; }
+.fmt-tabela th, .fmt-tabela td { padding: 0.9mm 1.4mm; border-bottom: 0.2mm solid #bbb; text-align: right; white-space: nowrap; }
+.fmt-tabela th:first-child { text-align: left; white-space: normal; }
+.fmt-tabela tbody th { font-weight: 600; }
+/* O estilo geral das tabelas do sistema pinta cabeçalho de linha; no papel, tudo branco e em tinta preta. */
+.fmt tr, .fmt th, .fmt td { background: transparent !important; color: #111; }
+.fmt-tabela thead th { font-size: 7pt; text-transform: uppercase; border-bottom: 0.4mm solid #111; }
+.fmt-tabela td:last-child { text-align: left; }
+.fmt-tabela.fmt-mensal tbody th:first-child { white-space: nowrap; }
+.fmt-mensal td:last-child { white-space: normal; }
+.fmt-ranking td:last-child { text-align: right; }
+.fmt-nota { margin: 1.5mm 0 0; font-size: 8pt; font-style: italic; color: #333; }
+.fmt-avisos { margin: 3mm 0 0; padding-left: 5mm; font-size: 8.5pt; color: #222; }
+.fmt-quebra-evitar { break-inside: avoid; page-break-inside: avoid; }
+
+/* Gráfico da tela, em papel: sem animação (a impressão pegaria a coluna no meio da subida) e sem fundo. */
+.fmt-grafico .mt-hist-quadro { border-color: #bbb; background: #fff; }
+.fmt-grafico .mt-hist-coluna { animation: none !important; }
+.fmt-grafico .mt-hist-rolagem { overflow: visible; }
+.fmt-grafico .mt-hist { min-width: 0 !important; }
+
+@media print {
+  body.imprimindo-metas-cmv > *:not(.fmt-area) { display: none !important; }
+  body.imprimindo-metas-cmv { margin: 0 !important; background: #fff !important; }
+  body.imprimindo-metas-cmv .fmt-area { position: static; left: auto; width: auto; visibility: visible; }
+}

@@ -8,19 +8,22 @@ export const pct = (v: number | null | undefined) =>
 export const dataCurta = (iso: string) => iso.split("-").reverse().join("/");
 
 const ROTULO: Record<Exclude<StatusMetaCmv, "SEM_DADOS">, string> = { VERDE: "Dentro da meta", AMARELO: "Em alerta", VERMELHO: "Acima da meta" };
+/** A situação em palavras (tela, folha impressa e leitor de tela dizem a mesma coisa). */
+export const textoDaSituacao = (status: StatusMetaCmv, temMeta: boolean) =>
+  status === "SEM_DADOS" ? (temMeta ? "Sem faturamento no mês" : "Sem meta") : ROTULO[status];
+
 const TOM: Record<StatusMetaCmv, StatusTone> = { VERDE: "success", AMARELO: "warning", VERMELHO: "danger", SEM_DADOS: "neutral" };
 
 /** SEM_DADOS tem duas causas, e o texto diz qual: sem meta cadastrada, ou meta sem faturamento para comparar. */
 export function Selo({ status, temMeta }: { status: StatusMetaCmv; temMeta: boolean }) {
-  const texto = status === "SEM_DADOS" ? (temMeta ? "Sem faturamento no mês" : "Sem meta") : ROTULO[status];
-  return <StatusBadge tone={TOM[status]}>{texto}</StatusBadge>;
+  return <StatusBadge tone={TOM[status]}>{textoDaSituacao(status, temMeta)}</StatusBadge>;
 }
 
 /**
  * Realizado contra a meta numa barra. A escala vai até 120% da meta, para o estouro continuar visível;
  * as duas marcas (alerta e meta) ganham legenda escrita embaixo, porque a marca sozinha não diz qual é qual.
  */
-export function Barra({ linha, legenda = true }: { linha: LinhaPainelMetaCmv; legenda?: boolean }) {
+export function Barra({ linha, legenda = true }: { linha: Pick<LinhaPainelMetaCmv, "realizadoPercentual" | "status"> & { meta: { alvoPercentual: number; alertaPercentual: number } | null }; legenda?: boolean }) {
   if (!linha.meta || linha.realizadoPercentual == null) return null;
   const { alvoPercentual, alertaPercentual } = linha.meta;
   const escala = alvoPercentual * 1.2;

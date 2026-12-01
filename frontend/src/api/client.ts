@@ -11374,8 +11374,27 @@ export type LinhaPainelMetaCmv = {
 };
 export type HistoricoMetaCmv = {
   mes: string; faturamento: number; compras: number; base: BaseRealizadoMetaCmv; comprasSobreFaturamento: number | null;
-  realizadoPercentual: number | null; alvoPercentual: number | null; status: StatusMetaCmv;
+  realizadoPercentual: number | null; alvoPercentual: number | null;
+  /** Alerta da meta do mês (backend anterior não manda). */
+  alertaPercentual?: number | null;
+  status: StatusMetaCmv;
 };
+/** Vários meses de uma vez: o mês a mês (mesma conta do histórico) e o período somado, ponderado pelo faturamento. */
+export type PeriodoMetasCmv = {
+  de: string; ate: string; hoje: string; incluiMesCorrente: boolean;
+  meses: HistoricoMetaCmv[];
+  consolidado: {
+    faturamento: number; compras: number; comprasSobreFaturamento: number | null;
+    realizadoPercentual: number | null; custoConsiderado: number;
+    meta: { alvoPercentual: number; alertaPercentual: number } | null;
+    status: StatusMetaCmv;
+    placar: { verde: number; amarelo: number; vermelho: number; semMeta: number };
+    meses: { total: number; cmvReal: number; compras: number };
+  };
+};
+export function getPeriodoMetasCmv(de: string, ate: string) {
+  return request<PeriodoMetasCmv>(`/monthly/cmv-real/metas/periodo?de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}`);
+}
 export type PainelMetasCmv = {
   mes: string; hoje: string; ateODia: string; mesCorrente: boolean; faturamento: number;
   cmvRealCiclo: { percentual: number; periodo: string; status: string } | null;

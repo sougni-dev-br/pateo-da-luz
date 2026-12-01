@@ -5,7 +5,7 @@ import { getCmvPeriod } from "../cmv-real/cmv-real.service.js";
 import { hojeEmSaoPaulo } from "../payroll/extras-comum.js";
 import { DIVISOES, ehDivisao, NOME_DIVISAO, type Divisao } from "./cmv-divisoes.logic.js";
 import { carregarIndiceDeRegras, comprasCmvPorProduto, faturamentoDasDivisoes, montarNumerosDasDivisoes, pedidosAbertosPorProduto, type NumerosDasDivisoes } from "./cmv-divisoes.service.js";
-import { arredondar, classificarMeta, classificarPedidos, type DetalhePedidos, metaVigente, percentualDe, projetarMes, razaoParaPercentual, validarPercentuais, type MetaVigencia, type Projecao, type StatusMeta } from "./cmv-metas.logic.js";
+import { arredondar, classificarMeta, classificarPedidos, consolidarPeriodo, type ConsolidadoDoPeriodo, type DetalhePedidos, mesesEntre, metaVigente, percentualDe, projetarMes, razaoParaPercentual, validarPercentuais, type MetaVigencia, type Projecao, type StatusMeta } from "./cmv-metas.logic.js";
 
 // Metas de CMV % (compras ÷ faturamento). Só LÊ compras, pedidos e faturamento que já existem;
 // a única escrita é na tabela CmvMeta. Segue a visão contábil do CMV (mesma base do CMV Real).
@@ -211,7 +211,7 @@ export type LinhaPainel = {
 
 export type HistoricoMes = {
   mes: string; faturamento: number; compras: number; base: BaseRealizado; comprasSobreFaturamento: number | null;
-  realizadoPercentual: number | null; alvoPercentual: number | null; status: StatusMeta;
+  realizadoPercentual: number | null; alvoPercentual: number | null; alertaPercentual: number | null; status: StatusMeta;
 };
 
 type CicloDoMes = { percentual: number; periodo: string; status: string };
@@ -338,10 +338,13 @@ type NumerosDoMes = { mes: string; inicioIso: string; faturamento: number; compr
  * intervalo todo (por dia), em vez de três por mês. Cada mês usa o seu intervalo: o corrente para em hoje.
  */
 async function numerosDosMeses(ano: number, mes: number, hoje: string): Promise<NumerosDoMes[]> {
-  const meses = Array.from({ length: MESES_NO_HISTORICO }, (_, i) => {
+  return numerosDosIntervalos(Array.from({ length: MESES_NO_HISTORICO }, (_, i) => {
     const d = new Date(Date.UTC(ano, mes - 1 - (MESES_NO_HISTORICO - 1 - i), 1));
     return intervaloDoMes(d.getUTCFullYear(), d.getUTCMonth() + 1, hoje);
-  });
+  }));
+}
+
+async function numerosDosIntervalos(meses: Intervalo[]): Promise<NumerosDoMes[]> {
   const [fat, compras, ciclos] = await Promise.all([faturamentoPorMes(meses), comprasCmvPorMes(meses), ciclosPorMes(meses)]);
   return meses.map((iv) => {
     const chave = iv.inicioIso.slice(0, 7);
@@ -362,6 +365,7 @@ function historicoGeral(numeros: NumerosDoMes[], metas: MetaVigencia[]): Histori
       comprasSobreFaturamento: proxy,
       realizadoPercentual: realizado,
       alvoPercentual: meta?.alvoPercentual ?? null,
+      alertaPercentual: meta?.alertaPercentual ?? null,
       status: meta ? classificarMeta(realizado, meta.alvoPercentual, meta.alertaPercentual) : "SEM_DADOS",
     };
   });
@@ -479,4 +483,36 @@ export async function montarPainel(ano: number, mes: number): Promise<Painel> {
       fatiaDelivery: divisoes.fatiaDelivery,
     },
   };
+}
+
+// ─── Período (vários meses) ────────────────────────────────────────────────────
+
+/** Até 2 anos de uma vez: cobre "ano contra ano" e mantém as consultas leves. */
+export const MAXIMO_DE_MESES_NO_PERIODO = 24;
+
+export class PeriodoInvalidoError extends Error {}
+
+export type Periodo = {
+  de: string;
+  ate: string;
+  hoje: string;
+  /** O mês corrente entra até hoje; os outros, inteiros. */
+  incluiMesCorrente: boolean;
+  meses: HistoricoMes[];
+  consolidado: ConsolidadoDoPeriodo;
+};
+
+/** Meta geral × realizado de cada mês do período (mesmas contas do histórico do painel) e o período somado. */
+export async function montarPeriodo(de: string, ate: string): Promise<Periodo> {
+  const hoje = hojeEmSaoPaulo();
+  if (de > ate) throw new PeriodoInvalidoError("O mês inicial vem depois do final.");
+  if (ate > hoje.slice(0, 7)) throw new PeriodoInvalidoError("O período não pode passar do mês atual.");
+  const lista = mesesEntre(de, ate);
+  if (lista.length > MAXIMO_DE_MESES_NO_PERIODO) throw new PeriodoInvalidoError(`Escolha até ${MAXIMO_DE_MESES_NO_PERIODO} meses.`);
+  const [linhasMeta, numeros] = await Promise.all([
+    prisma.cmvMeta.findMany({ orderBy: [{ vigenciaInicio: "asc" }, { createdAt: "asc" }] }),
+    numerosDosIntervalos(lista.map((m) => { const [a, n] = m.split("-").map(Number); return intervaloDoMes(a, n, hoje); })),
+  ]);
+  const meses = historicoGeral(numeros, linhasMeta.map(paraVigencia));
+  return { de, ate, hoje, incluiMesCorrente: ate === hoje.slice(0, 7), meses, consolidado: consolidarPeriodo(meses) };
 }
