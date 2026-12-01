@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { CicloOcorrencias, DadosOcorrencia, Ocorrencia } from "../../../api/client";
 import { Button, Select, TextField, Textarea } from "../../../design-system";
-import { diaBr, pontosTexto } from "./ocorrenciasTela";
+import { diaBr, lerPontos, pontosParaCampo, pontosTexto } from "./ocorrenciasTela";
 
 type Props = {
   ciclo: CicloOcorrencias;
@@ -22,13 +22,14 @@ export function FormOcorrencia({ ciclo, dataInicial, editando, ocupado, onSalvar
   useEffect(() => {
     setErro(null);
     setCampos(editando
-      ? { employeeId: editando.employeeId, tipoId: editando.tipoId, data: editando.data, descricao: editando.descricao, pontos: String(editando.pontos), motivoPontos: editando.motivoPontos ?? "" }
+      ? { employeeId: editando.employeeId, tipoId: editando.tipoId, data: editando.data, descricao: editando.descricao, pontos: pontosParaCampo(editando.pontos), motivoPontos: editando.motivoPontos ?? "" }
       : vazio(dataInicial));
   }, [editando, dataInicial]);
 
   const tipo = ciclo.tipos.find((t) => t.id === campos.tipoId) ?? null;
   const pessoa = ciclo.funcionarios.find((f) => f.id === campos.employeeId) ?? null;
-  const pontos = campos.pontos.trim() === "" ? tipo?.pontos ?? null : Number(campos.pontos.replace(",", "."));
+  // Vazio = pontos do tipo. Texto inválido vira NaN para o envio recusar com a mensagem certa.
+  const pontos = campos.pontos.trim() === "" ? tipo?.pontos ?? null : lerPontos(campos.pontos) ?? Number.NaN;
   // Corrigindo sem mudar o tipo, manter os pontos já gravados não pede motivo de novo (o tipo pode ter mudado de valor).
   const mantemGravado = editando != null && tipo?.id === editando.tipoId && pontos === editando.pontos;
   const pontosDiferentes = tipo != null && pontos != null && pontos !== tipo.pontos && !mantemGravado;
@@ -48,7 +49,7 @@ export function FormOcorrencia({ ciclo, dataInicial, editando, ocupado, onSalvar
     e.preventDefault();
     if (!campos.employeeId) return setErro("Escolha o funcionário.");
     if (!tipo) return setErro("Escolha o tipo da ocorrência.");
-    if (pontos == null || !Number.isFinite(pontos) || pontos <= 0) return setErro("Os pontos precisam ser maiores que zero.");
+    if (pontos == null || !Number.isFinite(pontos)) return setErro("Pontos inválidos: use um número maior que zero, até 100, com até 2 casas (ex.: 0,5 ou 1,25).");
     if (campos.descricao.trim().length < 3) return setErro("Descreva o que aconteceu.");
     if (pontosDiferentes && campos.motivoPontos.trim().length < 5) return setErro(`O tipo desconta ${pontosTexto(tipo.pontos)}. Explique por que usar ${pontosTexto(pontos)}.`);
     setErro(null);
@@ -68,9 +69,9 @@ export function FormOcorrencia({ ciclo, dataInicial, editando, ocupado, onSalvar
           placeholder={ciclo.tipos.some((t) => t.ativo) ? "Escolha…" : "Nenhum tipo cadastrado"} options={opcoesTipos} containerClassName="oc-campo-tipo" />
         <TextField label="Data" type="date" value={campos.data} min={ciclo.ciclo.inicio} max={ciclo.ciclo.fim < ciclo.hoje ? ciclo.ciclo.fim : ciclo.hoje}
           onChange={(e) => mudar("data")(e.target.value)} containerClassName="oc-campo-data" />
-        <TextField label="Pontos" type="number" inputMode="decimal" min={0.5} step={0.5} value={campos.pontos}
-          placeholder={tipo ? String(tipo.pontos) : "—"} onChange={(e) => mudar("pontos")(e.target.value)}
-          hint={tipo ? `Padrão do tipo: ${pontosTexto(tipo.pontos)}` : undefined} containerClassName="oc-campo-pontos" />
+        <TextField label="Pontos" inputMode="decimal" value={campos.pontos}
+          placeholder={tipo ? pontosParaCampo(tipo.pontos) : "—"} onChange={(e) => mudar("pontos")(e.target.value)}
+          hint={tipo ? `Padrão do tipo: ${pontosTexto(tipo.pontos)}. Pode mudar, inclusive com fração.` : undefined} containerClassName="oc-campo-pontos" />
       </div>
       {pontosDiferentes && (
         <TextField label="Por que pontos diferentes do padrão?" value={campos.motivoPontos} maxLength={300}

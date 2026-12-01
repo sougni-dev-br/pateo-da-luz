@@ -21,6 +21,22 @@ export const nomeDaCompetencia = (c: Competencia) => `${MESES[c.mes - 1]} de ${c
 
 export const diaBr = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
+export const PONTOS_MAXIMOS = 100;
+
+/**
+ * Lê os pontos digitados: aceita fração com vírgula ou ponto ("0,25", "1.5"), até 2 casas,
+ * maior que zero e até 100 (os mesmos limites do backend). Fora disso devolve null.
+ */
+export function lerPontos(texto: string): number | null {
+  const limpo = texto.trim().replace(",", ".");
+  if (!/^\d*(\.\d{1,2})?$/.test(limpo) || limpo === "" || limpo === ".") return null;
+  const n = Number(limpo);
+  return n > 0 && n <= PONTOS_MAXIMOS ? n : null;
+}
+
+/** Pontos para o campo de texto, com vírgula. */
+export const pontosParaCampo = (n: number) => String(n).replace(".", ",");
+
 export const pontosTexto = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} ${Math.abs(n) === 1 ? "pt" : "pts"}`;
 
 /** Lê "Competência" do endereço (?ciclo=2026-12); inválido ou ausente = ciclo de hoje. */

@@ -83,6 +83,30 @@ describe("Ocorrências", () => {
     await waitFor(() => expect(criarOcorrencia).toHaveBeenCalledWith(expect.objectContaining({ pontos: 4, motivoPontos: "Segunda vez na semana" })));
   });
 
+  test("aceita pontos fracionados na ocorrência", async () => {
+    abrir();
+    await screen.findByText("Gorjeta de dezembro de 2026");
+    preencher("Funcionário", "a");
+    preencher("Tipo", "t2");
+    preencher(/^Pontos\s*Padrão do tipo/, "0,25");
+    preencher("Por que pontos diferentes do padrão?", "Só um minuto de atraso");
+    preencher("O que aconteceu", "Chegou 1 min atrasado");
+    fireEvent.click(screen.getByRole("button", { name: "Registrar ocorrência" }));
+    await waitFor(() => expect(criarOcorrencia).toHaveBeenCalledWith(expect.objectContaining({ pontos: 0.25, motivoPontos: "Só um minuto de atraso" })));
+  });
+
+  test("pontos com mais de 2 casas não são enviados", async () => {
+    abrir();
+    await screen.findByText("Gorjeta de dezembro de 2026");
+    preencher("Funcionário", "a");
+    preencher("Tipo", "t2");
+    preencher(/^Pontos\s*Padrão do tipo/, "0,125");
+    preencher("O que aconteceu", "Teste");
+    fireEvent.click(screen.getByRole("button", { name: "Registrar ocorrência" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/até 2 casas/);
+    expect(criarOcorrencia).not.toHaveBeenCalled();
+  });
+
   test("avisa quando a pessoa não participa da gorjeta", async () => {
     abrir();
     await screen.findByText("Gorjeta de dezembro de 2026");
@@ -144,8 +168,9 @@ describe("Ocorrências", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Gerenciar/ }));
     const novo = screen.getByRole("form", { name: "Novo tipo de ocorrência" });
     fireEvent.change(within(novo).getByLabelText("Novo tipo"), { target: { value: "Celular no salão" } });
-    fireEvent.change(within(novo).getByLabelText("Pontos"), { target: { value: "3" } });
+    fireEvent.change(within(novo).getByLabelText(/^Pontos/), { target: { value: "0,5" } });
     fireEvent.click(within(novo).getByRole("button", { name: "Adicionar tipo" }));
-    await waitFor(() => expect(criarTipoOcorrencia).toHaveBeenCalledWith({ nome: "Celular no salão", pontos: 3 }));
+    await waitFor(() => expect(criarTipoOcorrencia).toHaveBeenCalledWith({ nome: "Celular no salão", pontos: 0.5 }));
+    expect(within(novo).getByLabelText(/^Pontos/)).not.toHaveAttribute("step");
   });
 });
