@@ -13,13 +13,14 @@ vi.mock("../cmv-metas.service.js", async (importOriginal) => {
   return {
     MetaInvalidaError: real.MetaInvalidaError,
     SemPermissaoParaEditarMetaError: real.SemPermissaoParaEditarMetaError,
-    salvarMeta: vi.fn(), listarMetas: vi.fn(), montarPainel: vi.fn(), removerMeta: vi.fn(),
+    PeriodoInvalidoError: real.PeriodoInvalidoError,
+    salvarMeta: vi.fn(), listarMetas: vi.fn(), montarPainel: vi.fn(), montarPeriodo: vi.fn(), removerMeta: vi.fn(),
   };
 });
 
 import { userHasPermission } from "../../security/menu-permissions.js";
 import { auditLog, getSessionUser } from "../../security/security-utils.js";
-import { salvarMeta, SemPermissaoParaEditarMetaError } from "../cmv-metas.service.js";
+import { montarPeriodo, PeriodoInvalidoError, salvarMeta, SemPermissaoParaEditarMetaError } from "../cmv-metas.service.js";
 import { cmvMetasRouter } from "../cmv-metas.routes.js";
 
 const app = express();
@@ -76,5 +77,27 @@ describe("POST /metas", () => {
     expect(vi.mocked(auditLog).mock.calls[0][0].previousValue).toBeUndefined();
     // O registro guarda o valor que ficou no banco, não o digitado.
     expect(vi.mocked(auditLog).mock.calls[0][0].newValue).toEqual(gravada);
+  });
+});
+
+describe("GET /metas/periodo", () => {
+  test("passa de e até ao serviço", async () => {
+    vi.mocked(montarPeriodo).mockResolvedValue({ de: "2026-07", ate: "2026-09" } as never);
+    const r = await request(app).get("/metas/periodo?de=2026-07&ate=2026-09");
+    expect(r.status).toBe(200);
+    expect(montarPeriodo).toHaveBeenCalledWith("2026-07", "2026-09");
+  });
+
+  test("mês mal escrito responde 400 sem consultar", async () => {
+    const r = await request(app).get("/metas/periodo?de=2026-7&ate=2026-09");
+    expect(r.status).toBe(400);
+    expect(montarPeriodo).not.toHaveBeenCalled();
+  });
+
+  test("período recusado pelo serviço vira 400 com a mensagem dele", async () => {
+    vi.mocked(montarPeriodo).mockRejectedValue(new PeriodoInvalidoError("Escolha até 24 meses."));
+    const r = await request(app).get("/metas/periodo?de=2024-01&ate=2026-11");
+    expect(r.status).toBe(400);
+    expect(r.body.message).toBe("Escolha até 24 meses.");
   });
 });

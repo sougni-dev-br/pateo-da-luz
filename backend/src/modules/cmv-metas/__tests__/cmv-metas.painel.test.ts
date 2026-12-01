@@ -20,7 +20,7 @@ vi.mock("../../cmv-real/cmv-purchase-base.service.js", () => ({
 }));
 vi.mock("../../payroll/extras-comum.js", () => ({ hojeEmSaoPaulo: () => "2026-11-25" }));
 
-import { montarPainel } from "../cmv-metas.service.js";
+import { montarPainel, montarPeriodo, PeriodoInvalidoError } from "../cmv-metas.service.js";
 
 const metaGeral = { id: "g", escopo: "GERAL", sectorId: null, alvoPercentual: 60, alertaPercentual: 55, vigenciaInicio: new Date("2026-01-01T00:00:00Z"), vigenciaFim: null, observacao: null };
 const metaBuffet = { id: "b", escopo: "DIVISAO", sectorId: null, divisao: "BUFFET", alvoPercentual: 33, alertaPercentual: 30, vigenciaInicio: new Date("2026-01-01T00:00:00Z"), vigenciaFim: null, observacao: null };
@@ -194,5 +194,33 @@ describe("montarPainel — divisões", () => {
       strings.join(" ").includes('"channel"') ? semSalao : original(strings, ...valores));
     await montarPainel(2026, 10);
     expect(queryRaw.mock.calls.some(([strings]) => (strings as string[]).join(" ").includes("AgileSaleItem"))).toBe(false);
+  });
+});
+
+describe("montarPeriodo", () => {
+  test("mês a mês com a mesma conta do histórico e o período somado", async () => {
+    cicloFindMany.mockResolvedValue(ciclo("2026-08", { id: "c8", name: "CMV ago", status: "CLOSED", cmvPercentual: 0.7 }));
+    const p = await montarPeriodo("2026-07", "2026-09");
+    expect(p.meses.map((m) => m.mes)).toEqual(["2026-07", "2026-08", "2026-09"]);
+    expect(p.meses[1]).toMatchObject({ base: "CMV_REAL", realizadoPercentual: 70, alvoPercentual: 60, alertaPercentual: 55, status: "VERMELHO" });
+    // 50% + 70% + 50% sobre 100 mil cada = 170 mil em 300 mil.
+    expect(p.consolidado).toMatchObject({ faturamento: 300000, compras: 150000, realizadoPercentual: 56.67, meta: { alvoPercentual: 60, alertaPercentual: 55 }, status: "AMARELO" });
+    expect(p.consolidado.placar).toEqual({ verde: 2, amarelo: 0, vermelho: 1, semMeta: 0 });
+    expect(p.incluiMesCorrente).toBe(false);
+    // Três consultas para o período inteiro, não três por mês.
+    expect(cicloFindMany).toHaveBeenCalledOnce();
+    expect(queryRaw.mock.calls.filter(([s]) => (s as string[]).join(" ").includes("to_char"))).toHaveLength(2);
+  });
+
+  test("o mês corrente entra só até hoje", async () => {
+    const p = await montarPeriodo("2026-10", "2026-11");
+    expect(p.incluiMesCorrente).toBe(true);
+    expect(p.meses[1]).toMatchObject({ mes: "2026-11", faturamento: 100000 }); // o lançamento de 28/11 fica fora
+  });
+
+  test("recusa período invertido, no futuro ou longo demais", async () => {
+    await expect(montarPeriodo("2026-09", "2026-07")).rejects.toBeInstanceOf(PeriodoInvalidoError);
+    await expect(montarPeriodo("2026-11", "2026-12")).rejects.toThrow("mês atual");
+    await expect(montarPeriodo("2024-01", "2026-11")).rejects.toThrow("24 meses");
   });
 });

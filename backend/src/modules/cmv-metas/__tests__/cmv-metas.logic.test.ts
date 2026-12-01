@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classificarMeta, metaVigente, percentualDe, projetarMes, razaoParaPercentual, validarPercentuais, type MetaVigencia, classificarPedidos } from "../cmv-metas.logic.js";
+import { classificarMeta, metaVigente, percentualDe, projetarMes, razaoParaPercentual, validarPercentuais, type MetaVigencia, classificarPedidos, consolidarPeriodo, mesesEntre, type MesDoPeriodo } from "../cmv-metas.logic.js";
 
 const meta = (o: Partial<MetaVigencia>): MetaVigencia => ({
   id: "m", escopo: "GERAL", sectorId: null, alvoPercentual: 30, alertaPercentual: 27,
@@ -98,5 +98,85 @@ describe("classificarPedidos", () => {
   test("pedido já todo recebido não aparece como contado", () => {
     const r = classificarPedidos([p("PC-1", "RECEBIDO_PARCIAL", "2026-11-27", 500, 0)], COMPROMETIDOS, "2026-10-28");
     expect(r.contados).toEqual([]);
+  });
+});
+
+describe("consolidarPeriodo", () => {
+  const mes = (m: Partial<MesDoPeriodo>): MesDoPeriodo => ({
+    mes: "2026-01", faturamento: 100000, compras: 30000, base: "COMPRAS", realizadoPercentual: 30,
+    alvoPercentual: 32, alertaPercentual: 30, status: "AMARELO", ...m,
+  });
+
+  test("pondera pelo faturamento: mês fraco não pesa igual a mês forte", () => {
+    // 300 mil a 30% e 100 mil a 50%: a média simples daria 40%; o período custou 140 mil em 400 mil = 35%.
+    const c = consolidarPeriodo([
+      mes({ mes: "2026-01", faturamento: 300000, compras: 90000, realizadoPercentual: 30 }),
+      mes({ mes: "2026-02", faturamento: 100000, compras: 50000, realizadoPercentual: 50, status: "VERMELHO" }),
+    ]);
+    expect(c.realizadoPercentual).toBe(35);
+    expect(c.custoConsiderado).toBe(140000);
+    expect(c.comprasSobreFaturamento).toBe(35);
+    expect(c.faturamento).toBe(400000);
+  });
+
+  test("mês com CMV real entra pelo CMV real, não pelas compras", () => {
+    const c = consolidarPeriodo([
+      mes({ faturamento: 100000, compras: 60000, base: "CMV_REAL", realizadoPercentual: 40 }),
+      mes({ mes: "2026-02", faturamento: 100000, compras: 30000, realizadoPercentual: 30 }),
+    ]);
+    expect(c.realizadoPercentual).toBe(35);
+    expect(c.comprasSobreFaturamento).toBe(45);
+    expect(c.meses).toEqual({ total: 2, cmvReal: 1, compras: 1 });
+  });
+
+  test("meta ponderada quando a meta mudou no meio do período, e classifica o período", () => {
+    const c = consolidarPeriodo([
+      mes({ faturamento: 300000, realizadoPercentual: 31, alvoPercentual: 30, alertaPercentual: 28 }),
+      mes({ mes: "2026-02", faturamento: 100000, realizadoPercentual: 31, alvoPercentual: 34, alertaPercentual: 32 }),
+    ]);
+    expect(c.meta).toEqual({ alvoPercentual: 31, alertaPercentual: 29 });
+    expect(c.status).toBe("AMARELO");
+  });
+
+  test("mês com faturamento e sem meta: o período fica sem meta (não inventa)", () => {
+    const c = consolidarPeriodo([mes({}), mes({ mes: "2026-02", alvoPercentual: null, alertaPercentual: null, status: "SEM_DADOS" })]);
+    expect(c.meta).toBeNull();
+    expect(c.status).toBe("SEM_DADOS");
+    expect(c.placar).toEqual({ verde: 0, amarelo: 1, vermelho: 0, semMeta: 1 });
+  });
+
+  test("mês sem faturamento não pesa na meta nem no realizado", () => {
+    const c = consolidarPeriodo([
+      mes({ faturamento: 100000, realizadoPercentual: 30 }),
+      mes({ mes: "2026-02", faturamento: 0, compras: 5000, realizadoPercentual: null, alvoPercentual: null, alertaPercentual: null, status: "SEM_DADOS" }),
+    ]);
+    expect(c.realizadoPercentual).toBe(30);
+    expect(c.meta).toEqual({ alvoPercentual: 32, alertaPercentual: 30 });
+    expect(c.compras).toBe(35000);
+  });
+
+  test("mês com ciclo e faturamento zero fica fora do placar, como fica fora do CMV do período", () => {
+    const c = consolidarPeriodo([
+      mes({ faturamento: 100000, realizadoPercentual: 30 }),
+      mes({ mes: "2026-02", faturamento: 0, base: "CMV_REAL", realizadoPercentual: 20, status: "VERDE" }),
+    ]);
+    expect(c.placar).toEqual({ verde: 0, amarelo: 1, vermelho: 0, semMeta: 0 });
+    expect(c.realizadoPercentual).toBe(30);
+  });
+
+  test("período sem nenhum faturamento: sem percentual e sem meta", () => {
+    const c = consolidarPeriodo([mes({ faturamento: 0, realizadoPercentual: null })]);
+    expect(c.realizadoPercentual).toBeNull();
+    expect(c.meta).toBeNull();
+  });
+});
+
+describe("mesesEntre", () => {
+  test("atravessa a virada do ano", () => {
+    expect(mesesEntre("2025-11", "2026-02")).toEqual(["2025-11", "2025-12", "2026-01", "2026-02"]);
+  });
+  test("mesmo mês e ordem invertida", () => {
+    expect(mesesEntre("2026-05", "2026-05")).toEqual(["2026-05"]);
+    expect(mesesEntre("2026-05", "2026-04")).toEqual([]);
   });
 });

@@ -390,3 +390,44 @@
 }
 .mt-atalho::before { margin-right: 0; }
 .mt-config > [role="tabpanel"] { display: grid; gap: 12px; }
+
+/* ── Período: um mês × período, atalhos e de/até, resumo do período, histórico com muitos meses ── */
+.mt-modo { display: inline-flex; justify-self: start; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.mt-modo button { height: 32px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.mt-modo button:hover { color: var(--ink); background: var(--row-hover); }
+.mt-modo button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.mt-modo button:focus-visible, .mt-atalho-periodo:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.mt-filtro-controles { flex-wrap: wrap; justify-content: flex-end; }
+.mt-atalhos { display: flex; flex-wrap: wrap; gap: 6px; }
+.mt-atalho-periodo { height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.mt-atalho-periodo:hover { border-color: var(--line-strong); background: var(--row-hover); }
+.mt-atalho-periodo[aria-pressed="true"] { border-color: var(--gold); background: var(--dash-gold-wash, #fbf6ea); box-shadow: inset 0 0 0 1px var(--gold); }
+.mt-de-ate { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); }
+.mt-de-ate input { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
+.mt-de-ate input[aria-invalid="true"] { border-color: var(--danger, #b3261e); }
+.mt-filtro-erro { flex-basis: 100%; margin: 0; color: var(--danger, #b3261e); font-size: 13px; font-weight: 600; text-align: right; }
+@container (max-width: 560px) {
+  .mt-filtro-controles { justify-content: flex-start; }
+  .mt-de-ate { flex: 1 1 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 8px; }
+  .mt-de-ate input { width: 100%; min-width: 0; }
+  .mt-filtro-erro { text-align: left; }
+}
+
+.mt-placar { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: var(--fs-sm, 0.9rem) !important; }
+.mt-placar-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mt-placar-item::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
+.mt-placar-item.mt-verde::before { background: var(--success, #2e7d4f); }
+.mt-placar-item.mt-amarelo::before { background: var(--warning, #c58a00); }
+.mt-placar-item.mt-vermelho::before { background: var(--danger, #b3261e); }
+.mt-avisos { display: grid; gap: 4px; margin: 0; padding: 10px 14px 10px 30px; border: 1px solid var(--line); border-left: 3px solid var(--warning, #c58a00); border-radius: var(--radius-md, 8px); background: var(--paper); color: var(--ink-soft); font-size: var(--fs-sm, 0.9rem); }
+
+/* Histórico com muitos meses: rola de lado em vez de espremer, e tira o que não cabe (a tabela traz tudo). */
+.mt-hist-rolagem { min-width: 0; overflow-x: auto; }
+.mt-hist-rolagem:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
+.mt-hist--denso, .mt-hist--muito-denso { min-width: calc(var(--mt-hist-n) * 44px); }
+.mt-hist--denso .mt-hist-valor { font-size: 10.5px; }
+.mt-hist--denso .mt-hist-mes .mt-sub, .mt-hist--muito-denso .mt-hist-mes .mt-sub { display: none; }
+.mt-hist--muito-denso .mt-hist-alvo { display: none; }
+.mt-hist--denso .mt-hist-rotulo, .mt-hist--muito-denso .mt-hist-rotulo { font-size: 10.5px; }
+.mt-hist--muito-denso .mt-hist-valor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

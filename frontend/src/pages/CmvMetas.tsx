@@ -1,17 +1,18 @@
 // CMV → Metas de CMV: meta de CMV % (compras ÷ faturamento) por mês, geral e por divisão da loja
 // (Cozinha à la carte, Buffet, Pizzaria/Forneria, Bar, Delivery).
 // Mostra o realizado contra a meta, a projeção do fim do mês e quanto ainda dá para comprar sem estourar.
+// No modo período (?de=aaaa-mm&ate=aaaa-mm) junta vários meses num número só; as duas visões saem em PDF.
 // Só lê compras, pedidos e faturamento que já existem; o cadastro das metas é a única escrita.
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  type DivisaoCmv, type ListaMetasCmv, type PainelMetasCmv, type VisoesMetaCmv,
-  getMetasCmv, getPainelMetasCmv, getVisoesMetasCmv, removerMetaCmv, salvarMetaCmv,
+  type DivisaoCmv, type HistoricoMetaCmv, type ListaMetasCmv, type PainelMetasCmv, type PeriodoMetasCmv, type VisoesMetaCmv,
+  getMetasCmv, getPainelMetasCmv, getPeriodoMetasCmv, getVisoesMetasCmv, removerMetaCmv, salvarMetaCmv,
 } from "../api/client";
-import { abaDoPainel, Alert, Button, idDoPainel, Money, Select, Table, Tabs, TextField } from "../design-system";
+import { abaDoPainel, Alert, Button, idDoPainel, Select, Tabs, TextField } from "../design-system";
 import { useSession } from "../context/SessionContext";
-import { Esqueleto, pct, Selo } from "./cmv-metas/compartilhado";
+import { Esqueleto, pct } from "./cmv-metas/compartilhado";
 import { DetalhePedidos } from "./cmv-metas/DetalhePedidos";
 import { DivisoesDoMes } from "./cmv-metas/DivisoesDoMes";
 import { MargemParaComprar } from "./cmv-metas/MargemParaComprar";
@@ -23,19 +24,18 @@ import { descreverPeriodo, type FaixaDeMeta, type MetasDoEscopo } from "./cmv-me
 import { RegrasDivisao } from "./cmv-metas/RegrasDivisao";
 import { RitmoDaMeta } from "./cmv-metas/RitmoDaMeta";
 import { DIVISOES } from "./cmv-metas/divisoes";
+import { FiltroDoPeriodo } from "./cmv-metas/FiltroDoPeriodo";
+import { BotaoImprimirMetas } from "./cmv-metas/impressao/BotaoImprimirMetas";
+import type { ConteudoDaFolha } from "./cmv-metas/impressao/FolhaDasMetas";
+import { nomeDoPeriodo, periodoDaUrl, problemaDoPeriodo, somarMeses, type Periodo } from "./cmv-metas/periodo";
+import { nomeDoMes, TabelaDoHistorico } from "./cmv-metas/TabelaDoHistorico";
+import { VisaoDoPeriodo } from "./cmv-metas/VisaoDoPeriodo";
 import { PeriodBar } from "./dashboard/PeriodBar";
 import { competenceOf, isValidCompetence, monthInfo, shiftCompetence } from "./dashboard/logic";
 import "./CmvMetas.css";
 
 const mensagem = (e: unknown, padrao: string) => (e instanceof Error ? e.message : padrao);
-const nomeDoMes = (mes: string) => {
-  const [a, m] = mes.split("-").map(Number);
-  return new Date(Date.UTC(a, m - 1, 1)).toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
-};
 const decimal = (texto: string) => Number(texto.replace(",", "."));
-
-const ROTULO_BASE = { CMV_REAL: "CMV real", COMPRAS: "compras" } as const;
-const DICA_BASE = { CMV_REAL: "CMV real do ciclo contado", COMPRAS: "Compras ÷ faturamento do mês" } as const;
 
 /** Esqueleto da tela enquanto o painel do mês chega: mesmo formato dos blocos, sem a página pular. */
 function EsqueletoDoPainel() {
@@ -75,6 +75,29 @@ export function CmvMetas() {
   const abaDaUrl = params.get("visao");
   const aba: AbaDistribuicao = ehAbaDistribuicao(abaDaUrl) ? abaDaUrl : "categoria";
   const historicoEmTabela = params.get("historico") === "tabela";
+  // Modo período: os dois meses no endereço. Período inválido (invertido, no futuro, longo demais) não consulta;
+  // o filtro mostra o motivo.
+  const periodo = periodoDaUrl(params);
+  const mesDeHoje = competenceOf(hoje);
+  const deP = periodo?.de ?? null;
+  const ateP = periodo?.ate ?? null;
+  const periodoValido = periodo != null && problemaDoPeriodo(periodo, mesDeHoje) == null;
+  const [dadosPeriodo, setDadosPeriodo] = useState<PeriodoMetasCmv | null>(null);
+  const setPeriodo = (p: Periodo) => setParams((atual) => { const n = new URLSearchParams(atual); n.set("de", p.de); n.set("ate", p.ate); return n; }, { replace: true });
+  // Ao entrar no período: os 3 meses que terminam no mês que estava na tela (nunca depois de hoje).
+  const irParaPeriodo = () => {
+    if (periodo) return; // já no período: clicar de novo não troca o que foi escolhido
+    const fim = mes > mesDeHoje ? mesDeHoje : mes;
+    setPeriodo({ de: somarMeses(fim, -2), ate: fim });
+  };
+  // Ao voltar para um mês: o último mês do período.
+  const irParaMes = () => periodo && setParams((atual) => {
+    const n = new URLSearchParams(atual);
+    if (ateP) n.set("mes", ateP);
+    n.delete("de");
+    n.delete("ate");
+    return n;
+  }, { replace: true });
   const [visoes, setVisoes] = useState<VisoesMetaCmv | null>(null);
   const [erroVisoes, setErroVisoes] = useState<string | null>(null);
   const [atualizadoEm, setAtualizadoEm] = useState<Date | null>(null);
@@ -101,13 +124,29 @@ export function CmvMetas() {
 
   // Cada carga tem um número; resposta de carga antiga (mês trocado no meio) é descartada.
   const cargaAtual = useRef(0);
-  const { hasPermission } = useSession();
+  const { hasPermission, user } = useSession();
   const [verPedidos, setVerPedidos] = useState(false);
   const carregar = useCallback(async () => {
     const carga = ++cargaAtual.current;
     const vale = () => carga === cargaAtual.current;
     setErro(null);
     setCarregando(true);
+    if (deP && ateP) {
+      // Números de outro período nunca ficam na tela enquanto este carrega.
+      setDadosPeriodo((d) => (d?.de === deP && d?.ate === ateP ? d : null));
+      try {
+        const [p, c] = await Promise.all([periodoValido ? getPeriodoMetasCmv(deP, ateP) : Promise.resolve(null), getMetasCmv()]);
+        if (!vale()) return;
+        setDadosPeriodo(p);
+        setCadastro(c);
+        setAtualizadoEm(new Date());
+      } catch (e) {
+        if (vale()) setErro(mensagem(e, "Não foi possível carregar o período."));
+      } finally {
+        if (vale()) setCarregando(false);
+      }
+      return;
+    }
     setErroVisoes(null);
     // Números de outro mês nunca ficam na tela enquanto este carrega (nem se ele falhar).
     setPainel((p) => (p?.mes === mes ? p : null));
@@ -127,11 +166,10 @@ export function CmvMetas() {
     } finally {
       if (vale()) setCarregando(false);
     }
-  }, [mes]);
+  }, [mes, deP, ateP, periodoValido]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
-  const mesDeHoje = competenceOf(hoje);
   const geral = painel?.linhas.find((l) => l.escopo === "GERAL") ?? null;
   const opcoesDivisao = useMemo(() => DIVISOES.map((d) => ({ value: d.id, label: d.nome })), []);
   // Configuração (metas e rateio) fica no fim, numa seção com duas abas; a aba aberta vai no endereço.
@@ -207,22 +245,69 @@ export function CmvMetas() {
     else setAviso(faixa.ids.length > 1 ? `${faixa.ids.length} meses de meta removidos.` : "Meta removida.");
   }
 
+  // Um bloco de histórico só: gráfico ou tabela (a escolha fica no endereço e vale para o mês e para o período).
+  const blocoDoHistorico = (titulo: string, historico: HistoricoMetaCmv[], rotuloTabela: string) => (
+    <div className="mt-bloco">
+      <div className="mt-bloco-cabeca">
+        <h3>{titulo}</h3>
+        <Tabs
+          className="mt-alternar"
+          tabs={[{ value: "grafico", label: "Gráfico" }, { value: "tabela", label: "Tabela" }]}
+          value={historicoEmTabela ? "tabela" : "grafico"}
+          onChange={(v) => setParam("historico", v)}
+          aria-label="Mostrar o histórico como"
+          idBase={ID_HISTORICO}
+        />
+      </div>
+      <div role="tabpanel" tabIndex={0} id={idDoPainel(ID_HISTORICO)} aria-labelledby={abaDoPainel(ID_HISTORICO, historicoEmTabela ? "tabela" : "grafico")}>
+        {historicoEmTabela ? <TabelaDoHistorico historico={historico} rotulo={rotuloTabela} /> : <HistoricoGrafico historico={historico} />}
+      </div>
+    </div>
+  );
+
+  // O PDF sai do que está na tela: o mês (com as visões, se já chegaram) ou o período.
+  const conteudoDoPdf: ConteudoDaFolha | null = periodo
+    ? (dadosPeriodo && dadosPeriodo.de === periodo.de && dadosPeriodo.ate === periodo.ate ? { tipo: "periodo", periodo: dadosPeriodo } : null)
+    : (painel && geral && painel.mes === mes ? { tipo: "mes", painel, visoes: visoes?.mes === mes ? visoes : null } : null);
+  const acoes = (
+    <>
+      <BotaoImprimirMetas conteudo={conteudoDoPdf} titulo={periodo ? nomeDoPeriodo(periodo) : nomeDoMes(mes)} usuario={user?.name ?? ""} />
+      <Button onClick={() => abrirForm(FORM_VAZIO(periodo ? mesDeHoje : mes))}><Plus size={16} aria-hidden /> Nova meta</Button>
+    </>
+  );
+
   return (
     <section className="mt-tela">
       {/* Sempre montado e fora da área ocupada: o leitor de tela anuncia quando o texto muda. */}
-      <p className="mt-sr" role="status">{carregando && !painel ? "Carregando as metas do mês…" : ""}</p>
-      <PeriodBar
-        eyebrow="Metas de CMV · meta × realizado"
-        competence={mes}
-        info={monthInfo(mes, hoje)}
-        loading={carregando}
-        updatedAt={atualizadoEm}
-        onChange={setMes}
-        onStep={(delta) => setMes(shiftCompetence(mes, delta))}
-        onToday={() => setMes(competenceOf(new Date()))}
-        onRefresh={() => void carregar()}
-        actions={<Button onClick={() => abrirForm(FORM_VAZIO(mes))}><Plus size={16} aria-hidden /> Nova meta</Button>}
-      />
+      <p className="mt-sr" role="status">{carregando && !(periodo ? dadosPeriodo : painel) ? (periodo ? "Carregando o período…" : "Carregando as metas do mês…") : ""}</p>
+      <div className="mt-modo" role="group" aria-label="Ver as metas de">
+        <button type="button" aria-pressed={!periodo} onClick={irParaMes}>Um mês</button>
+        <button type="button" aria-pressed={Boolean(periodo)} onClick={irParaPeriodo}>Período</button>
+      </div>
+      {periodo ? (
+        <FiltroDoPeriodo
+          periodo={periodo}
+          mesAtual={mesDeHoje}
+          carregando={carregando}
+          atualizadoEm={atualizadoEm}
+          onChange={setPeriodo}
+          onRefresh={() => void carregar()}
+          actions={acoes}
+        />
+      ) : (
+        <PeriodBar
+          eyebrow="Metas de CMV · meta × realizado"
+          competence={mes}
+          info={monthInfo(mes, hoje)}
+          loading={carregando}
+          updatedAt={atualizadoEm}
+          onChange={setMes}
+          onStep={(delta) => setMes(shiftCompetence(mes, delta))}
+          onToday={() => setMes(competenceOf(new Date()))}
+          onRefresh={() => void carregar()}
+          actions={acoes}
+        />
+      )}
 
       {erro && <Alert tone="error">{erro}</Alert>}
       {aviso && <Alert tone="success" onClick={() => setAviso("")}>{aviso}</Alert>}
@@ -259,9 +344,17 @@ export function CmvMetas() {
         </div>
       )}
 
-      {!painel && carregando && <EsqueletoDoPainel />}
+      {periodo && !dadosPeriodo && carregando && <EsqueletoDoPainel />}
+      {periodo && dadosPeriodo && (
+        <>
+          <VisaoDoPeriodo periodo={dadosPeriodo} />
+          {blocoDoHistorico("Mês a mês (geral)", dadosPeriodo.meses, "CMV contra a meta, mês a mês do período")}
+        </>
+      )}
 
-      {painel && geral && (
+      {!periodo && !painel && carregando && <EsqueletoDoPainel />}
+
+      {!periodo && painel && geral && (
         <>
           <ResumoDoMes painel={painel} geral={geral} verPedidos={verPedidos} onAlternarPedidos={() => setVerPedidos((v) => !v)} />
 
@@ -287,47 +380,7 @@ export function CmvMetas() {
 
           <DistribuicaoCompras visoes={erroVisoes ? null : visoes} erro={erroVisoes} aba={aba} onAba={(v) => setParam("visao", v)} />
 
-          <div className="mt-bloco">
-            <div className="mt-bloco-cabeca">
-              <h3>Últimos 6 meses (geral)</h3>
-              <Tabs
-                className="mt-alternar"
-                tabs={[{ value: "grafico", label: "Gráfico" }, { value: "tabela", label: "Tabela" }]}
-                value={historicoEmTabela ? "tabela" : "grafico"}
-                onChange={(v) => setParam("historico", v)}
-                aria-label="Mostrar o histórico como"
-                idBase={ID_HISTORICO}
-              />
-            </div>
-            <div role="tabpanel" tabIndex={0} id={idDoPainel(ID_HISTORICO)} aria-labelledby={abaDoPainel(ID_HISTORICO, historicoEmTabela ? "tabela" : "grafico")}>
-            {!historicoEmTabela ? <HistoricoGrafico historico={painel.historico} /> : (
-            <Table className="mt-tabela" aria-label="Histórico de CMV contra a meta">
-              <Table.Head>
-                <Table.Row>
-                  <Table.Th>Mês</Table.Th>
-                  <Table.Th align="right">Faturamento</Table.Th>
-                  <Table.Th align="right">Compras</Table.Th>
-                  <Table.Th align="right">Realizado</Table.Th>
-                  <Table.Th align="right">Meta</Table.Th>
-                  <Table.Th>Situação</Table.Th>
-                </Table.Row>
-              </Table.Head>
-              <Table.Body>
-                {[...painel.historico].reverse().map((h) => (
-                  <Table.Row key={h.mes}>
-                    <Table.Td className="mt-titulo">{nomeDoMes(h.mes)}</Table.Td>
-                    <Table.Td align="right" data-label="Faturamento"><Money value={h.faturamento} /></Table.Td>
-                    <Table.Td align="right" data-label="Compras"><Money value={h.compras} /></Table.Td>
-                    <Table.Td align="right" data-label="Realizado"><span className="mt-celula">{pct(h.realizadoPercentual)}<span className="mt-sub" title={DICA_BASE[h.base]}>{ROTULO_BASE[h.base]}</span></span></Table.Td>
-                    <Table.Td align="right" data-label="Meta">{pct(h.alvoPercentual)}</Table.Td>
-                    <Table.Td data-label="Situação"><Selo status={h.status} temMeta={h.alvoPercentual != null} /></Table.Td>
-                  </Table.Row>
-                ))}
-              </Table.Body>
-            </Table>
-            )}
-            </div>
-          </div>
+          {blocoDoHistorico("Últimos 6 meses (geral)", painel.historico, "Histórico de CMV contra a meta")}
         </>
       )}
 

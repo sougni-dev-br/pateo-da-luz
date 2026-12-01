@@ -7,7 +7,7 @@ import { montarVisoes } from "./cmv-metas-visoes.service.js";
 import { DIVISOES } from "./cmv-divisoes.logic.js";
 import { cadastroDasDivisoes, RegraInvalidaError, removerRegra, salvarRegra, SemPermissaoParaEditarRegraError } from "./cmv-divisoes.service.js";
 import { hojeEmSaoPaulo } from "../payroll/extras-comum.js";
-import { listarMetas, MetaInvalidaError, montarPainel, removerMeta, salvarMeta, SemPermissaoParaEditarMetaError } from "./cmv-metas.service.js";
+import { listarMetas, MetaInvalidaError, montarPainel, montarPeriodo, PeriodoInvalidoError, removerMeta, salvarMeta, SemPermissaoParaEditarMetaError } from "./cmv-metas.service.js";
 
 // Montado em /monthly/cmv-real/metas: o controle de acesso resolve pelo prefixo /monthly/cmv-real
 // (módulo "CMV Real"), então quem enxerga o CMV enxerga as metas, sem permissão nova nem checagem de cargo.
@@ -34,6 +34,19 @@ cmvMetasRouter.get("/painel", async (request, response) => {
   if (!consulta.success) return response.status(400).json({ message: consulta.error.issues[0]?.message ?? "Mês inválido." });
   const [ano, mes] = consulta.data.split("-").map(Number);
   return response.json(await montarPainel(ano, mes));
+});
+
+// Vários meses de uma vez (trimestre, semestre, ano ou de/até): meta geral × realizado mês a mês e o período somado.
+cmvMetasRouter.get("/periodo", async (request, response) => {
+  const de = mesSchema.safeParse(request.query.de);
+  const ate = mesSchema.safeParse(request.query.ate);
+  if (!de.success || !ate.success) return response.status(400).json({ message: "Informe o mês inicial e o final (aaaa-mm)." });
+  try {
+    return response.json(await montarPeriodo(de.data, ate.data));
+  } catch (error) {
+    if (error instanceof PeriodoInvalidoError) return response.status(400).json({ message: error.message });
+    throw error;
+  }
 });
 
 // Visões no estilo do Dashboard: ritmo do mês contra o teto e distribuição das compras de CMV.

@@ -95,6 +95,84 @@ export function validarPercentuais(alvo: number, alerta: number): string | null 
   return null;
 }
 
+// ─── Período (vários meses) ───────────────────────────────────────────────────
+
+export type BaseDoMes = "CMV_REAL" | "COMPRAS";
+
+/** O que a consolidação precisa de cada mês (o histórico do painel já traz isso). */
+export type MesDoPeriodo = {
+  mes: string;
+  faturamento: number;
+  compras: number;
+  base: BaseDoMes;
+  realizadoPercentual: number | null;
+  alvoPercentual: number | null;
+  alertaPercentual: number | null;
+  status: StatusMeta;
+};
+
+export type ConsolidadoDoPeriodo = {
+  faturamento: number;
+  compras: number;
+  /** Compras ÷ faturamento do período inteiro. */
+  comprasSobreFaturamento: number | null;
+  /**
+   * CMV do período: o custo de cada mês (realizado % × faturamento, pelo CMV real quando o mês tem ciclo)
+   * somado e dividido pelo faturamento somado. Não é a média dos percentuais: mês fraco não pesa igual a mês forte.
+   */
+  realizadoPercentual: number | null;
+  /** Custo em R$ que o realizado representa (base do percentual acima). */
+  custoConsiderado: number;
+  /** Meta e alerta ponderados pelo faturamento de cada mês; null se algum mês com faturamento ficou sem meta. */
+  meta: { alvoPercentual: number; alertaPercentual: number } | null;
+  status: StatusMeta;
+  placar: { verde: number; amarelo: number; vermelho: number; semMeta: number };
+  /** Quantos meses usaram o CMV real do ciclo e quantos ficaram em compras ÷ faturamento. */
+  meses: { total: number; cmvReal: number; compras: number };
+};
+
+/** Junta os meses de um período num número só, ponderando pelo faturamento. */
+export function consolidarPeriodo(meses: MesDoPeriodo[]): ConsolidadoDoPeriodo {
+  const comFaturamento = meses.filter((m) => m.faturamento > 0);
+  const faturamento = meses.reduce((a, m) => a + m.faturamento, 0);
+  const compras = meses.reduce((a, m) => a + m.compras, 0);
+  const medidos = comFaturamento.filter((m) => m.realizadoPercentual != null);
+  const custoConsiderado = medidos.reduce((a, m) => a + ((m.realizadoPercentual as number) / 100) * m.faturamento, 0);
+  const faturamentoMedido = medidos.reduce((a, m) => a + m.faturamento, 0);
+  const realizadoPercentual = percentualDe(custoConsiderado, faturamentoMedido);
+
+  const todosComMeta = comFaturamento.length > 0 && comFaturamento.every((m) => m.alvoPercentual != null && m.alertaPercentual != null);
+  const ponderar = (campo: "alvoPercentual" | "alertaPercentual") =>
+    arredondar(comFaturamento.reduce((a, m) => a + (m[campo] as number) * m.faturamento, 0) / faturamento);
+  const meta = todosComMeta ? { alvoPercentual: ponderar("alvoPercentual"), alertaPercentual: ponderar("alertaPercentual") } : null;
+
+  // O placar conta só meses que entram no CMV do período (com faturamento); os outros com meta saem como
+  // "sem faturamento" na tela (total − placar). Mês com ciclo e faturamento zero não vira verde do nada.
+  const contar = (s: StatusMeta) => comFaturamento.filter((m) => m.alvoPercentual != null && m.status === s).length;
+  return {
+    faturamento: arredondar(faturamento),
+    compras: arredondar(compras),
+    comprasSobreFaturamento: percentualDe(compras, faturamento),
+    realizadoPercentual,
+    custoConsiderado: arredondar(custoConsiderado),
+    meta,
+    status: meta ? classificarMeta(realizadoPercentual, meta.alvoPercentual, meta.alertaPercentual) : "SEM_DADOS",
+    placar: { verde: contar("VERDE"), amarelo: contar("AMARELO"), vermelho: contar("VERMELHO"), semMeta: meses.filter((m) => m.alvoPercentual == null).length },
+    meses: { total: meses.length, cmvReal: meses.filter((m) => m.base === "CMV_REAL").length, compras: meses.filter((m) => m.base === "COMPRAS").length },
+  };
+}
+
+/** Meses aaaa-mm de "de" até "ate", inclusive. */
+export function mesesEntre(de: string, ate: string): string[] {
+  const [a0, m0] = de.split("-").map(Number);
+  const [a1, m1] = ate.split("-").map(Number);
+  const total = (a1 - a0) * 12 + (m1 - m0) + 1;
+  return Array.from({ length: Math.max(0, total) }, (_, i) => {
+    const d = new Date(Date.UTC(a0, m0 - 1 + i, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
+}
+
 /** CmvPeriod.cmvPercentual é guardado como razão (0,58 = 58%); o painel trabalha em pontos percentuais. */
 export const razaoParaPercentual = (razao: number): number => arredondar(razao * 100);
 
