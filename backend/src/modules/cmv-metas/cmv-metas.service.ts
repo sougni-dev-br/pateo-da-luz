@@ -212,6 +212,8 @@ export type LinhaPainel = {
 export type HistoricoMes = {
   mes: string; faturamento: number; compras: number; base: BaseRealizado; comprasSobreFaturamento: number | null;
   realizadoPercentual: number | null; alvoPercentual: number | null; alertaPercentual: number | null; status: StatusMeta;
+  /** Notas de compra de CMV lançadas no mês (mês com poucas notas tem compras faltando no ERP). */
+  notas: number;
 };
 
 type CicloDoMes = { percentual: number; periodo: string; status: string };
@@ -234,7 +236,7 @@ async function valorDoCiclo(ciclo: { id: string; name: string; status: string; c
   return razao == null ? null : { percentual: razaoParaPercentual(razao), periodo: ciclo.name, status: ciclo.status };
 }
 
-type Intervalo = ReturnType<typeof intervaloDoMes>;
+export type Intervalo = ReturnType<typeof intervaloDoMes>;
 
 /**
  * Por mês (aaaa-mm): o ciclo que terminou mais tarde dentro do intervalo do mês (o corrente para em hoje),
@@ -252,7 +254,7 @@ async function ciclosPorMes(meses: Intervalo[]): Promise<Map<string, CicloDoMes 
 }
 
 /** Soma por mês os totais diários (aaaa-mm-dd), cada mês só até o seu "ateODia": o corrente para em hoje. */
-function somarPorMes(porDia: Array<{ dia: string; total: Prisma.Decimal | null }>, meses: Intervalo[]): Map<string, number> {
+function somarPorMes(porDia: Array<{ dia: string; total: Prisma.Decimal | bigint | number | null }>, meses: Intervalo[]): Map<string, number> {
   return new Map(meses.map((iv) => [
     iv.inicioIso.slice(0, 7),
     porDia.filter((r) => r.dia >= iv.inicioIso && r.dia <= iv.ateODia).reduce((soma, r) => soma + num(r.total), 0),
@@ -271,10 +273,13 @@ async function faturamentoPorMes(meses: Intervalo[]): Promise<Map<string, number
   return somarPorMes(rows, meses);
 }
 
-/** Mesma base de getCmvPurchaseTotalsByPurchaseDateRange (CMV Real), separada por dia da compra e somada por mês. */
-async function comprasCmvPorMes(meses: Intervalo[]): Promise<Map<string, number>> {
-  const rows = await prisma.$queryRaw<Array<{ dia: string; total: Prisma.Decimal | null }>>`
-    SELECT to_char(p."purchaseDate", 'YYYY-MM-DD') AS "dia", COALESCE(SUM(pi."totalPrice"), 0) AS "total"
+/**
+ * Mesma base de getCmvPurchaseTotalsByPurchaseDateRange (CMV Real), separada por dia da compra e somada por mês.
+ * Conta também as notas (uma nota tem uma data só, então a soma por dia não repete nota).
+ */
+async function comprasCmvPorMes(meses: Intervalo[]): Promise<{ compras: Map<string, number>; notas: Map<string, number> }> {
+  const rows = await prisma.$queryRaw<Array<{ dia: string; total: Prisma.Decimal | null; notas?: bigint | number | null }>>`
+    SELECT to_char(p."purchaseDate", 'YYYY-MM-DD') AS "dia", COALESCE(SUM(pi."totalPrice"), 0) AS "total", COUNT(DISTINCT p."id") AS "notas"
     FROM "Purchase" p
     JOIN "PurchaseItem" pi ON pi."purchaseId" = p."id"
     JOIN "Product" pr ON pr."id" = pi."productId"
@@ -285,7 +290,7 @@ async function comprasCmvPorMes(meses: Intervalo[]): Promise<Map<string, number>
       AND p."purchaseDate" <= ${meses[meses.length - 1].fim}
     GROUP BY 1
   `;
-  return somarPorMes(rows, meses);
+  return { compras: somarPorMes(rows, meses), notas: somarPorMes(rows.map((r) => ({ dia: r.dia, total: r.notas ?? 0 })), meses) };
 }
 
 export type Painel = {
@@ -331,7 +336,7 @@ export function intervaloDoMes(ano: number, mes: number, hoje: string) {
 
 const MESES_NO_HISTORICO = 6;
 
-type NumerosDoMes = { mes: string; inicioIso: string; faturamento: number; compras: number; ciclo: CicloDoMes | null };
+export type NumerosDoMes = { mes: string; inicioIso: string; faturamento: number; compras: number; notas: number; ciclo: CicloDoMes | null };
 
 /**
  * Faturamento, compras de CMV e ciclo dos 6 meses que terminam no mês pedido: três consultas para o
@@ -344,15 +349,18 @@ async function numerosDosMeses(ano: number, mes: number, hoje: string): Promise<
   }));
 }
 
-async function numerosDosIntervalos(meses: Intervalo[]): Promise<NumerosDoMes[]> {
+export async function numerosDosIntervalos(meses: Intervalo[]): Promise<NumerosDoMes[]> {
   const [fat, compras, ciclos] = await Promise.all([faturamentoPorMes(meses), comprasCmvPorMes(meses), ciclosPorMes(meses)]);
   return meses.map((iv) => {
     const chave = iv.inicioIso.slice(0, 7);
-    return { mes: chave, inicioIso: iv.inicioIso, faturamento: fat.get(chave) ?? 0, compras: compras.get(chave) ?? 0, ciclo: ciclos.get(chave) ?? null };
+    return {
+      mes: chave, inicioIso: iv.inicioIso, faturamento: fat.get(chave) ?? 0, compras: compras.compras.get(chave) ?? 0,
+      notas: compras.notas.get(chave) ?? 0, ciclo: ciclos.get(chave) ?? null,
+    };
   });
 }
 
-function historicoGeral(numeros: NumerosDoMes[], metas: MetaVigencia[]): HistoricoMes[] {
+export function historicoGeral(numeros: NumerosDoMes[], metas: MetaVigencia[]): HistoricoMes[] {
   return numeros.map((n) => {
     const meta = metaVigente(metas, "GERAL", null, n.inicioIso);
     const proxy = percentualDe(n.compras, n.faturamento);
@@ -367,6 +375,7 @@ function historicoGeral(numeros: NumerosDoMes[], metas: MetaVigencia[]): Histori
       alvoPercentual: meta?.alvoPercentual ?? null,
       alertaPercentual: meta?.alertaPercentual ?? null,
       status: meta ? classificarMeta(realizado, meta.alvoPercentual, meta.alertaPercentual) : "SEM_DADOS",
+      notas: n.notas,
     };
   });
 }
@@ -502,17 +511,27 @@ export type Periodo = {
   consolidado: ConsolidadoDoPeriodo;
 };
 
-/** Meta geral × realizado de cada mês do período (mesmas contas do histórico do painel) e o período somado. */
-export async function montarPeriodo(de: string, ate: string): Promise<Periodo> {
-  const hoje = hojeEmSaoPaulo();
+/** Meses do período, já conferido (ordem, futuro, tamanho); o erro sai com a mensagem para a tela. */
+export function mesesDoPeriodo(de: string, ate: string, hoje: string): string[] {
   if (de > ate) throw new PeriodoInvalidoError("O mês inicial vem depois do final.");
   if (ate > hoje.slice(0, 7)) throw new PeriodoInvalidoError("O período não pode passar do mês atual.");
   const lista = mesesEntre(de, ate);
   if (lista.length > MAXIMO_DE_MESES_NO_PERIODO) throw new PeriodoInvalidoError(`Escolha até ${MAXIMO_DE_MESES_NO_PERIODO} meses.`);
+  return lista;
+}
+
+/** Intervalo de cada mês (aaaa-mm); o mês corrente para em hoje. */
+export const intervalosDosMeses = (meses: string[], hoje: string) => meses.map((m) => { const [a, n] = m.split("-").map(Number); return intervaloDoMes(a, n, hoje); });
+
+/** Meta geral × realizado de cada mês do período (mesmas contas do histórico do painel) e o período somado. */
+export async function montarPeriodo(de: string, ate: string): Promise<Periodo> {
+  const hoje = hojeEmSaoPaulo();
+  const lista = mesesDoPeriodo(de, ate, hoje);
   const [linhasMeta, numeros] = await Promise.all([
     prisma.cmvMeta.findMany({ orderBy: [{ vigenciaInicio: "asc" }, { createdAt: "asc" }] }),
-    numerosDosIntervalos(lista.map((m) => { const [a, n] = m.split("-").map(Number); return intervaloDoMes(a, n, hoje); })),
+    numerosDosIntervalos(intervalosDosMeses(lista, hoje)),
   ]);
   const meses = historicoGeral(numeros, linhasMeta.map(paraVigencia));
-  return { de, ate, hoje, incluiMesCorrente: ate === hoje.slice(0, 7), meses, consolidado: consolidarPeriodo(meses) };
+  const incluiMesCorrente = ate === hoje.slice(0, 7);
+  return { de, ate, hoje, incluiMesCorrente, meses, consolidado: consolidarPeriodo(meses, incluiMesCorrente ? ate : undefined) };
 }

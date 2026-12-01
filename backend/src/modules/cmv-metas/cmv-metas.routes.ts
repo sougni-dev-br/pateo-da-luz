@@ -1,9 +1,10 @@
-import { Router } from "express";
+import { type Request, type Response, Router } from "express";
 import { z } from "zod";
 import { userHasPermission } from "../security/menu-permissions.js";
 import { auditLog, getSessionUser, requestIp, type SessionUser } from "../security/security-utils.js";
 import { impactoDoPedido, PedidoNaoEncontradoError } from "./cmv-metas-pedido.service.js";
 import { montarVisoes } from "./cmv-metas-visoes.service.js";
+import { montarAnaliseDoPeriodo } from "./cmv-metas-analise.service.js";
 import { DIVISOES } from "./cmv-divisoes.logic.js";
 import { cadastroDasDivisoes, RegraInvalidaError, removerRegra, salvarRegra, SemPermissaoParaEditarRegraError } from "./cmv-divisoes.service.js";
 import { hojeEmSaoPaulo } from "../payroll/extras-comum.js";
@@ -37,17 +38,20 @@ cmvMetasRouter.get("/painel", async (request, response) => {
 });
 
 // Vários meses de uma vez (trimestre, semestre, ano ou de/até): meta geral × realizado mês a mês e o período somado.
-cmvMetasRouter.get("/periodo", async (request, response) => {
+const rotaDoPeriodo = (montar: (de: string, ate: string) => Promise<unknown>) => async (request: Request, response: Response) => {
   const de = mesSchema.safeParse(request.query.de);
   const ate = mesSchema.safeParse(request.query.ate);
   if (!de.success || !ate.success) return response.status(400).json({ message: "Informe o mês inicial e o final (aaaa-mm)." });
   try {
-    return response.json(await montarPeriodo(de.data, ate.data));
+    return response.json(await montar(de.data, ate.data));
   } catch (error) {
     if (error instanceof PeriodoInvalidoError) return response.status(400).json({ message: error.message });
     throw error;
   }
-});
+};
+cmvMetasRouter.get("/periodo", rotaDoPeriodo(montarPeriodo));
+// Para decisão: divisões no período (com o desvio em R$), maiores altas das compras e comparativos.
+cmvMetasRouter.get("/periodo/analise", rotaDoPeriodo(montarAnaliseDoPeriodo));
 
 // Visões no estilo do Dashboard: ritmo do mês contra o teto e distribuição das compras de CMV.
 cmvMetasRouter.get("/visoes", async (request, response) => {

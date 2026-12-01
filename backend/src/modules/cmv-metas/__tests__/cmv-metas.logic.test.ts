@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classificarMeta, metaVigente, percentualDe, projetarMes, razaoParaPercentual, validarPercentuais, type MetaVigencia, classificarPedidos, consolidarPeriodo, mesesEntre, type MesDoPeriodo } from "../cmv-metas.logic.js";
+import { classificarMeta, metaVigente, percentualDe, projetarMes, razaoParaPercentual, validarPercentuais, type MetaVigencia, classificarPedidos, consolidarDivisao, consolidarPeriodo, desvioEmReais, mesesComPoucasNotas, mesesEntre, type MesDoPeriodo } from "../cmv-metas.logic.js";
 
 const meta = (o: Partial<MetaVigencia>): MetaVigencia => ({
   id: "m", escopo: "GERAL", sectorId: null, alvoPercentual: 30, alertaPercentual: 27,
@@ -178,5 +178,100 @@ describe("mesesEntre", () => {
   test("mesmo mês e ordem invertida", () => {
     expect(mesesEntre("2026-05", "2026-05")).toEqual(["2026-05"]);
     expect(mesesEntre("2026-05", "2026-04")).toEqual([]);
+  });
+});
+
+describe("desvioEmReais", () => {
+  test("custo realizado menos o que a meta permitia: 33% contra 30% em 100 mil = 3 mil acima", () => {
+    expect(desvioEmReais(33, 30, 100000)).toBeCloseTo(3000);
+    expect(desvioEmReais(28, 30, 100000)).toBeCloseTo(-2000);
+  });
+  test("sem meta, sem realizado ou sem faturamento: não há desvio", () => {
+    expect(desvioEmReais(33, null, 100000)).toBeNull();
+    expect(desvioEmReais(null, 30, 100000)).toBeNull();
+    expect(desvioEmReais(33, 30, 0)).toBeNull();
+  });
+});
+
+describe("consolidarPeriodo — desvio e notas", () => {
+  const mes = (m: Partial<MesDoPeriodo>): MesDoPeriodo => ({
+    mes: "2026-01", faturamento: 100000, compras: 30000, base: "COMPRAS", realizadoPercentual: 30,
+    alvoPercentual: 30, alertaPercentual: 27, status: "AMARELO", notas: 150, ...m,
+  });
+  test("soma o desvio de cada mês (mês sem meta e sem faturamento não pesa)", () => {
+    const c = consolidarPeriodo([
+      mes({ realizadoPercentual: 35 }),
+      mes({ mes: "2026-02", faturamento: 200000, realizadoPercentual: 28 }),
+      mes({ mes: "2026-03", faturamento: 0, realizadoPercentual: null, alvoPercentual: null, alertaPercentual: null }),
+    ]);
+    expect(c.desvioEmReais).toBe(1000); // +5 mil − 4 mil
+  });
+  test("mês com faturamento e sem meta: o período não mostra desvio (seria só parte dele)", () => {
+    const c = consolidarPeriodo([mes({ realizadoPercentual: 35 }), mes({ mes: "2026-02", alvoPercentual: null, alertaPercentual: null })]);
+    expect(c.meta).toBeNull();
+    expect(c.desvioEmReais).toBeNull();
+  });
+  test("o mês em andamento não é acusado de poucas notas (só tem alguns dias)", () => {
+    const c = consolidarPeriodo([mes({ mes: "2026-10", notas: 150 }), mes({ mes: "2026-11", notas: 160 }), mes({ mes: "2026-12", notas: 15 })], "2026-12");
+    expect(c.poucasNotas.meses).toEqual([]);
+    expect(c.poucasNotas.mediana).toBe(160);
+  });
+  test("nenhum mês com meta: desvio nulo, não zero", () => {
+    expect(consolidarPeriodo([mes({ alvoPercentual: null, alertaPercentual: null })]).desvioEmReais).toBeNull();
+  });
+  test("aponta o mês com bem menos notas que o normal do período", () => {
+    const c = consolidarPeriodo([mes({ notas: 160 }), mes({ mes: "2026-02", notas: 140 }), mes({ mes: "2026-03", notas: 5 })]);
+    expect(c.poucasNotas).toEqual({ mediana: 150, meses: [{ mes: "2026-03", notas: 5 }] });
+  });
+});
+
+describe("mesesComPoucasNotas", () => {
+  test("metade do período quase vazia não esconde o problema: o normal vem dos meses lançados por inteiro", () => {
+    const meses = [119, 89, 144, 2, 1, 1, 0, 0].map((notas, i) => ({ mes: `2026-${String(i + 4).padStart(2, "0")}`, notas }));
+    const r = mesesComPoucasNotas(meses);
+    expect(r.mediana).toBe(104);
+    expect(r.meses.map((m) => m.mes)).toEqual(["2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]);
+  });
+  test("com poucas notas em todos os meses não dá para julgar: nada é acusado, mas fica marcado sem base", () => {
+    expect(mesesComPoucasNotas([{ mes: "2026-01", notas: 5 }, { mes: "2026-02", notas: 3 }])).toMatchObject({ meses: [], semBase: true });
+  });
+  test("comparativo é julgado contra o normal do período olhado", () => {
+    expect(mesesComPoucasNotas([{ mes: "2025-12", notas: 2 }, { mes: "2025-11", notas: 0 }], 160).meses).toEqual([
+      { mes: "2025-12", notas: 2 }, { mes: "2025-11", notas: 0 },
+    ]);
+  });
+});
+
+describe("consolidarDivisao", () => {
+  test("pondera pelo faturamento da divisão e soma o desvio de cada mês", () => {
+    const d = consolidarDivisao([
+      { faturamento: 40000, compras: 14000, alvoPercentual: 33, alertaPercentual: 30 },
+      { faturamento: 60000, compras: 18000, alvoPercentual: 33, alertaPercentual: 30 },
+    ]);
+    expect(d.realizadoPercentual).toBe(32);
+    expect(d.meta).toEqual({ alvoPercentual: 33, alertaPercentual: 30 });
+    expect(d.status).toBe("AMARELO");
+    expect(d.desvioEmReais).toBe(-1000); // +800 no 1º mês, −1.800 no 2º
+  });
+  test("custo de mês sem faturamento da divisão fica fora do percentual (e é informado), como no geral", () => {
+    const d = consolidarDivisao([
+      { faturamento: 40000, compras: 12000, alvoPercentual: 25, alertaPercentual: 22 },
+      { faturamento: 0, compras: 9000, alvoPercentual: 25, alertaPercentual: 22 },
+    ]);
+    expect(d.realizadoPercentual).toBe(30);
+    expect(d.compras).toBe(21000);
+    expect(d.comprasSemFaturamento).toBe(9000);
+    expect(d.status).toBe("VERMELHO");
+    expect(d.desvioEmReais).toBe(2000); // percentual e desvio contam a mesma coisa
+  });
+
+  test("mês com faturamento e sem meta: a divisão fica sem meta e sem desvio (seria só parte do período)", () => {
+    const d = consolidarDivisao([
+      { faturamento: 40000, compras: 14000, alvoPercentual: 33, alertaPercentual: 30 },
+      { faturamento: 60000, compras: 18000, alvoPercentual: null, alertaPercentual: null },
+    ]);
+    expect(d.meta).toBeNull();
+    expect(d.mesesSemMeta).toBe(1);
+    expect(d.desvioEmReais).toBeNull();
   });
 });

@@ -21,6 +21,7 @@ vi.mock("../../cmv-real/cmv-purchase-base.service.js", () => ({
 vi.mock("../../payroll/extras-comum.js", () => ({ hojeEmSaoPaulo: () => "2026-11-25" }));
 
 import { montarPainel, montarPeriodo, PeriodoInvalidoError } from "../cmv-metas.service.js";
+import { montarAnaliseDoPeriodo, trechoDeComparacao } from "../cmv-metas-analise.service.js";
 
 const metaGeral = { id: "g", escopo: "GERAL", sectorId: null, alvoPercentual: 60, alertaPercentual: 55, vigenciaInicio: new Date("2026-01-01T00:00:00Z"), vigenciaFim: null, observacao: null };
 const metaBuffet = { id: "b", escopo: "DIVISAO", sectorId: null, divisao: "BUFFET", alvoPercentual: 33, alertaPercentual: 30, vigenciaInicio: new Date("2026-01-01T00:00:00Z"), vigenciaFim: null, observacao: null };
@@ -222,5 +223,45 @@ describe("montarPeriodo", () => {
     await expect(montarPeriodo("2026-09", "2026-07")).rejects.toBeInstanceOf(PeriodoInvalidoError);
     await expect(montarPeriodo("2026-11", "2026-12")).rejects.toThrow("mês atual");
     await expect(montarPeriodo("2024-01", "2026-11")).rejects.toThrow("24 meses");
+  });
+});
+
+describe("trechoDeComparacao", () => {
+  test("período fechado: os mesmos meses logo antes, inteiros", () => {
+    expect(trechoDeComparacao("2026-07", "2026-09", "2026-11-25")).toMatchObject({ de: "2026-04", ate: "2026-06", ateODia: "2026-06-30" });
+  });
+  test("com o mês em andamento, o último mês do anterior para no mesmo dia", () => {
+    expect(trechoDeComparacao("2026-10", "2026-11", "2026-11-25")).toMatchObject({ de: "2026-08", ate: "2026-09", ateODia: "2026-09-25" });
+    // 31/03 contra fevereiro: para no último dia de fevereiro.
+    expect(trechoDeComparacao("2027-03", "2027-03", "2027-03-31").ateODia).toBe("2027-02-28");
+  });
+});
+
+describe("montarAnaliseDoPeriodo", () => {
+  test("divisões somadas mês a mês com o desvio em R$, maiores altas e os dois comparativos", async () => {
+    const original = queryRaw.getMockImplementation()!;
+    queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...valores: unknown[]) => {
+      if (strings.join(" ").includes('AS "atual"')) return [{ id: "p1", nome: "Peixe Exemplo", atual: 9000, anterior: 1000 }];
+      return original(strings, ...valores);
+    });
+    const a = await montarAnaliseDoPeriodo("2026-08", "2026-09");
+    const buffet = a.divisoes.find((d) => d.divisao === "BUFFET")!;
+    // Os dois meses são iguais no teste: o desvio é o custo da divisão menos 33% (a meta) do faturamento dela.
+    expect(buffet.meta).toEqual({ alvoPercentual: 33, alertaPercentual: 30 });
+    expect(buffet.faturamento).toBeGreaterThan(0);
+    expect(buffet.desvioEmReais).toBeCloseTo(buffet.compras - 0.33 * buffet.faturamento, 1);
+    // A que mais custou além da meta vem primeiro; sem meta, no fim.
+    expect(a.divisoes[0].divisao).toBe("BUFFET");
+    expect(a.divisoes[a.divisoes.length - 1].desvioEmReais).toBeNull();
+    expect(a.comprasSemDivisao).toBe(2000); // tomate sem regra, nos dois meses
+    expect(a.altas.produto).toEqual([{ id: "p1", nome: "Peixe Exemplo", compras: 9000, comprasAnterior: 1000, aumento: 8000 }]);
+    expect(a.altas.comparacao).toEqual({ de: "2026-06", ate: "2026-07", ateODia: "2026-07-31" });
+    expect(a.comparativos.anterior).toMatchObject({ de: "2026-06", ate: "2026-07", faturamento: 200000, compras: 100000 });
+    expect(a.comparativos.anoAnterior).toMatchObject({ de: "2025-08", ate: "2025-09", faturamento: 0, mesesSemFaturamento: 2 });
+  });
+
+  test("período inválido não consulta nada", async () => {
+    await expect(montarAnaliseDoPeriodo("2026-09", "2026-07")).rejects.toBeInstanceOf(PeriodoInvalidoError);
+    expect(queryRaw).not.toHaveBeenCalled();
   });
 });

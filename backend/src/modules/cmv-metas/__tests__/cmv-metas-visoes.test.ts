@@ -15,7 +15,7 @@ vi.mock("../../cmv-real/cmv-purchase-base.service.js", () => ({
 }));
 vi.mock("../../payroll/extras-comum.js", () => ({ hojeEmSaoPaulo: () => "2026-11-10" }));
 
-import { montarRanking, montarVisoes, preencherDias } from "../cmv-metas-visoes.service.js";
+import { montarRanking, montarVisoes, preencherDias, maioresAltas } from "../cmv-metas-visoes.service.js";
 
 const linha = (nome: string, compras: number, comprasAnterior = 0) => ({ id: nome, nome, compras, comprasAnterior });
 
@@ -83,5 +83,17 @@ describe("montarVisoes", () => {
   test("sem meta geral vigente, o teto some (meta null)", async () => {
     metaFindMany.mockResolvedValue([]);
     expect((await montarVisoes(2026, 11)).meta).toBeNull();
+  });
+});
+
+describe("maioresAltas", () => {
+  test("só aumentos, do maior para o menor, mesmo de quem gasta pouco", () => {
+    const altas = maioresAltas([
+      { id: "a", nome: "Carnes", compras: 50000, comprasAnterior: 49000 },
+      { id: "b", nome: "Peixes", compras: 12000, comprasAnterior: 4000 },
+      { id: "c", nome: "Bebidas", compras: 8000, comprasAnterior: 9000 },
+      { id: "d", nome: "Embalagens", compras: 3000, comprasAnterior: 0 },
+    ]);
+    expect(altas.map((a) => [a.nome, a.aumento])).toEqual([["Peixes", 8000], ["Embalagens", 3000], ["Carnes", 1000]]);
   });
 });

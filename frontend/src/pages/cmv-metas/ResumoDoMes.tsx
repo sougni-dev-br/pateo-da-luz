@@ -1,6 +1,6 @@
 import type { LinhaPainelMetaCmv, PainelMetasCmv } from "../../api/client";
 import { Money } from "../../design-system";
-import { Barra, dataCurta, pct, Selo } from "./compartilhado";
+import { Barra, dataCurta, desvioEmReais, pct, rotuloDoDesvio, Selo } from "./compartilhado";
 
 type Props = {
   painel: PainelMetasCmv;
@@ -15,6 +15,7 @@ type Props = {
  */
 export function ResumoDoMes({ painel, geral, verPedidos, onAlternarPedidos }: Props) {
   const peloCiclo = geral.base === "CMV_REAL";
+  const desvio = desvioEmReais(geral.realizadoPercentual, geral.meta?.alvoPercentual, painel.faturamento);
   const ciclo = painel.cmvRealCiclo;
   // No mês corrente, até onde os números valem; nos outros, o mês inteiro (que pode ainda não estar fechado).
   const periodo = painel.mesCorrente ? `até ${dataCurta(painel.ateODia)}` : "mês inteiro";
@@ -56,6 +57,13 @@ export function ResumoDoMes({ painel, geral, verPedidos, onAlternarPedidos }: Pr
         </div>
         {/* Com o ciclo no destaque, compras ÷ faturamento fica de apoio; sem ciclo, ele já é o destaque. */}
         {peloCiclo && <div><dt>Compras ÷ faturamento</dt><dd>{pct(geral.comprasSobreFaturamento)}</dd></div>}
+        {/* Em R$: quanto o CMV acima (ou abaixo) da meta custou no faturamento do mês. */}
+        {desvio != null && (
+          <div className={desvio > 0 ? "mt-desvio is-acima" : "mt-desvio"}>
+            <dt>{rotuloDoDesvio(desvio)}{painel.mesCorrente ? " até agora" : ""}</dt>
+            <dd><Money value={Math.abs(desvio)} /></dd>
+          </div>
+        )}
       </dl>
     </div>
   );

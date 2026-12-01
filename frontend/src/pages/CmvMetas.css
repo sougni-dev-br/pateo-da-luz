@@ -431,3 +431,12 @@
 .mt-hist--muito-denso .mt-hist-alvo { display: none; }
 .mt-hist--denso .mt-hist-rotulo, .mt-hist--muito-denso .mt-hist-rotulo { font-size: 10.5px; }
 .mt-hist--muito-denso .mt-hist-valor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ── Fase 2: desvio em R$, divisões no período, comparativos e maiores altas ── */
+.mt-desvio dd, .mt-desvio-valor { color: var(--success, #2e7d4f); font-variant-numeric: tabular-nums; }
+.mt-desvio.is-acima dd, .mt-desvio-valor.is-acima { color: var(--danger, #b3261e); }
+.mt-desvio-valor { font-weight: 600; white-space: nowrap; }
+.mt-div-rotulo { display: inline-flex; align-items: center; gap: 8px; }
+.mt-div-rotulo::before { content: ""; width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--mt-div-cor, var(--line-strong)); }
+.mt-incompleto { display: block; margin-top: 2px; color: var(--warning, #8a5a00); font-size: var(--fs-xs); font-weight: 600; }
+.mt-nota-ref { margin-left: 2px; color: var(--muted); font-weight: 700; }

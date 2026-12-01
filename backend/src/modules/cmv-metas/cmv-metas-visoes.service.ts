@@ -90,9 +90,14 @@ const AGRUPAMENTO: Record<DimensaoRanking, { id: Prisma.Sql; nome: Prisma.Sql; j
   },
 };
 
-type Trecho = { inicio: Date; fim: Date };
+export type Trecho = { inicio: Date; fim: Date };
 
 async function comprasAgrupadas(dimensao: DimensaoRanking, atual: Trecho, anterior: Trecho): Promise<Ranking> {
+  return montarRanking(await linhasDeCompras(dimensao, atual, anterior));
+}
+
+/** Compras de CMV por categoria, fornecedor ou produto em dois trechos (o atual e o de comparação). */
+export async function linhasDeCompras(dimensao: DimensaoRanking, atual: Trecho, anterior: Trecho): Promise<LinhaRanking[]> {
   const g = AGRUPAMENTO[dimensao];
   const rows = await prisma.$queryRaw<Array<{ id: string | null; nome: string; atual: Prisma.Decimal | null; anterior: Prisma.Decimal | null }>>`
     SELECT ${g.id} AS "id", ${g.nome} AS "nome",
@@ -109,7 +114,18 @@ async function comprasAgrupadas(dimensao: DimensaoRanking, atual: Trecho, anteri
         OR (p."purchaseDate" >= ${anterior.inicio} AND p."purchaseDate" <= ${anterior.fim}))
     GROUP BY 1, 2
   `;
-  return montarRanking(rows.map((r) => ({ id: r.id, nome: r.nome, compras: num(r.atual), comprasAnterior: num(r.anterior) })));
+  return rows.map((r) => ({ id: r.id, nome: r.nome, compras: num(r.atual), comprasAnterior: num(r.anterior) }));
+}
+
+export type Alta = LinhaRanking & { aumento: number };
+
+/** O que mais cresceu em R$ contra o trecho de comparação (só aumentos), maior primeiro. */
+export function maioresAltas(linhas: LinhaRanking[], limite = 8): Alta[] {
+  return linhas
+    .map((l) => ({ ...l, compras: arredondar(l.compras), comprasAnterior: arredondar(l.comprasAnterior), aumento: arredondar(l.compras - l.comprasAnterior) }))
+    .filter((l) => l.aumento > 0)
+    .sort((a, b) => b.aumento - a.aumento || a.nome.localeCompare(b.nome, "pt-BR"))
+    .slice(0, limite);
 }
 
 async function porDia(inicio: Date, fim: Date) {
