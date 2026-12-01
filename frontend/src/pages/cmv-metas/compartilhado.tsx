@@ -7,6 +7,18 @@ export const pct = (v: number | null | undefined) =>
 
 export const dataCurta = (iso: string) => iso.split("-").reverse().join("/");
 
+/**
+ * Quanto custou além da meta, em R$: (realizado − meta) × faturamento. Positivo = gasto acima da meta.
+ * Mesma conta do backend (desvioEmReais), para o mês e as divisões, que já vêm com os três números.
+ */
+export function desvioEmReais(realizado: number | null, alvo: number | null | undefined, faturamento: number): number | null {
+  if (realizado == null || alvo == null || !(faturamento > 0)) return null;
+  return ((realizado - alvo) / 100) * faturamento;
+}
+
+/** Rótulo do desvio: "Além da meta" (gastou a mais) ou "Abaixo da meta" (sobrou). */
+export const rotuloDoDesvio = (desvio: number) => (desvio > 0 ? "Além da meta" : "Abaixo da meta");
+
 const ROTULO: Record<Exclude<StatusMetaCmv, "SEM_DADOS">, string> = { VERDE: "Dentro da meta", AMARELO: "Em alerta", VERMELHO: "Acima da meta" };
 /** A situação em palavras (tela, folha impressa e leitor de tela dizem a mesma coisa). */
 export const textoDaSituacao = (status: StatusMetaCmv, temMeta: boolean) =>

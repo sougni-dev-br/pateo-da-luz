@@ -1,17 +1,19 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { HistoricoMetaCmv, LinhaPainelMetaCmv, PainelMetasCmv, PeriodoMetasCmv, VisoesMetaCmv } from "../api/client";
+import type { AnalisePeriodoMetasCmv, HistoricoMetaCmv, LinhaPainelMetaCmv, PainelMetasCmv, PeriodoMetasCmv, ResumoComparadoMetaCmv, VisoesMetaCmv } from "../api/client";
 
 const getPainelMetasCmv = vi.fn();
 const getPeriodoMetasCmv = vi.fn();
 const getMetasCmv = vi.fn();
 const getVisoesMetasCmv = vi.fn();
+const getAnalisePeriodoMetasCmv = vi.fn();
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
   getPainelMetasCmv: (...a: unknown[]) => getPainelMetasCmv(...a),
   getPeriodoMetasCmv: (...a: unknown[]) => getPeriodoMetasCmv(...a),
   getMetasCmv: (...a: unknown[]) => getMetasCmv(...a),
   getVisoesMetasCmv: (...a: unknown[]) => getVisoesMetasCmv(...a),
+  getAnalisePeriodoMetasCmv: (...a: unknown[]) => getAnalisePeriodoMetasCmv(...a),
 }));
 
 import { HideValuesProvider } from "../design-system";
@@ -61,6 +63,31 @@ const visoes = (m = "2026-11"): VisoesMetaCmv => ({
   distribuicao: { categoria: vazio, subcategoria: vazio, produto: vazio, fornecedor: { ...vazio, linhas: [{ id: "f1", nome: "Hortifruti Exemplo", compras: 20000, comprasAnterior: 10000 }], total: 20000, totalAnterior: 10000 } },
 });
 
+const comparado = (o: Partial<ResumoComparadoMetaCmv>): ResumoComparadoMetaCmv => ({
+  de: "2026-04", ate: "2026-06", faturamento: 300000, compras: 84000, realizadoPercentual: 28, comprasSobreFaturamento: 28,
+  meta: null, status: "SEM_DADOS", poucasNotas: { mediana: 150, meses: [] }, mesesSemFaturamento: 0, ...o,
+});
+const analise = (o: Partial<AnalisePeriodoMetasCmv> = {}): AnalisePeriodoMetasCmv => ({
+  de: "2026-07", ate: "2026-09", incluiMesCorrente: false,
+  divisoes: [
+    { divisao: "BUFFET", nome: "Buffet", faturamento: 120000, compras: 45600, realizadoPercentual: 38, meta: { alvoPercentual: 33, alertaPercentual: 30 }, status: "VERMELHO", desvioEmReais: 6000, mesesSemMeta: 0 },
+    { divisao: "BAR", nome: "Bar", faturamento: 60000, compras: 13200, realizadoPercentual: 22, meta: { alvoPercentual: 25, alertaPercentual: 22 }, status: "AMARELO", desvioEmReais: -1800, mesesSemMeta: 0 },
+    { divisao: "DELIVERY", nome: "Delivery", faturamento: 30000, compras: 9000, realizadoPercentual: 30, meta: null, status: "SEM_DADOS", desvioEmReais: null, mesesSemMeta: 3 },
+  ],
+  comprasSemDivisao: 1500,
+  altas: {
+    comparacao: { de: "2026-04", ate: "2026-06", ateODia: "2026-06-30" },
+    categoria: [{ id: "c1", nome: "Peixes Exemplo", compras: 30000, comprasAnterior: 20000, aumento: 10000 }],
+    fornecedor: [{ id: "f1", nome: "Pescados Exemplo", compras: 25000, comprasAnterior: 0, aumento: 25000 }],
+    produto: [],
+  },
+  comparativos: {
+    anterior: comparado({}),
+    anoAnterior: comparado({ de: "2025-07", ate: "2025-09", compras: 400, realizadoPercentual: 0.13, poucasNotas: { mediana: 150, meses: [{ mes: "2025-07", notas: 0 }, { mes: "2025-08", notas: 0 }, { mes: "2025-09", notas: 2 }] } }),
+  },
+  ...o,
+});
+
 let imprimir: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -68,6 +95,7 @@ beforeEach(() => {
   getPeriodoMetasCmv.mockImplementation(async (de: string, ate: string) => periodo({ de, ate }));
   getPainelMetasCmv.mockImplementation(async (m: string) => painel(m));
   getVisoesMetasCmv.mockImplementation(async (m: string) => visoes(m));
+  getAnalisePeriodoMetasCmv.mockImplementation(async (de: string, ate: string) => analise({ de, ate }));
   imprimir = vi.fn();
   window.print = imprimir as unknown as typeof window.print;
 });
@@ -136,7 +164,7 @@ describe("CmvMetas — PDF", () => {
     expect(folha).toHaveTextContent("No período: CMV de 30,0% contra a meta de 32,0% (alerta em 30,0%). Em alerta, 2 pontos abaixo da meta.");
     expect(folha).toHaveTextContent("Gerado em");
     expect(folha).toHaveTextContent("por Pessoa Exemplo");
-    expect(folha.querySelectorAll(".fmt-tabela tbody tr")).toHaveLength(3);
+    expect(folha.querySelectorAll(".fmt-mensal tbody tr")).toHaveLength(3);
     expect(document.title).toBe("Metas de CMV - jul/2026 a set/2026 · 3 meses - Pateo da Luz");
     // Fechar a impressão desmonta a folha e devolve o título.
     fireEvent(window, new Event("afterprint"));
@@ -188,5 +216,102 @@ describe("avisos e placar do período", () => {
   test("placar fecha com o total: mês com meta e sem faturamento aparece à parte", () => {
     const p = periodo({ consolidado: { ...c, meses: { total: 4, cmvReal: 1, compras: 3 } } });
     expect(textoDoPlacar(p)).toEqual(["1 dentro", "1 em alerta", "1 acima", "1 sem faturamento"]);
+  });
+});
+
+describe("CmvMetas — fase 2 (decisão)", () => {
+  test("no mês: quanto o CMV acima da meta custou em R$, no geral e na divisão", async () => {
+    renderTela("/cmv/metas?mes=2026-11");
+    await screen.findByText("CMV do mês");
+    // 33% contra 30% em 100 mil de faturamento: 3 mil além da meta.
+    const geral = screen.getAllByText("Além da meta")[0].closest("div")!;
+    expect(geral).toHaveTextContent("3.000,00");
+  });
+
+  test("no período: desvio somado, divisões (a que mais custou primeiro) e comparativos sem comparar o que está incompleto", async () => {
+    getPeriodoMetasCmv.mockImplementation(async (de: string, ate: string) => {
+      const p = periodo({ de, ate });
+      return { ...p, consolidado: { ...p.consolidado, desvioEmReais: 4500, poucasNotas: { mediana: 150, meses: [] } } };
+    });
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    expect(await screen.findByText("Além da meta no período")).toBeInTheDocument();
+    expect(screen.getByText("Além da meta no período").closest("div")).toHaveTextContent("4.500,00");
+    const divisoes = await screen.findByRole("table", { name: /Divisões no período/ });
+    const linhas = divisoes.querySelectorAll("tbody tr");
+    expect(linhas[0]).toHaveTextContent("Buffet");
+    expect(linhas[0]).toHaveTextContent("+ R$");
+    expect(linhas[1]).toHaveTextContent("Bar");
+    expect(linhas[1]).toHaveTextContent("− R$");
+    expect(linhas[2]).toHaveTextContent("falta em 3 meses");
+    expect(screen.getByText(/1.500,00/).closest("p")).toHaveTextContent("sem regra de rateio");
+
+    const comp = screen.getByRole("table", { name: /comparado com o anterior/ });
+    const [, anterior, anoPassado] = comp.querySelectorAll("tbody tr");
+    expect(anterior).toHaveTextContent("+2 pts"); // 30% agora contra 28%
+    expect(anoPassado).toHaveTextContent("Incompleto no ERP: 3 meses com poucas notas lançadas");
+    const celulas = anoPassado.querySelectorAll("td");
+    expect(celulas[celulas.length - 1]).toHaveTextContent("—"); // a diferença não sai: dado incompleto
+  });
+
+  test("maiores altas por categoria, fornecedor e produto", async () => {
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    expect(await screen.findByText("Peixes Exemplo")).toBeInTheDocument();
+    expect(screen.getByText("+50%")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Fornecedor" }));
+    expect(screen.getByText("Pescados Exemplo")).toBeInTheDocument();
+    expect(screen.getByText("novo")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Produto" }));
+    expect(screen.getByText("Nada cresceu contra o período de comparação.")).toBeInTheDocument();
+  });
+
+  test("comparação incompleta no ERP: as altas não são listadas (tudo pareceria novo)", async () => {
+    getAnalisePeriodoMetasCmv.mockImplementation(async (de: string, ate: string) => {
+      const a = analise({ de, ate });
+      return { ...a, comparativos: { ...a.comparativos, anterior: comparado({ mesesSemFaturamento: 2 }) } };
+    });
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    expect(await screen.findByText(/Sem comparação confiável/)).toHaveTextContent("2 sem faturamento");
+    expect(screen.queryByText("Peixes Exemplo")).toBeNull();
+  });
+
+  test("sem um mês normal de referência, o comparativo não é tratado como completo", async () => {
+    getAnalisePeriodoMetasCmv.mockImplementation(async (de: string, ate: string) => {
+      const a = analise({ de, ate });
+      return { ...a, comparativos: { ...a.comparativos, anterior: comparado({ poucasNotas: { mediana: 4, meses: [], semBase: true } }) } };
+    });
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    const comp = await screen.findByRole("table", { name: /comparado com o anterior/ });
+    const anterior = comp.querySelectorAll("tbody tr")[1];
+    expect(anterior).toHaveTextContent("Não dá para conferir se as compras estão lançadas");
+    const celulas = anterior.querySelectorAll("td");
+    expect(celulas[celulas.length - 1]).toHaveTextContent("—");
+  });
+
+  test("aviso de poucas notas lançadas no período", async () => {
+    getPeriodoMetasCmv.mockImplementation(async (de: string, ate: string) => {
+      const p = periodo({ de, ate });
+      return { ...p, consolidado: { ...p.consolidado, poucasNotas: { mediana: 160, meses: [{ mes: "2026-07", notas: 5 }] } } };
+    });
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    expect(await screen.findByText(/Poucas notas de compra lançadas em jul\/26 \(5 notas\), contra 160/)).toBeInTheDocument();
+  });
+
+  test("a análise falhou: o resumo do período fica e o erro aparece no lugar dela", async () => {
+    getAnalisePeriodoMetasCmv.mockRejectedValue(new Error("Falha de teste"));
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    expect(await screen.findByText("Falha de teste")).toBeInTheDocument();
+    expect(screen.getByText("CMV do período")).toBeInTheDocument();
+  });
+
+  test("o PDF do período leva divisões, comparativos e altas", async () => {
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    await screen.findByText("Peixes Exemplo");
+    fireEvent.click(screen.getByRole("button", { name: /Gerar PDF/ }));
+    const folha = document.querySelector(".fmt")!;
+    expect(folha).toHaveTextContent("Divisões no período");
+    expect(folha).toHaveTextContent("+ R$ 6.000,00");
+    expect(folha).toHaveTextContent("não comparável");
+    expect(folha).toHaveTextContent("Pescados Exemplo");
+    fireEvent(window, new Event("afterprint"));
   });
 });

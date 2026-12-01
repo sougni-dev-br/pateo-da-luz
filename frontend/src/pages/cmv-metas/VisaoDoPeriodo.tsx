@@ -1,6 +1,12 @@
 import type { PeriodoMetasCmv } from "../../api/client";
 import { Money } from "../../design-system";
-import { Barra, pct, Selo } from "./compartilhado";
+import { Barra, pct, rotuloDoDesvio, Selo } from "./compartilhado";
+
+/** "jan/26": nome curto do mês para os avisos. */
+export const mesCurto = (mes: string) => {
+  const [a, m] = mes.split("-").map(Number);
+  return `${new Date(Date.UTC(a, m - 1, 1)).toLocaleDateString("pt-BR", { month: "short", timeZone: "UTC" }).replace(".", "")}/${String(a).slice(2)}`;
+};
 
 /** O que pode tornar o número do período menos firme, em palavras. Vazio quando não há nada a avisar. */
 export function avisosDoPeriodo(p: PeriodoMetasCmv): string[] {
@@ -17,6 +23,11 @@ export function avisosDoPeriodo(p: PeriodoMetasCmv): string[] {
     avisos.push(`${c.meses.cmvReal} ${c.meses.cmvReal === 1 ? "mês entra" : "meses entram"} pelo CMV real do ciclo e ${c.meses.compras} por compras ÷ faturamento (sem ciclo contado).`);
   } else if (c.meses.compras > 0) {
     avisos.push("Nenhum mês do período tem ciclo de CMV real: o número é compras ÷ faturamento.");
+  }
+  const poucas = c.poucasNotas?.meses ?? [];
+  if (poucas.length > 0) {
+    const lista = poucas.map((m) => `${mesCurto(m.mes)} (${m.notas} ${m.notas === 1 ? "nota" : "notas"})`).join(", ");
+    avisos.push(`Poucas notas de compra lançadas em ${lista}, contra ${Math.round(c.poucasNotas!.mediana)} num mês normal do período: as compras desses meses não estão todas no ERP e o CMV deles sai baixo.`);
   }
   if (p.incluiMesCorrente) avisos.push("O mês atual entra só até hoje e ainda vai mudar.");
   return avisos;
@@ -68,6 +79,13 @@ export function VisaoDoPeriodo({ periodo }: { periodo: PeriodoMetasCmv }) {
           <div><dt>Faturamento líquido</dt><dd><Money value={c.faturamento} /></dd></div>
           <div><dt>Compras no período</dt><dd><Money value={c.compras} /></dd></div>
           <div><dt>Compras ÷ faturamento</dt><dd>{pct(c.comprasSobreFaturamento)}</dd></div>
+          {c.desvioEmReais != null && (
+            <div className={c.desvioEmReais > 0 ? "mt-desvio is-acima" : "mt-desvio"} title="Soma, mês a mês, de (realizado − meta) × faturamento">
+              <dt>{rotuloDoDesvio(c.desvioEmReais)} no período</dt>
+              <dd><Money value={Math.abs(c.desvioEmReais)} /></dd>
+              {(c.poucasNotas?.meses.length ?? 0) > 0 && <span className="mt-incompleto">inclui meses com poucas notas lançadas</span>}
+            </div>
+          )}
           <div>
             <dt>Meses na meta</dt>
             <dd className="mt-placar">

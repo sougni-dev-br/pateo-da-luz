@@ -1,23 +1,28 @@
-import type { HistoricoMetaCmv, PainelMetasCmv, PeriodoMetasCmv, RankingMetaCmv, StatusMetaCmv, VisoesMetaCmv } from "../../../api/client";
-import { dataCurta, pct, textoDaSituacao } from "../compartilhado";
+import type { AltaMetaCmv, AnalisePeriodoMetasCmv, HistoricoMetaCmv, PainelMetasCmv, PeriodoMetasCmv, RankingMetaCmv, ResumoComparadoMetaCmv, StatusMetaCmv, VisoesMetaCmv } from "../../../api/client";
+import { motivoIncompleto } from "../AnaliseDoPeriodo";
+import { dataCurta, desvioEmReais, pct, rotuloDoDesvio, textoDaSituacao } from "../compartilhado";
 import { HistoricoGrafico } from "../HistoricoGrafico";
-import { avisosDoPeriodo, textoDoPlacar } from "../VisaoDoPeriodo";
+import { avisosDoPeriodo, mesCurto, textoDoPlacar } from "../VisaoDoPeriodo";
 import { nomeDoMes } from "../TabelaDoHistorico";
 import { nomeDoPeriodo } from "../periodo";
 import "./folhaDasMetas.css";
 
 // Folha das Metas de CMV para papel ou PDF (A4): o mês (resumo, divisões, histórico e onde foram as compras)
-// ou o período (resumo somado, avisos e o mês a mês). Cores só de apoio: toda situação vai escrita.
+// ou o período (resumo somado, avisos, mês a mês e, para decisão, divisões, comparativos e maiores altas).
+// Cores só de apoio: toda situação vai escrita.
 
 export type ConteudoDaFolha =
   | { tipo: "mes"; painel: PainelMetasCmv; visoes: VisoesMetaCmv | null }
-  | { tipo: "periodo"; periodo: PeriodoMetasCmv };
+  | { tipo: "periodo"; periodo: PeriodoMetasCmv; analise: AnalisePeriodoMetasCmv | null };
 
 type Props = { conteudo: ConteudoDaFolha; geradoPor: string; geradoEm: Date };
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const pontos = (v: number) => `${Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} ${Math.abs(v) === 1 ? "ponto" : "pontos"}`;
 const maiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Desvio com sinal, em texto: "+ R$ 3.000,00" acima da meta, "− R$ 2.000,00" abaixo. */
+const desvioEmTexto = (v: number | null) => (v == null ? "sem meta" : `${v > 0 ? "+" : "−"} ${brl(Math.abs(v))}`);
+const intervalo = (de: string, ate: string) => (de === ate ? mesCurto(de) : `${mesCurto(de)} a ${mesCurto(ate)}`);
 const quando = (d: Date) => `${d.toLocaleDateString("pt-BR")} às ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
 
 /** Uma frase que diz como foi: CMV, meta e quanto acima ou abaixo dela. */
@@ -102,6 +107,7 @@ function FolhaDoMes({ painel, visoes, geradoPor, geradoEm }: { painel: PainelMet
   const divisoes = painel.linhas.filter((l) => l.escopo === "DIVISAO");
   const base = geral.base === "CMV_REAL" ? `CMV real do ciclo ${painel.cmvRealCiclo?.status === "CLOSED" ? "fechado" : "em aberto"}` : "compras ÷ faturamento (sem ciclo contado)";
   const p = geral.projecao;
+  const desvio = desvioEmReais(geral.realizadoPercentual, geral.meta?.alvoPercentual, painel.faturamento);
   return (
     <>
       <Topo
@@ -116,6 +122,7 @@ function FolhaDoMes({ painel, visoes, geradoPor, geradoEm }: { painel: PainelMet
         ["Compras de CMV", brl(geral.compras)],
         ["Compras ÷ faturamento", pct(geral.comprasSobreFaturamento)],
         ["Pedidos em andamento", brl(geral.pedidosAbertos)],
+        ...(desvio != null ? [[`${rotuloDoDesvio(desvio)}${painel.mesCorrente ? " até agora" : ""}`, brl(Math.abs(desvio))] as [string, string]] : []),
       ]} />
       {p && p.faturamentoProjetado != null && (
         <section>
@@ -131,7 +138,7 @@ function FolhaDoMes({ painel, visoes, geradoPor, geradoEm }: { painel: PainelMet
       <section>
         <h2>Divisões da loja</h2>
         <table className="fmt-tabela">
-          <thead><tr><th scope="col">Divisão</th><th scope="col">Faturamento</th><th scope="col">Compras</th><th scope="col">Realizado</th><th scope="col">Meta</th><th scope="col">Situação</th></tr></thead>
+          <thead><tr><th scope="col">Divisão</th><th scope="col">Faturamento</th><th scope="col">Compras</th><th scope="col">Realizado</th><th scope="col">Meta</th><th scope="col">Além da meta</th><th scope="col">Situação</th></tr></thead>
           <tbody>
             {divisoes.map((d) => (
               <tr key={d.divisao ?? d.nome}>
@@ -140,6 +147,7 @@ function FolhaDoMes({ painel, visoes, geradoPor, geradoEm }: { painel: PainelMet
                 <td>{brl(d.compras)}</td>
                 <td>{pct(d.realizadoPercentual)}</td>
                 <td>{pct(d.meta?.alvoPercentual)}</td>
+                <td>{desvioEmTexto(desvioEmReais(d.realizadoPercentual, d.meta?.alvoPercentual, d.faturamento))}</td>
                 <td>{textoDaSituacao(d.status, Boolean(d.meta))}</td>
               </tr>
             ))}
@@ -165,7 +173,78 @@ function FolhaDoMes({ painel, visoes, geradoPor, geradoEm }: { painel: PainelMet
   );
 }
 
-function FolhaDoPeriodo({ periodo, geradoPor, geradoEm }: { periodo: PeriodoMetasCmv; geradoPor: string; geradoEm: Date }) {
+function DivisoesDoPeriodo({ analise }: { analise: AnalisePeriodoMetasCmv }) {
+  return (
+    <section>
+      <h2>Divisões no período</h2>
+      <table className="fmt-tabela">
+        <thead><tr><th scope="col">Divisão</th><th scope="col">Faturamento</th><th scope="col">Custo</th><th scope="col">Realizado</th><th scope="col">Meta</th><th scope="col">Além da meta</th><th scope="col">Situação</th></tr></thead>
+        <tbody>
+          {analise.divisoes.map((d) => (
+            <tr key={d.divisao}>
+              <th scope="row">{d.nome}</th>
+              <td>{brl(d.faturamento)}</td>
+              <td>{brl(d.compras)}</td>
+              <td>{pct(d.realizadoPercentual)}{(d.comprasSemFaturamento ?? 0) > 0 ? ` (sem ${brl(d.comprasSemFaturamento!)} de meses sem faturamento)` : ""}</td>
+              <td>{d.meta ? pct(d.meta.alvoPercentual) : d.mesesSemMeta > 0 ? `falta em ${d.mesesSemMeta} ${d.mesesSemMeta === 1 ? "mês" : "meses"}` : "—"}</td>
+              <td>{desvioEmTexto(d.desvioEmReais)}</td>
+              <td>{textoDaSituacao(d.status, d.mesesSemMeta === 0 && d.meta != null)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {analise.comprasSemDivisao > 0 && <p className="fmt-nota">{brl(analise.comprasSemDivisao)} em compras de produtos sem regra de rateio ficaram fora das divisões.</p>}
+    </section>
+  );
+}
+
+function Comparacao({ periodo, analise }: { periodo: PeriodoMetasCmv; analise: AnalisePeriodoMetasCmv }) {
+  const este = periodo.consolidado;
+  const esteIncompleto = motivoIncompleto({ poucasNotas: este.poucasNotas });
+  const linha = (rotulo: string, r: ResumoComparadoMetaCmv) => {
+    const incompleto = motivoIncompleto(r);
+    const dif = !incompleto && !esteIncompleto && este.realizadoPercentual != null && r.realizadoPercentual != null ? este.realizadoPercentual - r.realizadoPercentual : null;
+    return { rotulo, r, incompleto, dif };
+  };
+  const { anterior, anoAnterior } = analise.comparativos;
+  const linhas = [linha(`Período anterior (${intervalo(anterior.de, anterior.ate)})`, anterior), linha(`Ano anterior (${intervalo(anoAnterior.de, anoAnterior.ate)})`, anoAnterior)];
+  return (
+    <section className="fmt-quebra-evitar">
+      <h2>Comparado com</h2>
+      <table className="fmt-tabela fmt-comparacao">
+        <thead><tr><th scope="col">Período</th><th scope="col">Faturamento</th><th scope="col">Compras</th><th scope="col">CMV</th><th scope="col">Este período</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Este período ({intervalo(periodo.de, periodo.ate)}){esteIncompleto ? ` · ${esteIncompleto}` : ""}</th><td>{brl(este.faturamento)}</td><td>{brl(este.compras)}</td><td>{pct(este.realizadoPercentual)}</td><td>—</td></tr>
+          {linhas.map((l) => (
+            <tr key={l.rotulo}>
+              <th scope="row">{l.rotulo}{l.incompleto ? ` · ${l.incompleto}` : ""}</th>
+              <td>{brl(l.r.faturamento)}</td>
+              <td>{brl(l.r.compras)}</td>
+              <td>{pct(l.r.realizadoPercentual)}</td>
+              <td>{l.dif == null ? "não comparável" : `${l.dif > 0 ? "+" : l.dif < 0 ? "−" : ""}${Math.abs(l.dif).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} pts`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function TabelaDeAltas({ titulo, altas }: { titulo: string; altas: AltaMetaCmv[] }) {
+  if (altas.length === 0) return null;
+  return (
+    <table className="fmt-tabela fmt-ranking">
+      <thead><tr><th scope="col">{titulo}</th><th scope="col">Antes</th><th scope="col">Agora</th><th scope="col">Aumento</th></tr></thead>
+      <tbody>
+        {altas.slice(0, 6).map((a) => (
+          <tr key={a.id ?? a.nome}><th scope="row">{a.nome}</th><td>{brl(a.comprasAnterior)}</td><td>{brl(a.compras)}</td><td>+ {brl(a.aumento)}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function FolhaDoPeriodo({ periodo, analise, geradoPor, geradoEm }: { periodo: PeriodoMetasCmv; analise: AnalisePeriodoMetasCmv | null; geradoPor: string; geradoEm: Date }) {
   const c = periodo.consolidado;
   const avisos = avisosDoPeriodo(periodo);
   return (
@@ -181,6 +260,7 @@ function FolhaDoPeriodo({ periodo, geradoPor, geradoEm }: { periodo: PeriodoMeta
         ["Faturamento líquido", brl(c.faturamento)],
         ["Compras de CMV", brl(c.compras)],
         ["Compras ÷ faturamento", pct(c.comprasSobreFaturamento)],
+        ...(c.desvioEmReais != null ? [[`${rotuloDoDesvio(c.desvioEmReais)} no período`, brl(Math.abs(c.desvioEmReais))] as [string, string]] : []),
         ["Meses na meta", textoDoPlacar(periodo).join(" · "), "texto"],
       ]} />
       {avisos.length > 0 && <ul className="fmt-avisos">{avisos.map((a) => <li key={a}>{a}</li>)}</ul>}
@@ -191,6 +271,22 @@ function FolhaDoPeriodo({ periodo, geradoPor, geradoEm }: { periodo: PeriodoMeta
       <section>
         <TabelaMensal historico={periodo.meses} />
       </section>
+      {analise && (
+        <>
+          <DivisoesDoPeriodo analise={analise} />
+          <Comparacao periodo={periodo} analise={analise} />
+          <section>
+            <h2>Onde as compras mais cresceram (contra {intervalo(analise.altas.comparacao.de, analise.altas.comparacao.ate)})</h2>
+            {motivoIncompleto(analise.comparativos.anterior)
+              ? <p className="fmt-nota">Sem comparação confiável: o período de comparação está incompleto no ERP.</p>
+              : <>
+                  <TabelaDeAltas titulo="Categoria" altas={analise.altas.categoria} />
+                  <TabelaDeAltas titulo="Fornecedor" altas={analise.altas.fornecedor} />
+                  <TabelaDeAltas titulo="Produto" altas={analise.altas.produto} />
+                </>}
+          </section>
+        </>
+      )}
     </>
   );
 }
@@ -200,7 +296,7 @@ export function FolhaDasMetas({ conteudo, geradoPor, geradoEm }: Props) {
     <article className="fmt">
       {conteudo.tipo === "mes"
         ? <FolhaDoMes painel={conteudo.painel} visoes={conteudo.visoes} geradoPor={geradoPor} geradoEm={geradoEm} />
-        : <FolhaDoPeriodo periodo={conteudo.periodo} geradoPor={geradoPor} geradoEm={geradoEm} />}
+        : <FolhaDoPeriodo periodo={conteudo.periodo} analise={conteudo.analise} geradoPor={geradoPor} geradoEm={geradoEm} />}
     </article>
   );
 }

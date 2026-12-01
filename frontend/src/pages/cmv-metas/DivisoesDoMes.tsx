@@ -1,6 +1,6 @@
 import type { DivisaoCmv, LinhaPainelMetaCmv, PainelMetasCmv } from "../../api/client";
 import { Alert, Money } from "../../design-system";
-import { Barra, pct, Selo } from "./compartilhado";
+import { Barra, desvioEmReais, pct, rotuloDoDesvio, Selo } from "./compartilhado";
 
 type Props = {
   painel: PainelMetasCmv;
@@ -15,6 +15,7 @@ const participacao = (parte: number, total: number) => (total > 0 ? Math.round((
 function CartaoDivisao({ linha, faturamentoLoja, onDefinirMeta }: { linha: LinhaPainelMetaCmv; faturamentoLoja: number; onDefinirMeta: () => void }) {
   const fatia = participacao(linha.faturamento, faturamentoLoja);
   const margem = linha.projecao?.margemParaComprar ?? null;
+  const desvio = desvioEmReais(linha.realizadoPercentual, linha.meta?.alvoPercentual, linha.faturamento);
   return (
     <li className={`mt-div mt-div--${(linha.divisao ?? "").toLowerCase()}`}>
       <div className="mt-div-cabeca">
@@ -37,6 +38,7 @@ function CartaoDivisao({ linha, faturamentoLoja, onDefinirMeta }: { linha: Linha
         <div><dt>Faturamento</dt><dd><Money value={linha.faturamento} decimals={0} /></dd></div>
         {fatia != null && <div><dt>Peso na loja</dt><dd>{pct(fatia)}</dd></div>}
         <div><dt>Custo</dt><dd><Money value={linha.compras} decimals={0} /></dd></div>
+        {desvio != null && <div className={desvio > 0 ? "mt-desvio is-acima" : "mt-desvio"}><dt>{rotuloDoDesvio(desvio)}</dt><dd><Money value={Math.abs(desvio)} decimals={0} /></dd></div>}
       </dl>
     </li>
   );

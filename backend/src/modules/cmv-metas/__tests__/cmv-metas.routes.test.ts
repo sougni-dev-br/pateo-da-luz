@@ -8,6 +8,7 @@ vi.mock("../../security/security-utils.js", () => ({
 vi.mock("../../security/menu-permissions.js", () => ({ userHasPermission: vi.fn() }));
 vi.mock("../cmv-metas-pedido.service.js", () => ({ impactoDoPedido: vi.fn(), PedidoNaoEncontradoError: class extends Error {} }));
 vi.mock("../cmv-metas-visoes.service.js", () => ({ montarVisoes: vi.fn() }));
+vi.mock("../cmv-metas-analise.service.js", () => ({ montarAnaliseDoPeriodo: vi.fn() }));
 vi.mock("../cmv-metas.service.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../cmv-metas.service.js")>();
   return {
@@ -22,6 +23,7 @@ import { userHasPermission } from "../../security/menu-permissions.js";
 import { auditLog, getSessionUser } from "../../security/security-utils.js";
 import { montarPeriodo, PeriodoInvalidoError, salvarMeta, SemPermissaoParaEditarMetaError } from "../cmv-metas.service.js";
 import { cmvMetasRouter } from "../cmv-metas.routes.js";
+import { montarAnaliseDoPeriodo } from "../cmv-metas-analise.service.js";
 
 const app = express();
 app.use(express.json());
@@ -97,6 +99,19 @@ describe("GET /metas/periodo", () => {
   test("período recusado pelo serviço vira 400 com a mensagem dele", async () => {
     vi.mocked(montarPeriodo).mockRejectedValue(new PeriodoInvalidoError("Escolha até 24 meses."));
     const r = await request(app).get("/metas/periodo?de=2024-01&ate=2026-11");
+    expect(r.status).toBe(400);
+    expect(r.body.message).toBe("Escolha até 24 meses.");
+  });
+});
+
+describe("GET /metas/periodo/analise", () => {
+  test("mesma validação do período e passa de/até ao serviço da análise", async () => {
+    vi.mocked(montarAnaliseDoPeriodo).mockResolvedValue({ de: "2026-07" } as never);
+    expect((await request(app).get("/metas/periodo/analise?de=2026-07&ate=2026-09")).status).toBe(200);
+    expect(montarAnaliseDoPeriodo).toHaveBeenCalledWith("2026-07", "2026-09");
+    expect((await request(app).get("/metas/periodo/analise?de=x&ate=2026-09")).status).toBe(400);
+    vi.mocked(montarAnaliseDoPeriodo).mockRejectedValue(new PeriodoInvalidoError("Escolha até 24 meses."));
+    const r = await request(app).get("/metas/periodo/analise?de=2024-01&ate=2026-11");
     expect(r.status).toBe(400);
     expect(r.body.message).toBe("Escolha até 24 meses.");
   });

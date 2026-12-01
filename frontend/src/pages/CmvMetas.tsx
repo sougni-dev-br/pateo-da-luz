@@ -7,8 +7,8 @@ import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  type DivisaoCmv, type HistoricoMetaCmv, type ListaMetasCmv, type PainelMetasCmv, type PeriodoMetasCmv, type VisoesMetaCmv,
-  getMetasCmv, getPainelMetasCmv, getPeriodoMetasCmv, getVisoesMetasCmv, removerMetaCmv, salvarMetaCmv,
+  type AnalisePeriodoMetasCmv, type DivisaoCmv, type HistoricoMetaCmv, type ListaMetasCmv, type PainelMetasCmv, type PeriodoMetasCmv, type VisoesMetaCmv,
+  getAnalisePeriodoMetasCmv, getMetasCmv, getPainelMetasCmv, getPeriodoMetasCmv, getVisoesMetasCmv, removerMetaCmv, salvarMetaCmv,
 } from "../api/client";
 import { abaDoPainel, Alert, Button, idDoPainel, Select, Tabs, TextField } from "../design-system";
 import { useSession } from "../context/SessionContext";
@@ -30,6 +30,7 @@ import type { ConteudoDaFolha } from "./cmv-metas/impressao/FolhaDasMetas";
 import { nomeDoPeriodo, periodoDaUrl, problemaDoPeriodo, somarMeses, type Periodo } from "./cmv-metas/periodo";
 import { nomeDoMes, TabelaDoHistorico } from "./cmv-metas/TabelaDoHistorico";
 import { VisaoDoPeriodo } from "./cmv-metas/VisaoDoPeriodo";
+import { AnaliseDoPeriodo } from "./cmv-metas/AnaliseDoPeriodo";
 import { PeriodBar } from "./dashboard/PeriodBar";
 import { competenceOf, isValidCompetence, monthInfo, shiftCompetence } from "./dashboard/logic";
 import "./CmvMetas.css";
@@ -83,6 +84,8 @@ export function CmvMetas() {
   const ateP = periodo?.ate ?? null;
   const periodoValido = periodo != null && problemaDoPeriodo(periodo, mesDeHoje) == null;
   const [dadosPeriodo, setDadosPeriodo] = useState<PeriodoMetasCmv | null>(null);
+  const [analise, setAnalise] = useState<AnalisePeriodoMetasCmv | null>(null);
+  const [erroAnalise, setErroAnalise] = useState<string | null>(null);
   const setPeriodo = (p: Periodo) => setParams((atual) => { const n = new URLSearchParams(atual); n.set("de", p.de); n.set("ate", p.ate); return n; }, { replace: true });
   // Ao entrar no período: os 3 meses que terminam no mês que estava na tela (nunca depois de hoje).
   const irParaPeriodo = () => {
@@ -134,6 +137,14 @@ export function CmvMetas() {
     if (deP && ateP) {
       // Números de outro período nunca ficam na tela enquanto este carrega.
       setDadosPeriodo((d) => (d?.de === deP && d?.ate === ateP ? d : null));
+      setAnalise((x) => (x?.de === deP && x?.ate === ateP ? x : null));
+      setErroAnalise(null);
+      // A análise (divisões, comparativos, altas) é mais pesada: corre à parte, sem segurar o resumo do período.
+      if (periodoValido) {
+        getAnalisePeriodoMetasCmv(deP, ateP)
+          .then((x) => { if (vale()) setAnalise(x); })
+          .catch((e) => { if (vale()) { setAnalise(null); setErroAnalise(mensagem(e, "Não foi possível carregar a análise do período.")); } });
+      }
       try {
         const [p, c] = await Promise.all([periodoValido ? getPeriodoMetasCmv(deP, ateP) : Promise.resolve(null), getMetasCmv()]);
         if (!vale()) return;
@@ -267,7 +278,7 @@ export function CmvMetas() {
 
   // O PDF sai do que está na tela: o mês (com as visões, se já chegaram) ou o período.
   const conteudoDoPdf: ConteudoDaFolha | null = periodo
-    ? (dadosPeriodo && dadosPeriodo.de === periodo.de && dadosPeriodo.ate === periodo.ate ? { tipo: "periodo", periodo: dadosPeriodo } : null)
+    ? (dadosPeriodo && dadosPeriodo.de === periodo.de && dadosPeriodo.ate === periodo.ate ? { tipo: "periodo", periodo: dadosPeriodo, analise: analise?.de === periodo.de && analise.ate === periodo.ate ? analise : null } : null)
     : (painel && geral && painel.mes === mes ? { tipo: "mes", painel, visoes: visoes?.mes === mes ? visoes : null } : null);
   const acoes = (
     <>
@@ -349,6 +360,7 @@ export function CmvMetas() {
         <>
           <VisaoDoPeriodo periodo={dadosPeriodo} />
           {blocoDoHistorico("Mês a mês (geral)", dadosPeriodo.meses, "CMV contra a meta, mês a mês do período")}
+          <AnaliseDoPeriodo analise={analise?.de === dadosPeriodo.de && analise.ate === dadosPeriodo.ate ? analise : null} periodo={dadosPeriodo} erro={erroAnalise} />
         </>
       )}
 

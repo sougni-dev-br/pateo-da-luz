@@ -11378,7 +11378,11 @@ export type HistoricoMetaCmv = {
   /** Alerta da meta do mês (backend anterior não manda). */
   alertaPercentual?: number | null;
   status: StatusMetaCmv;
+  /** Notas de compra de CMV lançadas no mês (backend anterior não manda). */
+  notas?: number;
 };
+/** Meses com bem menos notas que o normal: compras faltando no ERP, CMV sai baixo. */
+export type PoucasNotasMetaCmv = { mediana: number; meses: Array<{ mes: string; notas: number }>; semBase?: boolean };
 /** Vários meses de uma vez: o mês a mês (mesma conta do histórico) e o período somado, ponderado pelo faturamento. */
 export type PeriodoMetasCmv = {
   de: string; ate: string; hoje: string; incluiMesCorrente: boolean;
@@ -11390,8 +11394,32 @@ export type PeriodoMetasCmv = {
     status: StatusMetaCmv;
     placar: { verde: number; amarelo: number; vermelho: number; semMeta: number };
     meses: { total: number; cmvReal: number; compras: number };
+    /** R$ além da meta somando os meses com meta (negativo = abaixo); backend anterior não manda. */
+    desvioEmReais?: number | null;
+    poucasNotas?: PoucasNotasMetaCmv;
   };
 };
+/** Para decisão: divisões no período, o que mais cresceu nas compras e os comparativos. */
+export type DivisaoNoPeriodoMetaCmv = {
+  divisao: DivisaoCmv; nome: string; faturamento: number; compras: number; realizadoPercentual: number | null;
+  meta: { alvoPercentual: number; alertaPercentual: number } | null; status: StatusMetaCmv; desvioEmReais: number | null; mesesSemMeta: number;
+  /** Custo de meses sem faturamento da divisão: fora do percentual. */
+  comprasSemFaturamento?: number;
+};
+export type AltaMetaCmv = { id: string | null; nome: string; compras: number; comprasAnterior: number; aumento: number };
+export type ResumoComparadoMetaCmv = {
+  de: string; ate: string; faturamento: number; compras: number; realizadoPercentual: number | null; comprasSobreFaturamento: number | null;
+  meta: { alvoPercentual: number; alertaPercentual: number } | null; status: StatusMetaCmv; poucasNotas: PoucasNotasMetaCmv; mesesSemFaturamento: number;
+};
+export type AnalisePeriodoMetasCmv = {
+  de: string; ate: string; incluiMesCorrente: boolean;
+  divisoes: DivisaoNoPeriodoMetaCmv[]; comprasSemDivisao: number;
+  altas: { comparacao: { de: string; ate: string; ateODia: string }; categoria: AltaMetaCmv[]; fornecedor: AltaMetaCmv[]; produto: AltaMetaCmv[] };
+  comparativos: { anterior: ResumoComparadoMetaCmv; anoAnterior: ResumoComparadoMetaCmv };
+};
+export function getAnalisePeriodoMetasCmv(de: string, ate: string) {
+  return request<AnalisePeriodoMetasCmv>(`/monthly/cmv-real/metas/periodo/analise?de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}`);
+}
 export function getPeriodoMetasCmv(de: string, ate: string) {
   return request<PeriodoMetasCmv>(`/monthly/cmv-real/metas/periodo?de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}`);
 }

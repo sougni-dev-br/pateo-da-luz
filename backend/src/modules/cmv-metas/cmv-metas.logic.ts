@@ -109,7 +109,56 @@ export type MesDoPeriodo = {
   alvoPercentual: number | null;
   alertaPercentual: number | null;
   status: StatusMeta;
+  /** Notas de compra (de CMV) lançadas no mês. Mês com poucas notas tem as compras incompletas no ERP. */
+  notas?: number;
 };
+
+/**
+ * Meses com bem menos notas que o normal: as compras deles não estão todas no ERP e o CMV sai baixo.
+ * semBase: não havia um mês normal com notas suficientes para julgar (aí nada é dado como completo).
+ */
+export type PoucasNotas = { mediana: number; meses: Array<{ mes: string; notas: number }>; semBase?: boolean };
+
+/** Abaixo de 25% da mediana o mês é "poucas notas"; com mediana abaixo de 20 notas não dá para julgar. */
+export const FRACAO_POUCAS_NOTAS = 0.25;
+export const MEDIANA_MINIMA_DE_NOTAS = 20;
+
+const mediana = (valores: number[]) => {
+  if (valores.length === 0) return 0;
+  const v = [...valores].sort((a, b) => a - b);
+  const meio = Math.floor(v.length / 2);
+  return v.length % 2 ? v[meio] : (v[meio - 1] + v[meio]) / 2;
+};
+
+/**
+ * Notas de um mês normal: a mediana da metade de cima dos meses. A mediana simples cai junto quando metade
+ * do período tem compras faltando (e aí nada pareceria faltar); a metade de cima são os meses lançados por inteiro.
+ */
+export function notasDeUmMesNormal(notas: number[]): number {
+  const v = [...notas].sort((a, b) => a - b);
+  return mediana(v.slice(Math.floor(v.length / 2)));
+}
+
+/**
+ * Meses com poucas notas lançadas, contra um mês normal do próprio período (ou contra a referência, quando o
+ * período é um comparativo e o normal é o do período que se está olhando).
+ */
+export function mesesComPoucasNotas(meses: Array<{ mes: string; notas?: number }>, medianaDeReferencia?: number, mesEmAndamento?: string): PoucasNotas {
+  // O mês em andamento só tem as notas de alguns dias: não é julgado nem entra no "normal".
+  const contados = meses.filter((m) => m.notas != null && m.mes !== mesEmAndamento) as Array<{ mes: string; notas: number }>;
+  const base = medianaDeReferencia ?? notasDeUmMesNormal(contados.map((m) => m.notas));
+  if (base < MEDIANA_MINIMA_DE_NOTAS) return { mediana: base, meses: [], semBase: contados.length > 0 };
+  return { mediana: base, meses: contados.filter((m) => m.notas < base * FRACAO_POUCAS_NOTAS).map((m) => ({ mes: m.mes, notas: m.notas })) };
+}
+
+/**
+ * Quanto o mês custou além da meta, em R$: custo realizado − custo que a meta permitia (meta % × faturamento).
+ * Positivo é gasto acima da meta; negativo, abaixo. Sem meta, sem faturamento ou sem realizado: null.
+ */
+export function desvioEmReais(realizadoPercentual: number | null, alvoPercentual: number | null, faturamento: number): number | null {
+  if (realizadoPercentual == null || alvoPercentual == null || !(faturamento > 0)) return null;
+  return ((realizadoPercentual - alvoPercentual) / 100) * faturamento;
+}
 
 export type ConsolidadoDoPeriodo = {
   faturamento: number;
@@ -129,10 +178,13 @@ export type ConsolidadoDoPeriodo = {
   placar: { verde: number; amarelo: number; vermelho: number; semMeta: number };
   /** Quantos meses usaram o CMV real do ciclo e quantos ficaram em compras ÷ faturamento. */
   meses: { total: number; cmvReal: number; compras: number };
+  /** Soma do desvio de cada mês com meta (R$ acima da meta; negativo = abaixo). null se nenhum mês tem meta. */
+  desvioEmReais: number | null;
+  poucasNotas: PoucasNotas;
 };
 
 /** Junta os meses de um período num número só, ponderando pelo faturamento. */
-export function consolidarPeriodo(meses: MesDoPeriodo[]): ConsolidadoDoPeriodo {
+export function consolidarPeriodo(meses: MesDoPeriodo[], mesEmAndamento?: string): ConsolidadoDoPeriodo {
   const comFaturamento = meses.filter((m) => m.faturamento > 0);
   const faturamento = meses.reduce((a, m) => a + m.faturamento, 0);
   const compras = meses.reduce((a, m) => a + m.compras, 0);
@@ -159,6 +211,55 @@ export function consolidarPeriodo(meses: MesDoPeriodo[]): ConsolidadoDoPeriodo {
     status: meta ? classificarMeta(realizadoPercentual, meta.alvoPercentual, meta.alertaPercentual) : "SEM_DADOS",
     placar: { verde: contar("VERDE"), amarelo: contar("AMARELO"), vermelho: contar("VERMELHO"), semMeta: meses.filter((m) => m.alvoPercentual == null).length },
     meses: { total: meses.length, cmvReal: meses.filter((m) => m.base === "CMV_REAL").length, compras: meses.filter((m) => m.base === "COMPRAS").length },
+    // Só com o período inteiro coberto por meta: a soma de alguns meses, mostrada como "do período", enganaria.
+    desvioEmReais: meta ? somarDesvios(meses.map((m) => desvioEmReais(m.realizadoPercentual, m.alvoPercentual, m.faturamento))) : null,
+    poucasNotas: mesesComPoucasNotas(meses, undefined, mesEmAndamento),
+  };
+}
+
+const somarDesvios = (desvios: Array<number | null>) => {
+  const validos = desvios.filter((d): d is number => d != null);
+  return validos.length === 0 ? null : arredondar(validos.reduce((a, d) => a + d, 0));
+};
+
+/** Uma divisão num mês: o que ela faturou e comprou, e a meta dela naquele mês (se havia). */
+export type DivisaoNoMes = { faturamento: number; compras: number; alvoPercentual: number | null; alertaPercentual: number | null };
+
+export type DivisaoConsolidada = {
+  faturamento: number;
+  compras: number;
+  /** Compras ÷ faturamento da divisão no período (a divisão não tem CMV real próprio). */
+  realizadoPercentual: number | null;
+  meta: { alvoPercentual: number; alertaPercentual: number } | null;
+  status: StatusMeta;
+  desvioEmReais: number | null;
+  /** Meses com faturamento na divisão e sem meta dela. */
+  mesesSemMeta: number;
+  /** Custo de meses em que a divisão não faturou: entra no custo, mas não no percentual (não há base). */
+  comprasSemFaturamento: number;
+};
+
+/** Mesma conta do período geral, para uma divisão: ponderada pelo faturamento da própria divisão. */
+export function consolidarDivisao(meses: DivisaoNoMes[]): DivisaoConsolidada {
+  const faturamento = meses.reduce((a, m) => a + m.faturamento, 0);
+  const compras = meses.reduce((a, m) => a + m.compras, 0);
+  const comFaturamento = meses.filter((m) => m.faturamento > 0);
+  const semMeta = comFaturamento.filter((m) => m.alvoPercentual == null || m.alertaPercentual == null).length;
+  const ponderar = (campo: "alvoPercentual" | "alertaPercentual") =>
+    arredondar(comFaturamento.reduce((a, m) => a + (m[campo] as number) * m.faturamento, 0) / faturamento);
+  const meta = comFaturamento.length > 0 && semMeta === 0 ? { alvoPercentual: ponderar("alvoPercentual"), alertaPercentual: ponderar("alertaPercentual") } : null;
+  // Como no geral: o percentual só olha os meses com faturamento (custo sem faturamento não tem base de comparação).
+  const comprasMedidas = comFaturamento.reduce((a, m) => a + m.compras, 0);
+  const realizadoPercentual = percentualDe(comprasMedidas, faturamento);
+  return {
+    faturamento: arredondar(faturamento),
+    compras: arredondar(compras),
+    realizadoPercentual,
+    meta,
+    status: meta ? classificarMeta(realizadoPercentual, meta.alvoPercentual, meta.alertaPercentual) : "SEM_DADOS",
+    desvioEmReais: meta ? somarDesvios(meses.map((m) => desvioEmReais(percentualDe(m.compras, m.faturamento), m.alvoPercentual, m.faturamento))) : null,
+    mesesSemMeta: semMeta,
+    comprasSemFaturamento: arredondar(compras - comprasMedidas),
   };
 }
 
