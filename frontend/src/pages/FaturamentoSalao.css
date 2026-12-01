@@ -1,514 +1,87 @@
-/* Faturamento Salão — layout responsivo.
-   Mobile-first: uma coluna full-width em telas estreitas; grid adaptativo
-   a partir de 640px. Todos os cards têm min-width previsível para nao
-   truncar valores monetarios grandes (ex.: "R$ 27.325,43"). */
+/* Salão (Agile PDV) — mesmo esqueleto de Faturamento e Análise do Salão:
+   PageHeader, filtros num Card, abas, KpiCards e tabelas dentro de Card. Só tokens do DS. */
 
-/* Bloco de filtro — presets no topo, custom range (condicional), refinamentos
-   (dias/turno/comparativo). O titulo e a descricao da tela vem do app shell,
-   entao NAO duplicamos <h1> aqui — evita cabecalho repetido. */
-.fatsalao-filter {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--line, #e2e8f0);
-  border-radius: 12px;
-  background: var(--paper, #fff);
-  margin-bottom: 4px;
+.fatsalao-page {
+  display: grid;
+  gap: 16px;
 }
 
-.fatsalao-filter-row {
+/* ── Filtros ─────────────────────────────────────────────────────── */
+.fatsalao-filtros {
   display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+.fatsalao-filtros > .ds-text-field,
+.fatsalao-filtros > .ds-select { flex: 1 1 160px; max-width: 240px; min-width: 0; }
+.fatsalao-filtros .ds-text-field-input,
+.fatsalao-filtros .ds-select-native { min-height: 40px; }
+.fatsalao-comparar {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* Botao toggle "Filtros avancados" — abre/fecha o bloco de refinamento.
-   Aparece entre os presets e o refine quando o refine esta escondido. */
-.fatsalao-refine-toggle-row {
-  border-top: 1px dashed var(--line, #e2e8f0);
-  padding-top: 8px;
-  margin-top: -4px;
-}
-
-.fatsalao-refine-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line, #e2e8f0);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted, #64748b);
+  min-height: 40px;
+  font-size: 13px;
+  color: var(--ink);
   cursor: pointer;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  transition: border-color var(--dur, 150ms) var(--ease, ease-out),
-              color var(--dur, 150ms) var(--ease, ease-out);
-}
-.fatsalao-refine-toggle:hover {
-  border-color: var(--color-accent, #2b6cb0);
-  color: var(--ink, inherit);
-}
-.fatsalao-refine-toggle-active {
-  border-color: var(--color-accent, #2b6cb0);
-  color: var(--color-accent, #2b6cb0);
-  font-weight: 600;
 }
 
-.fatsalao-refine-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--color-accent, #2b6cb0);
-  color: #fff;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1;
-}
+/* ── Status, abas e notas ────────────────────────────────────────── */
+.fatsalao-status { display: grid; gap: 8px; }
+.fatsalao-status:empty { display: none; }
+.fatsalao-status code { font-size: 12px; }
 
-.fatsalao-filter-presets {
-  row-gap: 6px;
-}
-
-.fatsalao-filter-spacer {
-  flex: 1;
-  min-width: 0;
-}
-
-.fatsalao-filter-custom {
-  gap: 12px;
-}
-
-/* Bloco de refinamento — cada linha tem label a esquerda e chips a direita.
-   Em desktop as 3 linhas ficam empilhadas mas alinhadas (grid); em mobile
-   viram simples column. */
-.fatsalao-filter-refine {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  column-gap: 16px;
-  row-gap: 10px;
-  align-items: center;
-  border-top: 1px dashed var(--line, #e2e8f0);
-  padding-top: 12px;
-}
-
-.fatsalao-refine-block {
-  display: contents;
-}
-
-.fatsalao-refine-block > .fatsalao-filter-label {
-  align-self: center;
-}
-
-/* Quando o bloco de refinamento eh "comparativo" (unico botao sem label),
-   ele ocupa a linha inteira. Uso :nth-of-type pra pegar o 3o bloco de forma
-   robusta sem precisar de className adicional. */
-.fatsalao-refine-block:nth-of-type(3) {
-  grid-column: 1 / -1;
-  display: block;
-  padding-top: 4px;
-}
-
-.fatsalao-refine-row {
+.fatsalao-abas {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
   align-items: center;
-}
-
-.fatsalao-refine-divider {
-  display: inline-block;
-  width: 1px;
-  height: 20px;
-  background: var(--line, #e2e8f0);
-  margin: 0 6px;
-}
-
-.fatsalao-filter-label {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--muted, #64748b);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-/* Chip: botao "pill" clicavel. Ativo ganha destaque com accent color. */
-.fatsalao-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--line, #e2e8f0);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink, inherit);
-  cursor: pointer;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  transition: border-color var(--dur, 150ms) var(--ease, ease-out),
-              background var(--dur, 150ms) var(--ease, ease-out),
-              color var(--dur, 150ms) var(--ease, ease-out);
-}
-
-.fatsalao-chip:hover {
-  border-color: var(--color-accent, #2b6cb0);
-}
-
-.fatsalao-chip-active {
-  background: var(--color-accent, #2b6cb0);
-  border-color: var(--color-accent, #2b6cb0);
-  color: #fff;
-}
-
-.fatsalao-chip-sm {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
-  min-width: 40px;
-  justify-content: center;
-}
-
-/* Variante "ghost" pros atalhos (Fim de semana, Dias úteis) — visualmente
-   distinta dos chips de dia individual pra deixar claro que sao presets. */
-.fatsalao-chip-ghost {
-  background: var(--color-surface-muted, rgba(0,0,0,0.03));
-  border-style: dashed;
-}
-.fatsalao-chip-ghost:hover {
-  background: var(--color-surface-muted, rgba(0,0,0,0.06));
-}
-
-.fatsalao-link-btn {
-  background: none;
-  border: none;
-  color: var(--color-accent, #2b6cb0);
-  cursor: pointer;
-  font-size: 12px;
-  padding: 4px 6px;
-  text-decoration: underline;
-}
-
-.fatsalao-select {
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line, #e2e8f0);
-  border-radius: 8px;
-  background: var(--paper, #fff);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.fatsalao-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--muted, #64748b);
-}
-
-.fatsalao-field input[type="date"] {
-  height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--line, #e2e8f0);
-  border-radius: 8px;
-  font: inherit;
-  color: var(--ink, inherit);
-  background: var(--paper, #fff);
-}
-
-.fatsalao-checkbox {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.fatsalao-checkbox input {
-  cursor: pointer;
-}
-
-/* Delta % renderizado no detail de cards quando o comparativo esta ligado. */
-.fatsalao-delta {
-  margin-top: 4px;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.fatsalao-delta-up {
-  color: var(--color-success-strong, #166534);
-}
-.fatsalao-delta-down {
-  color: var(--color-danger-strong, #b91c1c);
-}
-.fatsalao-delta-neutral {
-  color: var(--muted, #64748b);
-}
-
-/* Ticket medio dentro dos cards de turno: informacao de apoio, um degrau
-   abaixo do volume (mesas/pessoas) e acima do delta em neutralidade. */
-.fatsalao-card-subline {
-  margin-top: 3px;
-  font-size: 11.5px;
-  color: var(--muted, #64748b);
-}
-
-.fatsalao-toolbar {
-  display: flex;
   justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
+  gap: 6px 16px;
 }
 
-.fatsalao-period {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
+.fatsalao-nota { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.fatsalao-nota strong { color: var(--ink); font-weight: 600; }
 
-/* Pill de periodo — mesmo desenho do antigo botao decorativo do Topbar.
-   Portado das linhas do Topbar.css que definiam .ds-topbar-period. O <input>
-   real fica invisivel atras e recebe foco quando clicamos no pill. */
-.fatsalao-period-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 13px;
-  border: 1px solid var(--line, #e2e8f0);
-  border-radius: 9px;
-  background: var(--paper, #fff);
-  color: var(--ink, inherit);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  font-weight: var(--fw-semibold, 600);
-  transition: border-color var(--dur, 150ms) var(--ease, ease-out),
-              box-shadow var(--dur, 150ms) var(--ease, ease-out);
-}
+/* ── Conteúdo ────────────────────────────────────────────────────── */
+.fatsalao-painel { display: grid; gap: 16px; }
 
-.fatsalao-period-pill:hover {
-  border-color: var(--color-accent, #2b6cb0);
-}
-
-.fatsalao-period-pill:focus-visible {
-  outline: none;
-  border-color: var(--color-accent, #2b6cb0);
-  box-shadow: 0 0 0 3px rgba(43, 108, 176, 0.18);
-}
-
-.fatsalao-period-pill-text {
-  white-space: nowrap;
-}
-
-/* Input date "month" invisivel abaixo do pill para acionar o picker nativo
-   sem exibir controle sem estilo. Tamanho 0 mas ainda focavel via JS. */
-.fatsalao-period-input-hidden {
-  position: absolute;
-  width: 0;
-  height: 0;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.fatsalao-live-badge {
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--color-success-soft, #dcfce7);
-  color: var(--color-success-strong, #166534);
-  letter-spacing: 0.02em;
-}
-
-.fatsalao-section {
-  margin-top: 32px;
-}
-
-.fatsalao-section-title {
-  margin-bottom: 12px;
-}
-
-/* Grid de cards — usa auto-fit com minmax que garante que o valor
-   monetario nao trunque em telas de ~380px de largura util. */
-.fatsalao-grid {
+/* Seis indicadores: 3 × 2 no desktop (sem buraco na segunda linha), 2 × 3 no tablet, 1 coluna no celular. */
+.fatsalao-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
+@media (max-width: 1024px) { .fatsalao-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .fatsalao-kpis { grid-template-columns: 1fr; } }
 
-.fatsalao-grid-turnos {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-}
+.fatsalao-card-titulo { margin: 4px 0 12px; font-size: 16px; }
+.fatsalao-card-titulo + .fatsalao-nota { margin-bottom: 12px; }
 
-/* 3 cards de financeiro (Bruto/Serviço/Líquido) e de operação
-   (Mesas/Pessoas/Último dia). Em desktop grande viram 3 colunas, em
-   mobile 1 coluna. */
-.fatsalao-grid-financeiro,
-.fatsalao-grid-operacao {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-}
+.fatsalao-celula-sub { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.fatsalao-traco { color: var(--muted); }
 
-.fatsalao-grid-pgto {
-  /* 5 formas de pgto — em telas medias/grandes vira 5 colunas.
-     Em mobile (<560px) empilha 2x. */
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
-}
-
-/* Barra de proporcao abaixo do valor da forma de pagamento */
-.fatsalao-pgto-bar {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--color-border-muted, rgba(0,0,0,0.08));
-  margin-top: 6px;
+.fatsalao-celula-barra { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+.fatsalao-barra {
+  position: relative;
+  flex: 0 0 120px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--paper-soft);
   overflow: hidden;
 }
+.fatsalao-barra-preenchimento { display: block; height: 100%; border-radius: 4px; background: var(--gold, #b99a58); }
 
-.fatsalao-pgto-bar-fill {
-  height: 100%;
-  border-radius: 2px;
-  background: var(--color-accent, #2b6cb0);
-  transition: width 250ms ease-out;
-}
-
-/* A Table do design system ja envolve o <table> em um <div class="ds-table-scroll">
-   com overflow horizontal. Nao criamos wrapper extra — apenas garantimos
-   que celulas e cabecalhos nao quebrem em varias linhas (em mobile o
-   scroll horizontal e MAIS legivel que uma quebra de valor monetario). */
-.fatsalao-table th,
-.fatsalao-table td {
-  white-space: nowrap;
-}
-
-/* Forca uma largura minima na tabela em mobile para que os R$ com milhares
-   nao truncar; abaixo desta largura o scroll horizontal ativa (o design
-   system ja tem overflow-x auto no .ds-table-scroll interno). Aumentamos
-   para 900px porque agora temos 9 colunas (mesas, pessoas, 2 TMs). */
-.fatsalao-table table {
-  min-width: 1080px; /* subiu porque agora tem 11 colunas (adicionamos Almoço/Jantar) */
-}
-
-/* Colunas de turno ganham fundo leve para deixar clara a agrupacao. */
-.fatsalao-col-shift1,
-.fatsalao-col-shift2 {
-  background-color: color-mix(in srgb, var(--color-accent, #2b6cb0) 4%, transparent);
-}
-.fatsalao-col-shift2 {
-  background-color: color-mix(in srgb, var(--color-accent-alt, #d97706) 5%, transparent);
-}
-
-/* Celula dual: valor bruto em cima e "N mesas" em cinza abaixo. */
-.fatsalao-cell-shift {
+.fatsalao-rodape {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  line-height: 1.2;
-}
-.fatsalao-cell-shift-sub {
-  font-size: 11px;
-  color: var(--muted, #64748b);
-  margin-top: 2px;
-}
-
-/* Rodape da tabela com contador "X de Y" e botao "Ver mais". */
-.fatsalao-table-more {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 10px;
   flex-wrap: wrap;
-}
-.fatsalao-table-more-count {
-  font-size: 12.5px;
-  color: var(--muted, #64748b);
-}
-
-/* Legenda curta explicando bruto/liquido/servico — aparece logo abaixo do
-   titulo da secao "Dias importados" e antes da tabela. */
-.fatsalao-table-legend {
-  margin: 0 0 10px;
-  font-size: 12.5px;
-  color: var(--muted, #64748b);
-  line-height: 1.5;
-}
-.fatsalao-table-legend strong {
-  color: var(--ink, inherit);
-  font-weight: 600;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
 }
 
-/* Sub-label pequeno dentro dos <th> — mostra "(c/ serviço)", "(casa)", "(10%)". */
-.fatsalao-th-hint {
-  display: inline-block;
-  margin-left: 3px;
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--muted, #64748b);
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-/* Detail pequeno com hint contextual (ex.: "vale-refeicao") */
-.fatsalao-hint {
-  color: var(--color-text-muted);
-  font-size: 0.78rem;
-  margin-top: 2px;
-}
-
-@media (max-width: 560px) {
-  .fatsalao-section {
-    margin-top: 24px;
-  }
-  .fatsalao-filter {
-    padding: 10px 12px;
-    gap: 10px;
-  }
-  /* Em mobile, cada bloco do refinamento (label+row) empilha em coluna
-     e ocupa a linha inteira; nao adianta 2-col grid porque nao cabe. */
-  .fatsalao-filter-refine {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-  .fatsalao-refine-block {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .fatsalao-refine-block:nth-of-type(3) {
-    display: block;
-    padding-top: 4px;
-  }
-  /* Presets viram scroll horizontal em mobile — evita quebrar em 3 linhas. */
-  .fatsalao-filter-presets {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 4px;
-    margin-bottom: -4px;
-  }
-  .fatsalao-filter-presets .fatsalao-chip {
-    flex-shrink: 0;
-  }
-  /* Refresh escondido em mobile — Ctrl+F5 supre e economiza espaco na 1a linha. */
-  .fatsalao-filter-presets .icon-button {
-    display: none;
-  }
+@media (max-width: 720px) {
+  .fatsalao-filtros > .ds-text-field,
+  .fatsalao-filtros > .ds-select { flex-basis: calc(50% - 6px); max-width: none; }
+  .fatsalao-barra { flex-basis: 64px; }
 }
