@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw } from "lucide-react";
 import { getAgileSyncStatus, getRevenue, type AgileSyncStatus, type AppUser, type RevenueSummary } from "../api/client";
-import { Alert, Button, PageHeader, Tabs } from "../design-system";
+import { MonthHeader } from "../components/MonthHeader";
+import { Alert, Button, Tabs } from "../design-system";
 import { DiasSalao } from "./faturamento-salao/DiasSalao";
 import { FiltrosSalao } from "./faturamento-salao/FiltrosSalao";
 import {
@@ -10,8 +10,10 @@ import {
   diasDoAgile,
   diasSemDado,
   filtrarPorDias,
+  andarCompetencia,
+  competenciaDe,
+  intervaloDaCompetencia,
   intervaloDoMesAnterior,
-  intervaloDoPreset,
   rotuloDoIntervalo,
   type Filtro
 } from "./faturamento-salao/logica";
@@ -38,8 +40,9 @@ function buscarFaturamento(dateStart: string, dateEnd: string, signal: AbortSign
 export function FaturamentoSalao(_props: Props) {
   const now = useMemo(() => new Date(), []);
   const [filtro, setFiltro] = useState<Filtro>(() => ({
-    preset: "monthCurrent",
-    ...intervaloDoPreset("monthCurrent", now),
+    competencia: competenciaDe(now),
+    preset: "month",
+    ...intervaloDaCompetencia(competenciaDe(now), now),
     dias: "todos",
     turno: "all",
     comparar: false
@@ -50,6 +53,12 @@ export function FaturamentoSalao(_props: Props) {
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [tentativa, setTentativa] = useState(0);
+  const [atualizadoEm, setAtualizadoEm] = useState<Date | null>(null);
+
+  /** Escolher um mês no cabeçalho volta ao modo "mês do cabeçalho", como no Dashboard e no Faturamento. */
+  function irParaMes(competencia: string) {
+    setFiltro((f) => ({ ...f, competencia, preset: "month", ...intervaloDaCompetencia(competencia, now) }));
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,6 +76,7 @@ export function FaturamentoSalao(_props: Props) {
         if (signal.aborted) return;
         setStatus(statusAtual);
         setDados({ atual, anterior: doMesAnterior });
+        setAtualizadoEm(new Date());
       })
       .catch((e: unknown) => {
         if (signal.aborted) return;
@@ -92,15 +102,17 @@ export function FaturamentoSalao(_props: Props) {
 
   return (
     <div className="fatsalao-page">
-      <PageHeader
-        eyebrow="Financeiro · Faturamento"
-        title="Salão (Agile PDV)"
-        description="Faturamento do salão que o agente do PDV sincroniza toda noite: bruto, serviço, turnos e formas de pagamento."
-        actions={
-          <Button variant="secondary" leadingIcon={<RefreshCw size={16} className={carregando ? "spin" : undefined} />} onClick={() => setTentativa((n) => n + 1)} disabled={carregando}>
-            {carregando ? "Carregando…" : "Atualizar"}
-          </Button>
-        }
+      <MonthHeader
+        eyebrow="Financeiro · Salão (Agile PDV)"
+        competence={filtro.competencia}
+        loading={carregando}
+        updatedAt={atualizadoEm}
+        onChange={irParaMes}
+        onStep={(delta) => irParaMes(andarCompetencia(filtro.competencia, delta))}
+        onToday={() => irParaMes(competenciaDe(new Date()))}
+        onRefresh={() => setTentativa((n) => n + 1)}
+        rangeTitle={filtro.preset === "month" ? undefined : rotulo}
+        rangeStatus="Período livre"
       />
 
       <FiltrosSalao filtro={filtro} now={now} onChange={setFiltro} />
@@ -118,7 +130,8 @@ export function FaturamentoSalao(_props: Props) {
 
       <div className="fatsalao-abas">
         <Tabs tabs={abas} value={aba} onChange={(v) => setAba(v as Aba)} aria-label="Seções do faturamento do salão" />
-        <p className="fatsalao-nota">Período: <strong>{rotulo}</strong></p>
+        {/* No intervalo livre o próprio cabeçalho já mostra as datas. */}
+        {filtro.preset === "month" && <p className="fatsalao-nota">Dias: <strong>{rotulo}</strong></p>}
       </div>
 
       <div role="tabpanel" aria-busy={carregando}>
