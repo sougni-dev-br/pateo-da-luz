@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Ocorrencia } from "../../../../api/client";
-import { competenciaDoDia, competenciaDoEndereco, dataSugerida, filtrarOcorrencias, nomeDaCompetencia, pontosTexto, somarMeses } from "../ocorrenciasTela";
+import { competenciaDoDia, competenciaDoEndereco, dataSugerida, filtrarOcorrencias, lerPontos, nomeDaCompetencia, pontosTexto, somarMeses } from "../ocorrenciasTela";
 
 describe("ciclo da gorjeta (26→25)", () => {
   test("até o dia 25 é o próprio mês; do 26 em diante, o seguinte", () => {
@@ -40,5 +40,18 @@ describe("filtrarOcorrencias", () => {
   test("esconde canceladas por padrão e filtra por pessoa", () => {
     expect(filtrarOcorrencias(lista, { pessoa: null, mostrarCanceladas: false }).map((x) => x.id)).toEqual(["1", "2"]);
     expect(filtrarOcorrencias(lista, { pessoa: "a", mostrarCanceladas: true }).map((x) => x.id)).toEqual(["1", "3"]);
+  });
+});
+
+describe("lerPontos", () => {
+  test("aceita fração com vírgula ou ponto", () => {
+    expect(lerPontos("0,25")).toBe(0.25);
+    expect(lerPontos("1.5")).toBe(1.5);
+    expect(lerPontos(" 3 ")).toBe(3);
+    expect(lerPontos(",5")).toBe(0.5);
+  });
+  test("recusa vazio, zero, negativo, texto, mais de 2 casas e acima de 100", () => {
+    for (const v of ["", "0", "0,00", "-1", "abc", "1,255", "1,2,3", "100,5"]) expect(lerPontos(v)).toBeNull();
+    expect(lerPontos("100")).toBe(100);
   });
 });
