@@ -440,3 +440,23 @@
 .mt-div-rotulo::before { content: ""; width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--mt-div-cor, var(--line-strong)); }
 .mt-incompleto { display: block; margin-top: 2px; color: var(--warning, #8a5a00); font-size: var(--fs-xs); font-weight: 600; }
 .mt-nota-ref { margin-left: 2px; color: var(--muted); font-weight: 700; }
+
+/* Preço ou quantidade (fase 3): ponte do antes ao agora. */
+.mt-preco-frase { margin: 0; font-size: var(--fs-sm); max-width: 720px; }
+.mt-ponte { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-width: 760px; }
+.mt-ponte li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(80px, 1fr) auto; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border, #e6e2da); font-variant-numeric: tabular-nums; }
+.mt-ponte .mt-ponte-total { font-weight: 600; border-bottom-width: 2px; }
+.mt-ponte .mt-ponte-total:last-child { border-bottom: 0; border-top: 2px solid var(--border, #e6e2da); }
+.mt-ponte-trilho { display: block; height: 8px; border-radius: 4px; background: var(--surface-2, #f1eee8); overflow: hidden; }
+.mt-ponte-barra { display: block; height: 100%; border-radius: 4px; background: var(--success, #2e7d4f); }
+.mt-ponte-barra.is-acima { background: var(--danger, #b3261e); }
+.mt-neutro { color: var(--muted); }
+.mt-conferir { font-size: var(--fs-sm); }
+.mt-conferir summary { cursor: pointer; color: var(--warning, #8a5a00); font-weight: 600; }
+.mt-conferir summary:focus-visible { outline: 2px solid var(--focus, #1a5fb4); outline-offset: 2px; }
+.mt-conferir ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+@media (max-width: 560px) {
+  .mt-ponte li { grid-template-columns: minmax(0, 1fr) auto; }
+  .mt-ponte-trilho { grid-column: 1 / -1; grid-row: 2; }
+  .mt-ponte-total > span:nth-child(2) { display: none; }
+}

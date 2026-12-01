@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { AnalisePeriodoMetasCmv, HistoricoMetaCmv, LinhaPainelMetaCmv, PainelMetasCmv, PeriodoMetasCmv, ResumoComparadoMetaCmv, VisoesMetaCmv } from "../api/client";
+import type { AnalisePeriodoMetasCmv, HistoricoMetaCmv, ItemComparadoMetaCmv, PrecoOuQuantidadeMetaCmv, LinhaPainelMetaCmv, PainelMetasCmv, PeriodoMetasCmv, ResumoComparadoMetaCmv, VisoesMetaCmv } from "../api/client";
 
 const getPainelMetasCmv = vi.fn();
 const getPeriodoMetasCmv = vi.fn();
@@ -23,6 +23,7 @@ import { CmvMetas } from "./CmvMetas";
 import { periodoDoAtalho } from "./cmv-metas/periodo";
 import { competenceOf } from "./dashboard/logic";
 import { avisosDoPeriodo, textoDoPlacar } from "./cmv-metas/VisaoDoPeriodo";
+import { fraseDoPreco, passosDaPonte } from "./cmv-metas/PrecoOuQuantidade";
 
 const sessao = (o: Partial<SessionContextValue> = {}) => ({
   user: { name: "Pessoa Exemplo" }, setUser: () => undefined, hideSensitiveValues: false, toggleSensitiveValues: () => undefined,
@@ -312,6 +313,78 @@ describe("CmvMetas — fase 2 (decisão)", () => {
     expect(folha).toHaveTextContent("+ R$ 6.000,00");
     expect(folha).toHaveTextContent("não comparável");
     expect(folha).toHaveTextContent("Pescados Exemplo");
+    fireEvent(window, new Event("afterprint"));
+  });
+});
+
+const item = (o: Partial<ItemComparadoMetaCmv>): ItemComparadoMetaCmv => ({
+  produtoId: "p1", nome: "Tomate Exemplo", unidade: "KG", precoAnterior: 8, precoAtual: 10, variacaoPreco: 25,
+  quantidadeAnterior: 100, quantidadeAtual: 120, efeitoPreco: 240, efeitoQuantidade: 160, ...o,
+});
+const precoOuQuantidade = (o: Partial<PrecoOuQuantidadeMetaCmv> = {}): PrecoOuQuantidadeMetaCmv => ({
+  comprasAtual: 90000, comprasAnterior: 84000, variacao: 6000, efeitoPreco: 3000, efeitoQuantidade: 1500,
+  novos: { valor: 2000, itens: 3 }, sairam: { valor: 800, itens: 2 },
+  semSeparacao: { variacao: 300, itens: [{ produtoId: "x", nome: "Abobrinha Exemplo", valorAtual: 500, valorAnterior: 200, motivo: "preço de alguma nota fora do padrão (conferir a unidade)" }] },
+  cobertura: 96,
+  maisSubiram: [item({})],
+  maisCairam: [item({ produtoId: "p2", nome: "Cebola Exemplo", precoAnterior: 6, precoAtual: 5, variacaoPreco: -16.67, efeitoPreco: -50, efeitoQuantidade: 0 })],
+  maisCompraram: [],
+  ...o,
+});
+
+describe("Preço ou quantidade (fase 3)", () => {
+  test("a frase diz quanto foi preço, quanto foi quantidade e o peso do preço no CMV", () => {
+    expect(fraseDoPreco(precoOuQuantidade(), 300000).replace(/\s/g, " ")).toBe("Nos mesmos produtos, o preço somou R$ 3.000 e a quantidade somou R$ 1.500. Só o preço pesou 1 ponto no CMV do período.");
+    expect(fraseDoPreco(precoOuQuantidade({ efeitoPreco: -900, efeitoQuantidade: -100 }), 300000).replace(/\s/g, " "))
+      .toBe("Nos mesmos produtos, o preço economizou R$ 900 e a quantidade reduziu R$ 100. Só o preço aliviou 0,3 ponto no CMV do período.");
+  });
+
+  test("os passos da ponte levam do antes ao agora", () => {
+    const p = precoOuQuantidade();
+    const passos = passosDaPonte(p);
+    expect(passos.map((x) => x.rotulo)).toEqual(["Preço", "Quantidade", "Produtos novos", "Produtos que saíram", "Sem separação"]);
+    expect(p.comprasAnterior + passos.reduce((a, x) => a + x.valor, 0)).toBe(p.comprasAtual);
+  });
+
+  test("na tela: ponte, produtos que subiram e caíram, e os que precisam conferir a nota", async () => {
+    getAnalisePeriodoMetasCmv.mockImplementation(async (de: string, ate: string) => analise({ de, ate, precoOuQuantidade: precoOuQuantidade() }));
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    expect(await screen.findByRole("heading", { name: "Preço ou quantidade?" })).toBeInTheDocument();
+    const ponte = screen.getByRole("list", { name: "Do valor de antes ao de agora" });
+    expect(ponte).toHaveTextContent("Compras antes");
+    expect(ponte).toHaveTextContent(/\+ R\$\s?3\.000/);
+    expect(ponte).toHaveTextContent(/− R\$\s?800/);
+    expect(screen.getByText(/cobrem 96% das compras/)).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Subiram de preço" })).toHaveTextContent("Tomate Exemplo");
+    fireEvent.click(screen.getByRole("tab", { name: "Caíram de preço" }));
+    expect(screen.getByRole("table", { name: "Caíram de preço" })).toHaveTextContent("Cebola Exemplo");
+    fireEvent.click(screen.getByRole("tab", { name: "Mais comprados" }));
+    expect(screen.getByText("Nenhum produto foi comprado em maior quantidade.")).toBeInTheDocument();
+    expect(screen.getByText(/1 produto ficou sem separação/)).toBeInTheDocument();
+    expect(screen.getByText("Abobrinha Exemplo")).toBeInTheDocument();
+  });
+
+  test("com a comparação incompleta no ERP, não separa (quase tudo pareceria novo)", async () => {
+    getAnalisePeriodoMetasCmv.mockImplementation(async (de: string, ate: string) => {
+      const a = analise({ de, ate, precoOuQuantidade: precoOuQuantidade() });
+      return { ...a, comparativos: { ...a.comparativos, anterior: comparado({ mesesSemFaturamento: 1 }) } };
+    });
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    await screen.findByRole("heading", { name: "Preço ou quantidade?" });
+    expect(screen.queryByRole("list", { name: "Do valor de antes ao de agora" })).toBeNull();
+    expect(screen.queryByText("Tomate Exemplo")).toBeNull();
+  });
+
+  test("o PDF do período leva preço ou quantidade", async () => {
+    getAnalisePeriodoMetasCmv.mockImplementation(async (de: string, ate: string) => analise({ de, ate, precoOuQuantidade: precoOuQuantidade() }));
+    renderTela("/cmv/metas?de=2026-07&ate=2026-09");
+    await screen.findByRole("heading", { name: "Preço ou quantidade?" });
+    fireEvent.click(screen.getByRole("button", { name: /Gerar PDF/ }));
+    const folha = document.querySelector(".fmt")!;
+    expect(folha).toHaveTextContent("Preço ou quantidade?");
+    expect(folha).toHaveTextContent("Só o preço pesou 1 ponto");
+    expect(folha).toHaveTextContent("Tomate Exemplo");
+    expect(folha).toHaveTextContent("conferir as notas: Abobrinha Exemplo");
     fireEvent(window, new Event("afterprint"));
   });
 });

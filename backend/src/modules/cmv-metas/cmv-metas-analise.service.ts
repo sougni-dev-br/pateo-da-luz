@@ -4,7 +4,8 @@ import { DIVISOES, NOME_DIVISAO, type Divisao } from "./cmv-divisoes.logic.js";
 import { carregarIndiceDeRegras, comprasCmvPorProduto, faturamentoDasDivisoes, montarNumerosDasDivisoes } from "./cmv-divisoes.service.js";
 import { arredondar, consolidarDivisao, consolidarPeriodo, type DivisaoConsolidada, mesesComPoucasNotas, mesesEntre, notasDeUmMesNormal, metaVigente, type MetaVigencia, type PoucasNotas, type StatusMeta } from "./cmv-metas.logic.js";
 import { historicoGeral, type Intervalo, intervalosDosMeses, mesesDoPeriodo, numerosDosIntervalos, paraVigencia } from "./cmv-metas.service.js";
-import { type Alta, linhasDeCompras, maioresAltas, type Trecho } from "./cmv-metas-visoes.service.js";
+import { type Alta, linhasDeCompras, linhasDePrecoEQuantidade, maioresAltas, type Trecho } from "./cmv-metas-visoes.service.js";
+import { type PrecoOuQuantidade, separarPrecoEQuantidade } from "./cmv-metas-preco.logic.js";
 
 // Análise do período para decisão (fase 2 da tela de Metas): quanto cada divisão custou além da meta, o que
 // mais cresceu nas compras e como o período se compara com o anterior e com o mesmo período do ano passado.
@@ -44,6 +45,8 @@ export type AnaliseDoPeriodo = {
     produto: Alta[];
   };
   comparativos: { anterior: ResumoComparado; anoAnterior: ResumoComparado };
+  /** As compras mudaram pelo preço ou pela quantidade? Contra o mesmo trecho de comparação das altas. */
+  precoOuQuantidade: PrecoOuQuantidade;
 };
 
 async function emLotes<T, R>(itens: T[], tamanho: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -126,12 +129,13 @@ export async function montarAnaliseDoPeriodo(de: string, ate: string): Promise<A
   // O normal de notas vem dos 12 meses fechados antes de hoje (não do período olhado, que pode estar ele mesmo
   // incompleto ou ser só o mês em andamento): é contra ele que os comparativos são julgados.
   const mesAtual = hoje.slice(0, 7);
-  const [numerosDeReferencia, divisoes, categoria, fornecedor, produto] = await Promise.all([
+  const [numerosDeReferencia, divisoes, categoria, fornecedor, produto, linhasDePreco] = await Promise.all([
     numerosDosIntervalos(intervalosDosMeses(mesesEntre(deslocar(mesAtual, -12), deslocar(mesAtual, -1)), hoje)),
     divisoesDoPeriodo(intervalos, metas),
     linhasDeCompras("categoria", atual, comparacao.trecho),
     linhasDeCompras("fornecedor", atual, comparacao.trecho),
     linhasDeCompras("produto", atual, comparacao.trecho),
+    linhasDePrecoEQuantidade(atual, comparacao.trecho),
   ]);
   const referencia = notasDeUmMesNormal(numerosDeReferencia.map((m) => m.notas));
   const [anterior, anoAnterior] = await Promise.all([
@@ -151,5 +155,6 @@ export async function montarAnaliseDoPeriodo(de: string, ate: string): Promise<A
       produto: maioresAltas(produto),
     },
     comparativos: { anterior, anoAnterior },
+    precoOuQuantidade: separarPrecoEQuantidade(linhasDePreco),
   };
 }

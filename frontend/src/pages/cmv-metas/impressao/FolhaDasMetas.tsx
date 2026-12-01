@@ -1,14 +1,16 @@
-import type { AltaMetaCmv, AnalisePeriodoMetasCmv, HistoricoMetaCmv, PainelMetasCmv, PeriodoMetasCmv, RankingMetaCmv, ResumoComparadoMetaCmv, StatusMetaCmv, VisoesMetaCmv } from "../../../api/client";
-import { motivoIncompleto } from "../AnaliseDoPeriodo";
+import type { AltaMetaCmv, AnalisePeriodoMetasCmv, ItemComparadoMetaCmv, PrecoOuQuantidadeMetaCmv, HistoricoMetaCmv, PainelMetasCmv, PeriodoMetasCmv, RankingMetaCmv, ResumoComparadoMetaCmv, StatusMetaCmv, VisoesMetaCmv } from "../../../api/client";
+import { motivoIncompleto } from "../compartilhado";
 import { dataCurta, desvioEmReais, pct, rotuloDoDesvio, textoDaSituacao } from "../compartilhado";
 import { HistoricoGrafico } from "../HistoricoGrafico";
 import { avisosDoPeriodo, mesCurto, textoDoPlacar } from "../VisaoDoPeriodo";
 import { nomeDoMes } from "../TabelaDoHistorico";
 import { nomeDoPeriodo } from "../periodo";
+import { fraseDoPreco, passosDaPonte } from "../PrecoOuQuantidade";
 import "./folhaDasMetas.css";
 
 // Folha das Metas de CMV para papel ou PDF (A4): o mês (resumo, divisões, histórico e onde foram as compras)
-// ou o período (resumo somado, avisos, mês a mês e, para decisão, divisões, comparativos e maiores altas).
+// ou o período (resumo somado, avisos, mês a mês e, para decisão, divisões, comparativos, maiores altas e
+// preço ou quantidade).
 // Cores só de apoio: toda situação vai escrita.
 
 export type ConteudoDaFolha =
@@ -244,6 +246,50 @@ function TabelaDeAltas({ titulo, altas }: { titulo: string; altas: AltaMetaCmv[]
   );
 }
 
+const comSinal = (v: number) => (Math.abs(v) < 0.5 ? brl(0) : `${v > 0 ? "+" : "−"} ${brl(Math.abs(v))}`);
+
+function TabelaDePrecos({ titulo, itens, pelaQuantidade = false }: { titulo: string; itens: ItemComparadoMetaCmv[]; pelaQuantidade?: boolean }) {
+  if (itens.length === 0) return null;
+  const n = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  return (
+    <table className="fmt-tabela fmt-ranking">
+      <thead><tr><th scope="col">{titulo}</th><th scope="col">Preço médio</th><th scope="col">Quantidade</th><th scope="col">{pelaQuantidade ? "Pela quantidade" : "Pelo preço"}</th></tr></thead>
+      <tbody>
+        {itens.slice(0, 6).map((i) => (
+          <tr key={i.produtoId}>
+            <th scope="row">{i.nome}</th>
+            <td>{brl(i.precoAnterior)} → {brl(i.precoAtual)}/{i.unidade.toLowerCase()}</td>
+            <td>{n(i.quantidadeAnterior)} → {n(i.quantidadeAtual)} {i.unidade.toLowerCase()}</td>
+            <td>{comSinal(pelaQuantidade ? i.efeitoQuantidade : i.efeitoPreco)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function PrecoOuQuantidadeNaFolha({ p, faturamento, comparacao }: { p: PrecoOuQuantidadeMetaCmv; faturamento: number; comparacao: string }) {
+  return (
+    <section>
+      <h2>Preço ou quantidade? (contra {comparacao})</h2>
+      <p className="fmt-nota">{fraseDoPreco(p, faturamento)}</p>
+      <table className="fmt-tabela fmt-comparacao">
+        <tbody>
+          <tr><th scope="row">Compras antes</th><td>{brl(p.comprasAnterior)}</td></tr>
+          {passosDaPonte(p).map((x) => <tr key={x.rotulo}><th scope="row">{x.rotulo}{x.detalhe ? ` (${x.detalhe})` : ""}</th><td>{comSinal(x.valor)}</td></tr>)}
+          <tr><th scope="row">Compras agora</th><td>{brl(p.comprasAtual)}</td></tr>
+        </tbody>
+      </table>
+      <TabelaDePrecos titulo="Subiram de preço" itens={p.maisSubiram} />
+      <TabelaDePrecos titulo="Caíram de preço" itens={p.maisCairam} />
+      <TabelaDePrecos titulo="Mais comprados" itens={p.maisCompraram} pelaQuantidade />
+      {p.semSeparacao.itens.length > 0 && (
+        <p className="fmt-nota">Sem separação, conferir as notas: {p.semSeparacao.itens.slice(0, 8).map((i) => i.nome).join(", ")}{p.semSeparacao.itens.length > 8 ? ` e mais ${p.semSeparacao.itens.length - 8}` : ""}.</p>
+      )}
+    </section>
+  );
+}
+
 function FolhaDoPeriodo({ periodo, analise, geradoPor, geradoEm }: { periodo: PeriodoMetasCmv; analise: AnalisePeriodoMetasCmv | null; geradoPor: string; geradoEm: Date }) {
   const c = periodo.consolidado;
   const avisos = avisosDoPeriodo(periodo);
@@ -285,6 +331,9 @@ function FolhaDoPeriodo({ periodo, analise, geradoPor, geradoEm }: { periodo: Pe
                   <TabelaDeAltas titulo="Produto" altas={analise.altas.produto} />
                 </>}
           </section>
+          {analise.precoOuQuantidade && !motivoIncompleto(analise.comparativos.anterior) && (
+            <PrecoOuQuantidadeNaFolha p={analise.precoOuQuantidade} faturamento={c.faturamento} comparacao={intervalo(analise.altas.comparacao.de, analise.altas.comparacao.ate)} />
+          )}
         </>
       )}
     </>
