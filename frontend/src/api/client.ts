@@ -8679,7 +8679,7 @@ export type ReciboPagamentoMes = ReciboPessoa & {
 };
 /** Recibo da 1ª quinzena (dia 15) ou do adiantamento (dia 20) de quem não tem registro. */
 export type ReciboPagoAntes = ReciboPessoa & {
-  tipo: "QUINZENA" | "ADIANTAMENTO";
+  tipo: "QUINZENA" | "ADIANTAMENTO" | "DECIMO_TERCEIRO";
   id: string;
   competencia: string; referencia: string;
   linhas: ReciboLinha[];

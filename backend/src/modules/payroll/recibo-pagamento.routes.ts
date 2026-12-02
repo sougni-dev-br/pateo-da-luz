@@ -116,7 +116,7 @@ folhaRecibosRouter.get("/recibos-adiantamento", async (request, response) => {
   // Só o título do sem registro (o CLT recebe o holerite da contabilidade).
   const titulos = await prisma.payrollItem.findMany({
     where: {
-      type: "ADIANTAMENTO", competenceYear: comp.ano, competenceMonth: comp.mes, deletedAt: null, status: { not: "CANCELED" },
+      type: { in: ["ADIANTAMENTO", "DECIMO_TERCEIRO"] }, competenceYear: comp.ano, competenceMonth: comp.mes, deletedAt: null, status: { not: "CANCELED" },
       details: { path: ["semRegistro"], equals: true }, ...(id ? { id } : {}),
     },
     select: {
