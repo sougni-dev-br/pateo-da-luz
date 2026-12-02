@@ -2377,6 +2377,7 @@ model DeliveryStore {
   ifoodMonthlyExpenses IfoodMonthlyExpense[]
 
   noventaNoveSales           NoventaNoveSale[]
+  noventaNoveSaleItems       NoventaNoveSaleItem[]
   noventaNoveSettlements     NoventaNoveSettlement[]
   noventaNoveFees            NoventaNoveFee[]
   noventaNoveSyncLogs        NoventaNoveSyncLog[]
@@ -2590,11 +2591,36 @@ model NoventaNoveSale {
   paymentMethod        String?
   channel              String?
   rawPayload           Json?
+  // Quando os itens do pedido (detalhe da 99) foram buscados; null = ainda falta buscar.
+  itemsFetchedAt       DateTime?
   createdAt            DateTime      @default(now())
 
   @@unique([deliveryStoreId, externalOrderId], map: "nnsale_store_order_uniq")
   @@index([deliveryStoreId, competenceYear, competenceMonth], map: "nnsale_store_competence_idx")
   @@index([deliveryStoreId, orderDate], map: "nnsale_store_orderdate_idx")
+}
+
+// Itens vendidos em cada pedido de delivery da 99 (detalhe do pedido). Dá o VOLUME por prato que o bill financeiro
+// não traz. Valores em centavos, como a 99 manda. Só os itens principais viram linha; os adicionais ficam em subItems.
+model NoventaNoveSaleItem {
+  id              String        @id @default(cuid())
+  deliveryStoreId String
+  deliveryStore   DeliveryStore @relation(fields: [deliveryStoreId], references: [id], onDelete: Cascade)
+  externalOrderId String
+  itemSeq         Int
+  orderDate       DateTime
+  // app_item_id da 99 (casa com DishListing.externalItemId); null quando o pedido não traz.
+  appItemId       String?
+  name            String
+  quantity        Int
+  unitPriceCents  Int
+  totalPriceCents Int
+  subItems        Json?
+  createdAt       DateTime      @default(now())
+
+  @@unique([deliveryStoreId, externalOrderId, itemSeq], map: "nnsaleitem_store_order_seq_uniq")
+  @@index([orderDate], map: "nnsaleitem_orderdate_idx")
+  @@index([deliveryStoreId, appItemId], map: "nnsaleitem_store_item_idx")
 }
 
 model NoventaNoveSettlement {

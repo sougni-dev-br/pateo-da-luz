@@ -3,6 +3,7 @@ import { hasValidCredential } from "./noventa-nove-http-client.js";
 import { importarCardapios } from "./noventa-nove-menu.service.js";
 import { isSyncInFlight, runSmartSyncGuarded } from "./noventa-nove.service.js";
 import { lojasComProblema } from "./noventa-nove-real-sync.service.js";
+import { ITENS_DESDE_DIAS, importarItensGuardado } from "./noventa-nove-itens.service.js";
 
 // Scheduler in-process do sync do 99 Food. Roda 1x/dia de madrugada (BRT),
 // disparado no boot (server.ts) no mesmo padrão fire-and-forget do Baileys.
@@ -30,6 +31,13 @@ const PREV_MONTH_GRACE_DAYS = 5;
 export function importacaoDoCardapioHabilitada(env: NodeJS.ProcessEnv): boolean {
   return env.NOVENTA_NOVE_MENU_CRON_ENABLED !== "false";
 }
+
+// E os itens dos pedidos (volume por prato): a 99 só entrega por pedido, então a carga do histórico anda aos poucos, a cada rodada.
+// Desligar só esta parte: NOVENTA_NOVE_ITENS_CRON_ENABLED=false.
+export function importacaoDeItensHabilitada(env: NodeJS.ProcessEnv): boolean {
+  return env.NOVENTA_NOVE_ITENS_CRON_ENABLED !== "false";
+}
+const ITENS_ORCAMENTO_MS = 40 * 60 * 1000;
 
 export function cronHabilitado(env: NodeJS.ProcessEnv): boolean {
   const flag = env.NOVENTA_NOVE_CRON_ENABLED;
@@ -136,6 +144,18 @@ async function runDailySync(): Promise<void> {
 
   // Só depois do sync de vendas: a 99 aceita 1 chamada a cada 20 s e as duas rodadas não podem competir.
   await runDailyMenuImport();
+  await runDailyItemsImport();
+}
+
+async function runDailyItemsImport(): Promise<void> {
+  if (!importacaoDeItensHabilitada(process.env)) return;
+  try {
+    const r = await importarItensGuardado({ orcamentoMs: ITENS_ORCAMENTO_MS, desdeDias: ITENS_DESDE_DIAS, sincronizando: isSyncInFlight });
+    if (!r) { console.info("[99cron] itens dos pedidos: já há uma importação em andamento."); return; }
+    console.info(`[99cron] itens dos pedidos: ${r.pedidosLidos} pedidos, ${r.itensGravados} itens, ${r.falhas} falhas, ${r.pendentesRestantes} pendentes (${r.parouPor}).`);
+  } catch (error: unknown) {
+    console.error("[99cron] falha ao importar os itens dos pedidos —", error instanceof Error ? error.message : error);
+  }
 }
 
 async function runDailyMenuImport(): Promise<void> {
