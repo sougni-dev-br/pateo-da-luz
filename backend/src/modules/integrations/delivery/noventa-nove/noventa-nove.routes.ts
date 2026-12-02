@@ -5,6 +5,7 @@ import {
   createStore,
   getPeriodSummary,
   getStatus,
+  isSyncInFlight,
   listStores,
   runMockSync,
   runSmartSyncGuarded,
@@ -20,6 +21,7 @@ import {
 import { fetchAuthorizationPageUrl, testNoventaNoveConnection } from "./noventa-nove-http-client.js";
 import { seedTestMenu } from "./noventa-nove-test-menu.service.js";
 import { importarCardapios } from "./noventa-nove-menu.service.js";
+import { ITENS_DESDE_DIAS, contarPendentes, importacaoDeItensEmAndamento, importarItensGuardado } from "./noventa-nove-itens.service.js";
 import { textoSeguro, handleWebhook, type WebhookEnvelope } from "./noventa-nove-webhook.service.js";
 import { getPainelDono } from "./noventa-nove-insights.service.js";
 import { RETRY_INTERATIVO } from "./noventa-nove-retry.js";
@@ -40,6 +42,31 @@ noventaNoveDeliveryRouter.get("/status", async (request, response) => {
   if (!user) return;
   const status = await getStatus();
   response.json(status);
+});
+
+// Itens dos pedidos (volume por prato): quantos pedidos dos últimos 120 dias ainda faltam e disparo da carga.
+noventaNoveDeliveryRouter.get("/itens/status", async (request, response) => {
+  const user = await requireRole(request, response, [...READ_ROLES]);
+  if (!user) return;
+  const [pendentes, comItens] = await Promise.all([
+    contarPendentes(ITENS_DESDE_DIAS),
+    prisma.noventaNoveSaleItem.count({ where: { orderDate: { gte: new Date(Date.now() - ITENS_DESDE_DIAS * 86_400_000) } } }),
+  ]);
+  response.json({ desdeDias: ITENS_DESDE_DIAS, pedidosPendentes: pendentes, itensImportados: comItens, emAndamento: importacaoDeItensEmAndamento() });
+});
+
+// Dispara a carga em segundo plano (até 10 min) e responde na hora; o andamento sai em /itens/status.
+noventaNoveDeliveryRouter.post("/itens/importar", async (request, response) => {
+  const user = await requireRole(request, response, [...WRITE_ROLES]);
+  if (!user) return;
+  if (importacaoDeItensEmAndamento() || isSyncInFlight()) {
+    response.status(409).json({ message: "Já há uma importação ou sincronização em andamento. Tente de novo quando terminar." });
+    return;
+  }
+  void importarItensGuardado({ orcamentoMs: 10 * 60 * 1000, desdeDias: ITENS_DESDE_DIAS, sincronizando: isSyncInFlight })
+    .then((r) => console.info("[99itens] importação manual:", JSON.stringify(r)))
+    .catch((error: unknown) => console.error("[99itens] falha na importação manual —", error instanceof Error ? error.message : error));
+  response.status(202).json({ message: "Importação iniciada. Acompanhe em /itens/status." });
 });
 
 noventaNoveDeliveryRouter.get("/stores", async (request, response) => {
