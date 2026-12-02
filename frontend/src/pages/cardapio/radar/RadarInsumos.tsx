@@ -82,7 +82,7 @@ export function RadarInsumos() {
   const contagem = contarPorSituacao(carga.linhas);
   const abas = [
     { value: "radar", label: carga.carregando || carga.erro ? "Radar de preços" : `Radar de preços (${contagem.TODOS})` },
-    { value: "viloes", label: "Vilões do salão" },
+    { value: "viloes", label: "Vilões" },
     { value: "simulador", label: "Simulador de troca" },
   ];
 

@@ -1,10 +1,11 @@
 import { ArrowLeftRight } from "lucide-react";
-import type { InsumoVilao } from "../../../api/client";
+import type { CanalDosViloes, InsumoVilao } from "../../../api/client";
+import { TEXTOS_DO_CANAL } from "./canaisDosViloes";
 import { Button, Money, StatusBadge, Table } from "../../../design-system";
 import { pct, sentidoDoEfeito } from "./regrasDoRadar";
 import { ROTULO_DA_CLASSE, pesoEmPct } from "./regrasDosViloes";
 
-type Props = { insumos: InsumoVilao[]; onSimular: (insumo: { productId: string; name: string }) => void };
+type Props = { insumos: InsumoVilao[]; canal: CanalDosViloes; onSimular: (insumo: { productId: string; name: string }) => void };
 
 const TOM_DA_CLASSE = { VILAO: "danger", HEROI: "success", CARO_ESTAVEL: "neutral", NEUTRO: "neutral" } as const;
 const ROTULO_DA_SITUACAO = { SUBIU: "Subiu", CAIU: "Caiu", ESTAVEL: "Estável" } as const;
@@ -22,9 +23,9 @@ function EfeitoNosPratos({ valor }: { valor: number | null }) {
   );
 }
 
-export function TabelaDeInsumosVilao({ insumos, onSimular }: Props) {
+export function TabelaDeInsumosVilao({ insumos, canal, onSimular }: Props) {
   return (
-    <Table className="ri-tabela" aria-label="Insumos nos pratos do salão">
+    <Table className="ri-tabela" aria-label={`Insumos nos pratos do ${TEXTOS_DO_CANAL[canal].nome}`}>
       <Table.Head>
         <Table.Row>
           <Table.Th minWidth={200}>Insumo</Table.Th>

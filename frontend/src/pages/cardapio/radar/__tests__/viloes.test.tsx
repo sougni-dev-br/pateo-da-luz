@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { InsumoVilao, PratoVilao, ViloesDoSalao } from "../../../../api/client";
+import type { InsumoVilao, PratoVilao, DadosDosViloes } from "../../../../api/client";
 
 vi.mock("../../../../api/client", async () => {
   const real = await vi.importActual<typeof import("../../../../api/client")>("../../../../api/client");
   return {
     ApiError: real.ApiError,
-    getViloesDoSalao: vi.fn(),
+    getViloes: vi.fn(),
     getRadarDeInsumos: vi.fn(),
     getSugestoesDeTroca: vi.fn(),
     getSimulacaoDeTroca: vi.fn(),
@@ -15,7 +15,7 @@ vi.mock("../../../../api/client", async () => {
   };
 });
 
-import { ApiError, getViloesDoSalao, getRadarDeInsumos, getSugestoesDeTroca } from "../../../../api/client";
+import { ApiError, getViloes, getRadarDeInsumos, getSugestoesDeTroca } from "../../../../api/client";
 import { HideValuesProvider } from "../../../../design-system";
 import { SessionContext, type SessionContextValue } from "../../../../context/SessionContext";
 import { RadarInsumos } from "../RadarInsumos";
@@ -50,7 +50,7 @@ const PRATOS = [
   prato({}),
   prato({ dishId: "d2", name: "Legumes", cmvPct: 20, acimaDaMediaNoMes: -300, deltaCmvPontos: -1, margemNoMes: 4000, principalCausa: null, efeitoDaAltaNoMes: 0 }),
 ];
-const DADOS: ViloesDoSalao = {
+const DADOS: DadosDosViloes = {
   hoje: "2026-12-02",
   periodoDoVolume: { de: "2026-11-02", ate: "2026-12-01", dias: 30 },
   periodoDoRadar: { recente: { de: "2026-11-03", ate: "2026-12-02" }, base: { de: "2026-08-04", ate: "2026-11-02" } },
@@ -83,7 +83,7 @@ describe("regras dos vilões", () => {
     expect(rotuloDosPontos(null)).toBeNull();
   });
   test("o filtro vai e volta pelo endereço, sem gravar o padrão", () => {
-    const filtro = { visao: "pratos" as const, classe: "VILAO" as const, busca: "carne", ordemInsumos: "gasto" as const, ordemPratos: "cmv" as const };
+    const filtro = { canal: "delivery" as const, visao: "pratos" as const, classe: "VILAO" as const, busca: "carne", ordemInsumos: "gasto" as const, ordemPratos: "cmv" as const };
     const params = aplicarFiltroDosViloesNaUrl(new URLSearchParams("aba=viloes"), filtro);
     expect(filtroDosViloesDaUrl(params)).toEqual(filtro);
     expect(aplicarFiltroDosViloesNaUrl(params, FILTRO_INICIAL_DOS_VILOES).toString()).toBe("aba=viloes");
@@ -94,7 +94,7 @@ describe("regras dos vilões", () => {
 describe("aba Vilões", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(getViloesDoSalao).mockResolvedValue(DADOS);
+    vi.mocked(getViloes).mockResolvedValue(DADOS);
     vi.mocked(getRadarDeInsumos).mockResolvedValue({ hoje: "2026-12-02", periodo: DADOS.periodoDoRadar, linhas: [] });
     vi.mocked(getSugestoesDeTroca).mockResolvedValue({ original: { id: "carne", name: "CARNE" }, fonteDoCusto: "CUSTO_MEDIO", sugestoes: [] } as never);
   });
@@ -103,6 +103,7 @@ describe("aba Vilões", () => {
     renderizar();
     expect(await screen.findByText(/Estimativa: a alta de preços custou cerca de/)).toBeInTheDocument();
     expect(screen.getByText("CARNE")).toBeInTheDocument();
+    for (const titulo of ["Vilões", "Heróis", "Caros e estáveis"]) expect(screen.getByRole("button", { name: new RegExp(`^${titulo}`) })).toBeInTheDocument();
     expect(screen.getByText(/Analisadas 2 de 5 fichas do salão/)).toBeInTheDocument();
     expect(screen.getByText(/2 sem venda ligada ao PDV/)).toBeInTheDocument();
     expect(screen.getByText(/1 insumo ainda não tem histórico de preço/)).toBeInTheDocument();
@@ -133,21 +134,73 @@ describe("aba Vilões", () => {
   });
 
   test("sem pratos analisáveis explica o motivo", async () => {
-    vi.mocked(getViloesDoSalao).mockResolvedValue({ ...DADOS, insumos: [], pratos: [], cobertura: { ...DADOS.cobertura, analisadas: 0 } });
+    vi.mocked(getViloes).mockResolvedValue({ ...DADOS, insumos: [], pratos: [], cobertura: { ...DADOS.cobertura, analisadas: 0 } });
     renderizar();
     expect(await screen.findByText("Ainda não há pratos para analisar")).toBeInTheDocument();
     expect(screen.getByText(/Analisadas 0 de 5 fichas do salão/)).toBeInTheDocument();
   });
 
   test("erro oferece tentar de novo; 403 mostra o bloqueio de permissão", async () => {
-    vi.mocked(getViloesDoSalao).mockRejectedValueOnce(new Error("falhou"));
+    vi.mocked(getViloes).mockRejectedValueOnce(new Error("falhou"));
     renderizar();
     expect(await screen.findByText("Não foi possível carregar os vilões.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Tentar de novo/ }));
     expect(await screen.findByText("CARNE")).toBeInTheDocument();
 
-    vi.mocked(getViloesDoSalao).mockRejectedValueOnce(new ApiError("sem permissão", 403));
+    vi.mocked(getViloes).mockRejectedValueOnce(new ApiError("sem permissão", 403));
     renderizar();
     await waitFor(() => expect(screen.getAllByText("Esta tela mostra preços de compra.").length).toBeGreaterThan(0));
+  });
+});
+
+describe("Vilões do delivery", () => {
+  const RESUMO = {
+    pedidosNoPeriodo: 300, pedidosComItens: 300, unidadesVendidas: 500, unidadesSemPrato: 7, unidadesSemFicha: 2, unidadesComPrecoDoCardapio: 0,
+    itensSemPrato: [{ name: "Suco", quantity: 7 }], razaoLiquida: 0.62,
+  };
+  const DELIVERY: DadosDosViloes = { ...DADOS, canal: "delivery", delivery: RESUMO };
+  const URL_DELIVERY = "/cardapio/radar-insumos?aba=viloes&vcanal=delivery";
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(getViloes).mockImplementation(async (canal) => (canal === "delivery" ? DELIVERY : DADOS));
+    vi.mocked(getRadarDeInsumos).mockResolvedValue({ hoje: "2026-12-02", periodo: DADOS.periodoDoRadar, linhas: [] });
+  });
+
+  test("o seletor troca de canal e busca os dados do delivery", async () => {
+    renderizar();
+    expect(await screen.findByText(/CMV médio do salão no período/)).toBeInTheDocument();
+    expect(getViloes).toHaveBeenLastCalledWith("salao");
+    fireEvent.click(screen.getByRole("button", { name: "Delivery (99)" }));
+    expect(await screen.findByText(/CMV médio do delivery no período/)).toBeInTheDocument();
+    expect(getViloes).toHaveBeenLastCalledWith("delivery");
+    expect(screen.getByRole("button", { name: "Delivery (99)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/em média, 62% chega/)).toBeInTheDocument();
+    expect(screen.getByText(/iFood e Keeta não informam os itens/)).toBeInTheDocument();
+  });
+
+  test("mostra o que ficou sem prato ou sem ficha e a cobertura com os textos do delivery", async () => {
+    renderizar(URL_DELIVERY);
+    expect(await screen.findByText(/Analisadas 2 de 5 fichas do delivery/)).toBeInTheDocument();
+    expect(screen.getByText(/2 sem venda na 99/)).toBeInTheDocument();
+    expect(screen.getByText(/7 unidades vendidas sem prato ligado no ERP \(mais vendidos: Suco × 7\)/)).toBeInTheDocument();
+    expect(screen.getByText(/2 unidades vendidas de pratos sem ficha no cardápio do delivery/)).toBeInTheDocument();
+    expect(screen.queryByText(/já têm os itens importados/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Pratos \(2\)/ }));
+    const tabela = screen.getByRole("table", { name: /Pratos do delivery/ });
+    expect(within(tabela).getAllByText(/Recebe/).length).toBeGreaterThan(0);
+  });
+
+  test("com a importação pela metade avisa que o número está menor que o real", async () => {
+    vi.mocked(getViloes).mockResolvedValue({ ...DELIVERY, delivery: { ...RESUMO, pedidosComItens: 120 } });
+    renderizar(URL_DELIVERY);
+    expect(await screen.findByRole("note")).toHaveTextContent("Só 120 de 300 pedidos da 99");
+  });
+
+  test("antes da primeira importação explica que os itens ainda vão chegar", async () => {
+    vi.mocked(getViloes).mockResolvedValue({ ...DELIVERY, insumos: [], pratos: [], delivery: { ...RESUMO, pedidosComItens: 0, unidadesSemPrato: 0, unidadesSemFicha: 0, unidadesComPrecoDoCardapio: 0, itensSemPrato: [] } });
+    renderizar(URL_DELIVERY);
+    expect(await screen.findByText("Os itens dos pedidos ainda não foram importados")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salão" })).toBeInTheDocument();
   });
 });

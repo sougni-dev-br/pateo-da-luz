@@ -24,6 +24,12 @@ const inteiro = (valor: unknown, padrao: number): number => {
 };
 const texto = (valor: unknown): string | null => (typeof valor === "string" && valor.trim() ? valor.trim() : typeof valor === "number" ? String(valor) : null);
 
+/** O detalhe veio num formato que dá para ler? Lista ausente, ou cheia sem nenhum item legível, é formato inesperado. */
+export function detalheLegivel(detalhe: unknown, itens: ItemDoPedido[]): boolean {
+  const lista = (detalhe as { order_items?: unknown } | null)?.order_items;
+  return Array.isArray(lista) && (lista.length === 0 || itens.length > 0);
+}
+
 /**
  * Lê os itens do detalhe do pedido. Aceita o que a 99 manda (`app_item_id`, `name`, `amount`, `sku_price`, `total_price`,
  * `sub_item_list`) e descarta o que não tem nome ou quantidade válida: um item torto não pode derrubar o pedido inteiro.
@@ -37,7 +43,8 @@ export function extrairItensDoPedido(detalhe: unknown): ItemDoPedido[] {
     const name = texto(bruto?.name);
     const quantity = inteiro(bruto?.amount, 1);
     if (!name || quantity <= 0) continue;
-    const unitPriceCents = inteiro(bruto.sku_price, 0);
+    // -1 = a 99 não informou o preço (diferente de 0, que é item de graça).
+    const unitPriceCents = inteiro(bruto.sku_price, -1);
     const sub = Array.isArray(bruto.sub_item_list) ? (bruto.sub_item_list as Bruto[]) : [];
     const subItems = sub.flatMap((s) => {
       const nome = texto(s?.name);
@@ -49,7 +56,7 @@ export function extrairItensDoPedido(detalhe: unknown): ItemDoPedido[] {
       name,
       quantity,
       unitPriceCents,
-      totalPriceCents: inteiro(bruto.total_price, unitPriceCents * quantity),
+      totalPriceCents: inteiro(bruto.total_price, Math.max(0, unitPriceCents) * quantity),
       subItems: subItems.length > 0 ? subItems : null,
     });
   }
@@ -193,6 +200,8 @@ export async function importarItensPendentes(opcoes: OpcoesDaImportacao): Promis
       }
       if (!leu) { resultado.falhas++; comFalha.add(pedido.id); await dormir(intervalo); continue; }
       const itens = extrairItensDoPedido(detalhe);
+      // Marcar como lido um formato que não entendemos esconderia o pedido para sempre.
+      if (!detalheLegivel(detalhe, itens)) { resultado.falhas++; comFalha.add(pedido.id); await dormir(intervalo); continue; }
       await gravar(pedido, itens);
       resultado.pedidosLidos++;
       resultado.itensGravados += itens.length;

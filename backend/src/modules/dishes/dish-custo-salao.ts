@@ -4,6 +4,7 @@ import { anexarFichas } from "./dish-fichas-de-producao.js";
 
 /** O cardápio do salão é o "CARDAPIO" das fichas: o delivery tem quantidades e custo próprios. */
 export const MENU_DO_SALAO = "CARDAPIO";
+export const MENU_DO_DELIVERY = "DELIVERY";
 export const UNIDADES_DE_PORCAO = new Set(["UN", "UND", "POR", "PORCAO", "PORÇÃO"]);
 
 export type PratoDoSalaoComCusto = {
@@ -24,9 +25,14 @@ export type PratoDoSalaoComCusto = {
  * cardápio do salão. Uma leitura só para todos os pratos: serve ao relatório de margem sem uma
  * consulta por prato.
  */
-export async function carregarPratosDoSalaoComCusto(client: ClienteDoBanco, referencia?: boolean): Promise<PratoDoSalaoComCusto[]> {
+export function carregarPratosDoSalaoComCusto(client: ClienteDoBanco, referencia?: boolean): Promise<PratoDoSalaoComCusto[]> {
+  return carregarPratosComCusto(client, MENU_DO_SALAO, referencia);
+}
+
+/** A mesma leitura para qualquer cardápio: cada um tem os seus pratos e as suas quantidades. */
+export async function carregarPratosComCusto(client: ClienteDoBanco, menu: string, referencia?: boolean): Promise<PratoDoSalaoComCusto[]> {
   const pratos = await client.dish.findMany({
-    where: { isActive: true, fichaDeProducao: false, OR: [{ menu: MENU_DO_SALAO }, { alsoMenu: MENU_DO_SALAO }] },
+    where: { isActive: true, fichaDeProducao: false, OR: [{ menu }, { alsoMenu: menu }] },
     select: {
       id: true,
       name: true,
@@ -34,7 +40,7 @@ export async function carregarPratosDoSalaoComCusto(client: ClienteDoBanco, refe
       yieldQty: true,
       yieldUnit: true,
       items: {
-        where: { menu: MENU_DO_SALAO },
+        where: { menu },
         select: {
           id: true,
           quantity: true,

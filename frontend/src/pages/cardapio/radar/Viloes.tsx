@@ -1,12 +1,14 @@
-// Aba Vilões: o preço de compra cruzado com as fichas do salão e as vendas do mês.
+// Aba Vilões: o preço de compra cruzado com as fichas e as vendas do mês, do salão ou do delivery.
 // Responde "quais insumos e quais pratos mais pesam no custo", com a cobertura dos dados à vista.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, Lock, RefreshCw, Search, X } from "lucide-react";
-import { ApiError, getViloesDoSalao, type ViloesDoSalao } from "../../../api/client";
+import { ApiError, getViloes, type CanalDosViloes, type DadosDosViloes } from "../../../api/client";
 import { Button, EmptyState, Money, Select } from "../../../design-system";
+import { AvisoDeImportacao, VendasDeFora } from "./AvisosDoDelivery";
+import { CANAIS_DOS_VILOES, TEXTOS_DO_CANAL, textoDaCobertura } from "./canaisDosViloes";
 import { diaMes } from "./regrasDoRadar";
 import {
-  FILTRO_INICIAL_DOS_VILOES, ORDENS_DOS_INSUMOS, ORDENS_DOS_PRATOS, ROTULO_DA_CLASSE, contarPorClasse, filtrarInsumos, filtrarPratos,
+  FILTRO_INICIAL_DOS_VILOES, ORDENS_DOS_INSUMOS, ORDENS_DOS_PRATOS, TITULO_DO_CARTAO, contarPorClasse, filtrarInsumos, filtrarPratos,
   resumirInsumos, resumirPratos, type FiltroDeClasse, type FiltroDosViloes, type OrdemDosInsumos, type OrdemDosPratos, type Visao,
 } from "./regrasDosViloes";
 import { TabelaDeInsumosVilao } from "./TabelaDeInsumosVilao";
@@ -18,7 +20,7 @@ type Props = {
   onSimular: (insumo: { productId: string; name: string }) => void;
 };
 
-type Carga = { dados: ViloesDoSalao | null; carregando: boolean; erro: { texto: string; semPermissao: boolean } | null };
+type Carga = { canal: CanalDosViloes; dados: DadosDosViloes | null; carregando: boolean; erro: { texto: string; semPermissao: boolean } | null };
 
 const CLASSES: Array<{ valor: Exclude<FiltroDeClasse, "TODOS" | "NEUTRO">; tom: "danger" | "success" | "neutral"; legenda: string }> = [
   { valor: "VILAO", tom: "danger", legenda: "subiram de preço e pesam nos pratos" },
@@ -28,36 +30,42 @@ const CLASSES: Array<{ valor: Exclude<FiltroDeClasse, "TODOS" | "NEUTRO">; tom: 
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
-/** Texto de cobertura: quantas fichas entraram e por que as outras ficaram de fora. */
-function textoDaCobertura(dados: ViloesDoSalao): string {
-  const c = dados.cobertura;
-  const fora = [
-    c.semVenda > 0 && `${c.semVenda} sem venda ligada ao PDV`,
-    c.custoIncompleto > 0 && `${c.custoIncompleto} com custo incompleto`,
-    c.semPreco > 0 && `${c.semPreco} sem preço de venda`,
-  ].filter(Boolean);
-  const base = `Analisadas ${c.analisadas} de ${plural(c.fichasDoSalao, "ficha do salão", "fichas do salão")}`;
-  return fora.length ? `${base}. Ficaram de fora: ${fora.join("; ")}.` : `${base}.`;
+export function Viloes({ filtro, onFiltro, onSimular }: Props) {
+  // Trocar de canal mantém a visão e a ordem, mas a busca e a classe valiam para a outra lista.
+  const trocarCanal = (canal: CanalDosViloes) => onFiltro({ ...filtro, canal, busca: "", classe: "TODOS" });
+  return (
+    <div className="ri-painel">
+      <div className="ri-segmento" role="group" aria-label="Canal de venda">
+        {CANAIS_DOS_VILOES.map(({ value, label }) => (
+          <button key={value} type="button" aria-pressed={filtro.canal === value} onClick={() => filtro.canal !== value && trocarCanal(value)}>{label}</button>
+        ))}
+      </div>
+      <ViloesDoCanal filtro={filtro} onFiltro={onFiltro} onSimular={onSimular} />
+    </div>
+  );
 }
 
-export function Viloes({ filtro, onFiltro, onSimular }: Props) {
-  const [carga, setCarga] = useState<Carga>({ dados: null, carregando: true, erro: null });
+function ViloesDoCanal({ filtro, onFiltro, onSimular }: Props) {
+  const canal = filtro.canal;
+  const textos = TEXTOS_DO_CANAL[canal];
+  const [carga, setCarga] = useState<Carga>({ canal, dados: null, carregando: true, erro: null });
   const ultimaCarga = useRef(0);
 
   const carregar = useCallback(() => {
     const numero = ++ultimaCarga.current;
-    setCarga((c) => ({ ...c, carregando: true, erro: null }));
-    getViloesDoSalao()
-      .then((dados) => { if (numero === ultimaCarga.current) setCarga({ dados, carregando: false, erro: null }); })
+    setCarga({ canal, dados: null, carregando: true, erro: null });
+    getViloes(canal)
+      .then((dados) => { if (numero === ultimaCarga.current) setCarga({ canal, dados, carregando: false, erro: null }); })
       .catch((e: unknown) => {
         if (numero !== ultimaCarga.current) return;
-        setCarga({ dados: null, carregando: false, erro: { texto: e instanceof Error ? e.message : "Erro ao carregar.", semPermissao: e instanceof ApiError && e.status === 403 } });
+        setCarga({ canal, dados: null, carregando: false, erro: { texto: e instanceof Error ? e.message : "Erro ao carregar.", semPermissao: e instanceof ApiError && e.status === 403 } });
       });
-  }, []);
+  }, [canal]);
 
   useEffect(() => { carregar(); }, [carregar]);
 
-  if (carga.carregando) {
+  // Entre a troca do canal e a nova carga, os dados na mão são do outro: não mostrar com os textos deste.
+  if (carga.carregando || carga.canal !== canal) {
     return (
       <div className="ri-esqueletos" role="status" aria-label="Carregando os vilões">
         <div className="ri-esqueleto ri-esqueleto--curto" />
@@ -88,17 +96,20 @@ export function Viloes({ filtro, onFiltro, onSimular }: Props) {
 
   const dados = carga.dados;
   const muda = (parcial: Partial<FiltroDosViloes>) => onFiltro({ ...filtro, ...parcial });
-  const cobertura = <p className="ri-ajuda ri-cobertura">{textoDaCobertura(dados)}</p>;
+  const delivery = canal === "delivery" ? dados.delivery : undefined;
 
   if (dados.pratos.length === 0) {
+    const semItens = !!delivery && delivery.pedidosComItens === 0 && delivery.pedidosNoPeriodo > 0;
     return (
-      <div className="ri-painel">
+      <>
+        {delivery && !semItens && <AvisoDeImportacao delivery={delivery} />}
         <EmptyState
-          title="Ainda não há pratos para analisar"
-          description="Entram os pratos do salão com ficha técnica completa, preço de venda e produto do PDV ligado, com vendas nos últimos 30 dias."
+          title={semItens ? "Os itens dos pedidos ainda não foram importados" : "Ainda não há pratos para analisar"}
+          description={semItens ? "A importação dos itens da 99 roda de madrugada, junto com as vendas. Volte amanhã." : textos.semPratos}
         />
-        {cobertura}
-      </div>
+        <p className="ri-ajuda ri-cobertura">{textoDaCobertura(dados, canal)}</p>
+        {delivery && <VendasDeFora delivery={delivery} />}
+      </>
     );
   }
 
@@ -116,15 +127,18 @@ export function Viloes({ filtro, onFiltro, onSimular }: Props) {
   const IconeVeredito = temAlta ? AlertTriangle : CheckCircle2;
   const tomDoVeredito = temAlta ? "warning" : "success";
   const veredito = temAlta
-    ? <>Estimativa: a alta de preços custou cerca de <Money value={resumoInsumos.custoDeTodasAsAltas} decimals={0} /> a mais nos pratos do salão no último mês (soma todos os insumos que subiram, também os de menor gasto){resumoInsumos.ganhoDosHerois >= 1 && <>; as quedas pouparam <Money value={resumoInsumos.ganhoDosHerois} decimals={0} /></>}.</>
-    : <>Nenhum insumo encareceu os pratos do salão no último mês.</>;
+    ? <>Estimativa: a alta de preços custou cerca de <Money value={resumoInsumos.custoDeTodasAsAltas} decimals={0} /> a mais nos pratos do {textos.nome} no último mês (soma todos os insumos que subiram, também os de menor gasto){resumoInsumos.ganhoDosHerois >= 1 && <>; as quedas pouparam <Money value={resumoInsumos.ganhoDosHerois} decimals={0} /></>}.</>
+    : <>Nenhum insumo encareceu os pratos do {textos.nome} no último mês.</>;
 
   return (
-    <div className="ri-painel">
+    <>
       <p className="ri-ajuda">
-        Vendas de <strong>{diaMes(dados.periodoDoVolume.de)} a {diaMes(dados.periodoDoVolume.ate)}</strong> ({dados.periodoDoVolume.dias} dias fechados) multiplicadas pelo custo da ficha técnica do salão.
-        {dados.cmvMedioPct != null && <> CMV médio do salão no período: <strong>{dados.cmvMedioPct.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</strong>.</>}
+        Vendas {delivery ? "da 99 " : ""}de <strong>{diaMes(dados.periodoDoVolume.de)} a {diaMes(dados.periodoDoVolume.ate)}</strong> ({dados.periodoDoVolume.dias} dias fechados) multiplicadas pelo custo da ficha técnica do {textos.nome}.
+        {delivery && <> O preço é o que entra no caixa por unidade: o preço do item no pedido{delivery.razaoLiquida != null && <> menos descontos e taxas (em média, {Math.round(delivery.razaoLiquida * 100)}% chega)</>}. iFood e Keeta não informam os itens e ficam de fora.</>}
+        {dados.cmvMedioPct != null && <> CMV médio do {textos.nome} no período: <strong>{dados.cmvMedioPct.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</strong>.</>}
       </p>
+
+      {delivery && <AvisoDeImportacao delivery={delivery} />}
 
       <div className={`ri-veredito ri-veredito--${tomDoVeredito}`} role="status">
         <IconeVeredito size={18} aria-hidden="true" />
@@ -137,7 +151,7 @@ export function Viloes({ filtro, onFiltro, onSimular }: Props) {
           const ativo = filtro.visao === "insumos" && filtro.classe === valor;
           return (
             <button key={valor} type="button" className={`ri-kpi ri-kpi--${tom}${ativo ? " ri-kpi--ativo" : ""}`} aria-pressed={ativo} onClick={() => alternarClasse(valor)}>
-              <span className="ri-kpi-rotulo">{ROTULO_DA_CLASSE[valor]}s</span>
+              <span className="ri-kpi-rotulo">{TITULO_DO_CARTAO[valor]}</span>
               <span className="ri-kpi-valor">{plural(quantidade, "insumo", "insumos")}</span>
               <span className="ri-kpi-legenda">{legenda}</span>
             </button>
@@ -157,7 +171,7 @@ export function Viloes({ filtro, onFiltro, onSimular }: Props) {
         <p className="ri-ajuda">
           {resumoPratos.acimaDaMedia > 0
             ? <><strong>{plural(resumoPratos.acimaDaMedia, "prato custou", "pratos custaram")}</strong> mais que o CMV médio, somando <Money value={resumoPratos.custoAcimaDaMedia} decimals={0} /> no mês.</>
-            : <>Nenhum prato custou mais que o CMV médio do salão.</>}
+            : <>Nenhum prato custou mais que o CMV médio do {textos.nome}.</>}
           {resumoPratos.comCmvEmAlta > 0 && <> {plural(resumoPratos.comCmvEmAlta, "prato teve", "pratos tiveram")} o CMV subir 1 ponto ou mais com os preços atuais.</>}
         </p>
       )}
@@ -190,12 +204,13 @@ export function Viloes({ filtro, onFiltro, onSimular }: Props) {
           action={<Button variant="secondary" size="sm" onClick={() => muda({ busca: "", classe: "TODOS" })}>Ver todos</Button>}
         />
       ) : filtro.visao === "insumos" ? (
-        <TabelaDeInsumosVilao insumos={insumos} onSimular={onSimular} />
+        <TabelaDeInsumosVilao insumos={insumos} canal={canal} onSimular={onSimular} />
       ) : (
-        <TabelaDePratosVilao pratos={pratos} cmvMedioPct={dados.cmvMedioPct} onSimular={onSimular} />
+        <TabelaDePratosVilao pratos={pratos} canal={canal} cmvMedioPct={dados.cmvMedioPct} onSimular={onSimular} />
       )}
 
-      <p className="ri-ajuda ri-cobertura"><Info size={14} aria-hidden="true" /> {textoDaCobertura(dados)}{dados.cobertura.insumosSemHistorico > 0 && <> {plural(dados.cobertura.insumosSemHistorico, "insumo ainda não tem", "insumos ainda não têm")} histórico de preço para comparar.</>}</p>
-    </div>
+      <p className="ri-ajuda ri-cobertura"><Info size={14} aria-hidden="true" /> {textoDaCobertura(dados, canal)}{dados.cobertura.insumosSemHistorico > 0 && <> {plural(dados.cobertura.insumosSemHistorico, "insumo ainda não tem", "insumos ainda não têm")} histórico de preço para comparar.</>}</p>
+      {delivery && <VendasDeFora delivery={delivery} />}
+    </>
   );
 }

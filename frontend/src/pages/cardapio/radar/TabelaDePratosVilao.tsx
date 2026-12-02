@@ -1,9 +1,10 @@
 import { ArrowLeftRight } from "lucide-react";
-import type { PratoVilao } from "../../../api/client";
+import type { CanalDosViloes, PratoVilao } from "../../../api/client";
+import { TEXTOS_DO_CANAL } from "./canaisDosViloes";
 import { Button, Money, StatusBadge, Table } from "../../../design-system";
 import { pctDoCmv, rotuloDosPontos, subiuCmv } from "./regrasDosViloes";
 
-type Props = { pratos: PratoVilao[]; cmvMedioPct: number | null; onSimular: (insumo: { productId: string; name: string }) => void };
+type Props = { pratos: PratoVilao[]; canal: CanalDosViloes; cmvMedioPct: number | null; onSimular: (insumo: { productId: string; name: string }) => void };
 
 function Cmv({ prato }: { prato: PratoVilao }) {
   const pontos = rotuloDosPontos(prato.deltaCmvPontos);
@@ -19,7 +20,7 @@ function Cmv({ prato }: { prato: PratoVilao }) {
   );
 }
 
-/** Quanto o prato custou do mês acima (+) ou abaixo (−) do que custaria com o CMV médio do salão. */
+/** Quanto o prato custou do mês acima (+) ou abaixo (−) do que custaria com o CMV médio do canal. */
 function AcimaDaMedia({ valor }: { valor: number }) {
   if (Math.abs(valor) < 0.5) return <span className="ri-efeito ri-efeito--igual">na média</span>;
   return (
@@ -29,15 +30,16 @@ function AcimaDaMedia({ valor }: { valor: number }) {
   );
 }
 
-export function TabelaDePratosVilao({ pratos, cmvMedioPct, onSimular }: Props) {
+export function TabelaDePratosVilao({ pratos, canal, cmvMedioPct, onSimular }: Props) {
+  const textos = TEXTOS_DO_CANAL[canal];
   return (
-    <Table className="ri-tabela" aria-label="Pratos do salão com custo e vendas do mês">
+    <Table className="ri-tabela" aria-label={`Pratos do ${textos.nome} com custo e vendas do mês`}>
       <Table.Head>
         <Table.Row>
           <Table.Th minWidth={200}>Prato</Table.Th>
           <Table.Th align="right" title="Custo da porção sobre o preço de venda; a diferença em pontos compara com os preços de antes do último mês">CMV</Table.Th>
           <Table.Th align="right">Vendidas</Table.Th>
-          <Table.Th align="right" title={cmvMedioPct != null ? `Custo do mês menos o que o prato custaria com o CMV médio do salão (${pctDoCmv(cmvMedioPct)})` : undefined}>Em relação à média</Table.Th>
+          <Table.Th align="right" title={cmvMedioPct != null ? `Custo do mês menos o que o prato custaria com o CMV médio do ${textos.nome} (${pctDoCmv(cmvMedioPct)})` : undefined}>Em relação à média</Table.Th>
           <Table.Th align="right" title="Receita menos custo dos pratos vendidos no mês">Margem no mês</Table.Th>
           <Table.Th minWidth={180}>Principal causa</Table.Th>
           <Table.Th actions><span className="ri-so-leitor">Ações</span></Table.Th>
@@ -48,7 +50,7 @@ export function TabelaDePratosVilao({ pratos, cmvMedioPct, onSimular }: Props) {
           <Table.Row key={p.dishId}>
             <Table.Td className="ri-titulo">
               <strong>{p.name}</strong>
-              <small>Venda <Money value={p.precoVenda} /> · custo <Money value={p.custoPorPorcao} /> por porção</small>
+              <small>{textos.rotuloDoPreco} <Money value={p.precoVenda} /> · custo <Money value={p.custoPorPorcao} /> por porção</small>
             </Table.Td>
             <Table.Td align="right" data-label="CMV"><Cmv prato={p} /></Table.Td>
             <Table.Td align="right" data-label="Vendidas">{p.porcoesNoMes.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</Table.Td>
