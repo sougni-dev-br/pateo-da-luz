@@ -162,36 +162,37 @@ async function razoesPorFaturamento(channel: "IFOOD" | "KEETA", sourcePlatform: 
   );
 }
 
+/** Preço de tabela e líquido por loja da 99 nos pedidos desde `desde`. */
+export async function carregarLinhasDeRazaoDa99(desde: Date): Promise<LinhaDeLoja[]> {
+  // Só pedidos que TÊM o preço de tabela: sem ele, o líquido entraria no numerador e não no denominador.
+  const linhas = await prisma.$queryRaw<Array<{ id: string; nickname: string; tabela: number | null; liquido: number | null; pedidos: number }>>`
+    SELECT s."deliveryStoreId" AS id, st."nickname" AS nickname,
+           SUM((s."rawPayload"->>'mealOriginalAmount')::numeric / 100) AS tabela,
+           SUM(s."netAmount") AS liquido,
+           COUNT(*)::int AS pedidos
+      FROM "NoventaNoveSale" s
+      JOIN "DeliveryStore" st ON st.id = s."deliveryStoreId"
+     WHERE st.platform = 'NOVENTA_NOVE' AND st.active = true
+       AND s."orderDate" >= ${desde}
+       AND s.channel IN ('DELIVERY', 'DELIVERY_REFUND')
+       AND s."rawPayload"->>'mealOriginalAmount' IS NOT NULL
+     GROUP BY s."deliveryStoreId", st."nickname"
+     ORDER BY st."nickname"`;
+  return linhas.map((linha) => ({
+    deliveryStoreId: linha.id,
+    nickname: linha.nickname,
+    tabela: Number(linha.tabela ?? 0),
+    liquido: Number(linha.liquido ?? 0),
+    pedidos: Number(linha.pedidos ?? 0)
+  }));
+}
+
 export function registrarRotaDeRazaoLiquida(router: Router) {
   router.get("/net-ratios", async (request, response) => {
     const dias = normalizarDias(request.query.dias ?? DIAS_PADRAO);
     const desde = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
 
-    // Só pedidos que TÊM o preço de tabela: sem ele, o líquido entraria no numerador e não no denominador.
-    const linhas = await prisma.$queryRaw<Array<{ id: string; nickname: string; tabela: number | null; liquido: number | null; pedidos: number }>>`
-      SELECT s."deliveryStoreId" AS id, st."nickname" AS nickname,
-             SUM((s."rawPayload"->>'mealOriginalAmount')::numeric / 100) AS tabela,
-             SUM(s."netAmount") AS liquido,
-             COUNT(*)::int AS pedidos
-        FROM "NoventaNoveSale" s
-        JOIN "DeliveryStore" st ON st.id = s."deliveryStoreId"
-       WHERE st.platform = 'NOVENTA_NOVE' AND st.active = true
-         AND s."orderDate" >= ${desde}
-         AND s.channel IN ('DELIVERY', 'DELIVERY_REFUND')
-         AND s."rawPayload"->>'mealOriginalAmount' IS NOT NULL
-       GROUP BY s."deliveryStoreId", st."nickname"
-       ORDER BY st."nickname"`;
-
-    const noventaNove = calcularRazoes(
-      linhas.map((linha) => ({
-        deliveryStoreId: linha.id,
-        nickname: linha.nickname,
-        tabela: Number(linha.tabela ?? 0),
-        liquido: Number(linha.liquido ?? 0),
-        pedidos: Number(linha.pedidos ?? 0)
-      })),
-      dias
-    );
+    const noventaNove = calcularRazoes(await carregarLinhasDeRazaoDa99(desde), dias);
 
     const [ifood, keeta] = await Promise.all([razoesPorFaturamento("IFOOD", "iFood"), razoesPorFaturamento("KEETA", "Keeta")]);
 

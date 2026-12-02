@@ -48,6 +48,11 @@ describe("extrairItensDoPedido", () => {
     expect(extrairItensDoPedido({ order_items: "x" })).toEqual([]);
   });
 
+  test("preço não informado vira -1, diferente do item de graça", () => {
+    const itens = extrairItensDoPedido({ order_items: [{ name: "Sem preço", amount: 2 }, { name: "Brinde", amount: 1, sku_price: 0 }] });
+    expect(itens.map((i) => [i.unitPriceCents, i.totalPriceCents])).toEqual([[-1, 0], [0, 0]]);
+  });
+
   test("não guarda dados do cliente: só o que foi vendido", () => {
     const itens = extrairItensDoPedido({ receiver: { name: "Fulano", phone: "1" }, order_items: [{ name: "Prato", amount: 1, sku_price: 100 }] });
     expect(JSON.stringify(itens)).not.toMatch(/Fulano/);
@@ -82,6 +87,13 @@ describe("importarItensPendentes", () => {
   test("pedido sem itens também fica marcado como lido (não volta toda rodada)", async () => {
     const r = await importarItensPendentes(opcoes({ buscarDetalhe: vi.fn().mockResolvedValue({ order_items: [] }) }));
     expect(r).toMatchObject({ pedidosLidos: 2, itensGravados: 0, pendentesRestantes: 0 });
+  });
+
+  test("detalhe em formato inesperado não marca o pedido como lido", async () => {
+    const buscarDetalhe = vi.fn().mockResolvedValueOnce({ itens: [] }).mockResolvedValueOnce({ order_items: [{ titulo: "x" }] });
+    const r = await importarItensPendentes(opcoes({ buscarDetalhe }));
+    expect(r).toMatchObject({ pedidosLidos: 0, falhas: 2, pendentesRestantes: 2 });
+    expect(db.noventaNoveSale.update).not.toHaveBeenCalled();
   });
 
   test("falha em um pedido não pára os outros e ele continua pendente", async () => {

@@ -11634,7 +11634,25 @@ export type CoberturaDosViloes = {
   gastoTotalNoMes: number;
 };
 
-export type ViloesDoSalao = {
+export type CanalDosViloes = "salao" | "delivery";
+
+/** Só no delivery: o quanto dos pedidos da 99 já tem itens e o que não virou prato. */
+export type ResumoDoDelivery = {
+  pedidosNoPeriodo: number;
+  pedidosComItens: number;
+  unidadesVendidas: number;
+  unidadesSemPrato: number;
+  unidadesSemFicha: number;
+  /** Unidades em que o pedido não trouxe o preço e valeu o do cardápio. */
+  unidadesComPrecoDoCardapio: number;
+  itensSemPrato: Array<{ name: string; quantity: number }>;
+  /** Líquido ÷ preço de tabela da 99; null sem pedido com preço de tabela. */
+  razaoLiquida: number | null;
+};
+
+export type DadosDosViloes = {
+  canal?: CanalDosViloes;
+  delivery?: ResumoDoDelivery;
   hoje: string;
   periodoDoVolume: { de: string; ate: string; dias: number };
   periodoDoRadar: PeriodoDoRadar;
@@ -11644,8 +11662,8 @@ export type ViloesDoSalao = {
   cobertura: CoberturaDosViloes;
 };
 
-export function getViloesDoSalao() {
-  return request<ViloesDoSalao>("/dishes/insumos/viloes");
+export function getViloes(canal: CanalDosViloes = "salao") {
+  return request<DadosDosViloes>(`/dishes/insumos/viloes${canal === "delivery" ? "?canal=delivery" : ""}`);
 }
 
 export function getRadarDeInsumos() {

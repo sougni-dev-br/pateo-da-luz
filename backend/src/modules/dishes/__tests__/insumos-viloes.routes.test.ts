@@ -8,16 +8,20 @@ vi.mock("../../../config/database.js", () => ({
     purchaseItem: { findMany: vi.fn() },
     agileProdutoPrato: { findMany: vi.fn() },
     agileSaleItem: { groupBy: vi.fn() },
+    noventaNoveSaleItem: { findMany: vi.fn() },
+    noventaNoveSale: { count: vi.fn() },
+    dishListing: { findMany: vi.fn() },
+    $queryRaw: vi.fn(),
   },
 }));
 vi.mock("../../security/security-utils.js", () => ({ requireMenuPermission: vi.fn() }));
 vi.mock("../../security/menu-permissions.js", () => ({ userHasPermission: vi.fn() }));
-vi.mock("../dish-custo-salao.js", () => ({ carregarPratosDoSalaoComCusto: vi.fn() }));
+vi.mock("../dish-custo-salao.js", () => ({ MENU_DO_DELIVERY: "DELIVERY", carregarPratosDoSalaoComCusto: vi.fn(), carregarPratosComCusto: vi.fn() }));
 
 import { prisma } from "../../../config/database.js";
 import { requireMenuPermission } from "../../security/security-utils.js";
 import { userHasPermission } from "../../security/menu-permissions.js";
-import { carregarPratosDoSalaoComCusto } from "../dish-custo-salao.js";
+import { carregarPratosComCusto, carregarPratosDoSalaoComCusto } from "../dish-custo-salao.js";
 import { registrarRotasDeInsumos } from "../insumos-radar.routes.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -93,5 +97,62 @@ describe("GET /insumos/viloes", () => {
     vi.mocked(carregarPratosDoSalaoComCusto).mockResolvedValue([prato({ custoCompleto: false })] as never);
     const res = await request(app).get(URL);
     expect(res.body.cobertura).toMatchObject({ analisadas: 0, custoIncompleto: 1 });
+  });
+});
+
+describe("GET /insumos/viloes?canal=delivery", () => {
+  beforeEach(() => {
+    vi.mocked(carregarPratosComCusto).mockResolvedValue([prato()] as never);
+    db.noventaNoveSaleItem.findMany.mockResolvedValue([
+      { deliveryStoreId: "lp", externalOrderId: "o1", appItemId: "A1", name: "Carne acebolada", quantity: 20, unitPriceCents: 6000 },
+      { deliveryStoreId: "lp", externalOrderId: "o1", appItemId: "ZZ", name: "Suco", quantity: 4, unitPriceCents: 900 },
+      { deliveryStoreId: "lp", externalOrderId: "o2", appItemId: "B1", name: "Prato do salão", quantity: 3, unitPriceCents: 900 },
+    ]);
+    db.dishListing.findMany.mockResolvedValue([
+      { dishId: "d1", deliveryStoreId: "lp", externalItemId: "A1", externalName: "Carne acebolada", price: 60 },
+      { dishId: "sem-delivery", deliveryStoreId: "lp", externalItemId: "B1", externalName: "Prato do salão", price: 9 },
+    ]);
+    db.noventaNoveSale.count.mockResolvedValue(30);
+    db.$queryRaw.mockResolvedValue([{ id: "lp", nickname: "LP", tabela: 1000, liquido: 500, pedidos: 40 }]);
+  });
+
+  test("usa as fichas do delivery, o volume da 99 e o preço que entra no caixa", async () => {
+    const res = await request(app).get(`${URL}?canal=delivery`);
+    expect(res.status).toBe(200);
+    expect(res.body.canal).toBe("delivery");
+    expect(carregarPratosComCusto).toHaveBeenCalledWith(expect.anything(), "DELIVERY");
+    expect(carregarPratosDoSalaoComCusto).not.toHaveBeenCalled();
+    expect(db.agileSaleItem.groupBy).not.toHaveBeenCalled();
+    // R$ 60 no pedido × 50% que chega ao caixa = R$ 30 por unidade; custo R$ 15 → CMV 50%.
+    expect(res.body.pratos[0]).toMatchObject({ dishId: "d1", porcoesNoMes: 20, precoVenda: 30, receitaNoMes: 600 });
+    expect(res.body.cmvMedioPct).toBeCloseTo(50);
+  });
+
+  test("diz o quanto dos pedidos já tem itens e o que ficou sem prato ou sem ficha", async () => {
+    const res = await request(app).get(`${URL}?canal=delivery`);
+    expect(res.body.delivery).toMatchObject({
+      pedidosNoPeriodo: 30, pedidosComItens: 2, unidadesVendidas: 27, unidadesSemPrato: 4, unidadesSemFicha: 3, razaoLiquida: 0.5,
+      itensSemPrato: [{ name: "Suco", quantity: 4 }],
+    });
+  });
+
+  test("o período dos itens são 30 dias fechados no relógio que a 99 grava", async () => {
+    const res = await request(app).get(`${URL}?canal=delivery`);
+    const { where } = db.noventaNoveSaleItem.findMany.mock.calls[0][0];
+    expect(where.orderDate.gte.toISOString()).toBe(`${res.body.periodoDoVolume.de}T00:00:00.000Z`);
+    expect(where.orderDate.lt.toISOString()).toBe(`${res.body.hoje}T00:00:00.000Z`);
+  });
+
+  test("sem permissão de custos não consulta o delivery", async () => {
+    vi.mocked(userHasPermission).mockResolvedValue(false);
+    const res = await request(app).get(`${URL}?canal=delivery`);
+    expect(res.status).toBe(403);
+    expect(db.noventaNoveSaleItem.findMany).not.toHaveBeenCalled();
+  });
+
+  test("canal desconhecido cai no salão", async () => {
+    const res = await request(app).get(`${URL}?canal=ifood`);
+    expect(res.body.canal).toBe("salao");
+    expect(res.body.delivery).toBeUndefined();
   });
 });

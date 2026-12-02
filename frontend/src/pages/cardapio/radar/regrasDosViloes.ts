@@ -1,5 +1,6 @@
 // Regras da aba Vilões que não dependem do React: filtro, ordem, resumo e leitura do endereço.
-import type { ClasseDoInsumo, InsumoVilao, PratoVilao } from "../../../api/client";
+import type { CanalDosViloes, ClasseDoInsumo, InsumoVilao, PratoVilao } from "../../../api/client";
+import { ehCanal } from "./canaisDosViloes";
 
 export type Visao = "insumos" | "pratos";
 export const ehVisao = (v: string | null): v is Visao => v === "insumos" || v === "pratos";
@@ -9,6 +10,7 @@ export type OrdemDosInsumos = "efeito" | "gasto" | "nome";
 export type OrdemDosPratos = "acima" | "cmv" | "alta" | "margem" | "nome";
 
 export type FiltroDosViloes = {
+  canal: CanalDosViloes;
   visao: Visao;
   classe: FiltroDeClasse;
   busca: string;
@@ -16,7 +18,7 @@ export type FiltroDosViloes = {
   ordemPratos: OrdemDosPratos;
 };
 
-export const FILTRO_INICIAL_DOS_VILOES: FiltroDosViloes = { visao: "insumos", classe: "TODOS", busca: "", ordemInsumos: "efeito", ordemPratos: "acima" };
+export const FILTRO_INICIAL_DOS_VILOES: FiltroDosViloes = { canal: "salao", visao: "insumos", classe: "TODOS", busca: "", ordemInsumos: "efeito", ordemPratos: "acima" };
 
 export const ORDENS_DOS_INSUMOS: Array<{ value: OrdemDosInsumos; label: string }> = [
   { value: "efeito", label: "Quem mais encareceu os pratos" },
@@ -37,6 +39,13 @@ export const ROTULO_DA_CLASSE: Record<ClasseDoInsumo, string> = {
   HEROI: "Herói",
   CARO_ESTAVEL: "Caro e estável",
   NEUTRO: "Sem destaque",
+};
+
+/** Título dos cartões: o plural não sai de um "s" no fim ("Vilão" → "Vilões"). */
+export const TITULO_DO_CARTAO: Record<Exclude<ClasseDoInsumo, "NEUTRO">, string> = {
+  VILAO: "Vilões",
+  HEROI: "Heróis",
+  CARO_ESTAVEL: "Caros e estáveis",
 };
 
 const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -129,11 +138,13 @@ const ORDENS_INSUMOS_VALIDAS = ORDENS_DOS_INSUMOS.map((o) => o.value);
 const ORDENS_PRATOS_VALIDAS = ORDENS_DOS_PRATOS.map((o) => o.value);
 
 export function filtroDosViloesDaUrl(params: URLSearchParams): FiltroDosViloes {
+  const canal = params.get("vcanal");
   const visao = params.get("visao");
   const classe = params.get("classe")?.toUpperCase() as ClasseDoInsumo | undefined;
   const ordemInsumos = params.get("ordemInsumos") as OrdemDosInsumos | null;
   const ordemPratos = params.get("ordemPratos") as OrdemDosPratos | null;
   return {
+    canal: ehCanal(canal) ? canal : "salao",
     visao: ehVisao(visao) ? visao : "insumos",
     classe: classe && CLASSES_VALIDAS.includes(classe) ? classe : "TODOS",
     busca: params.get("vbusca") ?? "",
@@ -146,6 +157,7 @@ export function filtroDosViloesDaUrl(params: URLSearchParams): FiltroDosViloes {
 export function aplicarFiltroDosViloesNaUrl(params: URLSearchParams, filtro: FiltroDosViloes): URLSearchParams {
   const n = new URLSearchParams(params);
   const grava = (chave: string, valor: string, padrao: string) => (valor && valor !== padrao ? n.set(chave, valor) : n.delete(chave));
+  grava("vcanal", filtro.canal, "salao");
   grava("visao", filtro.visao, "insumos");
   grava("classe", filtro.classe === "TODOS" ? "" : filtro.classe.toLowerCase(), "");
   grava("vbusca", filtro.busca, "");
