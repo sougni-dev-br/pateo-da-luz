@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, type PessoaPonto, faltasParaEscalaPonto, fecharPontoMes, getPontoMes, reabrirPontoMes } from "../../api/client";
 import { Alert, Button, EmptyState, StatusBadge, Tabs } from "../../design-system";
+import { ControleHorasExtras } from "./ponto/ControleHorasExtras";
 import { DigitarPapel } from "./ponto/DigitarPapel";
 import { ImportarCartao } from "./ponto/ImportarCartao";
 import { ImportarRelogio } from "./ponto/ImportarRelogio";
@@ -12,9 +13,10 @@ import { ResumoMes } from "./ponto/ResumoMes";
 import { MESES } from "./ponto/pontoFormato";
 import "./ponto/ponto.css";
 
-type Aba = "fechamento" | "papel" | "relogio";
+type Aba = "fechamento" | "extras" | "papel" | "relogio";
 const ABAS: Array<{ value: Aba; label: string }> = [
   { value: "fechamento", label: "Fechamento" },
+  { value: "extras", label: "Horas extras" },
   { value: "papel", label: "Ponto de papel" },
   { value: "relogio", label: "Importar relógio" },
 ];
@@ -216,6 +218,12 @@ A falta na Escala também é lida pela gorjeta, pelo vale-transporte e pela folh
               <ResumoMes pessoas={pessoas} onAbrirPapel={(id) => { setPessoaPapel(id); irPara({ aba: "papel" }); }} />
             </>
           ) : null}
+        </div>
+      ) : null}
+
+      {aba === "extras" ? (
+        <div role="tabpanel" aria-label="Horas extras" className="po-painel">
+          <ControleHorasExtras year={year} month={month} />
         </div>
       ) : null}
 

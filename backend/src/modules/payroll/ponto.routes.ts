@@ -3,6 +3,8 @@ import { Router, type Request, type Response } from "express";
 import { type MenuId, type PermissionAction, userHasPermission } from "../security/menu-permissions.js";
 import { auditLog, getSessionUser, requestIp, type SessionUser } from "../security/security-utils.js";
 import { importarCartaoPonto } from "./cartao-ponto.service.js";
+import { podeVerDadosPessoais } from "./dados-pessoais.js";
+import { controleDeHorasExtras } from "./horas-extras-controle.service.js";
 import { PontoRecusa, abonarDia, apurarMes, batidasDoMes, faltasParaEscala, fecharMes, importarAfd, lancarDia, marcarFolgaBanco, parseMes, reabrirMes } from "./ponto.service.js";
 
 // Ponto: apuração de horas pela CLT para o fechamento da folha. Montado sob /payroll, então o
@@ -51,6 +53,22 @@ pontoRouter.get("/mes", async (request, response) => {
   try {
     const { year, month } = parseMes(request.query.year, request.query.month);
     return response.json({ year, month, pessoas: await apurarMes(year, month) });
+  } catch (err) {
+    return responderErro(err, response);
+  }
+});
+
+// GET /payroll/ponto/horas-extras?year=&month= — controle do mês: Ponto x lista de pagamento x extrato da folha, e o banco.
+// Mostra o que está no holerite: além da Folha, pede ver Funcionários (como os extratos).
+pontoRouter.get("/horas-extras", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  if (!(await podeVerDadosPessoais(request))) {
+    return response.status(403).json({ message: "O controle usa os extratos da folha: só quem pode ver Funcionários tem acesso." });
+  }
+  try {
+    const { year, month } = parseMes(request.query.year, request.query.month);
+    return response.json(await controleDeHorasExtras(year, month));
   } catch (err) {
     return responderErro(err, response);
   }

@@ -150,3 +150,12 @@
 @media (prefers-reduced-motion: reduce) {
   .po-cartao { transition: none; }
 }
+
+/* ── Controle de horas extras ───────────────────────────────────────── */
+.po-totais { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.po-tabela--extras tbody th { min-width: 112px; }
+.po-tabela--extras .po-situacao { min-width: 180px; }
+.po-totais > div { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); }
+.po-totais dt { font-size: var(--fs-xs); color: var(--muted); }
+.po-totais dd { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.po-filtro { display: inline-flex; align-items: center; gap: 8px; justify-self: start; font-size: var(--fs-sm); min-height: 32px; }
