@@ -155,6 +155,10 @@ export type EfeitoNaFicha = {
   custoDepois: number;
   /** Custo por porção depois − antes; negativo é economia. */
   diferenca: number;
+  /** Porções vendidas no salão nos últimos 30 dias (Agile PDV); null quando não há venda ligada à ficha. */
+  porcoesNoMes: number | null;
+  /** diferenca × porcoesNoMes: o que a troca muda por mês no custo; negativo é economia. null sem volume. */
+  efeitoNoMes: number | null;
 };
 
 export type ResultadoDaTroca = {
@@ -199,9 +203,58 @@ export function simularTroca(fichas: FichaParaTroca[], deId: string, para: Produ
       custoAntes: antes.costPerServing,
       custoDepois: depois.costPerServing,
       diferenca: depois.costPerServing - antes.costPerServing,
+      porcoesNoMes: null,
+      efeitoNoMes: null,
     });
   }
   return { fichas: efeitos.sort((a, b) => a.diferenca - b.diferenca), ignoradas };
+}
+
+// ───────────────────────── Volume: quanto a troca vale por mês ─────────────────────────
+
+/** Cardápio das fichas que o Agile PDV vende: só o salão tem venda item a item ligada a prato. */
+const MENU_COM_VENDA = "CARDAPIO";
+
+export type VendaDeProduto = { codigo: string; quantidade: number };
+export type VinculoDeProduto = { codigo: string; pratoId: string };
+
+/** Porções vendidas por prato: soma as vendas dos produtos do PDV ligados a ele. Prato sem venda não entra. */
+export function porcoesPorPrato(vendas: VendaDeProduto[], vinculos: VinculoDeProduto[]): Map<string, number> {
+  const pratoDoCodigo = new Map(vinculos.map((v) => [v.codigo, v.pratoId]));
+  const porPrato = new Map<string, number>();
+  for (const venda of vendas) {
+    const pratoId = pratoDoCodigo.get(venda.codigo);
+    if (!pratoId || !(venda.quantidade > 0)) continue;
+    porPrato.set(pratoId, (porPrato.get(pratoId) ?? 0) + venda.quantidade);
+  }
+  return porPrato;
+}
+
+/**
+ * Põe o volume em cada ficha do salão e ordena pelo que mais importa: a maior economia do mês primeiro; as fichas sem
+ * volume (delivery, buffet, prato sem venda ligada) vão ao fim, pela diferença por porção. Sem venda o efeito é null,
+ * nunca zero: "não sei" não pode parecer "não muda".
+ */
+export function aplicarVolume(fichas: EfeitoNaFicha[], porcoes: ReadonlyMap<string, number>): EfeitoNaFicha[] {
+  const comVolume = fichas.map((f) => {
+    const n = f.menu === MENU_COM_VENDA ? porcoes.get(f.dishId) : undefined;
+    return n == null ? { ...f, porcoesNoMes: null, efeitoNoMes: null } : { ...f, porcoesNoMes: n, efeitoNoMes: f.diferenca * n };
+  });
+  return comVolume.sort((a, b) => {
+    if (a.efeitoNoMes != null && b.efeitoNoMes != null) return a.efeitoNoMes - b.efeitoNoMes;
+    if (a.efeitoNoMes != null) return -1;
+    if (b.efeitoNoMes != null) return 1;
+    return a.diferenca - b.diferenca;
+  });
+}
+
+export function resumoDoVolume(fichas: EfeitoNaFicha[]) {
+  const comVolume = fichas.filter((f) => f.efeitoNoMes != null);
+  return {
+    efeitoNoMes: comVolume.reduce((s, f) => s + (f.efeitoNoMes ?? 0), 0),
+    fichasComVolume: comVolume.length,
+    fichasSemVolume: fichas.length - comVolume.length,
+  };
 }
 
 // ───────────────────────── Sugestões de troca ─────────────────────────

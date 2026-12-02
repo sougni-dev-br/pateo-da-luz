@@ -8,6 +8,8 @@ vi.mock("../../../config/database.js", () => ({
     purchaseItem: { findMany: vi.fn() },
     product: { findUnique: vi.fn(), findMany: vi.fn() },
     dish: { findMany: vi.fn() },
+    agileProdutoPrato: { findMany: vi.fn() },
+    agileSaleItem: { groupBy: vi.fn() },
   },
 }));
 vi.mock("../../security/security-utils.js", () => ({ requireMenuPermission: vi.fn() }));
@@ -30,6 +32,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(requireMenuPermission).mockResolvedValue({ id: "u1" } as never);
   vi.mocked(userHasPermission).mockResolvedValue(true);
+  // Sem venda ligada a prato, salvo quando o teste diz o contrário.
+  db.agileProdutoPrato.findMany.mockResolvedValue([]);
+  db.agileSaleItem.groupBy.mockResolvedValue([]);
 });
 
 describe("permissão de custos", () => {
@@ -73,6 +78,67 @@ describe("GET /insumos/simulacao", () => {
   test("produto inexistente é 404", async () => {
     db.product.findUnique.mockResolvedValue(null);
     expect((await request(app).get("/dishes/insumos/simulacao?de=a&para=b")).status).toBe(404);
+  });
+
+  describe("economia por mês", () => {
+    const produto = (id: string, custo: number) => ({ id, name: id.toUpperCase(), unit: "KG", stockUnit: "KG", inventoryStock: { averageCost: custo }, conversions: [] });
+    const prato = (id: string, menu: string) => ({
+      id, name: `Prato ${id}`, yieldQty: 1, menu, alsoMenu: null,
+      items: [{ productId: "a", quantity: 0.2, unit: "KG", wasteFactor: 0, menu, product: produto("a", 50) }],
+    });
+    beforeEach(() => {
+      db.product.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => produto(where.id, where.id === "a" ? 50 : 30));
+    });
+
+    test("multiplica a diferença por porção pelas porções vendidas no salão nos últimos 30 dias", async () => {
+      db.dish.findMany.mockResolvedValue([prato("d1", "CARDAPIO")]);
+      db.agileProdutoPrato.findMany.mockResolvedValue([{ productCode: "10", dishId: "d1" }]);
+      db.agileSaleItem.groupBy.mockResolvedValue([{ productCode: "10", _sum: { quantity: 25 } }]);
+      const res = await request(app).get("/dishes/insumos/simulacao?de=a&para=b");
+      expect(res.status).toBe(200);
+      expect(res.body.fichas[0]).toMatchObject({ dishId: "d1", porcoesNoMes: 25 });
+      expect(res.body.fichas[0].diferenca).toBeCloseTo(-4);
+      expect(res.body.fichas[0].efeitoNoMes).toBeCloseTo(-100);
+      expect(res.body.volume).toMatchObject({ dias: 30, efeitoNoMes: expect.closeTo(-100), fichasComVolume: 1, fichasSemVolume: 0 });
+    });
+
+    test("conta só venda RECEBIDA, só dos produtos vinculados e só até ontem (hoje está incompleto)", async () => {
+      db.dish.findMany.mockResolvedValue([prato("d1", "CARDAPIO")]);
+      db.agileProdutoPrato.findMany.mockResolvedValue([{ productCode: "10", dishId: "d1" }]);
+      db.agileSaleItem.groupBy.mockResolvedValue([]);
+      const res = await request(app).get("/dishes/insumos/simulacao?de=a&para=b");
+      const consulta = db.agileSaleItem.groupBy.mock.calls[0][0];
+      expect(consulta.where).toMatchObject({ saleStatus: "RECEBIDA", productCode: { in: ["10"] } });
+      expect(consulta.where.movementDate.lt.toISOString().slice(0, 10)).toBe(res.body.volume.hoje);
+      const dias = (consulta.where.movementDate.lt.getTime() - consulta.where.movementDate.gte.getTime()) / 86_400_000;
+      expect(dias).toBe(30);
+      expect(res.body.volume.ate < res.body.volume.hoje).toBe(true);
+    });
+
+    test("ficha do delivery e prato sem venda ligada ficam sem volume, e a tela é avisada", async () => {
+      db.dish.findMany.mockResolvedValue([prato("d1", "DELIVERY"), prato("d2", "CARDAPIO")]);
+      db.agileProdutoPrato.findMany.mockResolvedValue([{ productCode: "10", dishId: "d1" }]);
+      db.agileSaleItem.groupBy.mockResolvedValue([{ productCode: "10", _sum: { quantity: 25 } }]);
+      const res = await request(app).get("/dishes/insumos/simulacao?de=a&para=b");
+      expect(res.body.fichas.map((f: { porcoesNoMes: number | null }) => f.porcoesNoMes)).toEqual([null, null]);
+      expect(res.body.volume).toMatchObject({ efeitoNoMes: 0, fichasComVolume: 0, fichasSemVolume: 2 });
+    });
+
+    test("só ficha de delivery: não consulta vínculo nem vendas", async () => {
+      db.dish.findMany.mockResolvedValue([prato("d1", "DELIVERY")]);
+      const res = await request(app).get("/dishes/insumos/simulacao?de=a&para=b");
+      expect(res.status).toBe(200);
+      expect(db.agileProdutoPrato.findMany).not.toHaveBeenCalled();
+      expect(res.body.volume).toMatchObject({ fichasComVolume: 0, fichasSemVolume: 1 });
+    });
+
+    test("sem nenhum vínculo não consulta as vendas", async () => {
+      db.dish.findMany.mockResolvedValue([prato("d1", "CARDAPIO")]);
+      db.agileProdutoPrato.findMany.mockResolvedValue([]);
+      const res = await request(app).get("/dishes/insumos/simulacao?de=a&para=b");
+      expect(res.status).toBe(200);
+      expect(db.agileSaleItem.groupBy).not.toHaveBeenCalled();
+    });
   });
 });
 
