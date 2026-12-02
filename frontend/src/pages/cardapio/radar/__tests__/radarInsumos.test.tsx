@@ -82,8 +82,8 @@ describe("regras do radar", () => {
   });
   test("resumo da simulação: quantas ficam mais baratas e a média por porção", () => {
     const r = resumirSimulacao([
-      { dishId: "a", name: "A", menu: "CARDAPIO", custoAntes: 10, custoDepois: 7, diferenca: -3 },
-      { dishId: "b", name: "B", menu: "DELIVERY", custoAntes: 10, custoDepois: 9, diferenca: -1 },
+      { dishId: "a", name: "A", menu: "CARDAPIO", custoAntes: 10, custoDepois: 7, diferenca: -3, porcoesNoMes: null, efeitoNoMes: null },
+      { dishId: "b", name: "B", menu: "DELIVERY", custoAntes: 10, custoDepois: 9, diferenca: -1, porcoesNoMes: null, efeitoNoMes: null },
     ]);
     expect(r).toMatchObject({ baratas: 2, caras: 0, media: -2 });
     expect(r.variacao).toBeCloseTo(-0.2);
@@ -101,7 +101,8 @@ describe("tela do radar", () => {
     vi.mocked(getSimulacaoDeTroca).mockResolvedValue({
       de: { id: "p1", name: "ALCATRA", unit: "KG", custo: 56 }, para: { id: "p9", name: "ACEM", unit: "KG", custo: 30 }, fator: 1,
       fonteDoCusto: "ESTOQUE", fichasQueUsam: 2,
-      fichas: [{ dishId: "d1", name: "Alcatra acebolada", menu: "CARDAPIO", custoAntes: 12.2, custoDepois: 7, diferenca: -5.2 }],
+      fichas: [{ dishId: "d1", name: "Alcatra acebolada", menu: "CARDAPIO", custoAntes: 12.2, custoDepois: 7, diferenca: -5.2, porcoesNoMes: 120, efeitoNoMes: -624 }],
+      volume: { hoje: "2026-11-30", de: "2026-10-31", ate: "2026-11-29", dias: 30, efeitoNoMes: -624, fichasComVolume: 1, fichasSemVolume: 0 },
       ignoradas: [{ dishId: "d2", name: "Strogonoff", motivo: "Usa ficha de produção como ingrediente; confira à mão." }],
     });
   });
@@ -140,6 +141,63 @@ describe("tela do radar", () => {
     expect(screen.getByText(/1 de 1 ficha fica mais barata/)).toBeInTheDocument();
     expect(screen.getByText(/custo médio do estoque/)).toBeInTheDocument();
     expect(screen.getByText("1 ficha ficou fora da conta")).toBeInTheDocument();
+  });
+
+  test("a economia por mês aparece em destaque, com as porções vendidas e o período", async () => {
+    renderizar("/cardapio/radar-insumos?aba=simulador&de=p1&deNome=ALCATRA&para=p9&paraNome=ACEM");
+    const mes = await screen.findByRole("region", { name: "Efeito da troca por mês" });
+    expect(within(mes).getByText(/Economia estimada por mês/)).toBeInTheDocument();
+    expect(within(mes).getByText(/624/)).toBeInTheDocument();
+    expect(within(mes).getByText(/31\/10 a 29\/11/)).toBeInTheDocument();
+    const linha = screen.getByText("Alcatra acebolada").closest("tr")!;
+    expect(within(linha).getByText("120")).toBeInTheDocument();
+    // Duas leituras na mesma linha: por porção e por mês.
+    expect(within(linha).getAllByText(/economiza/, { selector: "span" })).toHaveLength(2);
+  });
+
+  test("ficha sem venda ligada fica marcada e entra na contagem do aviso, nunca como zero", async () => {
+    vi.mocked(getSimulacaoDeTroca).mockResolvedValue({
+      de: { id: "p1", name: "ALCATRA", unit: "KG", custo: 56 }, para: { id: "p9", name: "ACEM", unit: "KG", custo: 30 }, fator: 1,
+      fonteDoCusto: "ESTOQUE", fichasQueUsam: 2,
+      fichas: [
+        { dishId: "d1", name: "Alcatra acebolada", menu: "CARDAPIO", custoAntes: 12.2, custoDepois: 7, diferenca: -5.2, porcoesNoMes: 120, efeitoNoMes: -624 },
+        { dishId: "d3", name: "Alcatra na chapa", menu: "DELIVERY", custoAntes: 10, custoDepois: 8, diferenca: -2, porcoesNoMes: null, efeitoNoMes: null },
+      ],
+      volume: { hoje: "2026-11-30", de: "2026-10-31", ate: "2026-11-29", dias: 30, efeitoNoMes: -624, fichasComVolume: 1, fichasSemVolume: 1 },
+      ignoradas: [],
+    });
+    renderizar("/cardapio/radar-insumos?aba=simulador&de=p1&deNome=ALCATRA&para=p9&paraNome=ACEM");
+    const mes = await screen.findByRole("region", { name: "Efeito da troca por mês" });
+    expect(within(mes).getByText(/1 ficha sem venda ligada fica fora da conta/)).toBeInTheDocument();
+    const linha = screen.getByText("Alcatra na chapa").closest("tr")!;
+    expect(within(linha).getByText("sem venda")).toBeInTheDocument();
+  });
+
+  test("sem nenhuma venda ligada, explica onde ligar em vez de mostrar R$ 0 por mês", async () => {
+    vi.mocked(getSimulacaoDeTroca).mockResolvedValue({
+      de: { id: "p1", name: "ALCATRA", unit: "KG", custo: 56 }, para: { id: "p9", name: "ACEM", unit: "KG", custo: 30 }, fator: 1,
+      fonteDoCusto: "ESTOQUE", fichasQueUsam: 1,
+      fichas: [{ dishId: "d1", name: "Alcatra acebolada", menu: "CARDAPIO", custoAntes: 12.2, custoDepois: 7, diferenca: -5.2, porcoesNoMes: null, efeitoNoMes: null }],
+      volume: { hoje: "2026-11-30", de: "2026-10-31", ate: "2026-11-29", dias: 30, efeitoNoMes: 0, fichasComVolume: 0, fichasSemVolume: 1 },
+      ignoradas: [],
+    });
+    renderizar("/cardapio/radar-insumos?aba=simulador&de=p1&deNome=ALCATRA&para=p9&paraNome=ACEM");
+    expect(await screen.findByText(/Ligue os produtos do PDV aos pratos/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Efeito da troca por mês" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Vendidas em 30 dias")).not.toBeInTheDocument();
+  });
+
+  test("só com fichas de delivery, não manda ligar produto do PDV (não há o que ligar)", async () => {
+    vi.mocked(getSimulacaoDeTroca).mockResolvedValue({
+      de: { id: "p1", name: "ALCATRA", unit: "KG", custo: 56 }, para: { id: "p9", name: "ACEM", unit: "KG", custo: 30 }, fator: 1,
+      fonteDoCusto: "ESTOQUE", fichasQueUsam: 1,
+      fichas: [{ dishId: "d3", name: "Alcatra na chapa", menu: "DELIVERY", custoAntes: 10, custoDepois: 8, diferenca: -2, porcoesNoMes: null, efeitoNoMes: null }],
+      volume: { hoje: "2026-11-30", de: "2026-10-31", ate: "2026-11-29", dias: 30, efeitoNoMes: 0, fichasComVolume: 0, fichasSemVolume: 1 },
+      ignoradas: [],
+    });
+    renderizar("/cardapio/radar-insumos?aba=simulador&de=p1&deNome=ALCATRA&para=p9&paraNome=ACEM");
+    expect(await screen.findByText(/o delivery não tem venda por prato/)).toBeInTheDocument();
+    expect(screen.queryByText(/Ligue os produtos do PDV/)).not.toBeInTheDocument();
   });
 
   test("a simulação aberta pelo endereço mostra o resultado", async () => {

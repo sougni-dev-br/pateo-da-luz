@@ -200,3 +200,15 @@
   .ri-esqueleto, .ri-girando { animation: none; }
   .ri-kpi:hover { transform: none; }
 }
+
+/* Economia por mês: o número que decide a troca, em destaque acima da tabela. */
+.ri-mes { display: grid; gap: 4px; padding: 12px 16px; border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--radius-md); background: var(--paper); }
+.ri-mes-rotulo { font-size: var(--fs-sm); color: var(--muted); }
+.ri-mes-valor { font-size: var(--fs-xl, 1.5rem); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ri-mes small { color: var(--muted); }
+.ri-mes--queda { border-left-color: var(--success); }
+.ri-mes--queda .ri-mes-valor { color: var(--success); }
+.ri-mes--alta { border-left-color: var(--danger); }
+.ri-mes--alta .ri-mes-valor { color: var(--danger); }
+.ri-mes--igual { border-left-color: var(--line); }
+.ri-mes--vazio { margin: 0; color: var(--muted); font-size: var(--fs-sm); border-left-color: var(--warning); }

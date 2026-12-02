@@ -7,7 +7,7 @@ import {
 import { Alert, Button, EmptyState, Money, StatusBadge, Table } from "../../../design-system";
 import { BuscaDeInsumo, type BuscaDeInsumoRef, type Insumo } from "./BuscaDeInsumo";
 import {
-  FATORES_RAPIDOS, lerFator, pct, porUnidade, resumirSimulacao, rotuloDaEconomia, rotuloDoCardapio, sentidoDoEfeito,
+  FATORES_RAPIDOS, diaMes, lerFator, pct, porUnidade, resumirSimulacao, rotuloDaEconomia, rotuloDoCardapio, sentidoDoEfeito,
 } from "./regrasDoRadar";
 
 export type EstadoDaTroca = { de: Insumo | null; para: Insumo | null; fator: number };
@@ -209,6 +209,51 @@ function CustoDoLado({ rotulo, lado }: { rotulo: string; lado: LadoDaTroca }) {
   );
 }
 
+/** "economiza R$ 150 por mês" / "custa R$ 40 a mais por mês"; sem volume, nada (não é zero). */
+function EfeitoDoMes({ valor }: { valor: number | null }) {
+  if (valor == null) return <span className="ri-efeito ri-efeito--igual">—</span>;
+  const sentido = sentidoDoEfeito(valor, 0.5);
+  if (sentido === "igual") return <span className="ri-efeito ri-efeito--igual">sem mudança</span>;
+  return (
+    <span className={`ri-efeito ri-efeito--${sentido === "mais" ? "alta" : "queda"}`}>
+      {sentido === "menos" ? "economiza " : "custa "}<Money value={Math.abs(valor)} decimals={0} />{sentido === "mais" ? " a mais" : ""}
+    </span>
+  );
+}
+
+/**
+ * O número que decide a troca: a diferença por porção vezes o que o salão vendeu nos últimos 30 dias fechados. Só soma as fichas
+ * com venda ligada; o resto aparece como "sem venda", para ninguém tomar o total como o efeito em toda a casa.
+ */
+function EconomiaNoMes({ volume, temFichaDoSalao }: { volume: SimulacaoDeTroca["volume"]; temFichaDoSalao: boolean }) {
+  const { efeitoNoMes, fichasComVolume, fichasSemVolume } = volume;
+  const periodo = `${diaMes(volume.de)} a ${diaMes(volume.ate)}`;
+  if (fichasComVolume === 0) {
+    // Só ficha do salão tem venda por prato: com ficha de delivery apenas, não há o que ligar.
+    return (
+      <p className="ri-mes ri-mes--vazio">
+        {temFichaDoSalao
+          ? "Sem venda do salão ligada a estas fichas, então o valor por mês não pôde ser calculado. Ligue os produtos do PDV aos pratos em Análise do Salão → Margem."
+          : "O valor por mês só é calculado para fichas do salão; o delivery não tem venda por prato no ERP."}
+      </p>
+    );
+  }
+  const sentido = sentidoDoEfeito(efeitoNoMes, 0.5);
+  const tom = sentido === "menos" ? "queda" : sentido === "mais" ? "alta" : "igual";
+  const titulo = sentido === "menos" ? "Economia estimada" : sentido === "mais" ? "Custo a mais estimado" : "Sem mudança estimada";
+  return (
+    <section className={`ri-mes ri-mes--${tom}`} aria-label="Efeito da troca por mês">
+      <span className="ri-mes-rotulo">{titulo} por mês</span>
+      <strong className="ri-mes-valor"><Money value={Math.abs(efeitoNoMes)} decimals={0} /></strong>
+      <small>
+        Pelas vendas do salão de {periodo}: {fichasComVolume} {fichasComVolume === 1 ? "ficha com venda" : "fichas com venda"}
+        {fichasSemVolume > 0 && <>; {fichasSemVolume === 1 ? "1 ficha sem venda ligada fica" : `${fichasSemVolume} fichas sem venda ligada ficam`} fora da conta (delivery, buffet ou prato sem vínculo no PDV)</>}.
+        Estimativa: supõe o mesmo volume do último mês.
+      </small>
+    </section>
+  );
+}
+
 function fraseDoResultado(resultado: SimulacaoDeTroca): ReactNode {
   const { fichas } = resultado;
   const resumo = resumirSimulacao(fichas);
@@ -229,6 +274,7 @@ function ResultadoDaSimulacao({ resultado }: { resultado: SimulacaoDeTroca }) {
   const resumo = resumirSimulacao(fichas);
   const tom = fichas.length === 0 ? "warning" : resumo.media < -0.005 ? "success" : resumo.media > 0.005 ? "warning" : "info";
   const Icone = tom === "success" ? CheckCircle2 : tom === "warning" ? AlertTriangle : Info;
+  const comVolume = resultado.volume.fichasComVolume > 0;
   const fator = resultado.fator !== 1 ? ` (× ${resultado.fator.toLocaleString("pt-BR")})` : "";
 
   return (
@@ -238,6 +284,7 @@ function ResultadoDaSimulacao({ resultado }: { resultado: SimulacaoDeTroca }) {
         <Icone size={18} aria-hidden="true" />
         <span>{fraseDoResultado(resultado)}</span>
       </div>
+      <EconomiaNoMes volume={resultado.volume} temFichaDoSalao={fichas.some((f) => f.menu === "CARDAPIO")} />
       <dl className="ri-custos">
         <CustoDoLado rotulo="Sai" lado={resultado.de} />
         <CustoDoLado rotulo="Entra" lado={resultado.para} />
@@ -253,6 +300,8 @@ function ResultadoDaSimulacao({ resultado }: { resultado: SimulacaoDeTroca }) {
               <Table.Th align="right">Custo por porção hoje</Table.Th>
               <Table.Th align="right">Com a troca</Table.Th>
               <Table.Th align="right">Diferença por porção</Table.Th>
+              {comVolume && <Table.Th align="right" title="Porções vendidas no salão nos últimos 30 dias fechados">Vendidas em 30 dias</Table.Th>}
+              {comVolume && <Table.Th align="right" title="Diferença por porção × porções vendidas">Por mês</Table.Th>}
             </Table.Row>
           </Table.Head>
           <Table.Body>
@@ -275,6 +324,8 @@ function ResultadoDaSimulacao({ resultado }: { resultado: SimulacaoDeTroca }) {
                       </span>
                     )}
                   </Table.Td>
+                  {comVolume && <Table.Td align="right" data-label="Vendidas em 30 dias">{f.porcoesNoMes == null ? <span className="ri-efeito ri-efeito--igual" title={f.menu === "DELIVERY" ? "O delivery não tem venda por prato no ERP." : "Sem produto do PDV ligado a este prato."}>sem venda</span> : f.porcoesNoMes.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</Table.Td>}
+                  {comVolume && <Table.Td align="right" data-label="Por mês"><EfeitoDoMes valor={f.efeitoNoMes} /></Table.Td>}
                 </Table.Row>
               );
             })}

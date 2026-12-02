@@ -6,9 +6,11 @@ import { requireMenuPermission } from "../security/security-utils.js";
 import { userHasPermission } from "../security/menu-permissions.js";
 import { carregarReferenciaDosItens } from "./dish-custo-referencia.js";
 import { conversoesDaFicha, separarItensPorCardapio, type ProdutoDoItem } from "./dish-itens.js";
+import { SITUACAO_RECEBIDA } from "../integrations/agile/agile-situacao.js";
 import { custoDaFichaPelaReferencia } from "../inventory/custo-de-referencia.js";
 import {
-  CATEGORIAS_DE_COMIDA, JANELA_BASE_DIAS, JANELA_RECENTE_DIAS, hojeEmSaoPaulo, montarRadar, simularTroca, somaDias, termosDeTroca,
+  CATEGORIAS_DE_COMIDA, JANELA_BASE_DIAS, JANELA_RECENTE_DIAS, aplicarVolume, hojeEmSaoPaulo, montarRadar, porcoesPorPrato,
+  resumoDoVolume, simularTroca, somaDias, termosDeTroca,
   type CompraDeInsumo, type FichaParaTroca, type ProdutoDaTroca,
 } from "./insumos-radar.js";
 
@@ -17,6 +19,7 @@ import {
 const SUGESTOES_POR_TERMO = 2;
 const FATOR_MIN = 0.2;
 const FATOR_MAX = 5;
+const DIAS_DO_VOLUME = 30;
 
 async function exigirCustos(request: Request, response: Response) {
   const user = await requireMenuPermission(request, response);
@@ -26,6 +29,28 @@ async function exigirCustos(request: Request, response: Response) {
     return null;
   }
   return user;
+}
+
+/**
+ * Porções vendidas por prato nos últimos 30 dias fechados (até ontem: o dia de hoje ainda está incompleto), pelo vínculo
+ * produto do PDV ↔ prato do salão. Só venda RECEBIDA conta, como nas telas de margem do Salão.
+ */
+async function porcoesDoMes(hoje: string): Promise<Map<string, number>> {
+  const vinculos = await prisma.agileProdutoPrato.findMany({ select: { productCode: true, dishId: true } });
+  if (vinculos.length === 0) return new Map();
+  const vendas = await prisma.agileSaleItem.groupBy({
+    by: ["productCode"],
+    where: {
+      saleStatus: SITUACAO_RECEBIDA,
+      productCode: { in: vinculos.map((v) => v.productCode) },
+      movementDate: { gte: new Date(`${somaDias(hoje, -DIAS_DO_VOLUME)}T00:00:00.000Z`), lt: new Date(`${hoje}T00:00:00.000Z`) },
+    },
+    _sum: { quantity: true },
+  });
+  return porcoesPorPrato(
+    vendas.flatMap((v) => (v.productCode ? [{ codigo: v.productCode, quantidade: Number(v._sum.quantity ?? 0) }] : [])),
+    vinculos.map((v) => ({ codigo: v.productCode, pratoId: v.dishId })),
+  );
 }
 
 const dia = (data: Date) => data.toISOString().slice(0, 10);
@@ -212,6 +237,10 @@ export function registrarRotasDeInsumos(router: Router) {
     const substituto = produtoDaTroca(produtoPara, referencias);
     const saindo = produtoDaTroca(produtoDe, referencias);
     const resultado = simularTroca(fichas, de, substituto, fator);
+    const hoje = hojeEmSaoPaulo();
+    // Sem ficha do salão não há venda a buscar: poupa as duas consultas.
+    const temSalao = resultado.fichas.some((f) => f.menu === "CARDAPIO");
+    const fichasComVolume = aplicarVolume(resultado.fichas, temSalao ? await porcoesDoMes(hoje) : new Map());
     // O custo de cada lado vai junto: a tela mostra de onde vem o número (o radar usa o preço pago, a ficha o custo).
     response.json({
       de: { id: saindo.id, name: saindo.name, unit: saindo.unit, custo: saindo.averageCost },
@@ -219,7 +248,9 @@ export function registrarRotasDeInsumos(router: Router) {
       fator,
       fonteDoCusto: fonteDoCusto(),
       fichasQueUsam: pratos.length,
-      fichas: resultado.fichas,
+      fichas: fichasComVolume,
+      // A conta do mês: 30 dias fechados de venda do salão. Sem venda ligada à ficha, o efeito dela fica de fora.
+      volume: { hoje, de: somaDias(hoje, -DIAS_DO_VOLUME), ate: somaDias(hoje, -1), dias: DIAS_DO_VOLUME, ...resumoDoVolume(fichasComVolume) },
       ignoradas: [...resultado.ignoradas, ...semProduto],
     });
   });

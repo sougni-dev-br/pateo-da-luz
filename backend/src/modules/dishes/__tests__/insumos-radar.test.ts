@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   montarRadar, simularTroca, termosDeTroca,
   type CompraDeInsumo, type FichaParaTroca, type ProdutoDaTroca,
+  aplicarVolume, porcoesPorPrato, resumoDoVolume,
 } from "../insumos-radar.js";
 
 const HOJE = "2026-11-25";
@@ -154,5 +155,60 @@ describe("termosDeTroca", () => {
   });
   test("insumo sem regra volta vazio", () => {
     expect(termosDeTroca("agua com gas")).toEqual([]);
+  });
+});
+
+describe("porcoesPorPrato", () => {
+  test("soma as vendas dos produtos vinculados ao mesmo prato", () => {
+    const mapa = porcoesPorPrato(
+      [{ codigo: "10", quantidade: 40 }, { codigo: "11", quantidade: 15.5 }, { codigo: "99", quantidade: 7 }],
+      [{ codigo: "10", pratoId: "p1" }, { codigo: "11", pratoId: "p1" }, { codigo: "12", pratoId: "p2" }],
+    );
+    expect(mapa.get("p1")).toBeCloseTo(55.5);
+    expect(mapa.has("p2")).toBe(false); // vinculado, mas não vendeu
+    expect(mapa.size).toBe(1); // o código 99 não tem vínculo: não vira prato nenhum
+  });
+});
+
+describe("aplicarVolume", () => {
+  const ficha = (dishId: string, menu: string, diferenca: number) => ({
+    dishId, name: dishId, menu, custoAntes: 10, custoDepois: 10 + diferenca, diferenca, porcoesNoMes: null, efeitoNoMes: null,
+  });
+
+  test("multiplica a diferença por porção pelas porções vendidas no mês", () => {
+    const [f] = aplicarVolume([ficha("p1", "CARDAPIO", -3)], new Map([["p1", 50]]));
+    expect(f!.porcoesNoMes).toBe(50);
+    expect(f!.efeitoNoMes).toBeCloseTo(-150);
+  });
+
+  test("ficha do delivery não ganha volume, mesmo que o prato também seja vendido no salão", () => {
+    const [f] = aplicarVolume([ficha("p1", "DELIVERY", -3)], new Map([["p1", 50]]));
+    expect(f!.porcoesNoMes).toBeNull();
+    expect(f!.efeitoNoMes).toBeNull();
+  });
+
+  test("prato sem venda registrada fica sem efeito no mês (não vira zero)", () => {
+    const [f] = aplicarVolume([ficha("p1", "CARDAPIO", -3)], new Map());
+    expect(f!.porcoesNoMes).toBeNull();
+    expect(f!.efeitoNoMes).toBeNull();
+  });
+
+  test("ordena a maior economia do mês primeiro e deixa as sem volume no fim, pela diferença por porção", () => {
+    const r = aplicarVolume(
+      [ficha("sem", "DELIVERY", -9), ficha("pouco", "CARDAPIO", -5), ficha("muito", "CARDAPIO", -1)],
+      new Map([["pouco", 2], ["muito", 100]]),
+    );
+    expect(r.map((f) => f.dishId)).toEqual(["muito", "pouco", "sem"]);
+  });
+});
+
+describe("resumoDoVolume", () => {
+  test("soma o efeito no mês e conta quantas fichas têm venda registrada", () => {
+    const r = resumoDoVolume([
+      { dishId: "a", name: "a", menu: "CARDAPIO", custoAntes: 1, custoDepois: 0, diferenca: -1, porcoesNoMes: 10, efeitoNoMes: -10 },
+      { dishId: "b", name: "b", menu: "CARDAPIO", custoAntes: 1, custoDepois: 2, diferenca: 1, porcoesNoMes: 4, efeitoNoMes: 4 },
+      { dishId: "c", name: "c", menu: "DELIVERY", custoAntes: 1, custoDepois: 0, diferenca: -1, porcoesNoMes: null, efeitoNoMes: null },
+    ]);
+    expect(r).toEqual({ efeitoNoMes: -6, fichasComVolume: 2, fichasSemVolume: 1 });
   });
 });

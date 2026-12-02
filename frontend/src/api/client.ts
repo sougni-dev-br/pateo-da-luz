@@ -11563,7 +11563,18 @@ export type ProdutoDaTroca = { id: string; name: string; unit: string | null; av
 
 export type SugestaoDeTroca = { produto: ProdutoDaTroca; nota: string; economia: number | null };
 
-export type EfeitoDaTroca = { dishId: string; name: string; menu: string; custoAntes: number; custoDepois: number; diferenca: number };
+export type EfeitoDaTroca = {
+  dishId: string; name: string; menu: string; custoAntes: number; custoDepois: number; diferenca: number;
+  /** Porções vendidas no salão nos últimos 30 dias; null sem venda ligada à ficha (delivery, buffet). */
+  porcoesNoMes: number | null;
+  /** diferenca × porcoesNoMes: negativo é economia. null sem volume. */
+  efeitoNoMes: number | null;
+};
+
+export type VolumeDaTroca = {
+  hoje: string; de: string; ate: string; dias: number;
+  efeitoNoMes: number; fichasComVolume: number; fichasSemVolume: number;
+};
 
 export type LadoDaTroca = { id: string; name: string; unit: string | null; custo: number | null };
 
@@ -11575,6 +11586,7 @@ export type SimulacaoDeTroca = {
   /** Pratos ativos com o insumo na ficha (antes de separar por cardápio e de tirar os que não dá para calcular). */
   fichasQueUsam: number;
   fichas: EfeitoDaTroca[];
+  volume: VolumeDaTroca;
   ignoradas: Array<{ dishId: string; name: string; motivo: string }>;
 };
 
