@@ -52,6 +52,8 @@ export function Ocorrencias() {
     editar: hasPermission(user, MODULO, "edit"),
     cancelar: hasPermission(user, MODULO, "delete"),
     tipos: hasPermission(user, MODULO, "admin"),
+    // Em R$ é desconto em dinheiro da gorjeta: pede também a permissão de criar na gorjeta.
+    reais: hasPermission(user, "payroll-tips", "create"),
   };
 
   const carregar = useCallback(async () => {
@@ -118,7 +120,7 @@ export function Ocorrencias() {
   const semTipos = !dados.tipos.some((t) => t.ativo);
   const cobrancas = (dados.cobrancas ?? []).filter((c) => !pessoa || c.employeeId === pessoa);
   const totalReais = cobrancas.filter((c) => c.status !== "CANCELADA").reduce((s, c) => s + c.valorTotal, 0);
-  const emReais = modo === "reais" && !editando;
+  const emReais = modo === "reais" && !editando && pode.reais;
 
   return (
     <section className="panel oc-tela" aria-labelledby="oc-titulo">
@@ -145,12 +147,12 @@ export function Ocorrencias() {
       {!fechado && (editando ? pode.editar : pode.criar) && (
         <div className={`oc-cartao${editando ? " oc-cartao--editando" : ""}`}>
           <h3 ref={tituloForm} tabIndex={-1}>{editando ? `Corrigindo a ocorrência de ${nomeDe(editando.employeeId)}` : "Registrar ocorrência"}</h3>
-          {!editando && (
+          {!editando && pode.reais && (
             <Tabs aria-label="Como a ocorrência desconta" value={modo} onChange={(v) => setModo(v as typeof modo)}
               tabs={[{ value: "pontos", label: "Pontos da gorjeta" }, { value: "reais", label: "Valor em R$" }]} />
           )}
           {emReais
-            ? <FormCobranca ciclo={dados} dataInicial={dataSugerida(dados.ciclo, dados.hoje)} ocupado={ocupado} onSalvar={salvarCobranca} />
+            ? <FormCobranca key={dados.ciclo.inicio} ciclo={dados} dataInicial={dataSugerida(dados.ciclo, dados.hoje)} ocupado={ocupado} onSalvar={salvarCobranca} />
             : semTipos && !editando
             ? <p className="oc-sub">Nenhum tipo de ocorrência cadastrado ainda. {pode.tipos ? "Cadastre os tipos e os pontos abaixo." : "Peça a quem administra o módulo para cadastrar os tipos."}</p>
             : <FormOcorrencia ciclo={dados} dataInicial={dataSugerida(dados.ciclo, dados.hoje)} editando={editando} ocupado={ocupado}

@@ -131,8 +131,9 @@ export async function auditLog(input: {
   newValue?: unknown;
   ipAddress?: string | null;
   userAgent?: string | null;
-}) {
-  await prisma.$executeRaw`
+}, db: Pick<typeof prisma, "$executeRaw"> = prisma) {
+  // `db` permite gravar a auditoria na mesma transação do registro auditado.
+  await db.$executeRaw`
     INSERT INTO "AuditLog" (
       "id",
       "userId",

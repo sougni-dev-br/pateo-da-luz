@@ -1,13 +1,14 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { prisma } from "../../config/database.js";
-import { auditLog, getSessionUser, requestIp } from "../security/security-utils.js";
+import { auditLog, getSessionUser, requestIp, type SessionUser } from "../security/security-utils.js";
 import { hojeEmSaoPaulo } from "./extras-comum.js";
 import { apelidoDe, nomeCompleto } from "./nomes.js";
 import crypto from "node:crypto";
 import { cancelarSchema, cobrancaSchema, descricaoDaParte, erroDaDivisao, ocorrenciaSchema, pontosDaOcorrencia, resumirPorPessoa, tipoSchema } from "./ocorrencias.js";
 import { cicloFechadoDaData } from "./ocorrencias.service.js";
 import { tipPeriodBounds } from "./tip-commission.service.js";
+import { userHasPermission } from "../security/menu-permissions.js";
 import { cobrancaParaTela, incluirParcelas } from "./tip-cobrancas.routes.js";
 
 // ─── Ocorrências de funcionários (Pessoas → Ocorrências) ────────────────────────
@@ -73,14 +74,19 @@ ocorrenciasRouter.get("/", async (request, response) => {
   const start = periodo?.periodStart ?? bounds.start;
   const end = periodo?.periodEnd ?? bounds.end;
 
+  // As cobranças em R$ são dinheiro da gorjeta: só aparecem para quem pode ver a gorjeta.
+  const sessao = await getSessionUser(request);
+  const veGorjeta = sessao ? await userHasPermission(sessao as SessionUser, "payroll-tips", "view") : false;
   const [tipos, ocorrencias, cobrancas] = await Promise.all([
     prisma.ocorrenciaTipo.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
     buscarOcorrencias(start, end),
     // Ocorrências em R$: as cobranças erradas com data no ciclo (o desconto segue as regras da gorjeta).
-    prisma.tipCobrancaErrada.findMany({
-      where: { ocorrenciaEm: { gte: start, lte: end } }, include: incluirParcelas,
-      orderBy: [{ ocorrenciaEm: "desc" }, { createdAt: "desc" }], take: 500,
-    }),
+    veGorjeta
+      ? prisma.tipCobrancaErrada.findMany({
+        where: { ocorrenciaEm: { gte: start, lte: end } }, include: incluirParcelas,
+        orderBy: [{ ocorrenciaEm: "desc" }, { createdAt: "desc" }], take: 500,
+      })
+      : Promise.resolve([]),
   ]);
   const comOcorrencia = [...new Set([...ocorrencias.map((o) => o.employeeId), ...cobrancas.map((c) => c.employeeId)])];
   const funcionarios = await prisma.employee.findMany({
@@ -150,6 +156,10 @@ const DIAS_PARA_TRAS = 366;
 ocorrenciasRouter.post("/cobrancas", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  // Cria desconto em dinheiro da gorjeta (corrigir/cancelar já exigem a gorjeta): pede a mesma permissão.
+  if (!(await userHasPermission(user as SessionUser, "payroll-tips", "create"))) {
+    return response.status(403).json({ message: "Registrar cobrança em R$ exige a permissão de criar na gorjeta." });
+  }
   const lido = cobrancaSchema.safeParse(request.body ?? {});
   if (!lido.success) return response.status(400).json(invalido(lido.error));
   const dados = lido.data;
@@ -172,14 +182,17 @@ ocorrenciasRouter.post("/cobrancas", async (request, response) => {
     id: crypto.randomUUID(), employeeId: d.employeeId, ocorrenciaEm, referencia: dados.referencia, descricao,
     valorTotal: d.valor, createdById: user.id, createdByName: user.name,
   }));
-  await prisma.$transaction(linhas.map((data) => prisma.tipCobrancaErrada.create({ data })));
-  for (const l of linhas) {
-    await auditLog({
-      userId: user.id, action: "CREATE_TIP_COBRANCA", entity: "TipCobrancaErrada", entityId: l.id,
-      newValue: { employeeId: l.employeeId, ocorrenciaEm: dados.data, descricao, referencia: dados.referencia, valorTotal: l.valorTotal, origem: "Ocorrências", totalDividido: dados.valorTotal },
-      ...auditoria(request),
-    });
-  }
+  // Cobranças e auditoria na mesma transação: se a auditoria falhar, nada fica gravado (sem duplicar ao tentar de novo).
+  await prisma.$transaction(async (tx) => {
+    for (const l of linhas) {
+      await tx.tipCobrancaErrada.create({ data: l });
+      await auditLog({
+        userId: user.id, action: "CREATE_TIP_COBRANCA", entity: "TipCobrancaErrada", entityId: l.id,
+        newValue: { employeeId: l.employeeId, ocorrenciaEm: dados.data, descricao, referencia: dados.referencia, valorTotal: l.valorTotal, origem: "Ocorrências", totalDividido: dados.valorTotal },
+        ...auditoria(request),
+      }, tx);
+    }
+  });
   return response.status(201).json({ ids: linhas.map((l) => l.id) });
 });
 

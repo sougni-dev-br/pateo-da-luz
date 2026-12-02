@@ -43,7 +43,7 @@ const preencher = (rotulo: string | RegExp, valor: string) => fireEvent.change(s
 
 beforeEach(() => {
   vi.clearAllMocks();
-  sessao.user.modulePermissions = { "employee-occurrences": tudo };
+  sessao.user.modulePermissions = { "employee-occurrences": tudo, "payroll-tips": tudo };
   vi.mocked(getCicloOcorrencias).mockResolvedValue(ciclo());
 });
 
@@ -165,6 +165,14 @@ describe("Ocorrências", () => {
   });
 
   describe("ocorrência em R$", () => {
+    test("sem a permissão de criar na gorjeta, a aba Valor em R$ não aparece", async () => {
+      sessao.user.modulePermissions = { "employee-occurrences": tudo };
+      abrir();
+      await screen.findByText("Gorjeta de dezembro de 2026");
+      expect(screen.queryByRole("tab", { name: "Valor em R$" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Registrar ocorrência" })).toBeInTheDocument();
+    });
+
     const equipe = [
       { id: "a", nome: "Ana Teste", apelido: null, ativo: true, saidaEm: null, participaGorjeta: true },
       { id: "b", nome: "Bruno Teste", apelido: null, ativo: true, saidaEm: null, participaGorjeta: false },
