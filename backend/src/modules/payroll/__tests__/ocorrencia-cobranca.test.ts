@@ -1,3 +1,4 @@
+import "express-async-errors";
 import express from "express";
 import request from "supertest";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -6,17 +7,22 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("../../../config/database.js", () => {
   const prisma: Record<string, unknown> = {
     employee: { findMany: vi.fn() },
-    tipCobrancaErrada: { create: vi.fn((args: unknown) => args) },
-    $transaction: vi.fn(async (ops: unknown[]) => ops),
+    tipCobrancaErrada: { create: vi.fn((args: unknown) => args), findMany: vi.fn() },
+    tipPeriod: { findUnique: vi.fn() },
+    ocorrenciaTipo: { findMany: vi.fn() },
+    ocorrencia: { findMany: vi.fn() },
+    $transaction: vi.fn(async (arg: unknown) => (typeof arg === "function" ? (arg as (tx: unknown) => unknown)(prisma) : arg)),
   };
   return { prisma };
 });
 vi.mock("../../security/security-utils.js", () => ({
   getSessionUser: vi.fn(), auditLog: vi.fn(), requestIp: vi.fn(() => "127.0.0.1"),
 }));
+vi.mock("../../security/menu-permissions.js", () => ({ userHasPermission: vi.fn() }));
 vi.mock("../extras-comum.js", () => ({ hojeEmSaoPaulo: () => "2026-12-01" }));
 
 import { prisma } from "../../../config/database.js";
+import { userHasPermission } from "../../security/menu-permissions.js";
 import { auditLog, getSessionUser } from "../../security/security-utils.js";
 import { descricaoDaParte, dividirIgual, erroDaDivisao } from "../ocorrencias.js";
 import { ocorrenciasRouter } from "../ocorrencias.routes.js";
@@ -36,7 +42,12 @@ const corpo = (o: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getSessionUser).mockResolvedValue({ id: "u1", name: "Gerente" } as never);
+  vi.mocked(userHasPermission).mockResolvedValue(true);
   db.employee.findMany.mockResolvedValue([pessoa("a", "Ana"), pessoa("b", "Bruno"), pessoa("c", "Carla")]);
+  db.tipCobrancaErrada.findMany.mockResolvedValue([]);
+  db.tipPeriod.findUnique.mockResolvedValue(null);
+  db.ocorrenciaTipo.findMany.mockResolvedValue([]);
+  db.ocorrencia.findMany.mockResolvedValue([]);
 });
 
 describe("divisão da cobrança", () => {
@@ -70,6 +81,22 @@ describe("POST /payroll/ocorrencias/cobrancas", () => {
     expect((criadas[0].ocorrenciaEm as Date).toISOString().slice(0, 10)).toBe("2026-11-28");
     expect(db.$transaction).toHaveBeenCalledTimes(1);
     expect(auditLog).toHaveBeenCalledTimes(3);
+    // A auditoria vai na mesma transação (recebe o cliente da transação), para não gravar pela metade.
+    expect(vi.mocked(auditLog).mock.calls.every((c) => c[1] === prisma)).toBe(true);
+  });
+
+  test("sem a permissão de criar na gorjeta, 403 e nada é gravado", async () => {
+    vi.mocked(userHasPermission).mockResolvedValue(false);
+    const r = await request(app).post("/payroll/ocorrencias/cobrancas").send(corpo());
+    expect(r.status).toBe(403);
+    expect(userHasPermission).toHaveBeenCalledWith(expect.anything(), "payroll-tips", "create");
+    expect(db.tipCobrancaErrada.create).not.toHaveBeenCalled();
+  });
+
+  test("falha na auditoria derruba a transação inteira (nada fica gravado)", async () => {
+    vi.mocked(auditLog).mockRejectedValueOnce(new Error("falha"));
+    const r = await request(app).post("/payroll/ocorrencias/cobrancas").send(corpo());
+    expect(r.status).toBe(500);
   });
 
   test("soma que não bate não grava nada", async () => {
@@ -95,5 +122,24 @@ describe("POST /payroll/ocorrencias/cobrancas", () => {
   test("sem sessão, 401", async () => {
     vi.mocked(getSessionUser).mockResolvedValue(null as never);
     expect((await request(app).post("/payroll/ocorrencias/cobrancas").send(corpo())).status).toBe(401);
+  });
+});
+
+describe("GET /payroll/ocorrencias — cobranças em R$", () => {
+  const cobranca = { id: "c1", employeeId: "a", ocorrenciaEm: new Date("2026-11-28T00:00:00Z"), referencia: null, descricao: "x", valorTotal: 93.34, status: "ABERTA", perdoadoValor: 0, parcelas: [], employee: { firstName: "Ana", lastName: "Teste", displayName: null }, createdByName: "G", createdAt: new Date(), canceledAt: null, canceledByName: null, cancelReason: null };
+
+  test("quem vê a gorjeta recebe as cobranças do ciclo", async () => {
+    db.tipCobrancaErrada.findMany.mockResolvedValue([cobranca]);
+    const r = await request(app).get("/payroll/ocorrencias?ano=2026&mes=12");
+    expect(r.status).toBe(200);
+    expect(r.body.cobrancas).toHaveLength(1);
+  });
+
+  test("sem ver a gorjeta, as cobranças nem são lidas", async () => {
+    vi.mocked(userHasPermission).mockResolvedValue(false);
+    const r = await request(app).get("/payroll/ocorrencias?ano=2026&mes=12");
+    expect(r.status).toBe(200);
+    expect(r.body.cobrancas).toEqual([]);
+    expect(db.tipCobrancaErrada.findMany).not.toHaveBeenCalled();
   });
 });
