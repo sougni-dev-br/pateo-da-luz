@@ -101,11 +101,12 @@ const emptyFareForm = {
 
 // "Todos do mês": um PDF com os recibos da 1ª quinzena (ou do adiantamento) dos sem registro.
 function BarraRecibos({ itens, imprimindo, onImprimir }: {
-  itens: PayrollListItem[]; imprimindo: string | null; onImprimir: (tipo: "QUINZENA" | "ADIANTAMENTO", rotulo: string) => void;
+  itens: PayrollListItem[]; imprimindo: string | null; onImprimir: (tipo: "QUINZENA" | "ADIANTAMENTO" | "DECIMO_TERCEIRO", rotulo: string) => void;
 }) {
   const quinzenas = itens.filter((i) => reciboDoLancamento(i) === "QUINZENA" && Number(i.amount) > 0).length;
   const adiantamentos = itens.filter((i) => reciboDoLancamento(i) === "ADIANTAMENTO" && Number(i.amount) > 0).length;
-  if (quinzenas === 0 && adiantamentos === 0) return null;
+  const decimos = itens.filter((i) => reciboDoLancamento(i) === "DECIMO_TERCEIRO" && Number(i.amount) > 0).length;
+  if (quinzenas === 0 && adiantamentos === 0 && decimos === 0) return null;
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "0 0 10px" }}>
       <span style={{ fontSize: "0.85em", color: "var(--muted)" }}>Recibos (sem registro):</span>
@@ -114,6 +115,13 @@ function BarraRecibos({ itens, imprimindo, onImprimir }: {
           title="Um PDF com o recibo da 1ª quinzena de cada sem registro: uma folha por pessoa, duas vias, para assinar."
           onClick={() => onImprimir("QUINZENA", "Recibos da 1ª quinzena")}>
           {imprimindo === "todos-QUINZENA" ? "Gerando…" : `1ª quinzena (${quinzenas})`}
+        </Button>
+      )}
+      {decimos > 0 && (
+        <Button variant="secondary" size="sm" leadingIcon={<Printer size={14} />} disabled={imprimindo != null}
+          title="Um PDF com o recibo do 13º de cada sem registro: uma folha por pessoa, duas vias, para assinar."
+          onClick={() => onImprimir("DECIMO_TERCEIRO", "Recibos do 13º salário")}>
+          {imprimindo === "todos-DECIMO_TERCEIRO" ? "Gerando…" : `13º salário (${decimos})`}
         </Button>
       )}
       {adiantamentos > 0 && (
@@ -1049,7 +1057,7 @@ tfoot td{font-weight:bold;background:#f4f4f4;font-size:13px}
                       <Table.Td actions>
                         {reciboDoLancamento(i) && (
                           <IconButton size="sm" icon={<Printer size={15} />} disabled={recibos.imprimindo != null}
-                            label={`Recibo ${reciboDoLancamento(i) === "QUINZENA" ? "da 1ª quinzena" : "do adiantamento"} de ${i.employeeName}`}
+                            label={`Recibo ${reciboDoLancamento(i) === "QUINZENA" ? "da 1ª quinzena" : reciboDoLancamento(i) === "DECIMO_TERCEIRO" ? "do 13º salário" : "do adiantamento"} de ${i.employeeName}`}
                             onClick={() => void recibos.imprimir(i.id, `Recibo de ${i.employeeName}`,
                               async () => (await getRecibosPagoAntes(year, month, i.id)).recibos)} />
                         )}

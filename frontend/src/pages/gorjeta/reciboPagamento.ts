@@ -34,7 +34,7 @@ const LINHA_MAX = 3.6;
 const LINHA_MIN = 3.0;
 
 const SUBTITULO: Record<ReciboDePagamento["tipo"], string> = {
-  PAGAMENTO_MES: "Pagamento do mês", QUINZENA: "1ª quinzena", ADIANTAMENTO: "Adiantamento",
+  PAGAMENTO_MES: "Pagamento do mês", QUINZENA: "1ª quinzena", ADIANTAMENTO: "Adiantamento", DECIMO_TERCEIRO: "13º salário",
 };
 
 /** Número como no holerite: "1.218,33" (sem R$). */
@@ -50,7 +50,7 @@ export function mesPorExtenso(competencia: string): string {
 /** O texto que a pessoa assina. "Referente ao pagamento do mês de 09/2026", "à 1ª quinzena", "ao adiantamento". */
 export function textoDoReciboPagamento(r: ReciboDePagamento): string {
   const valor = `${reaisNoTexto(r.total)} (${valorPorExtenso(r.total)})`;
-  const artigo = r.tipo === "QUINZENA" ? "à" : "ao";
+  const artigo = r.tipo === "QUINZENA" || r.tipo === "DECIMO_TERCEIRO" ? "à" : "ao";
   return `Recebi a importância de ${valor}, referente ${artigo} ${r.referencia}.`;
 }
 

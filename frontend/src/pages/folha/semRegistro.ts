@@ -16,10 +16,12 @@ export function quinzenasSrAGerar(itens: PayrollComputedItem[]): { novas: number
   return { novas: quinzenas.filter((i) => !i.exists).length, desatualizadas: quinzenas.filter((i) => i.exists && i.desatualizado).length };
 }
 
-/** Título da Folha que tem recibo de pagamento: 1ª quinzena ou adiantamento de quem não tem registro (CLT: holerite da contabilidade). */
-export function reciboDoLancamento(i: { type: string; details?: unknown }): "QUINZENA" | "ADIANTAMENTO" | null {
+/** Título da Folha que tem recibo de pagamento: 1ª quinzena, adiantamento ou 13º de quem não tem registro (CLT: holerite da contabilidade). */
+export function reciboDoLancamento(i: { type: string; details?: unknown }): "QUINZENA" | "ADIANTAMENTO" | "DECIMO_TERCEIRO" | null {
   const d = i.details as Record<string, unknown> | null | undefined;
-  if (i.type !== "ADIANTAMENTO" || d?.semRegistro !== true) return null;
+  if (d?.semRegistro !== true) return null;
+  if (i.type === "DECIMO_TERCEIRO") return d.decimoTerceiro === true ? "DECIMO_TERCEIRO" : null;
+  if (i.type !== "ADIANTAMENTO") return null;
   return d.primeiraQuinzena === true ? "QUINZENA" : "ADIANTAMENTO";
 }
 
