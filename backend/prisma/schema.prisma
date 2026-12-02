@@ -4319,12 +4319,15 @@ model EventEdition {
   /// PLANILHA | CIRCULAR | MANUAL
   source            String            @default("MANUAL")
   notes             String?
+  /// Eventos feitos juntos (coligação): as edições com o mesmo valor. Marcado à mão.
+  coalitionId       String?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   days              EventEditionDay[]
 
   @@unique([seriesId, startDate])
   @@index([startDate])
+  @@index([coalitionId])
 }
 
 /// Um dia de uma edição. Só o que é do evento; o que é do restaurante fica em OperationDay.

@@ -10191,7 +10191,11 @@ export type EventSeriesSummary = {
   mediaAlmocos: number | null;
 };
 
+export type EventPartner = { editionId: string; seriesId: string; seriesName: string; title: string };
+
 export type EventEditionDetail = {
+  /** Eventos feitos junto com esta edição (coligação marcada à mão). */
+  coligados: EventPartner[];
   id: string;
   title: string;
   startDate: string;
@@ -10201,20 +10205,44 @@ export type EventEditionDetail = {
   contact: string | null;
   source: string;
   notes: string | null;
-  days: Array<{
-    date: string;
-    dia: number;
-    totalDias: number;
-    startTime: string | null;
-    endTime: string | null;
-    realizado: DayRealized | null;
-    outrosEventos: Array<{ seriesId: string; seriesName: string; dia: number; totalDias: number }>;
-    notes: string | null;
-    serviceMode: ServiceMode | null;
-    buffetPrice: number | null;
-    buffetCobrado: BuffetCharged | null;
-    modalidadePdv: ServiceMode | null;
-  }>;
+  days: EventDayDetail[];
+};
+
+export type EventDayDetail = {
+  date: string;
+  dia: number;
+  totalDias: number;
+  startTime: string | null;
+  endTime: string | null;
+  realizado: DayRealized | null;
+  outrosEventos: Array<{ seriesId: string; seriesName: string; dia: number; totalDias: number }>;
+  notes: string | null;
+  serviceMode: ServiceMode | null;
+  buffetPrice: number | null;
+  buffetCobrado: BuffetCharged | null;
+  modalidadePdv: ServiceMode | null;
+};
+
+export type EventShiftTotal = { pessoas: number | null; mediaPorDia: number | null; valor: number | null; ticket: number | null; parcial: boolean };
+
+/** Uma vez que o evento aconteceu, com o movimento do restaurante nos dias dele. */
+export type EventSearchResult = {
+  editionId: string;
+  seriesId: string;
+  seriesName: string;
+  origin: EventOrigin;
+  title: string;
+  startDate: string;
+  endDate: string;
+  totalDias: number;
+  announcedAudience: number | null;
+  notes: string | null;
+  coligados: EventPartner[];
+  diasComMovimento: number;
+  almoco: EventShiftTotal;
+  jantar: EventShiftTotal;
+  juntos: Array<{ seriesId: string; editionId: string; seriesName: string; diasJuntos: number; totalDias: number | null }>;
+  days: EventDayDetail[];
 };
 
 export type EventSeriesDetail = {
@@ -10256,6 +10284,14 @@ export function getEventSeries(id: string) {
   return request<EventSeriesDetail>(`/events/series/${id}`);
 }
 
+export function searchEvents(q: string, year?: number) {
+  return request<{ total: number; resultados: EventSearchResult[] }>(`/events/search${toQueryString({ q, year: year ? String(year) : "" })}`);
+}
+
+export function setEventCoalition(editionId: string, editionIds: string[]) {
+  return request<{ ok: boolean }>(`/events/editions/${editionId}/coalition`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ editionIds }) });
+}
+
 export function matchEventSeries(name: string) {
   return request<Array<{ id: string; name: string; origin: EventOrigin; exato: boolean }>>(`/events/series-match${toQueryString({ name })}`);
 }
@@ -10270,6 +10306,10 @@ export function mergeEventSeries(id: string, intoId: string) {
 
 export function createEventEdition(input: EventEditionInput) {
   return request<{ id: string; seriesId: string }>("/events/editions", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(input) });
+}
+
+export function saveEventEdition(id: string, input: Pick<EventEditionDetail, "title" | "announcedAudience" | "floor" | "contact" | "notes">) {
+  return request<{ ok: boolean }>(`/events/editions/${id}`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(input) });
 }
 
 export function deleteEventEdition(id: string) {

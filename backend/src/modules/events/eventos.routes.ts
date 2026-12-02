@@ -5,8 +5,9 @@ import { prisma } from "../../config/database.js";
 import { parseBody } from "../../shared/validate-body.js";
 import { auditLog, getSessionUser, requestIp } from "../security/security-utils.js";
 import { chaveDoEvento, nomeDaSerie } from "./eventos-nome.js";
+import { MAXIMO_NA_COLIGACAO, definirColigacao } from "./eventos-coligacao.js";
 import { preverAlmoco } from "./eventos-previsao.js";
-import { agendaDoMes, eventosPorData, fichaDaSerie, historicoParaPrevisao, limites, listaDeSeries } from "./eventos.service.js";
+import { agendaDoMes, eventosPorData, fichaDaSerie, historicoParaPrevisao, limites, listaDeSeries, pesquisarEventos } from "./eventos.service.js";
 
 // Painel de eventos: o histórico dos eventos que trazem gente ao restaurante e a decisão
 // de cada dia (modalidade, preço do buffet, comentário). O faturamento não é digitado:
@@ -56,6 +57,19 @@ eventsRouter.get("/agenda", async (request, response) => {
     return response.status(400).json({ message: "Informe o mês (year e month)." });
   }
   response.json(await agendaDoMes(prisma, ano, mes));
+});
+
+// ── Pesquisa ──
+
+const pesquisaSchema = z.object({
+  q: z.string().trim().max(100, "pesquisa muito longa").default(""),
+  year: z.coerce.number().int().min(2000).max(2100).optional(),
+}).refine((p) => p.q.length >= 2 || p.year !== undefined, { message: "digite ao menos 2 letras ou escolha o ano", path: ["q"] });
+
+eventsRouter.get("/search", async (request, response) => {
+  const dados = parseBody(pesquisaSchema, request.query, response);
+  if (!dados) return;
+  response.json(await pesquisarEventos(prisma, { termo: dados.q, ano: dados.year }));
 });
 
 // ── Decisão do dia ──
@@ -282,6 +296,21 @@ eventsRouter.put("/editions/:id", async (request, response) => {
     })),
   ]);
   await auditLog({ userId: user.id, action: "UPDATE_EVENT_EDITION", entity: "EventEdition", entityId: anterior.id, previousValue: anterior, newValue: dados, ...auditMeta(request) });
+  response.json({ ok: true });
+});
+
+const coligacaoSchema = z.object({
+  editionIds: z.array(z.string().trim().min(1)).max(MAXIMO_NA_COLIGACAO - 1, `no máximo ${MAXIMO_NA_COLIGACAO} eventos juntos`),
+});
+
+eventsRouter.put("/editions/:id/coalition", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  const dados = parseBody(coligacaoSchema, request.body, response);
+  if (!dados) return;
+  const r = await definirColigacao(prisma, request.params.id, dados.editionIds);
+  if (!r.ok) return response.status(r.status).json({ message: r.message });
+  await auditLog({ userId: user.id, action: "SET_EVENT_COALITION", entity: "EventEdition", entityId: request.params.id, previousValue: r.antes, newValue: r.depois, ...auditMeta(request) });
   response.json({ ok: true });
 });
 

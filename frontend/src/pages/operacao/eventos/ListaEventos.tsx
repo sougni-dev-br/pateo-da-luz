@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
 import type { EventOrigin, EventSeriesSummary } from "../../../api/client";
 import { EmptyState, Table } from "../../../design-system";
 import { AREA, ORIGEM, dataBr } from "./formato";
@@ -9,26 +8,18 @@ type Props = {
   onAbrir: (seriesId: string) => void;
 };
 
-const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-
 export function ListaEventos({ series, onAbrir }: Props) {
-  const [busca, setBusca] = useState("");
   const [origem, setOrigem] = useState<EventOrigin | "">("");
 
   const filtradas = useMemo(() => {
-    const termo = semAcento(busca.trim());
     return series
-      .filter((s) => (!origem || s.origin === origem) && (!termo || semAcento(s.name).includes(termo)))
+      .filter((s) => !origem || s.origin === origem)
       .sort((a, b) => (b.ultimaEdicao ?? "").localeCompare(a.ultimaEdicao ?? ""));
-  }, [series, busca, origem]);
+  }, [series, origem]);
 
   return (
     <div className="evt-lista">
       <div className="evt-barra">
-        <label className="evt-busca">
-          <Search size={16} aria-hidden />
-          <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar evento pelo nome" aria-label="Buscar evento pelo nome" />
-        </label>
         <div className="evt-chips" role="group" aria-label="Filtrar por origem">
           <button type="button" className="evt-chip" aria-pressed={origem === ""} onClick={() => setOrigem("")}>Todos</button>
           {(Object.keys(ORIGEM) as EventOrigin[]).map((o) => (
@@ -38,7 +29,7 @@ export function ListaEventos({ series, onAbrir }: Props) {
       </div>
       <p className="evt-contagem">{filtradas.length} {filtradas.length === 1 ? "evento" : "eventos"} · mais recentes primeiro</p>
 
-      {filtradas.length === 0 ? <EmptyState title="Nenhum evento encontrado" description="Tente outro nome ou tire o filtro." /> : (
+      {filtradas.length === 0 ? <EmptyState title="Nenhum evento encontrado" description="Tire o filtro ou use a pesquisa no alto da página." /> : (
         <Table>
           <Table.Head>
             <Table.Row>
