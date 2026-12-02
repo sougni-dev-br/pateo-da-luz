@@ -1,17 +1,15 @@
-import type { Request, Response, Router } from "express";
+import type { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../config/database.js";
 import { normalizeText } from "../../shared/utils/normalize-text.js";
-import { requireMenuPermission } from "../security/security-utils.js";
-import { userHasPermission } from "../security/menu-permissions.js";
 import { carregarReferenciaDosItens } from "./dish-custo-referencia.js";
 import { conversoesDaFicha, separarItensPorCardapio, type ProdutoDoItem } from "./dish-itens.js";
-import { SITUACAO_RECEBIDA } from "../integrations/agile/agile-situacao.js";
+import { registrarRotaDeViloes } from "./insumos-viloes.routes.js";
+import { DIAS_DO_VOLUME, carregarLinhasDoRadar, exigirCustos, porcoesDoMes } from "./insumos-radar.dados.js";
 import { custoDaFichaPelaReferencia } from "../inventory/custo-de-referencia.js";
 import {
-  CATEGORIAS_DE_COMIDA, JANELA_BASE_DIAS, JANELA_RECENTE_DIAS, aplicarVolume, hojeEmSaoPaulo, montarRadar, porcoesPorPrato,
-  resumoDoVolume, simularTroca, somaDias, termosDeTroca,
-  type CompraDeInsumo, type FichaParaTroca, type ProdutoDaTroca,
+  JANELA_BASE_DIAS, JANELA_RECENTE_DIAS, aplicarVolume, hojeEmSaoPaulo, resumoDoVolume, simularTroca, somaDias, termosDeTroca,
+  type FichaParaTroca, type ProdutoDaTroca,
 } from "./insumos-radar.js";
 
 // Radar de insumos e simulador de troca (Fichas Técnicas → Radar de insumos). Tudo aqui é preço de compra:
@@ -19,41 +17,6 @@ import {
 const SUGESTOES_POR_TERMO = 2;
 const FATOR_MIN = 0.2;
 const FATOR_MAX = 5;
-const DIAS_DO_VOLUME = 30;
-
-async function exigirCustos(request: Request, response: Response) {
-  const user = await requireMenuPermission(request, response);
-  if (!user) return null;
-  if (!(await userHasPermission(user, "inventory-costs", "view"))) {
-    response.status(403).json({ message: "Usuário sem permissão para ver custos do estoque." });
-    return null;
-  }
-  return user;
-}
-
-/**
- * Porções vendidas por prato nos últimos 30 dias fechados (até ontem: o dia de hoje ainda está incompleto), pelo vínculo
- * produto do PDV ↔ prato do salão. Só venda RECEBIDA conta, como nas telas de margem do Salão.
- */
-async function porcoesDoMes(hoje: string): Promise<Map<string, number>> {
-  const vinculos = await prisma.agileProdutoPrato.findMany({ select: { productCode: true, dishId: true } });
-  if (vinculos.length === 0) return new Map();
-  const vendas = await prisma.agileSaleItem.groupBy({
-    by: ["productCode"],
-    where: {
-      saleStatus: SITUACAO_RECEBIDA,
-      productCode: { in: vinculos.map((v) => v.productCode) },
-      movementDate: { gte: new Date(`${somaDias(hoje, -DIAS_DO_VOLUME)}T00:00:00.000Z`), lt: new Date(`${hoje}T00:00:00.000Z`) },
-    },
-    _sum: { quantity: true },
-  });
-  return porcoesPorPrato(
-    vendas.flatMap((v) => (v.productCode ? [{ codigo: v.productCode, quantidade: Number(v._sum.quantity ?? 0) }] : [])),
-    vinculos.map((v) => ({ codigo: v.productCode, pratoId: v.dishId })),
-  );
-}
-
-const dia = (data: Date) => data.toISOString().slice(0, 10);
 
 const produtoSelect = {
   id: true, name: true, unit: true, stockUnit: true,
@@ -101,37 +64,12 @@ const simulacaoSchema = z.object({
 }).refine((v) => v.de !== v.para, { message: "Escolha um substituto diferente do insumo que sai." });
 
 export function registrarRotasDeInsumos(router: Router) {
+  registrarRotaDeViloes(router);
   // Preço recente × preço dos 90 dias anteriores, por insumo de comida.
   router.get("/insumos/radar", async (request, response) => {
     if (!(await exigirCustos(request, response))) return;
     const hoje = hojeEmSaoPaulo();
-    // Do primeiro dia da base, à meia-noite: com a hora de agora a base perderia as compras daquele dia.
-    const desde = new Date(`${somaDias(hoje, -JANELA_BASE_DIAS)}T00:00:00Z`);
-    const itens = await prisma.purchaseItem.findMany({
-      where: {
-        purchase: { status: "ACTIVE", purchaseDate: { gte: desde } },
-        product: { category: { name: { in: [...CATEGORIAS_DE_COMIDA] } } },
-      },
-      select: {
-        productId: true, unit: true, quantity: true, unitPrice: true,
-        convertedUnit: true, convertedQuantity: true, convertedUnitPrice: true, conversionMissing: true,
-        purchase: { select: { purchaseDate: true } },
-        product: { select: { name: true, category: { select: { name: true } } } },
-      },
-    });
-    const compras: CompraDeInsumo[] = itens.map((i) => {
-      // Na unidade do estoque quando a compra foi convertida: o preço fica comparável entre notas em caixa e em kg.
-      const convertida = !i.conversionMissing && i.convertedUnit && i.convertedQuantity != null && i.convertedUnitPrice != null;
-      return {
-        productId: i.productId,
-        name: i.product.name,
-        category: i.product.category?.name ?? null,
-        date: dia(i.purchase.purchaseDate),
-        unit: convertida ? i.convertedUnit : i.unit,
-        quantity: Number(convertida ? i.convertedQuantity : i.quantity),
-        unitPrice: Number(convertida ? i.convertedUnitPrice : i.unitPrice),
-      };
-    });
+    const linhas = await carregarLinhasDoRadar(hoje);
     // Os dois períodos vão junto para a tela dizer exatamente o que está sendo comparado.
     response.json({
       hoje,
@@ -139,7 +77,7 @@ export function registrarRotasDeInsumos(router: Router) {
         recente: { de: somaDias(hoje, -JANELA_RECENTE_DIAS + 1), ate: hoje },
         base: { de: somaDias(hoje, -JANELA_BASE_DIAS), ate: somaDias(hoje, -JANELA_RECENTE_DIAS) },
       },
-      linhas: montarRadar(compras, hoje),
+      linhas,
     });
   });
 

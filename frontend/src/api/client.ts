@@ -11590,6 +11590,64 @@ export type SimulacaoDeTroca = {
   ignoradas: Array<{ dishId: string; name: string; motivo: string }>;
 };
 
+export type ClasseDoInsumo = "VILAO" | "HEROI" | "CARO_ESTAVEL" | "NEUTRO";
+
+export type InsumoVilao = {
+  productId: string;
+  name: string;
+  /** Custo mensal do insumo nos pratos vendidos (custo por porção × porções vendidas). */
+  gastoNoMes: number;
+  fichas: number;
+  maiorPeso: { dishId: string; name: string; pct: number };
+  situacao: SituacaoDoPreco | null;
+  variacao: number | null;
+  /** O que a variação de preço custou (+) ou poupou (−) nos pratos no mês; null sem histórico de preço. */
+  efeitoNoMes: number | null;
+  classe: ClasseDoInsumo;
+};
+
+export type PratoVilao = {
+  dishId: string;
+  name: string;
+  precoVenda: number;
+  custoPorPorcao: number;
+  cmvPct: number;
+  porcoesNoMes: number;
+  receitaNoMes: number;
+  custoNoMes: number;
+  margemNoMes: number;
+  /** Custo do mês acima (+) ou abaixo (−) do que o prato custaria com o CMV médio do salão. */
+  acimaDaMediaNoMes: number;
+  cmvAntesPct: number | null;
+  deltaCmvPontos: number | null;
+  efeitoDaAltaNoMes: number | null;
+  principalCausa: { productId: string; name: string; porPorcao: number } | null;
+};
+
+export type CoberturaDosViloes = {
+  fichasDoSalao: number;
+  analisadas: number;
+  semVenda: number;
+  semPreco: number;
+  custoIncompleto: number;
+  insumosSemHistorico: number;
+  gastoTotalNoMes: number;
+};
+
+export type ViloesDoSalao = {
+  hoje: string;
+  periodoDoVolume: { de: string; ate: string; dias: number };
+  periodoDoRadar: PeriodoDoRadar;
+  insumos: InsumoVilao[];
+  pratos: PratoVilao[];
+  cmvMedioPct: number | null;
+  cobertura: CoberturaDosViloes;
+};
+
+export function getViloesDoSalao() {
+  return request<ViloesDoSalao>("/dishes/insumos/viloes");
+}
+
 export function getRadarDeInsumos() {
   return request<{ hoje: string; periodo: PeriodoDoRadar; linhas: LinhaDoRadar[] }>("/dishes/insumos/radar");
 }
