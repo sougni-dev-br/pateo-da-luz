@@ -212,3 +212,11 @@
 .ri-mes--alta .ri-mes-valor { color: var(--danger); }
 .ri-mes--igual { border-left-color: var(--line); }
 .ri-mes--vazio { margin: 0; color: var(--muted); font-size: var(--fs-sm); border-left-color: var(--warning); }
+
+/* Aba Vilões */
+.ri-filtros--viloes { grid-template-columns: minmax(200px, 1.4fr) minmax(200px, 1fr); }
+.ri-cobertura { display: flex; align-items: flex-start; gap: 6px; }
+.ri-cobertura svg { flex: none; margin-top: 2px; }
+@container (max-width: 640px) {
+  .ri-filtros--viloes { grid-template-columns: minmax(0, 1fr); }
+}

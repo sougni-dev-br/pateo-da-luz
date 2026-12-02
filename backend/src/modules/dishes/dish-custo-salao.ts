@@ -15,6 +15,8 @@ export type PratoDoSalaoComCusto = {
   itensNaFicha: number;
   /** false = há ingrediente sem custo médio ou sem conversão de unidade: o custo está subestimado. */
   custoCompleto: boolean;
+  /** Itens da ficha com o custo de uma porção cada; productId é null para ficha de produção usada como ingrediente. */
+  itens: Array<{ productId: string | null; nome: string; custoPorPorcao: number | null }>;
 };
 
 /**
@@ -61,18 +63,28 @@ export async function carregarPratosDoSalaoComCusto(client: ClienteDoBanco, refe
   return pratos.map((prato) => {
     const precoFicha = prato.salePriceDefault ? Number(prato.salePriceDefault) : null;
     if (prato.items.length === 0) {
-      return { id: prato.id, nome: prato.name, precoFicha, custoPorcao: null, itensNaFicha: 0, custoCompleto: false };
+      return { id: prato.id, nome: prato.name, precoFicha, custoPorcao: null, itensNaFicha: 0, custoCompleto: false, itens: [] };
     }
     const custo = calculateDishCost({ yieldQty: Number(prato.yieldQty), salePrice: precoFicha, items: prato.items.map((i) => toCostItem(comProduto.get(i.id)!)) });
     // O relatorio trata cada unidade vendida como UMA porcao: ficha com rendimento em KG ou L daria custo por quilo.
     const rendimentoEmPorcao = UNIDADES_DE_PORCAO.has(String(prato.yieldUnit ?? "").trim().toUpperCase());
+    const rendimento = Number(prato.yieldQty) > 0 ? Number(prato.yieldQty) : 1;
     return {
       id: prato.id,
       nome: prato.name,
       precoFicha,
       custoPorcao: custo.costPerServing,
       itensNaFicha: prato.items.length,
-      custoCompleto: !(custo.hasMissingCost || custo.hasUnresolvedUnit) && rendimentoEmPorcao
+      custoCompleto: !(custo.hasMissingCost || custo.hasUnresolvedUnit) && rendimentoEmPorcao,
+      itens: prato.items.map((item, i) => {
+        const produto = comProduto.get(item.id)!.product;
+        const custoDoItem = custo.items[i]?.itemCost;
+        return {
+          productId: item.componentDishId ? null : (produto.id ?? null),
+          nome: produto.name,
+          custoPorPorcao: custoDoItem == null ? null : custoDoItem / rendimento
+        };
+      })
     };
   });
 }

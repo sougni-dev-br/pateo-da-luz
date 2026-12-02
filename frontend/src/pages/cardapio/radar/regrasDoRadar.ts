@@ -146,8 +146,8 @@ export function resumirSimulacao(fichas: EfeitoDaTroca[]) {
 export const rotuloDoCardapio = (menu: string) => (menu === "DELIVERY" ? "Delivery" : "Salão");
 
 // ── Endereço: aba e simulação ficam na URL, para o voltar do navegador e o link aberto mostrarem a mesma coisa ──
-export type Aba = "radar" | "simulador";
-export const ehAba = (v: string | null): v is Aba => v === "radar" || v === "simulador";
+export type Aba = "radar" | "viloes" | "simulador";
+export const ehAba = (v: string | null): v is Aba => v === "radar" || v === "viloes" || v === "simulador";
 const SITUACOES_VALIDAS: FiltroDaSituacao[] = ["TODOS", "SUBIU", "CAIU", "ESTAVEL"];
 const ORDENS_VALIDAS = ORDENS.map((o) => o.value);
 

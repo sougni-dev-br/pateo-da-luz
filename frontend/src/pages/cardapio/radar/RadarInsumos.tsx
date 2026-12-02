@@ -8,6 +8,8 @@ import { Button, Tabs, abaDoPainel, idDoPainel } from "../../../design-system";
 import { PainelDoRadar } from "./PainelDoRadar";
 import { SimuladorDeTroca, type EstadoDaTroca } from "./SimuladorDeTroca";
 import { aplicarFiltroNaUrl, contarPorSituacao, ehAba, filtroDaUrl, type Aba, type FiltroDoRadar } from "./regrasDoRadar";
+import { Viloes } from "./Viloes";
+import { aplicarFiltroDosViloesNaUrl, filtroDosViloesDaUrl, type FiltroDosViloes } from "./regrasDosViloes";
 import "./radar.css";
 
 const ID_DAS_ABAS = "ri-abas";
@@ -41,6 +43,7 @@ export function RadarInsumos() {
   const aba: Aba = ehAba(params.get("aba")) ? (params.get("aba") as Aba) : "radar";
   const filtro = filtroDaUrl(params);
   const troca = trocaDaUrl(params);
+  const filtroDosViloes = filtroDosViloesDaUrl(params);
   const [carga, setCarga] = useState<Carga>({ linhas: [], periodo: null, carregando: true, erro: null });
   const [focarSubstituto, setFocarSubstituto] = useState(false);
   const ultimaCarga = useRef(0);
@@ -65,10 +68,12 @@ export function RadarInsumos() {
   const mudarFiltro = (novo: FiltroDoRadar) => mudarParams((p) => aplicarFiltroNaUrl(p, novo));
   const mudarTroca = (nova: EstadoDaTroca) => { setFocarSubstituto(false); mudarParams((p) => aplicarTrocaNaUrl(p, nova)); };
 
-  const simular = (linha: LinhaDoRadar) => {
+  const mudarFiltroDosViloes = (novo: FiltroDosViloes) => mudarParams((p) => aplicarFiltroDosViloesNaUrl(p, novo));
+
+  const simular = (insumo: { productId: string; name: string }) => {
     setFocarSubstituto(true);
     mudarParams((p) => {
-      const n = aplicarTrocaNaUrl(p, { de: { id: linha.productId, name: linha.name }, para: null, fator: 1 });
+      const n = aplicarTrocaNaUrl(p, { de: { id: insumo.productId, name: insumo.name }, para: null, fator: 1 });
       n.set("aba", "simulador");
       return n;
     }, true);
@@ -77,6 +82,7 @@ export function RadarInsumos() {
   const contagem = contarPorSituacao(carga.linhas);
   const abas = [
     { value: "radar", label: carga.carregando || carga.erro ? "Radar de preços" : `Radar de preços (${contagem.TODOS})` },
+    { value: "viloes", label: "Vilões do salão" },
     { value: "simulador", label: "Simulador de troca" },
   ];
 
@@ -126,6 +132,7 @@ export function RadarInsumos() {
             <PainelDoRadar linhas={carga.linhas} periodo={carga.periodo} filtro={filtro} onFiltro={mudarFiltro} onSimular={simular} />
           )
         )}
+        {aba === "viloes" && <Viloes filtro={filtroDosViloes} onFiltro={mudarFiltroDosViloes} onSimular={simular} />}
         {aba === "simulador" && <SimuladorDeTroca estado={troca} onMudar={mudarTroca} focarSubstituto={focarSubstituto} />}
       </div>
     </div>
