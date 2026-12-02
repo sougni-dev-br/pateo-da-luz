@@ -5,17 +5,19 @@ import { ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  type CicloOcorrencias, type DadosOcorrencia, type Ocorrencia,
-  cancelarOcorrencia, corrigirOcorrencia, criarOcorrencia, criarTipoOcorrencia, getCicloOcorrencias, salvarTipoOcorrencia,
+  type CicloOcorrencias, type DadosCobrancaOcorrencia, type DadosOcorrencia, type Ocorrencia,
+  cancelarOcorrencia, corrigirOcorrencia, criarCobrancaOcorrencia, criarOcorrencia, criarTipoOcorrencia, getCicloOcorrencias, salvarTipoOcorrencia,
 } from "../../api/client";
 import { useSession } from "../../context/SessionContext";
-import { Alert, Button, EmptyState, IconButton, StatusBadge } from "../../design-system";
+import { Alert, Button, EmptyState, IconButton, StatusBadge, Tabs, useFormatCurrency } from "../../design-system";
 import { hasPermission } from "../../lib/permissions";
+import { FormCobranca } from "./ocorrencias/FormCobranca";
 import { FormOcorrencia } from "./ocorrencias/FormOcorrencia";
+import { ListaCobrancas } from "./ocorrencias/ListaCobrancas";
 import { ListaOcorrencias } from "./ocorrencias/ListaOcorrencias";
 import { TiposOcorrencia } from "./ocorrencias/TiposOcorrencia";
 import {
-  competenciaDoEndereco, competenciaParaEndereco, dataSugerida, diaBr, filtrarOcorrencias, nomeDaCompetencia, pontosTexto, somarMeses,
+  competenciaDoEndereco, competenciaParaEndereco, dataSugerida, diaBr, filtrarOcorrencias, nomeDaCompetencia, placarDoCiclo, pontosTexto, somarMeses,
 } from "./ocorrencias/ocorrenciasTela";
 import "./ocorrencias/ocorrencias.css";
 
@@ -40,6 +42,9 @@ export function Ocorrencias() {
   const [pessoa, setPessoa] = useState<string | null>(null);
   const [mostrarCanceladas, setMostrarCanceladas] = useState(false);
   const [verTipos, setVerTipos] = useState(false);
+  // Desconta em pontos (do rateio) ou em R$ (cobrança errada, dividida entre pessoas).
+  const [modo, setModo] = useState<"pontos" | "reais">("pontos");
+  const moeda = useFormatCurrency();
   const tituloForm = useRef<HTMLHeadingElement>(null);
 
   const pode = {
@@ -89,6 +94,10 @@ export function Ocorrencias() {
     }
     return executar(() => criarOcorrencia(d), `Ocorrência de ${nomeDe(d.employeeId)} registrada.`);
   };
+  const salvarCobranca = (d: DadosCobrancaOcorrencia) => executar(
+    () => criarCobrancaOcorrencia(d),
+    `Cobrança de ${moeda(d.valorTotal)} registrada para ${d.divisao.map((p) => nomeDe(p.employeeId)).join(", ")}.`,
+  );
 
   if (!dados) {
     return (
@@ -104,7 +113,12 @@ export function Ocorrencias() {
   const lista = filtrarOcorrencias(dados.ocorrencias, { pessoa, mostrarCanceladas });
   const canceladas = dados.ocorrencias.filter((o) => o.canceladoEm).length;
   const totalPontos = dados.resumo.reduce((s, r) => s + r.pontos, 0);
+  const placar = placarDoCiclo(dados.resumo, dados.cobrancas ?? []);
+  const totalReaisCiclo = placar.reduce((s, r) => s + r.reais, 0);
   const semTipos = !dados.tipos.some((t) => t.ativo);
+  const cobrancas = (dados.cobrancas ?? []).filter((c) => !pessoa || c.employeeId === pessoa);
+  const totalReais = cobrancas.filter((c) => c.status !== "CANCELADA").reduce((s, c) => s + c.valorTotal, 0);
+  const emReais = modo === "reais" && !editando;
 
   return (
     <section className="panel oc-tela" aria-labelledby="oc-titulo">
@@ -131,7 +145,13 @@ export function Ocorrencias() {
       {!fechado && (editando ? pode.editar : pode.criar) && (
         <div className={`oc-cartao${editando ? " oc-cartao--editando" : ""}`}>
           <h3 ref={tituloForm} tabIndex={-1}>{editando ? `Corrigindo a ocorrência de ${nomeDe(editando.employeeId)}` : "Registrar ocorrência"}</h3>
-          {semTipos && !editando
+          {!editando && (
+            <Tabs aria-label="Como a ocorrência desconta" value={modo} onChange={(v) => setModo(v as typeof modo)}
+              tabs={[{ value: "pontos", label: "Pontos da gorjeta" }, { value: "reais", label: "Valor em R$" }]} />
+          )}
+          {emReais
+            ? <FormCobranca ciclo={dados} dataInicial={dataSugerida(dados.ciclo, dados.hoje)} ocupado={ocupado} onSalvar={salvarCobranca} />
+            : semTipos && !editando
             ? <p className="oc-sub">Nenhum tipo de ocorrência cadastrado ainda. {pode.tipos ? "Cadastre os tipos e os pontos abaixo." : "Peça a quem administra o módulo para cadastrar os tipos."}</p>
             : <FormOcorrencia ciclo={dados} dataInicial={dataSugerida(dados.ciclo, dados.hoje)} editando={editando} ocupado={ocupado}
                 onSalvar={salvar} onCancelarEdicao={() => setEditando(null)} />}
@@ -140,21 +160,31 @@ export function Ocorrencias() {
 
       <div className="oc-corpo">
         <aside className="oc-placar" aria-labelledby="oc-placar-titulo">
-          <h3 id="oc-placar-titulo">Pontos perdidos no ciclo<span>{pontosTexto(totalPontos)}</span></h3>
-          {dados.resumo.length === 0
-            ? <p className="oc-sub">Ninguém perdeu pontos neste ciclo.</p>
+          <h3 id="oc-placar-titulo">Descontos no ciclo
+            <span>{pontosTexto(totalPontos)}{totalReaisCiclo > 0 ? ` · ${moeda(totalReaisCiclo)}` : ""}</span>
+          </h3>
+          {placar.length === 0
+            ? <p className="oc-sub">Ninguém tem desconto neste ciclo.</p>
             : (
               <ul>
-                {dados.resumo.map((r) => {
+                {placar.map((r) => {
                   const f = funcionarios.get(r.employeeId);
+                  const partes = [
+                    r.quantidade > 0 ? `${r.quantidade} ${r.quantidade === 1 ? "ocorrência" : "ocorrências"}` : null,
+                    r.cobrancas > 0 ? `${r.cobrancas} ${r.cobrancas === 1 ? "cobrança" : "cobranças"}` : null,
+                    f && !f.participaGorjeta ? "fora da gorjeta" : null,
+                  ].filter(Boolean);
                   return (
                     <li key={r.employeeId}>
                       <button type="button" className="oc-placar-linha" aria-pressed={pessoa === r.employeeId}
                         onClick={() => setPessoa((atual) => (atual === r.employeeId ? null : r.employeeId))}>
                         <span className="oc-placar-nome">{f?.nome ?? "Funcionário"}
-                          <small>{r.quantidade} {r.quantidade === 1 ? "ocorrência" : "ocorrências"}{f && !f.participaGorjeta ? " · fora da gorjeta" : ""}</small>
+                          <small>{partes.join(" · ")}</small>
                         </span>
-                        <strong>−{pontosTexto(r.pontos)}</strong>
+                        <span className="oc-placar-valores">
+                          {r.pontos > 0 && <strong>−{pontosTexto(r.pontos)}</strong>}
+                          {r.reais > 0 && <strong>−{moeda(r.reais)}</strong>}
+                        </span>
                       </button>
                     </li>
                   );
@@ -176,11 +206,22 @@ export function Ocorrencias() {
             </div>
           </div>
           {lista.length === 0
-            ? <EmptyState title="Nenhuma ocorrência" description={pessoa ? "Esta pessoa não tem ocorrência neste ciclo." : "Nada registrado neste ciclo."} />
+            ? (cobrancas.length === 0
+              ? <EmptyState title="Nenhuma ocorrência" description={pessoa ? "Esta pessoa não tem ocorrência neste ciclo." : "Nada registrado neste ciclo."} />
+              : <p className="oc-sub">Nenhuma ocorrência em pontos {pessoa ? "desta pessoa " : ""}neste ciclo.</p>)
             : <ListaOcorrencias ocorrencias={lista} funcionarios={funcionarios} ocupado={ocupado}
                 podeEditar={pode.editar && !fechado} podeCancelar={pode.cancelar && !fechado}
                 onCorrigir={(o) => { setEditando(o); requestAnimationFrame(() => tituloForm.current?.focus()); }}
                 onCancelar={(o, motivo) => executar(() => cancelarOcorrencia(o.id, motivo), `Ocorrência de ${nomeDe(o.employeeId)} cancelada.`)} />}
+          {cobrancas.length > 0 && (
+            <>
+              <div className="oc-lista-topo">
+                <h3>Cobranças em R$ do ciclo<span className="oc-sub-inline"> · {moeda(totalReais)}</span></h3>
+              </div>
+              <ListaCobrancas cobrancas={cobrancas} />
+              <p className="oc-sub">Corrigir ou cancelar uma cobrança: Apuração de gorjeta → Vales → Cobranças erradas.</p>
+            </>
+          )}
         </div>
       </div>
 

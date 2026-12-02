@@ -67,3 +67,52 @@ export function resumirPorPessoa(lista: ReadonlyArray<{ employeeId: string; pont
   }
   return [...mapa.values()].sort((x, y) => y.pontos - x.pontos || y.quantidade - x.quantidade);
 }
+
+// ─── Ocorrência em R$ (cobrança errada dividida entre pessoas) ─────────────────
+// Cada parte vira uma cobrança errada (TipCobrancaErrada) da pessoa: o desconto em parcelas,
+// com o teto do período, é o mesmo da tela Gorjeta → Vales → Cobranças erradas.
+
+export const COBRANCA_VALOR_MAXIMO = 100_000;
+const centavos = (v: number) => Math.round(v * 100);
+const temAteDuasCasas = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+
+export const cobrancaSchema = z.object({
+  data: z.string().refine(diaIsoValido, "Data inválida."),
+  descricao: z.string().trim().min(3, "Descreva o que foi cobrado errado (item, quantidade).").max(160),
+  referencia: textoOpcional(60),
+  valorTotal: z.number().positive("O valor precisa ser maior que zero.").max(COBRANCA_VALOR_MAXIMO, "Valor alto demais: confira.")
+    .refine(temAteDuasCasas, "Use no máximo 2 casas decimais no valor."),
+  divisao: z.array(z.object({
+    employeeId: z.string().min(1),
+    valor: z.number().positive("Cada pessoa precisa de um valor maior que zero.").refine(temAteDuasCasas, "Use no máximo 2 casas decimais."),
+  })).min(1, "Escolha quem divide a cobrança.").max(50),
+});
+
+export type DadosCobranca = z.infer<typeof cobrancaSchema>;
+
+/** Divide em partes iguais, em centavos; os centavos que sobram vão para os primeiros (93,34 + 93,33 + 93,33). */
+export function dividirIgual(valorTotal: number, pessoas: number): number[] {
+  if (pessoas <= 0) return [];
+  const total = centavos(valorTotal);
+  const base = Math.floor(total / pessoas);
+  const sobra = total - base * pessoas;
+  return Array.from({ length: pessoas }, (_, i) => (base + (i < sobra ? 1 : 0)) / 100);
+}
+
+/** Confere a divisão: pessoas sem repetir e a soma das partes igual ao total. Devolve o erro em texto ou null. */
+export function erroDaDivisao(valorTotal: number, divisao: ReadonlyArray<{ employeeId: string; valor: number }>): string | null {
+  if (new Set(divisao.map((d) => d.employeeId)).size !== divisao.length) return "A mesma pessoa aparece duas vezes na divisão.";
+  const soma = divisao.reduce((s, d) => s + centavos(d.valor), 0);
+  if (soma !== centavos(valorTotal)) {
+    const br = (c: number) => (c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `A divisão soma R$ ${br(soma)}, mas a cobrança é de R$ ${br(centavos(valorTotal))}.`;
+  }
+  return null;
+}
+
+/** Descrição gravada em cada parte: quando dividida, diz o total e entre quantas pessoas. */
+export function descricaoDaParte(descricao: string, valorTotal: number, pessoas: number): string {
+  if (pessoas <= 1) return descricao;
+  const total = valorTotal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${descricao} (rateio de R$ ${total} entre ${pessoas})`.slice(0, 200);
+}

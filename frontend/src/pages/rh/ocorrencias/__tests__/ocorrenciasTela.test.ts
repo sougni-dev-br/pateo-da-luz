@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Ocorrencia } from "../../../../api/client";
-import { competenciaDoDia, competenciaDoEndereco, dataSugerida, filtrarOcorrencias, lerPontos, nomeDaCompetencia, pontosTexto, somarMeses } from "../ocorrenciasTela";
+import { competenciaDoDia, competenciaDoEndereco, dataSugerida, dividirIgual, filtrarOcorrencias, lerPontos, lerValor, nomeDaCompetencia, placarDoCiclo, pontosTexto, somarMeses } from "../ocorrenciasTela";
 
 describe("ciclo da gorjeta (26→25)", () => {
   test("até o dia 25 é o próprio mês; do 26 em diante, o seguinte", () => {
@@ -53,5 +53,37 @@ describe("lerPontos", () => {
   test("recusa vazio, zero, negativo, texto, mais de 2 casas e acima de 100", () => {
     for (const v of ["", "0", "0,00", "-1", "abc", "1,255", "1,2,3", "100,5"]) expect(lerPontos(v)).toBeNull();
     expect(lerPontos("100")).toBe(100);
+  });
+});
+
+describe("ocorrência em R$", () => {
+  test("lê valor com vírgula, ponto de milhar ou R$; recusa zero e mais de 2 casas", () => {
+    expect(lerValor("280")).toBe(280);
+    expect(lerValor("93,34")).toBe(93.34);
+    expect(lerValor("R$ 1.234,50")).toBe(1234.5);
+    expect(lerValor("12.5")).toBe(12.5);
+    expect(lerValor("0")).toBeNull();
+    expect(lerValor("1,234")).toBeNull();
+    expect(lerValor("abc")).toBeNull();
+  });
+
+  test("divide igual em centavos, sobra para os primeiros", () => {
+    expect(dividirIgual(280, 3)).toEqual([93.34, 93.33, 93.33]);
+    expect(dividirIgual(280, 0)).toEqual([]);
+  });
+
+  test("placar junta pontos e R$ por pessoa e ignora cobrança cancelada", () => {
+    const placar = placarDoCiclo(
+      [{ employeeId: "a", quantidade: 1, pontos: 2 }],
+      [
+        { employeeId: "b", valorTotal: 93.33, status: "ABERTA" },
+        { employeeId: "a", valorTotal: 93.34, status: "QUITADA" },
+        { employeeId: "b", valorTotal: 50, status: "CANCELADA" },
+      ],
+    );
+    expect(placar).toEqual([
+      { employeeId: "a", quantidade: 1, pontos: 2, cobrancas: 1, reais: 93.34 },
+      { employeeId: "b", quantidade: 0, pontos: 0, cobrancas: 1, reais: 93.33 },
+    ]);
   });
 });

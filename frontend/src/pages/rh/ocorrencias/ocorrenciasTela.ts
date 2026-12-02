@@ -54,6 +54,46 @@ export function dataSugerida(ciclo: CicloOcorrencias["ciclo"], hoje: string): st
   return ciclo.fim < hoje ? ciclo.fim : hoje;
 }
 
+// ─── Ocorrência em R$ (cobrança errada dividida entre pessoas) ─────────────────
+
+/** Lê um valor em R$ digitado ("280", "93,34", "1.234,50"): maior que zero, até 2 casas. Fora disso, null. */
+export function lerValor(texto: string): number | null {
+  let limpo = texto.trim().replace(/^R\$\s*/i, "");
+  if (limpo.includes(",")) limpo = limpo.replace(/\./g, "").replace(",", ".");
+  if (!/^\d+(\.\d{1,2})?$/.test(limpo)) return null;
+  const n = Number(limpo);
+  return n > 0 && n <= 100_000 ? n : null;
+}
+
+/** Valor para o campo de texto, com vírgula e 2 casas. */
+export const valorParaCampo = (n: number) => n.toFixed(2).replace(".", ",");
+
+/** Partes iguais em centavos; a sobra vai para os primeiros (280 ÷ 3 = 93,34 + 93,33 + 93,33). Igual ao backend. */
+export function dividirIgual(valorTotal: number, pessoas: number): number[] {
+  if (pessoas <= 0) return [];
+  const total = Math.round(valorTotal * 100);
+  const base = Math.floor(total / pessoas);
+  const sobra = total - base * pessoas;
+  return Array.from({ length: pessoas }, (_, i) => (base + (i < sobra ? 1 : 0)) / 100);
+}
+
+export const somaEmCentavos = (valores: number[]) => valores.reduce((s, v) => s + Math.round(v * 100), 0);
+
+export type LinhaPlacar = { employeeId: string; quantidade: number; pontos: number; cobrancas: number; reais: number };
+
+/** Placar do ciclo: pontos (ocorrências) e R$ (cobranças não canceladas) por pessoa; mais pontos, depois mais R$, primeiro. */
+export function placarDoCiclo(
+  resumo: CicloOcorrencias["resumo"], cobrancas: ReadonlyArray<{ employeeId: string; valorTotal: number; status: string }>,
+): LinhaPlacar[] {
+  const mapa = new Map<string, LinhaPlacar>(resumo.map((r) => [r.employeeId, { ...r, cobrancas: 0, reais: 0 }]));
+  for (const c of cobrancas) {
+    if (c.status === "CANCELADA") continue;
+    const atual = mapa.get(c.employeeId) ?? { employeeId: c.employeeId, quantidade: 0, pontos: 0, cobrancas: 0, reais: 0 };
+    mapa.set(c.employeeId, { ...atual, cobrancas: atual.cobrancas + 1, reais: Math.round((atual.reais + c.valorTotal) * 100) / 100 });
+  }
+  return [...mapa.values()].sort((a, b) => b.pontos - a.pontos || b.reais - a.reais);
+}
+
 export type FiltroLista = { pessoa: string | null; mostrarCanceladas: boolean };
 
 export function filtrarOcorrencias(lista: readonly Ocorrencia[], filtro: FiltroLista): Ocorrencia[] {
