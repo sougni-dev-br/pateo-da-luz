@@ -10154,6 +10154,7 @@ export type AgendaEvent = {
   posicao: EventPosition;
   editionId: string;
   editionTitle: string;
+  coalitionId?: string | null;
   dia: number;
   totalDias: number;
   startTime: string | null;
@@ -10268,6 +10269,19 @@ export type EventEditionInput = {
   notes?: string | null;
 };
 
+export type EventSeriesMatch = {
+  id: string;
+  name: string;
+  origin: EventOrigin;
+  exato: boolean;
+  ultima?: { title: string; startDate: string; floor: string | null; contact: string | null } | null;
+};
+
+/** Evento já lançado que toca um período (e os coligados dele). */
+export type EventOnPeriod = { editionId: string; seriesId: string; seriesName: string; title: string; coalitionId: string | null; dates: string[] };
+
+export type EventLaunchInput = { events: Array<EventEditionInput & { junto: boolean }>; joinWith: string[] };
+
 export function getEventsAgenda(year: number, month: number) {
   return request<{ dias: AgendaDay[]; limites: EventSettings }>(`/events/agenda?year=${year}&month=${month}`);
 }
@@ -10293,7 +10307,7 @@ export function setEventCoalition(editionId: string, editionIds: string[]) {
 }
 
 export function matchEventSeries(name: string) {
-  return request<Array<{ id: string; name: string; origin: EventOrigin; exato: boolean }>>(`/events/series-match${toQueryString({ name })}`);
+  return request<EventSeriesMatch[]>(`/events/series-match${toQueryString({ name })}`);
 }
 
 export function saveEventSeries(id: string, input: Pick<EventSeriesDetail, "name" | "origin" | "area" | "organizer" | "notes">) {
@@ -10304,8 +10318,12 @@ export function mergeEventSeries(id: string, intoId: string) {
   return request<{ ok: boolean; id: string }>(`/events/series/${id}/merge`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ intoId }) });
 }
 
-export function createEventEdition(input: EventEditionInput) {
-  return request<{ id: string; seriesId: string }>("/events/editions", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(input) });
+export function getEventsOnPeriod(from: string, to: string) {
+  return request<EventOnPeriod[]>(`/events/overlap${toQueryString({ from, to })}`);
+}
+
+export function launchEvents(input: EventLaunchInput) {
+  return request<{ editions: Array<{ id: string; seriesId: string }> }>("/events/launch", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(input) });
 }
 
 export function saveEventEdition(id: string, input: Pick<EventEditionDetail, "title" | "announcedAudience" | "floor" | "contact" | "notes">) {

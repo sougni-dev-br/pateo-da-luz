@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarPlus, ChevronLeft, ChevronRight, MessageSquareText } from "lucide-react";
-import { getEventsAgenda, type AgendaDay, type EventSettings, type EventSize } from "../../../api/client";
+import { getEventsAgenda, type AgendaDay, type AgendaEvent, type EventSettings, type EventSize } from "../../../api/client";
 import { Alert, Button, EmptyState, Switch } from "../../../design-system";
 import { DiaDialog } from "./DiaDialog";
 import { NovaEdicaoDialog } from "./NovaEdicaoDialog";
@@ -25,6 +25,11 @@ export function TamanhoPill({ tamanho, apagado = false }: { tamanho: EventSize; 
   );
 }
 
+/** Só marca quando o parceiro também está no dia: coligação que não aparece junto confundiria. */
+export function emColigacao(evento: AgendaEvent, doDia: AgendaEvent[]): boolean {
+  return !!evento.coalitionId && doDia.some((o) => o.editionId !== evento.editionId && o.coalitionId === evento.coalitionId);
+}
+
 export function Agenda({ podeEditar, podeCriar, onAbrirEvento }: Props) {
   const hoje = hojeIso();
   const [ano, setAno] = useState(Number(hoje.slice(0, 4)));
@@ -35,7 +40,8 @@ export function Agenda({ podeEditar, podeCriar, onAbrirEvento }: Props) {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [diaAberto, setDiaAberto] = useState<AgendaDay | null>(null);
-  const [novaAberta, setNovaAberta] = useState(false);
+  // null = fechado; o texto é o dia de onde o lançamento partiu ("" = pelo botão do mês).
+  const [lancando, setLancando] = useState<string | null>(null);
 
   // Clicar rápido em "próximo mês" dispara vários pedidos; só a resposta do último vale,
   // senão o cabeçalho mostra um mês e a lista outro (e o salvar vai para a data errada).
@@ -109,7 +115,7 @@ export function Agenda({ podeEditar, podeCriar, onAbrirEvento }: Props) {
             Só dias com evento
           </label>
           {podeCriar && (
-            <Button size="sm" leadingIcon={<CalendarPlus size={16} />} onClick={() => setNovaAberta(true)}>Lançar evento da circular</Button>
+            <Button size="sm" leadingIcon={<CalendarPlus size={16} />} onClick={() => setLancando("")}>Lançar evento da circular</Button>
           )}
         </div>
       </div>
@@ -150,9 +156,10 @@ export function Agenda({ podeEditar, podeCriar, onAbrirEvento }: Props) {
       )}
 
       <DiaDialog dia={diaAberto} podeEditar={podeEditar} onFechar={() => setDiaAberto(null)}
+        onLancar={podeCriar ? (data) => { setDiaAberto(null); setLancando(data); } : undefined}
         onSalvo={() => { setDiaAberto(null); void carregar(); }} onAbrirEvento={(id) => { setDiaAberto(null); onAbrirEvento(id); }} />
-      <NovaEdicaoDialog aberto={novaAberta} mesSugerido={{ ano, mes }} onFechar={() => setNovaAberta(false)}
-        onCriada={() => { setNovaAberta(false); void carregar(); }} />
+      <NovaEdicaoDialog aberto={lancando !== null} mesSugerido={{ ano, mes }} dataSugerida={lancando || null} podeEditar={podeEditar}
+        onFechar={() => setLancando(null)} onCriada={() => { setLancando(null); void carregar(); }} />
     </div>
   );
 }
@@ -179,6 +186,7 @@ function LinhaDoDia({ dia, hoje, onAbrir }: { dia: AgendaDay; hoje: string; onAb
               <span className="evt-evento-meta">
                 {diaDoEvento(e.dia, e.totalDias)}
                 {e.startTime && e.endTime ? ` · ${e.startTime}–${e.endTime}` : ""}
+                {emColigacao(e, dia.eventos) && <em>coligação</em>}
                 {e.origin !== "CENTRO_CONVENCOES" && <em>{e.origin === "TEATRO" ? "teatro" : "grupo"}</em>}
               </span>
             </span>
