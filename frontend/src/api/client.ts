@@ -10914,6 +10914,24 @@ export function importarCartaoPonto(texto: string, confirmar: boolean) {
 export function getPontoMes(year: number, month: number, signal?: AbortSignal) {
   return request<{ year: number; month: number; pessoas: PessoaPonto[] }>(`/payroll/ponto/mes?year=${year}&month=${month}`, { signal });
 }
+export type SituacaoControle = "CONFERE" | "DIVERGE" | "CONFERIR" | "AGUARDANDO_EXTRATO" | "AGUARDANDO_LISTA" | "PONTO_ABERTO" | "SEM_HORAS";
+type HorasControle = { extraMin: number; noturnoMin: number };
+export type LinhaControleHoras = {
+  employeeId: string;
+  nome: string;
+  clt: boolean;
+  situacao: SituacaoControle;
+  motivos: string[];
+  ponto: (HorasControle & { fechado: boolean }) | null;
+  lista: (HorasControle & { fechada: boolean }) | null;
+  extrato: HorasControle | null;
+  aguardaExtrato: boolean;
+  banco: { saldoMin: number; mes: string; creditoMaisAntigo: { mes: string; minutos: number; vence: string } | null } | null;
+};
+export type ControleHorasExtras = { year: number; month: number; haExtratoDoMes: boolean; semVinculo: string[]; pessoas: LinhaControleHoras[] };
+export function getControleHorasExtras(year: number, month: number, signal?: AbortSignal) {
+  return request<ControleHorasExtras>(`/payroll/ponto/horas-extras?year=${year}&month=${month}`, { signal }, 60_000);
+}
 export function getPontoDias(employeeId: string, year: number, month: number, signal?: AbortSignal) {
   return request<{ dias: DiaPontoLancado[]; escala: EscalaDoDia[]; turno: string | null; jornadaMin: number | null; jornadaPorDia?: Record<string, number | null>; mesMontado: boolean }>(`/payroll/ponto/dias?employeeId=${encodeURIComponent(employeeId)}&year=${year}&month=${month}`, { signal });
 }
