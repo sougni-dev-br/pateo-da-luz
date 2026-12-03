@@ -1,9 +1,11 @@
 import { Router, type Request, type Response } from "express";
 
 import { parseBody } from "../../shared/validate-body.js";
-import { getSessionUser, requestIp } from "../security/security-utils.js";
+import { atividadeDoCliente } from "../reservations/customer-activity.js";
+import { userHasPermission } from "../security/menu-permissions.js";
+import { getSessionUser, requestIp, type SessionUser } from "../security/security-utils.js";
 import { buscaSchema, CANAIS_DE_CONTATO, consentimentoSchema, edicaoDeClienteSchema, novoClienteSchema } from "./customers.schema.js";
-import { buscarClientes, criarCliente, editarCliente, ErroDeCliente, fichaDoCliente, origensAtivas, registrarConsentimento, type Autor } from "./customers.service.js";
+import { buscarClientes, conferirExistencia, criarCliente, editarCliente, ErroDeCliente, fichaDoCliente, origensAtivas, registrarConsentimento, type Autor } from "./customers.service.js";
 
 // Base de clientes do módulo Reservas & Eventos. Dados pessoais: a permissão (módulo "customers")
 // é conferida pelo requireMenuAccess antes de chegar aqui.
@@ -43,6 +45,23 @@ customersRouter.post("/search", async (request, response) => {
 
 customersRouter.get("/:id", async (request, response) => {
   await responder(response, 200, () => fichaDoCliente(request.params.id));
+});
+
+// Histórico e consumo são de Reservas: ter a base de clientes não basta.
+customersRouter.get("/:id/activity", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) {
+    response.status(401).json({ message: "Sessao obrigatoria." });
+    return;
+  }
+  if (!(await userHasPermission(user as SessionUser, "reservations", "view"))) {
+    response.status(403).json({ message: "Para ver o histórico e o consumo do cliente é preciso ter acesso a Reservas." });
+    return;
+  }
+  await responder(response, 200, async () => {
+    await conferirExistencia(request.params.id);
+    return atividadeDoCliente(request.params.id);
+  });
 });
 
 customersRouter.post("/", async (request, response) => {

@@ -13,15 +13,16 @@ export const reserva = {
   areaId: null, area: null, tables: null, channel: null, status: "CONFIRMADA", cancelReason: null, arrivedAt: null, actualPeople: null,
   onSiteContactName: null, onSiteContactPhone: null, occasion: null, dietaryRestrictions: null, needsHighChair: false,
   needsAccessibility: false, bringsCake: false, needsDecoration: false, notes: null, pdvSaleRef: null, createdById: "u1",
-  confirmedById: "u1", confirmedAt: AGORA, createdAt: AGORA, updatedAt: AGORA, statusHistory: [],
+  confirmedById: "u1", confirmedAt: AGORA, createdAt: AGORA, updatedAt: AGORA, statusHistory: [], consumptionItems: [], payments: [],
 };
 
 export function criarBancoFalso() {
-  const tabela = () => ({ findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), upsert: vi.fn() });
+  const tabela = () => ({ findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), upsert: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn() });
   const prisma = {
     reservation: tabela(), reservationStatusHistory: tabela(), reservationType: tabela(), reservationArea: tabela(),
     reservationShiftSetting: tabela(), reservationSettings: tabela(), customer: tabela(), customerSource: tabela(),
-    customerConsentEvent: tabela(), user: tabela(), $queryRaw: vi.fn(),
+    customerConsentEvent: tabela(), user: tabela(), dish: tabela(), paymentMethod: tabela(),
+    reservationConsumptionItem: tabela(), reservationPayment: tabela(), $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   };
   return prisma;
@@ -44,4 +45,8 @@ export function prepararBanco(db: ReturnType<typeof criarBancoFalso>) {
   db.customer.findUnique.mockResolvedValue(null);
   db.customer.create.mockImplementation(async ({ data }: { data: object }) => ({ ...cliente, ...data, id: "c2", source: null }));
   db.user.findMany.mockResolvedValue([{ id: "u1", name: "Operador" }]);
+  db.dish.findMany.mockResolvedValue([]);
+  db.paymentMethod.findMany.mockResolvedValue([]);
+  db.reservationConsumptionItem.count.mockResolvedValue(0);
+  db.reservationPayment.count.mockResolvedValue(0);
 }

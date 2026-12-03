@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
+import { resumoDoConsumo } from "./reservations.consumption.js";
 import { ErroDeReserva, NAO_ENCONTRADA } from "./reservations.errors.js";
 import { dataDoDia, DESFAZER, diaDe, lotacao, PROXIMOS, totalPrevisto } from "./reservations.rules.js";
 import type { FiltroDaAgenda } from "./reservations.schema.js";
@@ -24,16 +25,22 @@ function paraTela(reserva: ComRelacoes) {
 export async function fichaDaReserva(id: string) {
   const reserva = await prisma.reservation.findUnique({
     where: { id },
-    include: { ...comRelacoes, statusHistory: { orderBy: { createdAt: "desc" } } },
+    include: {
+      ...comRelacoes,
+      statusHistory: { orderBy: { createdAt: "desc" } },
+      consumptionItems: { orderBy: { sortOrder: "asc" } },
+      payments: { orderBy: { sortOrder: "asc" } },
+    },
   });
   if (!reserva) throw new ErroDeReserva(404, NAO_ENCONTRADA);
-  const { statusHistory, ...dados } = reserva;
+  const { statusHistory, consumptionItems, payments, ...dados } = reserva;
   const ids = [dados.createdById, dados.confirmedById, ...statusHistory.map((h) => h.userId)].filter((v): v is string => Boolean(v));
   const usuarios = await prisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true } });
   const nomes = new Map(usuarios.map((u) => [u.id, u.name]));
   const nomeDe = (userId: string | null) => (userId ? nomes.get(userId) ?? null : null);
   return {
     ...paraTela(dados),
+    consumption: resumoDoConsumo({ ...dados, consumptionItems, payments }),
     createdByName: nomeDe(dados.createdById),
     confirmedByName: nomeDe(dados.confirmedById),
     nextStatuses: PROXIMOS[dados.status],
