@@ -39,6 +39,7 @@ import { oilCollectionsRouter } from "./modules/oil-collections/oil-collection.r
 import { planningRouter } from "./modules/planning/planejamento.routes.js";
 import { taxPaymentRouter } from "./modules/tax-payments/tax-payment.routes.js";
 import { companyRouter } from "./modules/companies/company.routes.js";
+import { customersRouter } from "./modules/customers/customers.routes.js";
 import { employeeRouter } from "./modules/payroll/employee.routes.js";
 import { fichaImportacaoRouter } from "./modules/payroll/ficha-importacao.routes.js";
 import { fichaCadastralRouter } from "./modules/payroll/ficha-cadastral.routes.js";
@@ -104,6 +105,8 @@ app.use("/public/delivery/noventa-nove", express.json({
 // Um cenário de planejamento tem poucos KB (12 meses de premissas e no máximo 40 linhas de gasto): corpo pequeno
 // também aqui, antes do parser geral de 25 MB, que então pula o corpo já lido.
 app.use("/planning", express.json({ limit: "256kb" }));
+// Ficha de cliente tem poucos KB.
+app.use("/customers", express.json({ limit: "256kb" }));
 // Limite generoso para acomodar o payload do agente Agile PDV
 // (backfill de 6 meses pode ficar em ~10 MB de JSON com vendas + pagamentos + itens).
 // verify() salva o rawBody UTF-8 apenas em rotas que precisam validar
@@ -180,6 +183,7 @@ app.use("/reimbursements", reimbursementsRouter);
 app.use("/oil-collections", oilCollectionsRouter);
 app.use("/planning", planningRouter);
 app.use("/companies", companyRouter);
+app.use("/customers", customersRouter);
 // Antes de "/employees": o prefixo mais específico é resolvido primeiro.
 app.use("/employees/ficha-registro", fichaImportacaoRouter);
 app.use("/employees", employeeRouter);
