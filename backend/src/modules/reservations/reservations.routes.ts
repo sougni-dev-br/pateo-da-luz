@@ -1,0 +1,93 @@
+import { Router, type Request, type Response } from "express";
+
+import { parseBody } from "../../shared/validate-body.js";
+import { ErroDeCliente, type Autor } from "../customers/customers.service.js";
+import { getSessionUser, requestIp } from "../security/security-utils.js";
+import { ambienteSchema, configuracaoSchema, origemSchema, tipoSchema } from "./reservations.config.schema.js";
+import { listarConfiguracao, salvarCadastro, salvarConfiguracao, type Cadastro } from "./reservations.config.service.js";
+import { ErroDeReserva, NAO_ENCONTRADA } from "./reservations.errors.js";
+import { agenda, clientePeloTelefone, fichaDaReserva } from "./reservations.queries.js";
+import { agendaSchema, buscaPorTelefoneSchema, checkInSchema, desfazerSchema, edicaoDeReservaSchema, mudancaDeStatusSchema, novaReservaSchema } from "./reservations.schema.js";
+import { criarReserva, editarReserva } from "./reservations.service.js";
+import { desfazerStatus, fazerCheckIn, mudarStatus } from "./reservations.status.service.js";
+
+// Reservas. A permissão (módulo "reservations") é conferida pelo requireMenuAccess antes de chegar aqui.
+export const reservationsRouter = Router();
+
+async function responder(response: Response, status: number, acao: () => Promise<unknown>) {
+  try {
+    response.status(status).json(await acao());
+  } catch (erro) {
+    if (!(erro instanceof ErroDeReserva) && !(erro instanceof ErroDeCliente)) throw erro;
+    response.status(erro.status).json({ message: erro.message });
+  }
+}
+
+type Schema<T> = Parameters<typeof parseBody<T>>[0];
+
+/** Escrita: identifica o autor, valida o corpo e executa. */
+function escrita<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, request: Request) => Promise<unknown>, status = 200) {
+  return async (request: Request, response: Response) => {
+    const user = await getSessionUser(request);
+    if (!user) {
+      response.status(401).json({ message: "Sessao obrigatoria." });
+      return;
+    }
+    const dados = parseBody(schema, request.body, response);
+    if (!dados) return;
+    const autor = { userId: user.id, ipAddress: requestIp(request), userAgent: String(request.headers["user-agent"] ?? "") };
+    await responder(response, status, () => acao(dados, autor, request));
+  };
+}
+
+reservationsRouter.param("id", (_request, response, next, id: string) => {
+  if (/^[A-Za-z0-9_-]{1,40}$/.test(id)) next();
+  else response.status(404).json({ message: NAO_ENCONTRADA });
+});
+
+reservationsRouter.get("/options", async (_request, response) => {
+  response.json(await listarConfiguracao(true));
+});
+
+reservationsRouter.get("/settings", async (_request, response) => {
+  response.json(await listarConfiguracao(false));
+});
+
+reservationsRouter.put("/settings", escrita(configuracaoSchema, salvarConfiguracao));
+
+const CADASTROS: Array<[Cadastro, typeof tipoSchema | typeof ambienteSchema | typeof origemSchema]> = [
+  ["types", tipoSchema], ["areas", ambienteSchema], ["sources", origemSchema],
+];
+for (const [cadastro, schema] of CADASTROS) {
+  reservationsRouter.post(`/${cadastro}`, escrita(schema.criar as Schema<{ name: string }>, (dados, autor) => salvarCadastro(cadastro, dados, autor), 201));
+  reservationsRouter.put(`/${cadastro}/:id`, escrita(schema.editar as Schema<{ name: string }>, (dados, autor, request) => salvarCadastro(cadastro, dados, autor, request.params.id)));
+}
+
+reservationsRouter.get("/agenda", async (request, response) => {
+  const filtro = parseBody(agendaSchema, request.query, response);
+  if (filtro) response.json(await agenda(filtro));
+});
+
+// Em POST para o telefone não ficar no log de URL.
+reservationsRouter.post("/customer-lookup", async (request, response) => {
+  const dados = parseBody(buscaPorTelefoneSchema, request.body, response);
+  if (dados) response.json({ phone: dados.phone, customer: await clientePeloTelefone(dados.phone) });
+});
+
+reservationsRouter.post("/", async (request, response) => {
+  await escrita(novaReservaSchema, async (dados, autor) => {
+    const { criada, ficha } = await criarReserva(dados, autor);
+    // Repetição do mesmo pedido (toque duplo) devolve a reserva já criada.
+    if (!criada) response.status(200);
+    return ficha;
+  }, 201)(request, response);
+});
+
+reservationsRouter.get("/:id", async (request, response) => {
+  await responder(response, 200, () => fichaDaReserva(request.params.id));
+});
+
+reservationsRouter.put("/:id", escrita(edicaoDeReservaSchema, (dados, autor, request) => editarReserva(request.params.id, dados, autor)));
+reservationsRouter.post("/:id/status", escrita(mudancaDeStatusSchema, (dados, autor, request) => mudarStatus(request.params.id, dados, autor)));
+reservationsRouter.post("/:id/check-in", escrita(checkInSchema, (dados, autor, request) => fazerCheckIn(request.params.id, dados, autor)));
+reservationsRouter.post("/:id/undo-status", escrita(desfazerSchema, (dados, autor, request) => desfazerStatus(request.params.id, dados, autor)));

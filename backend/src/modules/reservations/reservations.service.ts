@@ -1,0 +1,141 @@
+import { Prisma } from "@prisma/client";
+
+import { prisma } from "../../config/database.js";
+import { novoClienteSchema } from "../customers/customers.schema.js";
+import { conferirOrigem, gravarClienteNovo, type Autor } from "../customers/customers.service.js";
+import { auditLog } from "../security/security-utils.js";
+import { ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "./reservations.errors.js";
+import { fichaDaReserva } from "./reservations.queries.js";
+import { codigoDaReserva, dataDoDia, diaDe, hojeEmSaoPaulo, REMARCAVEIS } from "./reservations.rules.js";
+import type { EdicaoDeReserva, NovaReserva } from "./reservations.schema.js";
+
+/** Cliente, reserva e número saem juntos; duas tentativas resolvem a corrida pelo mesmo telefone ou toque duplo. */
+const TENTATIVAS = 3;
+
+async function conferirTipo(typeId: string, atual?: string) {
+  if (typeId === atual) return;
+  const tipo = await prisma.reservationType.findUnique({ where: { id: typeId } });
+  if (!tipo?.isActive) throw new ErroDeReserva(400, "Tipo de reserva inexistente ou desativado.");
+}
+
+async function conferirAmbiente(areaId: string | null, atual: string | null = null) {
+  if (!areaId || areaId === atual) return;
+  const ambiente = await prisma.reservationArea.findUnique({ where: { id: areaId } });
+  if (!ambiente?.isActive) throw new ErroDeReserva(400, "Ambiente inexistente ou desativado.");
+}
+
+async function clienteDaReserva({ customerId, customer }: NovaReserva) {
+  if (customerId) {
+    const achado = await prisma.customer.findUnique({ where: { id: customerId } });
+    if (!achado) throw new ErroDeReserva(400, "Cliente não encontrado.");
+    if (achado.anonymizedAt) throw new ErroDeReserva(409, "Este cliente foi anonimizado e não pode receber reservas.");
+    return { id: achado.id, novo: null };
+  }
+  const { phone, name, isWhatsapp, sourceId } = customer!;
+  const achado = await prisma.customer.findUnique({ where: { phone } });
+  if (achado) return { id: achado.id, novo: null };
+  const novo = novoClienteSchema.safeParse({ name: name ?? "", phone, isWhatsapp, sourceId });
+  if (!novo.success) throw new ErroDeReserva(400, "Telefone ainda não cadastrado: informe o nome do cliente.");
+  await conferirOrigem(novo.data.sourceId);
+  return { id: null, novo: novo.data };
+}
+
+/** Numeração por ano, numa só instrução: duas reservas ao mesmo tempo nunca recebem o mesmo número. */
+async function proximoCodigo(tx: Prisma.TransactionClient) {
+  const ano = Number(hojeEmSaoPaulo().slice(0, 4));
+  const [linha] = await tx.$queryRaw<Array<{ currentValue: number }>>`
+    INSERT INTO "ReservationSequence" ("year", "currentValue", "updatedAt")
+    VALUES (${ano}, 1, CURRENT_TIMESTAMP)
+    ON CONFLICT ("year") DO UPDATE
+      SET "currentValue" = "ReservationSequence"."currentValue" + 1, "updatedAt" = CURRENT_TIMESTAMP
+    RETURNING "currentValue"
+  `;
+  return codigoDaReserva(ano, Number(linha.currentValue));
+}
+
+async function gravar(dados: NovaReserva, autor: Autor) {
+  const { customerId: _id, customer: _cliente, date, ...campos } = dados;
+  await conferirTipo(campos.typeId);
+  await conferirAmbiente(campos.areaId);
+  const cliente = await clienteDaReserva(dados);
+
+  return prisma.$transaction(async (tx) => {
+    const customerId = cliente.id ?? (await gravarClienteNovo(tx, cliente.novo!, autor)).id;
+    const criada = await tx.reservation.create({
+      data: {
+        ...campos,
+        date: dataDoDia(date),
+        code: await proximoCodigo(tx),
+        customerId,
+        status: "PRE_RESERVA",
+        createdById: autor.userId,
+        statusHistory: { create: { toStatus: "PRE_RESERVA", userId: autor.userId } },
+      },
+      select: { id: true },
+    });
+    await auditLog({ ...autor, action: "CREATE_RESERVATION", entity: "Reservation", entityId: criada.id, newValue: { date, shift: campos.shift } }, tx);
+    return criada.id;
+  });
+}
+
+/** Toque duplo ou reenvio devolve a reserva já criada; o mesmo identificador com outro conteúdo é erro. */
+async function jaCriada(dados: NovaReserva, autor: Autor) {
+  const anterior = await prisma.reservation.findUnique({
+    where: { clientRequestId: dados.clientRequestId },
+    include: { customer: { select: { phone: true } } },
+  });
+  if (!anterior) return null;
+  const mesmoPedido = anterior.createdById === autor.userId
+    && diaDe(anterior.date) === dados.date
+    && (["shift", "typeId", "adults", "childrenPaid", "childrenFree"] as const).every((campo) => anterior[campo] === dados[campo])
+    && (dados.customer ? anterior.customer.phone === dados.customer.phone : anterior.customerId === dados.customerId);
+  if (!mesmoPedido) {
+    throw new ErroDeReserva(409, `Este formulário já salvou a reserva ${anterior.code} com outros dados. Abra a reserva para alterar.`);
+  }
+  return anterior.id;
+}
+
+export async function criarReserva(dados: NovaReserva, autor: Autor): Promise<{ criada: boolean; ficha: Awaited<ReturnType<typeof fichaDaReserva>> }> {
+  for (let tentativa = 1; ; tentativa += 1) {
+    const repetida = dados.clientRequestId ? await jaCriada(dados, autor) : null;
+    if (repetida) return { criada: false, ficha: await fichaDaReserva(repetida) };
+    try {
+      const id = await gravar(dados, autor);
+      return { criada: true, ficha: await fichaDaReserva(id) };
+    } catch (erro) {
+      if (!(erro instanceof Prisma.PrismaClientKnownRequestError) || erro.code !== "P2002") throw erro;
+      if (tentativa >= TENTATIVAS) throw new ErroDeReserva(409, "Não foi possível salvar agora. Tente novamente.");
+    }
+  }
+}
+
+export async function editarReserva(id: string, { updatedAt, ...dados }: EdicaoDeReserva, autor: Autor) {
+  const atual = await prisma.reservation.findUnique({ where: { id }, include: { customer: { select: { anonymizedAt: true } } } });
+  if (!atual) throw new ErroDeReserva(404, NAO_ENCONTRADA);
+  if (atual.customer.anonymizedAt) throw new ErroDeReserva(409, "O cliente desta reserva foi anonimizado: ela não pode ser alterada.");
+  if (Date.parse(updatedAt) !== atual.updatedAt.getTime()) throw new ErroDeReserva(409, MUDOU_NO_CAMINHO);
+  const remarcou = dados.date !== diaDe(atual.date) || dados.shift !== atual.shift;
+  if (remarcou && !REMARCAVEIS.includes(atual.status)) {
+    throw new ErroDeReserva(409, "Data e turno só mudam enquanto a reserva está em pré-reserva ou confirmada.");
+  }
+  await conferirTipo(dados.typeId, atual.typeId);
+  await conferirAmbiente(dados.areaId, atual.areaId);
+
+  const gravados: Record<string, unknown> = { ...atual, date: diaDe(atual.date) };
+  const campos = Object.entries(dados).filter(([campo, valor]) => valor !== gravados[campo]).map(([campo]) => campo);
+
+  await prisma.$transaction(async (tx) => {
+    // A condição no próprio UPDATE barra o que cruzou no meio do caminho (outra edição, status, anonimização).
+    const { count } = await tx.reservation.updateMany({
+      where: { id, status: atual.status, updatedAt: atual.updatedAt, customer: { anonymizedAt: null } },
+      data: { ...dados, date: dataDoDia(dados.date) },
+    });
+    if (count === 0) throw new ErroDeReserva(409, MUDOU_NO_CAMINHO);
+    const agendamento = remarcou
+      ? { previousValue: { date: diaDe(atual.date), shift: atual.shift }, newValue: { campos, date: dados.date, shift: dados.shift } }
+      : { newValue: { campos } };
+    // LGPD: só os nomes dos campos; textos livres e contatos não entram na auditoria.
+    await auditLog({ ...autor, action: "UPDATE_RESERVATION", entity: "Reservation", entityId: id, ...agendamento }, tx);
+  });
+  return fichaDaReserva(id);
+}
