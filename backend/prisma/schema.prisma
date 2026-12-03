@@ -4871,6 +4871,7 @@ model Customer {
   createdAt          DateTime               @default(now())
   updatedAt          DateTime               @updatedAt
   consentLog         CustomerConsentEvent[]
+  reservations       Reservation[]
 
   @@index([nameKey])
   @@index([birthMonth, birthDay])
@@ -4889,4 +4890,138 @@ model CustomerConsentEvent {
   createdAt  DateTime       @default(now())
 
   @@index([customerId, createdAt])
+}
+
+// ── Reservas & Eventos: configuração e reserva ──
+
+enum ReservationShift {
+  ALMOCO
+  HAPPY_HOUR
+  JANTAR
+}
+
+enum ReservationStatus {
+  PRE_RESERVA
+  CONFIRMADA
+  CHEGOU
+  CONCLUIDA
+  CANCELADA
+  NO_SHOW
+}
+
+model ReservationType {
+  id           String            @id @default(cuid())
+  name         String
+  nameKey      String            @unique
+  isActive     Boolean           @default(true)
+  isEvent      Boolean           @default(false)
+  /// "#RRGGBB"
+  color        String
+  defaultShift ReservationShift?
+  sortOrder    Int               @default(0)
+  reservations Reservation[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+}
+
+model ReservationArea {
+  id           String        @id @default(cuid())
+  name         String
+  nameKey      String        @unique
+  capacity     Int?
+  isActive     Boolean       @default(true)
+  sortOrder    Int           @default(0)
+  reservations Reservation[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model ReservationShiftSetting {
+  shift     ReservationShift @id
+  /// Vazio = capacidade não informada: a agenda mostra o total sem indicador de lotação.
+  capacity  Int?
+  /// "HH:MM"
+  startTime String?
+  endTime   String?
+  updatedAt DateTime         @updatedAt
+}
+
+model ReservationSettings {
+  id                   String   @id @default("singleton")
+  /// Criança isenta até esta idade; pagante até a segunda. Vazio até ser informado.
+  childFreeMaxAge      Int?
+  childPaidMaxAge      Int?
+  occupancyWarningPct  Int      @default(80)
+  guestDeadlineAlertDays Int    @default(7)
+  installmentAlertDays Int      @default(7)
+  updatedAt            DateTime @updatedAt
+}
+
+model ReservationSequence {
+  year         Int      @id
+  currentValue Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Reservation {
+  id                  String                       @id @default(cuid())
+  /// RES-AAAA-NNNNNN (ano da criação).
+  code                String                       @unique
+  /// Gerado pela tela: toque duplo no celular não cria duas reservas.
+  clientRequestId     String?                      @unique
+  customerId          String
+  customer            Customer                     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  onSiteContactName   String?
+  onSiteContactPhone  String?
+  typeId              String
+  type                ReservationType              @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  occasion            String?
+  date                DateTime                     @db.Date
+  /// "HH:MM"
+  arrivalTime         String?
+  shift               ReservationShift
+  adults              Int
+  childrenPaid        Int                          @default(0)
+  childrenFree        Int                          @default(0)
+  areaId              String?
+  area                ReservationArea?             @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  tables              String?
+  channel             ContactChannel?
+  status              ReservationStatus            @default(PRE_RESERVA)
+  cancelReason        String?
+  arrivedAt           DateTime?
+  actualPeople        Int?
+  dietaryRestrictions String?
+  needsHighChair      Boolean                      @default(false)
+  needsAccessibility  Boolean                      @default(false)
+  bringsCake          Boolean                      @default(false)
+  needsDecoration     Boolean                      @default(false)
+  notes               String?
+  /// Texto livre; a integração com o PDV fica para outra etapa.
+  pdvSaleRef          String?
+  createdById         String
+  confirmedById       String?
+  confirmedAt         DateTime?
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
+  statusHistory       ReservationStatusHistory[]
+
+  @@index([date, shift])
+  @@index([status, date])
+  @@index([customerId, date])
+  @@index([typeId, date])
+}
+
+model ReservationStatusHistory {
+  id            String             @id @default(cuid())
+  reservationId String
+  reservation   Reservation        @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  fromStatus    ReservationStatus?
+  toStatus      ReservationStatus
+  reason        String?
+  userId        String
+  createdAt     DateTime           @default(now())
+
+  @@index([reservationId, createdAt])
 }
