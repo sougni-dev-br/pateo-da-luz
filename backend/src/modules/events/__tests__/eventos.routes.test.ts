@@ -25,12 +25,13 @@ vi.mock("../eventos.service.js", () => ({
   limites: vi.fn(async () => ({ smallMaxLunch: 80, largeMinLunch: 150, lunchCapacity: null })),
   fichaDaSerie: vi.fn(),
   listaDeSeries: vi.fn(async () => []),
+  pesquisarEventos: vi.fn(async () => ({ total: 0, resultados: [] })),
 }));
 
 import { prisma } from "../../../config/database.js";
 import { getSessionUser } from "../../security/security-utils.js";
 import { resolvePermissionContext } from "../../security/menu-permissions.js";
-import { eventosPorData, historicoParaPrevisao } from "../eventos.service.js";
+import { eventosPorData, historicoParaPrevisao, pesquisarEventos } from "../eventos.service.js";
 import { eventsRouter } from "../eventos.routes.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -54,6 +55,25 @@ beforeEach(() => {
     { date: "2025-10-09", lunch: 180, eventos: [feira] },
     { date: "2025-11-05", lunch: 170, eventos: [{ ...feira, seriesId: "s2" }] },
   ] as never);
+});
+
+describe("pesquisa", () => {
+  test("manda o termo sem espaços nas pontas e o ano como número", async () => {
+    const r = await request(app).get("/events/search").query({ q: "  feira ", year: "2025" });
+    expect(r.status).toBe(200);
+    expect(pesquisarEventos).toHaveBeenCalledWith(db, { termo: "feira", ano: 2025 });
+  });
+
+  test("só o ano também pesquisa", async () => {
+    await request(app).get("/events/search").query({ year: "2025" });
+    expect(pesquisarEventos).toHaveBeenCalledWith(db, { termo: "", ano: 2025 });
+  });
+
+  test.each([{}, { q: "f" }, { q: "feira", year: "abc" }, { q: "x".repeat(101) }, { q: ["a", "b"] }])("recusa pesquisa inválida %j", async (query) => {
+    const r = await request(app).get("/events/search").query(query);
+    expect(r.status).toBe(400);
+    expect(pesquisarEventos).not.toHaveBeenCalled();
+  });
 });
 
 describe("decisão do dia", () => {

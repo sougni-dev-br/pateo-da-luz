@@ -1,3 +1,4 @@
+import { coligacoes } from "./eventos-coligacao.js";
 import { SITUACAO_RECEBIDA } from "../integrations/agile/agile-situacao.js";
 import type { PrismaClient } from "@prisma/client";
 import { posicaoNoEvento, preverAlmoco, type DiaHistorico, type EventoNoDia, type Limites, type Previsao, type Tamanho } from "./eventos-previsao.js";
@@ -45,12 +46,16 @@ export type ServicoDoPdv = {
  * Os itens de venda só existem no ERP desde que o agente passou a mandá-los (set/2026);
  * antes disso, e em dia sem venda no PDV, vale o que a gerência anotou.
  */
-export async function servicoDoPdvPorData(prisma: PrismaClient, de?: string, ate?: string): Promise<Map<string, ServicoDoPdv>> {
+export async function servicoDoPdvPorData(prisma: PrismaClient, de?: string, ate?: string, soDatas?: string[]): Promise<Map<string, ServicoDoPdv>> {
+  const umDia = (d: string) => ({ movementDate: { gte: dataUtc(d), lt: new Date(dataUtc(d).getTime() + 86400000) } });
   const itens = await prisma.agileSaleItem.findMany({
     where: {
       saleStatus: SITUACAO_RECEBIDA,
       // Gravado ao meio-dia UTC, como o RevenueEntry.
-      movementDate: { ...(de ? { gte: dataUtc(de) } : {}), ...(ate ? { lt: new Date(dataUtc(ate).getTime() + 86400000) } : {}) },
+      // Dias soltos (edições espalhadas por anos): não trazer as vendas do intervalo inteiro.
+      ...(soDatas
+        ? { OR: soDatas.map(umDia) }
+        : { movementDate: { ...(de ? { gte: dataUtc(de) } : {}), ...(ate ? { lt: new Date(dataUtc(ate).getTime() + 86400000) } : {}) } }),
     },
     select: { movementDate: true, productName: true, productGroup: true, quantity: true, totalAmount: true },
   });
@@ -253,14 +258,11 @@ export async function agendaDoMes(prisma: PrismaClient, ano: number, mes: number
   return { dias, limites: lim };
 }
 
-/** Ficha do evento: todas as edições lado a lado, dia a dia, com os outros eventos do mesmo dia. */
-export async function fichaDaSerie(prisma: PrismaClient, seriesId: string) {
-  const serie = await prisma.eventSeries.findUnique({
-    where: { id: seriesId },
-    include: { editions: { orderBy: { startDate: "desc" }, include: { days: { orderBy: { date: "asc" } } } } },
-  });
-  if (!serie) return null;
-  const datas = serie.editions.flatMap((e) => e.days.map((d) => iso(d.date))).sort();
+type EdicaoComDias = { seriesId: string; days: Array<{ date: Date; startTime: string | null; endTime: string | null }> };
+
+/** Para cada edição, o que aconteceu em cada dia: movimento, serviço e os outros eventos da data. */
+async function detalharDias(prisma: PrismaClient, edicoes: EdicaoComDias[]) {
+  const datas = [...new Set(edicoes.flatMap((e) => e.days.map((d) => iso(d.date))))].sort();
   const de = datas[0];
   const ate = datas[datas.length - 1];
   const [realizado, eventos, notas, buffet] = de
@@ -268,10 +270,45 @@ export async function fichaDaSerie(prisma: PrismaClient, seriesId: string) {
         realizadoPorData(prisma, de, ate),
         eventosPorData(prisma, de, ate),
         prisma.operationDay.findMany({ where: { date: { in: datas.map(dataUtc) } }, select: { date: true, notes: true, serviceMode: true, buffetPrice: true } }),
-        servicoDoPdvPorData(prisma, de, ate),
+        servicoDoPdvPorData(prisma, de, ate, datas),
       ])
     : [new Map<string, Realizado>(), new Map<string, EventoDoDia[]>(), [], new Map<string, ServicoDoPdv>()];
   const notaPorData = new Map(notas.map((n) => [iso(n.date), n]));
+
+  return (edicao: EdicaoComDias) => edicao.days.map((dia, indice) => {
+    const d = iso(dia.date);
+    const op = notaPorData.get(d);
+    return {
+      date: d,
+      dia: indice + 1,
+      totalDias: edicao.days.length,
+      startTime: dia.startTime,
+      endTime: dia.endTime,
+      realizado: realizado.get(d) ?? null,
+      // Dia compartilhado: o faturamento é do restaurante, não só deste evento.
+      // Uma vez por evento: edições sobrepostas da mesma série não repetem o nome nem o dia.
+      outrosEventos: [...new Map((eventos.get(d) ?? []).filter((e) => e.seriesId !== edicao.seriesId).map((e) => [e.seriesId, { seriesId: e.seriesId, seriesName: e.seriesName, editionId: e.editionId, dia: e.dia, totalDias: e.totalDias }])).values()],
+      notes: op?.notes ?? null,
+      serviceMode: op?.serviceMode ?? null,
+      buffetPrice: num(op?.buffetPrice),
+      buffetCobrado: buffet.get(d)?.buffet ?? null,
+      modalidadePdv: buffet.get(d)?.modalidade ?? null,
+    };
+  });
+}
+
+/** Ficha do evento: todas as edições lado a lado, dia a dia, com os outros eventos do mesmo dia. */
+export async function fichaDaSerie(prisma: PrismaClient, seriesId: string) {
+  const serie = await prisma.eventSeries.findUnique({
+    where: { id: seriesId },
+    include: { editions: { orderBy: { startDate: "desc" }, include: { days: { orderBy: { date: "asc" } } } } },
+  });
+  if (!serie) return null;
+  const diasDe = await detalharDias(prisma, serie.editions);
+  const marcadas = serie.editions.flatMap((e) => (e.coalitionId ? [e.coalitionId] : []));
+  const parceiras = marcadas.length
+    ? await prisma.eventEdition.findMany({ where: { coalitionId: { in: marcadas } }, include: { series: { select: { name: true } } } })
+    : [];
 
   return {
     id: serie.id,
@@ -290,26 +327,103 @@ export async function fichaDaSerie(prisma: PrismaClient, seriesId: string) {
       contact: ed.contact,
       source: ed.source,
       notes: ed.notes,
-      days: ed.days.map((dia, indice) => {
-        const d = iso(dia.date);
-        const op = notaPorData.get(d);
-        return {
-          date: d,
-          dia: indice + 1,
-          totalDias: ed.days.length,
-          startTime: dia.startTime,
-          endTime: dia.endTime,
-          realizado: realizado.get(d) ?? null,
-          // Dia compartilhado: o faturamento é do restaurante, não só deste evento.
-          outrosEventos: (eventos.get(d) ?? []).filter((e) => e.seriesId !== serie.id).map((e) => ({ seriesId: e.seriesId, seriesName: e.seriesName, dia: e.dia, totalDias: e.totalDias })),
-          notes: op?.notes ?? null,
-          serviceMode: op?.serviceMode ?? null,
-          buffetPrice: num(op?.buffetPrice),
-          buffetCobrado: buffet.get(d)?.buffet ?? null,
-          modalidadePdv: buffet.get(d)?.modalidade ?? null,
-        };
-      }),
+      coligados: parceiras
+        .filter((p) => ed.coalitionId && p.coalitionId === ed.coalitionId && p.id !== ed.id)
+        .map((p) => ({ editionId: p.id, seriesId: p.seriesId, seriesName: p.series.name, title: p.title })),
+      days: diasDe(ed),
     })),
+  };
+}
+
+/** Quantas vezes (edições) a pesquisa devolve com o dia a dia; acima disso a pessoa refina. */
+export const LIMITE_DA_PESQUISA = 30;
+
+const normalizar = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/(\d)\s*[ºª°]/g, "$1 ").toLowerCase();
+/** Número só acha o número inteiro: "21" não acha "2021" nem a 121ª edição. */
+const contem = (texto: string, palavra: string) => (/^\d+$/.test(palavra) ? new RegExp(`(^|\\D)${palavra}(\\D|$)`).test(texto) : texto.includes(palavra));
+const somar = (v: number[]) => v.reduce((a, b) => a + b, 0);
+const centavos = (v: number) => Math.round(v * 100) / 100;
+
+/** Soma de um turno nos dias da edição. O ticket só usa dia que tem pessoas E valor. */
+function somarTurno(dias: Array<{ pessoas: number | null; valor: number | null }>) {
+  const pessoas = dias.flatMap((d) => (d.pessoas === null ? [] : [d.pessoas]));
+  const valores = dias.flatMap((d) => (d.valor === null ? [] : [d.valor]));
+  const completos = dias.filter((d) => d.pessoas !== null && d.valor !== null);
+  const pessoasDoTicket = somar(completos.map((d) => d.pessoas!));
+  return {
+    pessoas: pessoas.length ? somar(pessoas) : null,
+    mediaPorDia: pessoas.length ? Math.round(somar(pessoas) / pessoas.length) : null,
+    valor: valores.length ? centavos(somar(valores)) : null,
+    ticket: pessoasDoTicket ? centavos(somar(completos.map((d) => d.valor!)) / pessoasDoTicket) : null,
+    /** Há dia com pessoas e sem valor (ou o contrário): os dois totais não falam dos mesmos dias. */
+    parcial: completos.length !== pessoas.length || completos.length !== valores.length,
+  };
+}
+
+/**
+ * Pesquisa da operação: cada resultado é uma vez que o evento aconteceu, com quando foi, quantos
+ * dias, almoço, jantar e quem dividiu os dias. Eventos coligados viram um resultado só, com os
+ * dias de todos, para o movimento não aparecer repetido. Todas as palavras têm de aparecer no nome
+ * do evento, no título da edição, no organizador ou num nome antigo (série juntada).
+ */
+export async function pesquisarEventos(prisma: PrismaClient, filtro: { termo: string; ano?: number }) {
+  const palavras = normalizar(filtro.termo).split(/\s+/).filter(Boolean);
+  // O ano é filtrado aqui, e não no banco: a coligação precisa vir inteira mesmo na virada do ano.
+  const edicoes = await prisma.eventEdition.findMany({
+    orderBy: { startDate: "desc" },
+    include: { series: { select: { name: true, origin: true, organizer: true, aliasKeys: true } }, days: { orderBy: { date: "asc" } } },
+  });
+  const casa = (e: (typeof edicoes)[number]) => {
+    if (filtro.ano && (iso(e.startDate) > `${filtro.ano}-12-31` || iso(e.endDate) < `${filtro.ano}-01-01`)) return false;
+    const texto = normalizar([e.series.name, e.title, e.series.organizer ?? "", ...e.series.aliasKeys].join(" "));
+    return palavras.every((p) => contem(texto, p));
+  };
+  const grupos = coligacoes(edicoes);
+  const vistas = new Set<string>();
+  const achadas = edicoes.filter(casa).flatMap((e) => {
+    if (vistas.has(e.id)) return [];
+    const membros = grupos.get(e.coalitionId ?? "") ?? [e];
+    membros.forEach((m) => vistas.add(m.id));
+    // Quem dá o nome ao resultado é sempre o mesmo evento, ano após ano, para o comparativo não se partir.
+    const principal = membros.filter(casa).sort((a, b) => a.seriesId.localeCompare(b.seriesId))[0];
+    const dias = new Map(membros.flatMap((m) => m.days).map((d) => [iso(d.date), d]));
+    return [{ edicao: principal, parceiras: membros.filter((m) => m.id !== principal.id), seriesId: principal.seriesId, days: [...dias.keys()].sort().map((d) => dias.get(d)!) }];
+  });
+  const mostradas = achadas.slice(0, LIMITE_DA_PESQUISA);
+  const diasDe = await detalharDias(prisma, mostradas);
+
+  return {
+    total: achadas.length,
+    resultados: mostradas.map((unidade) => {
+      const { edicao: ed, parceiras } = unidade;
+      const daColigacao = new Set(parceiras.map((p) => p.seriesId));
+      const days = diasDe(unidade).map((d) => ({ ...d, outrosEventos: d.outrosEventos.filter((o) => !daColigacao.has(o.seriesId)) }));
+      const juntos = new Map<string, { seriesId: string; seriesName: string; diasJuntos: number; totalDias: number | null; editionId: string }>();
+      for (const o of days.flatMap((d) => d.outrosEventos)) {
+        const atual = juntos.get(o.seriesId);
+        // Duas edições diferentes do mesmo evento nesses dias: não há uma duração só para mostrar.
+        const totalDias = !atual || (atual.editionId === o.editionId && atual.totalDias !== null) ? o.totalDias : null;
+        juntos.set(o.seriesId, { seriesId: o.seriesId, seriesName: o.seriesName, editionId: o.editionId, totalDias, diasJuntos: (atual?.diasJuntos ?? 0) + 1 });
+      }
+      return {
+        editionId: ed.id,
+        seriesId: ed.seriesId,
+        seriesName: ed.series.name,
+        origin: ed.series.origin,
+        title: ed.title,
+        startDate: days[0]?.date ?? iso(ed.startDate),
+        endDate: days[days.length - 1]?.date ?? iso(ed.endDate),
+        totalDias: days.length,
+        announcedAudience: ed.announcedAudience,
+        notes: ed.notes,
+        coligados: parceiras.map((p) => ({ editionId: p.id, seriesId: p.seriesId, seriesName: p.series.name, title: p.title })),
+        diasComMovimento: days.filter((d) => d.realizado !== null).length,
+        almoco: somarTurno(days.map((d) => ({ pessoas: d.realizado?.almocos ?? null, valor: d.realizado?.valorAlmoco ?? null }))),
+        jantar: somarTurno(days.map((d) => ({ pessoas: d.realizado?.jantares ?? null, valor: d.realizado?.valorJantar ?? null }))),
+        juntos: [...juntos.values()],
+        days,
+      };
+    }),
   };
 }
 
