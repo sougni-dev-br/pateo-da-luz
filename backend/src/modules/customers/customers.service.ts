@@ -26,7 +26,7 @@ function paraTela({ nameKey: _nameKey, consentByUserId: _quem, sourceId: _origem
   return cliente;
 }
 
-async function conferirOrigem(sourceId: string | null, atual: string | null = null) {
+export async function conferirOrigem(sourceId: string | null, atual: string | null = null) {
   if (!sourceId || sourceId === atual) return;
   const origem = await prisma.customerSource.findUnique({ where: { id: sourceId } });
   if (!origem?.isActive) throw new ErroDeCliente(400, "Origem de captação inexistente ou desativada.");
@@ -54,29 +54,31 @@ async function clienteEditavel(id: string) {
   return cliente;
 }
 
-export async function criarCliente({ marketingConsent, consentChannel, ...dados }: NovoCliente, autor: Autor) {
+/** Cria o cliente (e a prova do consentimento) dentro de uma transação de quem chama. */
+export async function gravarClienteNovo(tx: Prisma.TransactionClient, { marketingConsent, consentChannel, ...dados }: NovoCliente, autor: Autor) {
+  const prova = marketingConsent && consentChannel ? { channel: consentChannel, userId: autor.userId } : null;
+  const criado = await tx.customer.create({
+    data: {
+      ...dados,
+      nameKey: normalizeText(dados.name),
+      createdById: autor.userId,
+      marketingConsent: prova !== null,
+      consentAt: prova ? new Date() : null,
+      consentChannel: prova?.channel ?? null,
+      consentByUserId: prova?.userId ?? null,
+    },
+    include: comOrigem,
+  });
+  if (prova) await tx.customerConsentEvent.create({ data: { customerId: criado.id, granted: true, ...prova } });
+  // LGPD: a auditoria registra o que aconteceu, nunca os dados de contato.
+  await auditLog({ ...autor, action: "CREATE_CUSTOMER", entity: "Customer", entityId: criado.id, newValue: { consentimento: prova !== null } }, tx);
+  return criado;
+}
+
+export async function criarCliente(dados: NovoCliente, autor: Autor) {
   await conferirOrigem(dados.sourceId);
   await conferirTelefoneLivre(dados.phone);
-  const prova = marketingConsent && consentChannel ? { channel: consentChannel, userId: autor.userId } : null;
-
-  return semTelefoneRepetido(() => prisma.$transaction(async (tx) => {
-    const criado = await tx.customer.create({
-      data: {
-        ...dados,
-        nameKey: normalizeText(dados.name),
-        createdById: autor.userId,
-        marketingConsent: prova !== null,
-        consentAt: prova ? new Date() : null,
-        consentChannel: prova?.channel ?? null,
-        consentByUserId: prova?.userId ?? null,
-      },
-      include: comOrigem,
-    });
-    if (prova) await tx.customerConsentEvent.create({ data: { customerId: criado.id, granted: true, ...prova } });
-    // LGPD: a auditoria registra o que aconteceu, nunca os dados de contato.
-    await auditLog({ ...autor, action: "CREATE_CUSTOMER", entity: "Customer", entityId: criado.id, newValue: { consentimento: prova !== null } }, tx);
-    return paraTela(criado);
-  }));
+  return semTelefoneRepetido(() => prisma.$transaction(async (tx) => paraTela(await gravarClienteNovo(tx, dados, autor))));
 }
 
 export async function editarCliente(id: string, dados: EdicaoDeCliente, autor: Autor) {

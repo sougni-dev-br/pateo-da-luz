@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { normalizarTelefone } from "../../shared/utils/telefone.js";
+import { comTodasAsChaves, limpar, opcional, SEM_CONTROLE, telefone, telefoneOpcional, texto } from "../../shared/zod-texto.js";
 
 export const CANAIS_DE_CONTATO = ["TELEFONE", "WHATSAPP", "INSTAGRAM", "PRESENCIAL", "SITE", "OUTRO"] as const;
 
@@ -11,23 +11,7 @@ const ANO_BISSEXTO = 2000;
 const TAMANHO_DE_PAGINA = 30;
 const TAMANHO_DE_PAGINA_MAXIMO = 100;
 
-const limpar = (s: string) => s.trim().replace(/\s+/g, " ");
-/** O Postgres recusa o byte nulo (viraria erro 500); tabulação e quebra de linha são texto normal. */
-const SEM_CONTROLE = /^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/;
-const texto = (max: number, longo = "texto muito longo") => z.string().max(max, longo).regex(SEM_CONTROLE, "caractere não permitido");
-const opcional = (max: number) => texto(max).nullish().transform((v) => v?.trim() || null);
 export const normalizarTag = (s: string) => limpar(s).toLowerCase();
-
-const comoTelefone = (valor: string, ctx: z.RefinementCtx) => {
-  const r = normalizarTelefone(valor);
-  if (r.ok) return r.telefone;
-  ctx.addIssue({ code: z.ZodIssueCode.custom, message: r.erro });
-  return z.NEVER;
-};
-
-const telefone = z.string().max(40, "texto muito longo").transform(comoTelefone);
-const telefoneOpcional = z.string().max(40, "texto muito longo").nullish()
-  .transform((v, ctx) => (v?.trim() ? comoTelefone(v, ctx) : null));
 
 const tags = z.array(texto(40, "tag muito longa")).max(MAX_TAGS, `no máximo ${MAX_TAGS} tags`).default([])
   .transform((lista) => [...new Set(lista.map(normalizarTag).filter(Boolean))]);
@@ -76,14 +60,8 @@ export const novoClienteSchema = z
     }
   });
 
-/** A edição substitui a ficha inteira: campo omitido apagaria o que estava gravado. */
-const fichaCompleta = z.record(z.unknown()).superRefine((corpo, ctx) => {
-  const faltam = Object.keys(campos).filter((campo) => !(campo in corpo));
-  if (faltam.length) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Envie a ficha completa. Faltam: ${faltam.join(", ")}.` });
-});
-
 /** `strict`: o consentimento só muda pela rota própria, que grava a prova. */
-export const edicaoDeClienteSchema = fichaCompleta.pipe(z.object(campos).strict().superRefine(conferirAniversario));
+export const edicaoDeClienteSchema = comTodasAsChaves(Object.keys(campos), "a ficha completa").pipe(z.object(campos).strict().superRefine(conferirAniversario));
 
 export const consentimentoSchema = z.object({ granted: z.boolean(), channel: z.enum(CANAIS_DE_CONTATO) }).strict();
 
