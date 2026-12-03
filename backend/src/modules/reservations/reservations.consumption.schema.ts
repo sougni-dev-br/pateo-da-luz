@@ -12,9 +12,9 @@ const MAX_PRECO = 100_000;
 const MAX_PAGAMENTO = 10_000_000;
 
 const comCasas = (casas: number) => (v: number) => new Prisma.Decimal(v).decimalPlaces() <= casas;
-const quantidade = z.number().positive().max(MAX_QUANTIDADE).refine(comCasas(3), "use no máximo 3 casas decimais");
-const preco = z.number().min(0).max(MAX_PRECO).refine(comCasas(2), "use no máximo 2 casas decimais");
-const valorPago = z.number().positive().max(MAX_PAGAMENTO).refine(comCasas(2), "use no máximo 2 casas decimais");
+export const quantidade = z.number().positive().max(MAX_QUANTIDADE).refine(comCasas(3), "use no máximo 3 casas decimais");
+export const preco = z.number().min(0).max(MAX_PRECO).refine(comCasas(2), "use no máximo 2 casas decimais");
+export const valorPago = z.number().positive().max(MAX_PAGAMENTO).refine(comCasas(2), "use no máximo 2 casas decimais");
 
 /** Item ligado a um prato ou descrito à mão; o preço é o cobrado, que pode diferir do cardápio. */
 const item = z

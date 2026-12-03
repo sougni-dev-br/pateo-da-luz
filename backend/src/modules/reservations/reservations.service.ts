@@ -13,9 +13,19 @@ import type { EdicaoDeReserva, NovaReserva } from "./reservations.schema.js";
 const TENTATIVAS = 3;
 
 async function conferirTipo(typeId: string, atual?: string) {
-  if (typeId === atual) return;
+  if (typeId === atual) return null;
   const tipo = await prisma.reservationType.findUnique({ where: { id: typeId } });
   if (!tipo?.isActive) throw new ErroDeReserva(400, "Tipo de reserva inexistente ou desativado.");
+  return tipo;
+}
+
+/** Trocar para um tipo comum deixaria o orçamento pendurado numa reserva que não é evento. */
+async function conferirTrocaDeTipo(reservationId: string, typeId: string, atual: string) {
+  const novo = await conferirTipo(typeId, atual);
+  if (!novo || novo.isEvent) return;
+  if (await prisma.reservationEvent.findUnique({ where: { reservationId }, select: { id: true } })) {
+    throw new ErroDeReserva(409, "Esta reserva tem orçamento de evento: escolha um tipo marcado como evento.");
+  }
 }
 
 async function conferirAmbiente(areaId: string | null, atual: string | null = null) {
@@ -118,7 +128,7 @@ export async function editarReserva(id: string, { updatedAt, ...dados }: EdicaoD
   if (remarcou && !REMARCAVEIS.includes(atual.status)) {
     throw new ErroDeReserva(409, "Data e turno só mudam enquanto a reserva está em pré-reserva ou confirmada.");
   }
-  await conferirTipo(dados.typeId, atual.typeId);
+  await conferirTrocaDeTipo(id, dados.typeId, atual.typeId);
   await conferirAmbiente(dados.areaId, atual.areaId);
 
   const gravados: Record<string, unknown> = { ...atual, date: diaDe(atual.date) };

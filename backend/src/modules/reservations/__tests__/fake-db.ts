@@ -23,6 +23,8 @@ export function criarBancoFalso() {
     reservationShiftSetting: tabela(), reservationSettings: tabela(), customer: tabela(), customerSource: tabela(),
     customerConsentEvent: tabela(), user: tabela(), dish: tabela(), paymentMethod: tabela(),
     reservationConsumptionItem: tabela(), reservationPayment: tabela(), $queryRaw: vi.fn(),
+    reservationEvent: tabela(), reservationEventStatusHistory: tabela(), reservationEventItem: tabela(),
+    reservationEventInstallment: tabela(), reservationEventScheduleItem: tabela(),
     $transaction: vi.fn(),
   };
   return prisma;
@@ -49,4 +51,11 @@ export function prepararBanco(db: ReturnType<typeof criarBancoFalso>) {
   db.paymentMethod.findMany.mockResolvedValue([]);
   db.reservationConsumptionItem.count.mockResolvedValue(0);
   db.reservationPayment.count.mockResolvedValue(0);
+  db.reservationEvent.findUnique.mockResolvedValue(null);
+  db.reservationEvent.findMany.mockResolvedValue([]);
+  db.reservationEvent.create.mockResolvedValue({ id: "e1" });
+  db.reservationEvent.updateMany.mockResolvedValue({ count: 1 });
+  db.reservationEventStatusHistory.findMany.mockResolvedValue([]);
+  db.reservationEventInstallment.findMany.mockResolvedValue([]);
+  db.reservationEventInstallment.updateMany.mockResolvedValue({ count: 1 });
 }

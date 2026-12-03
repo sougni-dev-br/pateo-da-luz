@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { comTodasAsChaves, limpar, opcional, telefone, telefoneOpcional, texto } from "../../shared/zod-texto.js";
 import { CANAIS_DE_CONTATO } from "../customers/customers.schema.js";
+import { MOTIVOS_DE_PERDA } from "../reservation-events/events.rules.js";
 import { dataDoDia, diaDe, hojeEmSaoPaulo, STATUS, totalPrevisto, TURNOS } from "./reservations.rules.js";
 
 const ANO_MINIMO = 2020;
@@ -9,17 +10,17 @@ const ANOS_A_FRENTE = 3;
 const MAX_PESSOAS = 2000;
 export const MAX_DIAS_NA_AGENDA = 42; // um mês em grade de seis semanas
 
-const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data inválida").refine((v) => {
+export const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data inválida").refine((v) => {
   const data = dataDoDia(v);
   if (Number.isNaN(data.getTime()) || diaDe(data) !== v) return false;
   const ano = data.getUTCFullYear();
   return ano >= ANO_MINIMO && ano <= Number(hojeEmSaoPaulo().slice(0, 4)) + ANOS_A_FRENTE;
 }, "data inválida");
 
-const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "hora inválida (use HH:MM)");
+export const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "hora inválida (use HH:MM)");
 const horaOpcional = z.union([hora, z.literal("")]).nullish().transform((v) => v || null);
 /** O formato sozinho aceita fuso impossível ("+99:99"), que vira data inválida. */
-const instante = (mensagem: string) => z.string().datetime({ offset: true, message: mensagem }).refine((v) => !Number.isNaN(Date.parse(v)), mensagem);
+export const instante = (mensagem: string) => z.string().datetime({ offset: true, message: mensagem }).refine((v) => !Number.isNaN(Date.parse(v)), mensagem);
 const pessoas = z.number().int().min(0).max(MAX_PESSOAS);
 const id = texto(40).pipe(z.string().min(1, "obrigatório"));
 const motivo = texto(300).transform((v) => v.trim());
@@ -84,7 +85,12 @@ export const edicaoDeReservaSchema = comTodasAsChaves(Object.keys(camposDaEdicao
 export const buscaPorTelefoneSchema = z.object({ phone: telefone }).strict();
 
 export const mudancaDeStatusSchema = z
-  .object({ status: z.enum(["CONFIRMADA", "CONCLUIDA", "CANCELADA", "NO_SHOW"]), reason: motivo.optional() })
+  .object({
+    status: z.enum(["CONFIRMADA", "CONCLUIDA", "CANCELADA", "NO_SHOW"]),
+    reason: motivo.optional(),
+    /** Exigido ao cancelar uma reserva que tem evento em aberto. */
+    lostReason: z.enum(MOTIVOS_DE_PERDA).optional(),
+  })
   .strict()
   .superRefine(({ status, reason }, ctx) => {
     if (status === "CANCELADA" && !reason) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Informe o motivo do cancelamento." });
