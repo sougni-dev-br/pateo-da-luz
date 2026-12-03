@@ -242,7 +242,7 @@ describe("status", () => {
     comStatus("PRE_RESERVA", { confirmedById: null, confirmedAt: null });
     const r = await request(app).post("/reservations/r1/status").send({ status: "CONFIRMADA" });
     expect(r.status).toBe(200);
-    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: "PRE_RESERVA", updatedAt: AGORA }, data: { status: "CONFIRMADA", confirmedById: "u1", confirmedAt: AGORA } });
+    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: "PRE_RESERVA", updatedAt: AGORA, customer: { anonymizedAt: null } }, data: { status: "CONFIRMADA", confirmedById: "u1", confirmedAt: AGORA } });
     expect(db.reservationStatusHistory.create).toHaveBeenCalledWith({ data: { reservationId: "r1", fromStatus: "PRE_RESERVA", toStatus: "CONFIRMADA", reason: null, userId: "u1" } });
   });
 
@@ -276,7 +276,7 @@ describe("check-in", () => {
   test("um toque usa a hora de agora e o número previsto", async () => {
     const r = await request(app).post("/reservations/r1/check-in").send({});
     expect(r.status).toBe(200);
-    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: "CONFIRMADA", updatedAt: AGORA }, data: { status: "CHEGOU", arrivedAt: AGORA, actualPeople: 6 } });
+    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: "CONFIRMADA", updatedAt: AGORA, customer: { anonymizedAt: null } }, data: { status: "CHEGOU", arrivedAt: AGORA, actualPeople: 6 } });
     expect(db.reservationStatusHistory.create.mock.calls[0][0].data).toMatchObject({ toStatus: "CHEGOU", fromStatus: "CONFIRMADA" });
   });
 
@@ -310,7 +310,7 @@ describe("desfazer", () => {
     comStatus(de);
     const r = await request(app).post("/reservations/r1/undo-status").send({ from: de, reason: "lançado por engano" });
     expect(r.status).toBe(200);
-    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: de, updatedAt: AGORA }, data });
+    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: de, updatedAt: AGORA, customer: { anonymizedAt: null } }, data });
     expect(db.reservationStatusHistory.create.mock.calls[0][0].data).toMatchObject({ fromStatus: de, reason: "lançado por engano" });
   });
 
