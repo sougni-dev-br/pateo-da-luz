@@ -611,6 +611,7 @@ model PaymentMethod {
   purchases        Purchase[]
   installments     PaymentInstallment[] @relation("InstallmentPaymentMethod")
   paidInstallments PaymentInstallment[] @relation("InstallmentPaidPaymentMethod")
+  reservationPayments ReservationPayment[]
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
 
@@ -1914,6 +1915,7 @@ model Dish {
   wasteEntries         WasteEntry[]
   pdvProducts          AgileProdutoPrato[]
   buffetPlateItems     BuffetPlateItem[]    @relation("BuffetPlateDish")
+  reservationItems     ReservationConsumptionItem[]
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -5006,6 +5008,8 @@ model Reservation {
   createdAt           DateTime                     @default(now())
   updatedAt           DateTime                     @updatedAt
   statusHistory       ReservationStatusHistory[]
+  consumptionItems    ReservationConsumptionItem[]
+  payments            ReservationPayment[]
 
   @@index([date, shift])
   @@index([status, date])
@@ -5024,4 +5028,39 @@ model ReservationStatusHistory {
   createdAt     DateTime           @default(now())
 
   @@index([reservationId, createdAt])
+}
+
+// ── Reservas & Eventos: consumo da mesa ──
+
+model ReservationConsumptionItem {
+  id            String      @id @default(cuid())
+  reservationId String
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  dishId        String?
+  dish          Dish?       @relation(fields: [dishId], references: [id], onDelete: SetNull)
+  description   String
+  quantity      Decimal     @db.Decimal(10, 3)
+  unitPrice     Decimal     @db.Decimal(10, 2)
+  subtotal      Decimal     @db.Decimal(14, 2)
+  sortOrder     Int         @default(0)
+  createdAt     DateTime    @default(now())
+
+  @@index([reservationId])
+  @@index([dishId])
+}
+
+/// Como a mesa pagou. Só registro: não alimenta Caixa, Faturamento nem DRE.
+model ReservationPayment {
+  id              String         @id @default(cuid())
+  reservationId   String
+  reservation     Reservation    @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  paymentMethodId String?
+  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  methodLabel     String
+  amount          Decimal        @db.Decimal(14, 2)
+  sortOrder       Int            @default(0)
+  createdAt       DateTime       @default(now())
+
+  @@index([reservationId])
+  @@index([paymentMethodId])
 }
