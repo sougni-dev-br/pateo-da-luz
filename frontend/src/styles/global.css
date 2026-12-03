@@ -9967,6 +9967,39 @@ tr.dre-row-selected td {
   gap: 4px;
 }
 
+.user-header-card {
+  flex-wrap: wrap;
+}
+
+.users-shell .user-list-meta {
+  flex-wrap: wrap;
+}
+
+.user-header-info {
+  flex-basis: 200px;
+}
+
+.users-lock-alert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.users-lock-text {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 560px) {
+  .users-copy-btn,
+  .users-lock-alert .primary-button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 /* Status badges in header */
 .status-badge {
   font-size: 0.68rem;

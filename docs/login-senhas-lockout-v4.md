@@ -79,3 +79,12 @@ Fluxo testado via API em backend temporario na porta `3334`:
 8. Login invalido retorna `401`.
 9. Apos 5 tentativas invalidas, login retorna `423`.
 10. AuditLog populado.
+
+## Desbloqueio e duplicação de usuário
+
+- Bloqueio vencido zera a contagem: são novamente 5 tentativas.
+- Em Usuários, o aviso `Bloqueado até HH:MM` tem o botão `Desbloquear` (mantém a senha; evento `UNLOCK_USER`).
+- `Duplicar usuário` copia o modelo de acesso e as permissões individuais; a troca de senha é obrigatória no primeiro acesso.
+- Quem duplica precisa ter todas as permissões efetivas do usuário de origem.
+- O único administrador ativo não pode ser inativado nem mudar de perfil.
+- A nova senha precisa ser diferente da atual.

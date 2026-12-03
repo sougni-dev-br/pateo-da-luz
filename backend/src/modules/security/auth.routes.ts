@@ -53,6 +53,25 @@ function validatePasswordPolicy(password: string) {
   }
 }
 
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCK_DURATION_MS = 1000 * 60 * 15;
+
+function lockedMessage(lockedUntil: Date) {
+  const horario = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(lockedUntil);
+  return `Usuário bloqueado até ${horario} por excesso de senhas erradas. Aguarde ou peça ao administrador para desbloquear.`;
+}
+
+async function hasOtherActiveAdmin(userId: string) {
+  const [others] = await prisma.$queryRaw<Array<{ count: bigint }>>`
+    SELECT COUNT(*)::bigint AS count
+    FROM "User"
+    WHERE "role" = 'ADMIN'
+      AND "isActive" = true
+      AND "id" <> ${userId}
+  `;
+  return Number(others?.count ?? 0) > 0;
+}
+
 function parsePermissions(value: unknown) {
   const input = (value ?? {}) as Record<string, unknown>;
   const permissions: Partial<Record<MenuId, ModulePermission>> = {};
@@ -196,7 +215,7 @@ authRouter.post("/login", async (request, response) => {
       ipAddress: requestIp(request),
       userAgent: String(request.headers["user-agent"] ?? "")
     });
-    response.status(423).json({ message: "Usuario bloqueado temporariamente. Tente novamente mais tarde." });
+    response.status(423).json({ message: lockedMessage(user.lockedUntil) });
     return;
   }
 
@@ -229,12 +248,18 @@ authRouter.post("/login", async (request, response) => {
   }
 
   if (!verifyPassword(password, user.passwordHash)) {
-    const attempts = Number(user.failedLoginAttempts ?? 0) + 1;
-    const lockedUntil = attempts >= 5 ? new Date(Date.now() + 1000 * 60 * 15) : null;
+    // Chegar aqui com lockedUntil preenchido significa bloqueio vencido: a contagem recomeça.
+    // A conta é feita no próprio UPDATE para que tentativas simultâneas não se sobrescrevam.
+    const now = new Date();
+    const lockEnd = new Date(now.getTime() + LOCK_DURATION_MS);
     await prisma.$executeRaw`
       UPDATE "User"
-      SET "failedLoginAttempts" = ${attempts},
-          "lockedUntil" = ${lockedUntil}
+      SET "failedLoginAttempts" = CASE WHEN "lockedUntil" <= ${now} THEN 1 ELSE "failedLoginAttempts" + 1 END,
+          "lockedUntil" = CASE
+            WHEN (CASE WHEN "lockedUntil" <= ${now} THEN 1 ELSE "failedLoginAttempts" + 1 END) >= ${MAX_LOGIN_ATTEMPTS}
+            THEN ${lockEnd}
+            ELSE NULL
+          END
       WHERE "id" = ${user.id}
     `;
     await auditLog({
@@ -676,11 +701,19 @@ userRouter.post("/", async (request, response) => {
   const name = asText(request.body.name);
   const email = asText(request.body.email)?.toLowerCase();
   const password = String(request.body.password ?? "");
-  const role = asText(request.body.role) ?? "VISUALIZACAO";
+  const copyFromUserId = asText(request.body.copyFromUserId);
+  let role = asText(request.body.role) ?? "VISUALIZACAO";
 
   if (!name || !email || !password) {
     response.status(400).json({ message: "Nome, email e senha sao obrigatorios." });
     return;
+  }
+  if (copyFromUserId) {
+    const source = await assertUserAdministrationTarget(admin, copyFromUserId, response);
+    if (!source) return;
+    // Vale o acesso efetivo da origem (padrão do modelo + individuais): a cópia recebe os dois.
+    if (!(await assertDelegablePermissions(admin, await getEffectiveModulePermissions(source), response))) return;
+    role = source.role;
   }
   if (!(allowedRoles as readonly string[]).includes(role)) {
     response.status(400).json({ message: "Perfil de usuario invalido." });
@@ -698,11 +731,22 @@ userRouter.post("/", async (request, response) => {
   }
 
   const id = crypto.randomUUID();
+  // Cópia nasce com senha escolhida por outra pessoa, então a troca no primeiro acesso é obrigatória.
+  const mustChangePassword = Boolean(copyFromUserId);
   try {
-    await prisma.$executeRaw`
-      INSERT INTO "User" ("id", "name", "email", "passwordHash", "role", "passwordChangedAt", "isActive", "updatedAt")
-      VALUES (${id}, ${name}, ${email}, ${hashPassword(password)}, CAST(${role} AS "UserRole"), CURRENT_TIMESTAMP, ${request.body.isActive ?? true}, CURRENT_TIMESTAMP)
-    `;
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        INSERT INTO "User" ("id", "name", "email", "passwordHash", "role", "passwordChangedAt", "isActive", "mustChangePassword", "updatedAt")
+        VALUES (${id}, ${name}, ${email}, ${hashPassword(password)}, CAST(${role} AS "UserRole"), CURRENT_TIMESTAMP, ${request.body.isActive ?? true}, ${mustChangePassword}, CURRENT_TIMESTAMP)
+      `;
+      if (!copyFromUserId) return;
+      await tx.$executeRaw`
+        INSERT INTO "UserMenuPermission" ("userId", "menuId", "accessLevel", "canView", "canCreate", "canEdit", "canDelete", "canApprove", "canAdmin", "updatedAt")
+        SELECT ${id}, "menuId", "accessLevel", "canView", "canCreate", "canEdit", "canDelete", "canApprove", "canAdmin", CURRENT_TIMESTAMP
+        FROM "UserMenuPermission"
+        WHERE "userId" = ${copyFromUserId}
+      `;
+    });
   } catch (error) {
     await auditLog({
       userId: admin.id,
@@ -723,11 +767,11 @@ userRouter.post("/", async (request, response) => {
     action: "CREATE_USER",
     entity: "User",
     entityId: id,
-    newValue: { name, email, role },
+    newValue: copyFromUserId ? { name, email, role, copyFromUserId } : { name, email, role },
     ipAddress: requestIp(request),
     userAgent: String(request.headers["user-agent"] ?? "")
   });
-  response.status(201).json(await attachMenuPermissions({ id, name, email, role: role as SessionUser["role"], isActive: true } as SessionUser & { isActive: boolean }));
+  response.status(201).json(await attachMenuPermissions({ id, name, email, role: role as SessionUser["role"], isActive: true, mustChangePassword } as SessionUser & { isActive: boolean }));
 });
 
 userRouter.patch("/:id/status", async (request, response) => {
@@ -746,18 +790,9 @@ userRouter.patch("/:id/status", async (request, response) => {
     response.status(403).json({ message: "Somente o Admin Geral pode alterar um usuario ADMIN." });
     return;
   }
-  if (!isActive && previous.role === "ADMIN") {
-    const [activeAdminCount] = await prisma.$queryRaw<Array<{ count: bigint }>>`
-      SELECT COUNT(*)::bigint AS count
-      FROM "User"
-      WHERE "role" = 'ADMIN'
-        AND "isActive" = true
-        AND "id" <> ${request.params.id}
-    `;
-    if (Number(activeAdminCount?.count ?? 0) === 0) {
-      response.status(400).json({ message: "Nao e permitido inativar o unico Administrador ativo." });
-      return;
-    }
+  if (!isActive && previous.role === "ADMIN" && !(await hasOtherActiveAdmin(request.params.id))) {
+    response.status(400).json({ message: "Nao e permitido inativar o unico Administrador ativo." });
+    return;
   }
   await prisma.$executeRaw`
     UPDATE "User" SET "isActive" = ${isActive}, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ${request.params.id}
@@ -825,18 +860,13 @@ userRouter.put("/:id", async (request, response) => {
       return;
     }
   }
-  if (isActive === false && previous.role === "ADMIN") {
-    const [activeAdminCount] = await prisma.$queryRaw<Array<{ count: bigint }>>`
-      SELECT COUNT(*)::bigint AS count
-      FROM "User"
-      WHERE "role" = 'ADMIN'
-        AND "isActive" = true
-        AND "id" <> ${request.params.id}
-    `;
-    if (Number(activeAdminCount?.count ?? 0) === 0) {
-      response.status(400).json({ message: "Nao e permitido inativar o unico Administrador ativo." });
-      return;
-    }
+  if (previous.role === "ADMIN" && (isActive === false || role !== "ADMIN") && !(await hasOtherActiveAdmin(request.params.id))) {
+    response.status(400).json({
+      message: isActive === false
+        ? "Nao e permitido inativar o unico Administrador ativo."
+        : "Nao e permitido mudar o perfil do unico Administrador ativo."
+    });
+    return;
   }
 
   await prisma.$executeRaw`
@@ -980,6 +1010,30 @@ userRouter.patch("/:id/password", async (request, response) => {
   response.json({ id: request.params.id, mustChangePassword });
 });
 
+userRouter.post("/:id/unlock", async (request, response) => {
+  const admin = await requireUsersAdmin(request, response);
+  if (!admin) return;
+  const target = await assertUserAdministrationTarget(admin, request.params.id, response);
+  if (!target) return;
+
+  await prisma.$executeRaw`
+    UPDATE "User"
+    SET "failedLoginAttempts" = 0,
+        "lockedUntil" = NULL,
+        "updatedAt" = CURRENT_TIMESTAMP
+    WHERE "id" = ${target.id}
+  `;
+  await auditLog({
+    userId: admin.id,
+    action: "UNLOCK_USER",
+    entity: "User",
+    entityId: target.id,
+    ipAddress: requestIp(request),
+    userAgent: String(request.headers["user-agent"] ?? "")
+  });
+  response.json({ id: target.id });
+});
+
 authRouter.post("/change-password", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) {
@@ -1001,6 +1055,11 @@ authRouter.post("/change-password", async (request, response) => {
   `;
   if (!row || !verifyPassword(currentPassword, row.passwordHash)) {
     response.status(400).json({ message: "Senha atual invalida." });
+    return;
+  }
+
+  if (newPassword === currentPassword) {
+    response.status(400).json({ message: "A nova senha deve ser diferente da atual." });
     return;
   }
 
