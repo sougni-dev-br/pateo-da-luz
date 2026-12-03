@@ -3558,12 +3558,16 @@ export function getMenuPermissions() {
   }>("/users/menu-permissions");
 }
 
-export function saveUser(payload: { name: string; email: string; password: string; role: UserRole }) {
+export function saveUser(payload: { name: string; email: string; password: string; role: UserRole; copyFromUserId?: string }) {
   return request<AppUser>("/users", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
+}
+
+export function unlockUser(id: string) {
+  return request<{ id: string }>(`/users/${id}/unlock`, { method: "POST" });
 }
 
 export function setUserStatus(id: string, isActive: boolean) {

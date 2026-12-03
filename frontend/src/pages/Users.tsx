@@ -1,5 +1,6 @@
 import {
   CheckSquare,
+  Copy,
   KeyRound,
   Lock,
   Monitor,
@@ -12,7 +13,7 @@ import {
   UserCheck,
   UserX,
 } from "lucide-react";
-import { ReactNode, useEffect, useMemo, useState } from "react";
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppUser,
   changeOwnPassword,
@@ -27,6 +28,7 @@ import {
   resetUserPassword,
   saveUser,
   setUserStatus,
+  unlockUser,
   updateUserMenuPermissions,
   updateUserPermissions,
   UserRole,
@@ -34,6 +36,7 @@ import {
   type LoginHistoryEvent,
 } from "../api/client";
 import { Notice, useNotice } from "../components/Notice";
+import { AvisoBloqueio, isLocked } from "../components/users/AvisoBloqueio";
 import { isPasswordValid, PasswordField, passwordPolicyMessage } from "../components/PasswordField";
 import { useSession } from "../context/SessionContext";
 import {
@@ -220,12 +223,16 @@ export function Users() {
   const [pwdForm, setPwdForm] = useState({ password: "", mustChangePassword: true });
   const [lastTemp, setLastTemp] = useState<string | null>(null);
   const [ownPwd, setOwnPwd] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+  const [copyFromId, setCopyFromId] = useState<string | null>(null);
+  const newFormRef = useRef<HTMLElement>(null);
 
   // ── derived
   const selectedUser = users.find((u) => u.id === selectedId) ?? null;
   const isSelf = sessionUser?.id === selectedId;
   const canManage = canAdminUsers && (isAdmin || !isSelf);
   const userSessions = sessions.filter((s) => s.userId === selectedId);
+  const copyFrom = users.find((u) => u.id === copyFromId) ?? null;
+  const canActOnSelected = canAdminUsers && (isAdmin || selectedUser?.role !== "ADMIN");
 
   const groupedMenus = useMemo(() =>
     menus.reduce<Array<{ group: string; rows: MenuDefinition[] }>>((acc, m) => {
@@ -262,6 +269,11 @@ export function Users() {
   }
 
   useEffect(() => { load(); }, []);
+
+  // No celular o formulário abre fora da área visível.
+  useEffect(() => {
+    if (showNewForm && copyFromId) newFormRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [showNewForm, copyFromId]);
 
   // Histórico de acessos do usuário selecionado (só na aba Sessões, só para admin).
   useEffect(() => {
@@ -305,6 +317,24 @@ export function Users() {
   }
 
   // ── actions
+  function openNewForm(source: AppUser | null) {
+    setCopyFromId(source?.id ?? null);
+    setNewForm({ name: "", email: "", password: "", confirmPassword: "", role: source?.role ?? "VISUALIZACAO" });
+    setShowNewForm(true);
+    if (!source) setSelectedId("");
+    setConfirmAction(null);
+  }
+
+  async function unlockSelected(target: AppUser) {
+    try {
+      await unlockUser(target.id);
+      setNotice({ tone: "success", message: `${target.name} desbloqueado. A senha continua a mesma.` });
+      await load();
+    } catch (error) {
+      setNotice({ tone: "error", message: error instanceof Error ? error.message : "Erro ao desbloquear." });
+    }
+  }
+
   async function submitNewUser() {
     if (!canAdminUsers) { setNotice({ tone: "error", message: "Sem permissão para criar usuários." }); return; }
     if (!newForm.name || !newForm.email || !newForm.password) {
@@ -317,8 +347,16 @@ export function Users() {
       setNotice({ tone: "error", message: "As senhas não conferem." }); return;
     }
     try {
-      const created = await saveUser({ name: newForm.name, email: newForm.email, password: newForm.password, role: newForm.role });
-      setNotice({ tone: "success", message: `Usuário ${newForm.name} criado com sucesso.` });
+      const created = await saveUser({
+        name: newForm.name, email: newForm.email, password: newForm.password, role: newForm.role,
+        ...(copyFrom ? { copyFromUserId: copyFrom.id } : {}),
+      });
+      setNotice({
+        tone: "success",
+        message: copyFrom
+          ? `Usuário ${newForm.name} criado com o mesmo acesso de ${copyFrom.name}. A troca de senha será exigida no primeiro acesso.`
+          : `Usuário ${newForm.name} criado com sucesso.`,
+      });
       setNewForm({ name: "", email: "", password: "", confirmPassword: "", role: "VISUALIZACAO" });
       setShowNewForm(false);
       await load();
@@ -506,7 +544,7 @@ export function Users() {
             <div className="users-sidebar-btns">
               <IconButton icon={<RefreshCw size={16} />} label="Atualizar lista" size="sm" onClick={load} />
               {canAdminUsers && (
-                <IconButton icon={<Plus size={16} />} label="Novo usuário" size="sm" onClick={() => { setShowNewForm(true); setSelectedId(""); setConfirmAction(null); }} />
+                <IconButton icon={<Plus size={16} />} label="Novo usuário" size="sm" onClick={() => openNewForm(null)} />
               )}
             </div>
           </div>
@@ -542,6 +580,7 @@ export function Users() {
                     <div className="user-list-meta">
                       <span className={`status-dot${u.isActive ? "" : " off"}`} />
                       <span>{ROLE_LABELS[u.role]}</span>
+                      {isLocked(u) && <span className="status-badge warning"><Lock size={10} /> Bloqueado</span>}
                       {uSessions.length > 0 && (
                         <span className="session-dot" title="Sessão ativa">
                           <Monitor size={10} />
@@ -563,11 +602,16 @@ export function Users() {
 
           {/* ── New user form ── */}
           {showNewForm && (
-            <section className="panel">
+            <section className="panel" ref={newFormRef}>
               <div className="section-heading">
-                <div><PanelEyebrow>Segurança</PanelEyebrow><h2>Novo usuário</h2></div>
+                <div><PanelEyebrow>Segurança</PanelEyebrow><h2>{copyFrom ? "Duplicar usuário" : "Novo usuário"}</h2></div>
                 <IconButton icon={<span aria-hidden>✕</span>} label="Cancelar" onClick={() => setShowNewForm(false)} />
               </div>
+              {copyFrom && (
+                <div className="alert success" style={{ marginBottom: 12 }}>
+                  Mesmo modelo de acesso e mesmas permissões de {copyFrom.name}. Senha, sessões e histórico não são copiados.
+                </div>
+              )}
               <FormGrid cols={2}>
                 <FormField label="Nome" required>
                   <TextField value={newForm.name} autoComplete="off" onChange={(e) => setNewForm({ ...newForm, name: e.target.value })} />
@@ -578,6 +622,7 @@ export function Users() {
                 <div className="ds-form-grid-span-all">
                   <FormField label="Modelo de acesso" hint={ROLE_DESCRIPTIONS[newForm.role]}>
                     <Select
+                      disabled={Boolean(copyFrom)}
                       value={newForm.role}
                       onChange={(e) => setNewForm({ ...newForm, role: e.target.value as UserRole })}
                       options={ALL_ROLES.filter((r) => r !== "ADMIN" || isAdmin).map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
@@ -634,7 +679,20 @@ export function Users() {
                     {selectedUser.lastLoginAt && <span>{formatRelative(selectedUser.lastLoginAt)}</span>}
                   </div>
                 </div>
+                {canActOnSelected && (
+                  <button type="button" className="secondary-button users-copy-btn" onClick={() => openNewForm(selectedUser)}>
+                    <Copy size={15} /> Duplicar usuário
+                  </button>
+                )}
               </div>
+
+              {isLocked(selectedUser) && (
+                <AvisoBloqueio
+                  lockedUntil={selectedUser.lockedUntil as string}
+                  canUnlock={canActOnSelected}
+                  onUnlock={() => unlockSelected(selectedUser)}
+                />
+              )}
 
               {/* Tabs */}
               <TabBar tabs={tabs} active={activeTab} onSelect={handleTabSelect} />
