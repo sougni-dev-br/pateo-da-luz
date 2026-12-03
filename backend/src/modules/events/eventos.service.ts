@@ -149,6 +149,7 @@ export async function realizadoPorData(prisma: PrismaClient, de?: string, ate?: 
 export type EventoDoDia = EventoNoDia & {
   editionId: string;
   editionTitle: string;
+  coalitionId: string | null;
   dia: number;
   totalDias: number;
   startTime: string | null;
@@ -177,6 +178,7 @@ export async function eventosPorData(prisma: PrismaClient, de?: string, ate?: st
         posicao: posicaoNoEvento(indice, ed.days.length),
         editionId: ed.id,
         editionTitle: ed.title,
+        coalitionId: ed.coalitionId,
         dia: indice + 1,
         totalDias: ed.days.length,
         startTime: dia.startTime,

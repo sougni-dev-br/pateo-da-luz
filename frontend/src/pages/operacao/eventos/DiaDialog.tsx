@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { saveOperationDay, type AgendaDay, type BuffetCharged, type ServiceMode } from "../../../api/client";
 import { Dialog } from "../../../components/ui/Dialog";
 import { Alert, Button, Select, TextField, Textarea } from "../../../design-system";
-import { TamanhoPill } from "./Agenda";
+import { TamanhoPill, emColigacao } from "./Agenda";
 import { MODALIDADE, TAMANHO, centavos, dataBr, diaDaSemana, diaDoEvento, lerPreco, nomeDoBuffet, opcoes, reais, ticket } from "./formato";
 
 type Props = {
@@ -11,6 +11,8 @@ type Props = {
   onFechar: () => void;
   onSalvo: () => void;
   onAbrirEvento: (seriesId: string) => void;
+  /** Ausente quando a pessoa não pode lançar. */
+  onLancar?: (data: string) => void;
 };
 
 /** Preço do dia (o buffet que mais vendeu) e, se houve, os outros preços cobrados. */
@@ -29,7 +31,7 @@ export function BuffetDoDia({ buffet }: { buffet: BuffetCharged }) {
 }
 
 // O dia do restaurante: os eventos, a previsão (com o porquê), o que aconteceu e a decisão.
-export function DiaDialog({ dia, podeEditar, onFechar, onSalvo, onAbrirEvento }: Props) {
+export function DiaDialog({ dia, podeEditar, onFechar, onSalvo, onAbrirEvento, onLancar }: Props) {
   const [modalidade, setModalidade] = useState<ServiceMode | "">("");
   const [preco, setPreco] = useState("");
   const [notas, setNotas] = useState("");
@@ -47,6 +49,9 @@ export function DiaDialog({ dia, podeEditar, onFechar, onSalvo, onAbrirEvento }:
   if (!dia) return null;
   const r = dia.realizado;
   const p = dia.previsao;
+  const precoSalvo = dia.decisao?.buffetPrice ? String(dia.decisao.buffetPrice).replace(".", ",") : "";
+  // Abrir o lançamento fecha o dia: o que foi digitado e não salvo se perderia.
+  const porSalvar = modalidade !== (dia.decisao?.serviceMode ?? "") || preco !== precoSalvo || notas !== (dia.decisao?.notes ?? "");
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
@@ -79,9 +84,18 @@ export function DiaDialog({ dia, podeEditar, onFechar, onSalvo, onAbrirEvento }:
                   <button type="button" className="evt-link" onClick={() => onAbrirEvento(e.seriesId)}>{e.seriesName}</button>
                   <span>{diaDoEvento(e.dia, e.totalDias)}{e.startTime && e.endTime ? ` · ${e.startTime} às ${e.endTime}` : ""}</span>
                   {e.editionTitle !== e.seriesName && <small>{e.editionTitle}</small>}
+                  {emColigacao(e, dia.eventos) && <small>em coligação</small>}
                 </li>
               ))}
             </ul>
+          )}
+          {onLancar && (
+            <div className="evt-lancar-no-dia">
+              <Button variant="secondary" size="sm" disabled={porSalvar} onClick={() => onLancar(dia.date)}>
+                {dia.eventos.length ? "Lançar mais um evento neste dia" : "Lançar evento neste dia"}
+              </Button>
+              {porSalvar && <small>Salve o dia antes de lançar outro evento.</small>}
+            </div>
           )}
         </section>
 

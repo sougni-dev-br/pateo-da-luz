@@ -19,10 +19,10 @@ export function coligacoes<T extends Membro>(edicoes: T[]): Map<string, T[]> {
 
 export type ResultadoDaColigacao = { ok: true; antes: unknown; depois: unknown } | { ok: false; status: number; message: string };
 
-type Edicao = Membro & { title: string; days: Array<{ date: Date }> };
+type Edicao = { id: string; title: string; days: Array<{ date: Date }> };
 
 /** Edições que não se ligam à base nem indiretamente (A cruza B, B cruza C: C vale). */
-function semLigacao(base: Edicao, escolhidas: Edicao[]): Edicao | undefined {
+export function semLigacao(base: Edicao, escolhidas: Edicao[]): Edicao | undefined {
   const datas = new Set(base.days.map((d) => d.date.getTime()));
   let soltas = escolhidas.filter((e) => e.id !== base.id);
   for (;;) {

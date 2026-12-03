@@ -3,9 +3,11 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../../config/database.js";
 import { parseBody } from "../../shared/validate-body.js";
-import { auditLog, getSessionUser, requestIp } from "../security/security-utils.js";
+import { userHasPermission } from "../security/menu-permissions.js";
+import { auditLog, getSessionUser, requestIp, type SessionUser } from "../security/security-utils.js";
 import { chaveDoEvento, nomeDaSerie } from "./eventos-nome.js";
 import { MAXIMO_NA_COLIGACAO, definirColigacao } from "./eventos-coligacao.js";
+import { eventosNoPeriodo, lancarEventos } from "./eventos-lancamento.js";
 import { preverAlmoco } from "./eventos-previsao.js";
 import { agendaDoMes, eventosPorData, fichaDaSerie, historicoParaPrevisao, limites, listaDeSeries, pesquisarEventos } from "./eventos.service.js";
 
@@ -41,12 +43,6 @@ const dataUtc = (s: string) => new Date(`${s}T00:00:00Z`);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 const diasEntre = (inicio: string, fim: string) => Math.round((Date.parse(`${fim}T00:00:00Z`) - Date.parse(`${inicio}T00:00:00Z`)) / 86400000) + 1;
-
-function datasEntre(inicio: string, fim: string): string[] {
-  const datas: string[] = [];
-  for (let t = Date.parse(`${inicio}T00:00:00Z`); t <= Date.parse(`${fim}T00:00:00Z`); t += 86400000) datas.push(new Date(t).toISOString().slice(0, 10));
-  return datas;
-}
 
 // ── Agenda ──
 
@@ -121,7 +117,9 @@ eventsRouter.get("/series-match", async (request, response) => {
   if (nome.length < 3) return response.json([]);
   const chave = chaveDoEvento(nome);
   const palavras = new Set(chave.split(" ").filter((p) => p.length >= 3 && !GENERICAS.has(p)));
-  const series = await prisma.eventSeries.findMany({ select: { id: true, name: true, nameKey: true, aliasKeys: true, origin: true } });
+  const series = await prisma.eventSeries.findMany({
+    select: { id: true, name: true, nameKey: true, aliasKeys: true, origin: true, editions: { orderBy: { startDate: "desc" }, take: 1, select: { title: true, startDate: true, floor: true, contact: true } } },
+  });
   const pontuadas = series.map((s) => {
     if (s.nameKey === chave || s.aliasKeys.includes(chave)) return { s, pontos: 100 };
     const delas = s.nameKey.split(" ").filter((p) => !GENERICAS.has(p));
@@ -129,7 +127,11 @@ eventsRouter.get("/series-match", async (request, response) => {
     return { s, pontos: palavras.size ? Math.round((comuns / Math.max(palavras.size, delas.length)) * 100) : 0 };
   });
   response.json(pontuadas.filter((p) => p.pontos >= 34).sort((a, b) => b.pontos - a.pontos).slice(0, 5)
-    .map(({ s, pontos }) => ({ id: s.id, name: s.name, origin: s.origin, exato: pontos === 100 })));
+    .map(({ s, pontos }) => {
+      const e = s.editions?.[0];
+      const ultima = e ? { title: e.title, startDate: iso(e.startDate), floor: e.floor, contact: e.contact } : null;
+      return { id: s.id, name: s.name, origin: s.origin, exato: pontos === 100, ultima };
+    }));
 });
 
 eventsRouter.get("/series/:id", async (request, response) => {
@@ -202,7 +204,7 @@ eventsRouter.post("/series/:id/merge", async (request, response) => {
 
 // ── Edições (o que vem na circular) ──
 
-const edicaoSchema = z.object({
+const camposDaEdicao = z.object({
   seriesId: z.string().trim().min(1).nullable().optional(),
   newSeriesName: z.string().trim().max(160, "nome muito longo").nullable().optional(),
   newSeriesOrigin: z.enum(ORIGENS).optional(),
@@ -213,8 +215,25 @@ const edicaoSchema = z.object({
   floor: textoOpcional(60),
   contact: textoOpcional(200),
   notes: textoOpcional(4000),
-}).refine((e) => e.endDate >= e.startDate, { message: "o fim é antes do início", path: ["endDate"] })
-  .refine((e) => diasEntre(e.startDate, e.endDate) <= MAXIMO_DIAS_EDICAO, { message: `no máximo ${MAXIMO_DIAS_EDICAO} dias`, path: ["endDate"] });
+});
+type Periodo = { startDate: string; endDate: string };
+const fimDepoisDoInicio = (e: Periodo): unknown => e.endDate >= e.startDate;
+const duracaoPlausivel = (e: Periodo): unknown => diasEntre(e.startDate, e.endDate) <= MAXIMO_DIAS_EDICAO;
+const FIM_ANTES = { message: "o fim é antes do início", path: ["endDate"] };
+const LONGA_DEMAIS = { message: `no máximo ${MAXIMO_DIAS_EDICAO} dias`, path: ["endDate"] };
+const edicaoSchema = camposDaEdicao.refine(fimDepoisDoInicio, FIM_ANTES).refine(duracaoPlausivel, LONGA_DEMAIS);
+const edicaoDoLancamento = camposDaEdicao.extend({ junto: z.boolean().default(false) }).refine(fimDepoisDoInicio, FIM_ANTES).refine(duracaoPlausivel, LONGA_DEMAIS);
+
+const lancamentoSchema = z.object({
+  events: z.array(edicaoDoLancamento).min(1, "informe ao menos um evento").max(MAXIMO_NA_COLIGACAO, `no máximo ${MAXIMO_NA_COLIGACAO} eventos por vez`),
+  joinWith: z.array(z.string().trim().min(1)).max(MAXIMO_NA_COLIGACAO - 1, `no máximo ${MAXIMO_NA_COLIGACAO} eventos juntos`).default([]),
+});
+
+/** Cobre a circular de um mês e a virada dele. */
+const MAXIMO_DIAS_DO_PERIODO = 62;
+const periodoSchema = z.object({ from: data, to: data })
+  .refine((p) => p.to >= p.from, { message: "o fim é antes do início", path: ["to"] })
+  .refine((p) => diasEntre(p.from, p.to) <= MAXIMO_DIAS_DO_PERIODO, { message: "período muito longo", path: ["to"] });
 
 eventsRouter.post("/editions", async (request, response) => {
   const user = await getSessionUser(request);
@@ -222,49 +241,39 @@ eventsRouter.post("/editions", async (request, response) => {
   const dados = parseBody(edicaoSchema, request.body, response);
   if (!dados) return;
 
-  let seriesId = dados.seriesId ?? null;
-  if (!seriesId) {
-    const nome = nomeDaSerie(dados.newSeriesName || dados.title);
-    const chave = chaveDoEvento(nome);
-    if (!chave) return response.status(400).json({ message: "Nome do evento inválido." });
-    const existente = await prisma.eventSeries.findFirst({ where: { OR: [{ nameKey: chave }, { aliasKeys: { has: chave } }] } });
-    if (existente) seriesId = existente.id;
-    else {
-      try {
-        seriesId = (await prisma.eventSeries.create({ data: { name: nome, nameKey: chave, origin: dados.newSeriesOrigin ?? "CENTRO_CONVENCOES" } })).id;
-      } catch (e) {
-        // Duas pessoas lançando o mesmo evento novo ao mesmo tempo: fica a série que chegou primeiro.
-        if (!ehDuplicado(e)) throw e;
-        seriesId = (await prisma.eventSeries.findUnique({ where: { nameKey: chave } }))!.id;
-      }
-    }
-  } else if (!(await prisma.eventSeries.findUnique({ where: { id: seriesId } }))) {
-    return response.status(404).json({ message: "Evento não encontrado." });
-  }
+  const r = await lancarEventos(prisma, [{ ...dados, junto: false }]);
+  if (!r.ok) return response.status(r.status).json({ message: r.message });
+  const [criada] = r.criadas;
+  await auditLog({ userId: user.id, action: "CREATE_EVENT_EDITION", entity: "EventEdition", entityId: criada.id, newValue: criada, ...auditMeta(request) });
+  response.status(201).json({ id: criada.id, seriesId: criada.seriesId });
+});
 
-  try {
-    const criada = await prisma.eventEdition.create({
-      data: {
-        seriesId,
-        title: dados.title,
-        startDate: dataUtc(dados.startDate),
-        endDate: dataUtc(dados.endDate),
-        announcedAudience: dados.announcedAudience ?? null,
-        floor: dados.floor,
-        contact: dados.contact,
-        notes: dados.notes,
-        source: "CIRCULAR",
-        days: { create: datasEntre(dados.startDate, dados.endDate).map((d) => ({ date: dataUtc(d) })) },
-      },
-    });
-    await auditLog({ userId: user.id, action: "CREATE_EVENT_EDITION", entity: "EventEdition", entityId: criada.id, newValue: criada, ...auditMeta(request) });
-    response.status(201).json({ id: criada.id, seriesId });
-  } catch (e) {
-    if (ehDuplicado(e)) {
-      return response.status(409).json({ message: "Esse evento já tem uma edição começando nessa data." });
-    }
-    throw e;
+/** O que já está lançado nas datas que a pessoa está digitando. */
+eventsRouter.get("/overlap", async (request, response) => {
+  const dados = parseBody(periodoSchema, request.query, response);
+  if (!dados) return;
+  response.json(await eventosNoPeriodo(prisma, dados.from, dados.to));
+});
+
+/** A circular inteira de uma vez: vários eventos e quem é feito junto. */
+eventsRouter.post("/launch", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  const dados = parseBody(lancamentoSchema, request.body, response);
+  if (!dados) return;
+  // Coligar com um evento já lançado altera aquele evento: não basta a permissão de criar.
+  if (dados.joinWith.length && !(await userHasPermission(user as SessionUser, "events", "edit"))) {
+    return response.status(403).json({ message: "Para juntar com um evento já lançado é preciso permissão de editar o Painel de eventos." });
   }
+  const r = await lancarEventos(prisma, dados.events, dados.joinWith);
+  if (!r.ok) return response.status(r.status).json({ message: r.message });
+  for (const criada of r.criadas) {
+    await auditLog({ userId: user.id, action: "CREATE_EVENT_EDITION", entity: "EventEdition", entityId: criada.id, newValue: criada, ...auditMeta(request) });
+  }
+  if (r.juntadas.length) {
+    await auditLog({ userId: user.id, action: "SET_EVENT_COALITION", entity: "EventEdition", entityId: r.juntadas[0].id, previousValue: r.juntadas, newValue: { coalitionId: r.coalitionId, novas: r.criadas.map((c) => c.id) }, ...auditMeta(request) });
+  }
+  response.status(201).json({ editions: r.criadas.map((c) => ({ id: c.id, seriesId: c.seriesId })) });
 });
 
 const edicaoEditarSchema = z.object({
