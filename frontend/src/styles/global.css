@@ -6193,6 +6193,22 @@ details[open] .modal-section-summary::before {
   }
 }
 
+/* No celular o cabeçalho do app fica acima da .main-col: ela ocupa o que sobra da tela. Com altura própria
+   de 100dvh, o fim de toda tela ficava fora da área visível, pelo tamanho do cabeçalho. Só em tela, para
+   não mexer na paginação das impressões (uma folha A4 também entra nesta largura). */
+@media screen and (max-width: 900px) {
+  main.app-shell {
+    display: flex;
+    flex-direction: column;
+  }
+
+  main.app-shell > .main-col {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+}
+
 @media (max-width: 900px) {
   .app-shell {
     display: block;
