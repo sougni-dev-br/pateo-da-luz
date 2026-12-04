@@ -60,6 +60,21 @@ describe("contas", () => {
     expect(r).toMatchObject({ total: 0.3, paidTotal: 0.1, difference: 0.2, perPerson: 0.1 });
   });
 
+  test("o sinal pago na reserva sai do que falta receber, sem contar como pagamento", () => {
+    const r = resumoDoConsumo({
+      actualPeople: 4, pdvSaleRef: null, depositAmount: d("200"),
+      consumptionItems: [{ dishId: null, description: "x", quantity: d(1), unitPrice: d(1000), subtotal: d("1000") }],
+      payments: [{ paymentMethodId: null, methodLabel: "PIX", amount: d("300") }],
+    });
+    expect(r).toMatchObject({ total: 1000, deposit: 200, paidTotal: 300, difference: 500 });
+  });
+
+  test("sinal maior que o consumo deixa a diferença negativa; sem sinal ele é zero", () => {
+    const vazio = { actualPeople: null, pdvSaleRef: null, consumptionItems: [], payments: [] };
+    expect(resumoDoConsumo({ ...vazio, depositAmount: d("50.10") })).toMatchObject({ deposit: 50.1, difference: -50.1 });
+    expect(resumoDoConsumo(vazio)).toMatchObject({ deposit: 0, difference: 0 });
+  });
+
   test("sem itens ou sem número de pessoas não há valor por pessoa", () => {
     expect(resumoDoConsumo({ actualPeople: 3, pdvSaleRef: null, consumptionItems: [], payments: [] }).perPerson).toBeNull();
   });
@@ -131,6 +146,12 @@ describe("salvar consumo", () => {
     expect(db.reservation.updateMany).not.toHaveBeenCalled();
   });
 
+  test("só a versão antiga vem marcada como tela desatualizada", async () => {
+    const velha = await salvar({ ...consumo, updatedAt: "2020-01-01T00:00:00.000Z" });
+    expect(velha.status).toBe(409);
+    expect(velha.body.stale).toBe(true);
+  });
+
   test("alteração simultânea responde 409 sem apagar nada", async () => {
     db.reservation.updateMany.mockResolvedValue({ count: 0 });
     expect((await salvar()).status).toBe(409);
@@ -198,7 +219,7 @@ describe("ficha, desfazer e listas de apoio", () => {
     expect(r.body.consumption).toEqual({
       items: [{ dishId: "p1", description: "Prato Exemplo", quantity: 2, unitPrice: 42.9, subtotal: 85.8 }],
       payments: [{ paymentMethodId: "f1", methodLabel: "PIX", amount: 85.8 }],
-      total: 85.8, paidTotal: 85.8, difference: 0, perPerson: 21.45, pdvSaleRef: "12345",
+      total: 85.8, deposit: 0, paidTotal: 85.8, difference: 0, perPerson: 21.45, pdvSaleRef: "12345",
     });
     expect(r.body).not.toHaveProperty("consumptionItems");
     expect(r.body).not.toHaveProperty("pdvSaleRef");
