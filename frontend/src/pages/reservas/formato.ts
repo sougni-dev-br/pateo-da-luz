@@ -77,6 +77,10 @@ export function moverPeriodo(visao: Visao, dia: string, passos: number) {
 const formatar = (dia: string, opcoes: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", ...opcoes }).format(comoData(dia));
 
+/** Só a data de um instante do servidor, no fuso do restaurante. */
+export const dataDoInstante = (instante: string) =>
+  new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(instante));
+
 export const diaBr = (dia: string) => formatar(dia, { day: "2-digit", month: "2-digit", year: "numeric" });
 export const diaCurto = (dia: string) => formatar(dia, { day: "2-digit", month: "2-digit" });
 export const diaDaSemana = (dia: string) => formatar(dia, { weekday: "long" });

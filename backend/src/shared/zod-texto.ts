@@ -17,6 +17,9 @@ const comoTelefone = (valor: string, ctx: z.RefinementCtx) => {
   return z.NEVER;
 };
 
+/** O formato sozinho aceita fuso impossível ("+99:99"), que vira data inválida. */
+export const instante = (mensagem: string) => z.string().datetime({ offset: true, message: mensagem }).refine((v) => !Number.isNaN(Date.parse(v)), mensagem);
+
 export const telefone = z.string().max(40, "texto muito longo").transform(comoTelefone);
 export const telefoneOpcional = z.string().max(40, "texto muito longo").nullish()
   .transform((v, ctx) => (v?.trim() ? comoTelefone(v, ctx) : null));

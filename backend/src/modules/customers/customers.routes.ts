@@ -8,7 +8,7 @@ import { anonimizarCliente } from "./customers.anonymize.js";
 import { exportarClientes } from "./customers.export.js";
 import { usaReservas } from "./customers.filters.js";
 import { anonimizacaoSchema, buscaSchema, CANAIS_DE_CONTATO, consentimentoSchema, edicaoDeClienteSchema, exportacaoSchema, novoClienteSchema, type FiltroDeClientes } from "./customers.schema.js";
-import { buscarClientes, conferirExistencia, criarCliente, editarCliente, ErroDeCliente, fichaDoCliente, origensAtivas, registrarConsentimento, type Autor } from "./customers.service.js";
+import { buscarClientes, conferirExistencia, criarCliente, editarCliente, ErroDeCliente, FICHA_MUDOU, fichaDoCliente, origensAtivas, registrarConsentimento, type Autor } from "./customers.service.js";
 
 // Base de clientes do módulo Reservas & Eventos. Dados pessoais: a permissão (módulo "customers")
 // é conferida pelo requireMenuAccess antes de chegar aqui.
@@ -28,7 +28,8 @@ async function responder<T>(response: Response, status: number, acao: () => Prom
     enviar(await acao());
   } catch (erro) {
     if (!(erro instanceof ErroDeCliente)) throw erro;
-    response.status(erro.status).json({ message: erro.message, ...(erro.existing ? { existing: erro.existing } : {}) });
+    // "stale": a tela está atrás do banco e recarregar resolve; os demais 409 são regra de negócio.
+    response.status(erro.status).json({ message: erro.message, ...(erro.existing ? { existing: erro.existing } : {}), ...(erro.message === FICHA_MUDOU ? { stale: true } : {}) });
   }
 }
 
