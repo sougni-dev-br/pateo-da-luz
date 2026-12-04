@@ -305,6 +305,8 @@ model User {
   sessions            UserSession[]
   menuPermissions     UserMenuPermission[]
   menuFavorites       UserMenuFavorite[]
+  notifications       NotificationRecipient[]
+  moduleBadges        UserModuleBadge[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
@@ -4965,4 +4967,72 @@ model CalendarBoardAccess {
   revokedAt   DateTime?
   lastSeenAt  DateTime?
   createdAt   DateTime  @default(now())
+}
+
+enum NotificationType {
+  PERMISSION_GRANTED
+  PERMISSION_REVOKED
+  MODULE_RELEASED
+  PROFILE_CHANGED
+  ANNOUNCEMENT
+}
+
+enum NotificationPriority {
+  NORMAL
+  HIGHLIGHT
+  CRITICAL
+}
+
+/// Aviso a usuários: mudança de acesso, módulo liberado ou comunicado.
+model Notification {
+  id          String                  @id @default(cuid())
+  type        NotificationType
+  priority    NotificationPriority    @default(NORMAL)
+  title       String
+  body        String
+  /// Rota interna do ERP aberta ao clicar. Nulo quando não há tela para abrir.
+  link        String?
+  moduleKey   String?
+  /// Nulo quando o próprio sistema gera (módulo novo detectado no boot).
+  createdById String?
+  createdAt   DateTime                @default(now())
+  expiresAt   DateTime?
+  dedupeKey   String?                 @unique
+  recipients  NotificationRecipient[]
+
+  @@index([type, createdAt(sort: Desc)])
+}
+
+model NotificationRecipient {
+  id             String       @id @default(cuid())
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt         DateTime?
+  /// Já apareceu em aviso no canto ou em janela.
+  seenAt         DateTime?
+  dismissedAt    DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@unique([notificationId, userId])
+  @@index([userId, readAt])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+/// Selo "NOVO" no menu: só existe para o que foi liberado, até o primeiro acesso à tela.
+model UserModuleBadge {
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  moduleKey  String
+  releasedAt DateTime  @default(now())
+  visitedAt  DateTime?
+
+  @@id([userId, moduleKey])
+}
+
+/// Módulos do catálogo já conhecidos pelo banco: o que aparece de novo num deploy gera aviso.
+model SystemModule {
+  menuId       String   @id
+  registeredAt DateTime @default(now())
 }
