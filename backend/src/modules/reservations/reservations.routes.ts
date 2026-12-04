@@ -3,6 +3,8 @@ import { Router, type Request, type Response } from "express";
 import { parseBody } from "../../shared/validate-body.js";
 import { ErroDeCliente, type Autor } from "../customers/customers.service.js";
 import { getSessionUser, requestIp } from "../security/security-utils.js";
+import { buscaDePratoSchema, consumoSchema } from "./reservations.consumption.schema.js";
+import { buscarPratos, formasDePagamento, salvarConsumo } from "./reservations.consumption.service.js";
 import { ambienteSchema, configuracaoSchema, origemSchema, tipoSchema } from "./reservations.config.schema.js";
 import { listarConfiguracao, salvarCadastro, salvarConfiguracao, type Cadastro } from "./reservations.config.service.js";
 import { ErroDeReserva, NAO_ENCONTRADA } from "./reservations.errors.js";
@@ -46,7 +48,8 @@ reservationsRouter.param("id", (_request, response, next, id: string) => {
 });
 
 reservationsRouter.get("/options", async (_request, response) => {
-  response.json(await listarConfiguracao(true));
+  const [configuracao, paymentMethods] = await Promise.all([listarConfiguracao(true), formasDePagamento()]);
+  response.json({ ...configuracao, paymentMethods });
 });
 
 reservationsRouter.get("/settings", async (_request, response) => {
@@ -68,6 +71,11 @@ reservationsRouter.get("/agenda", async (request, response) => {
   if (filtro) response.json(await agenda(filtro));
 });
 
+reservationsRouter.get("/dish-search", async (request, response) => {
+  const busca = parseBody(buscaDePratoSchema, request.query, response);
+  if (busca) response.json({ items: await buscarPratos(busca.q) });
+});
+
 // Em POST para o telefone não ficar no log de URL.
 reservationsRouter.post("/customer-lookup", async (request, response) => {
   const dados = parseBody(buscaPorTelefoneSchema, request.body, response);
@@ -87,6 +95,7 @@ reservationsRouter.get("/:id", async (request, response) => {
   await responder(response, 200, () => fichaDaReserva(request.params.id));
 });
 
+reservationsRouter.put("/:id/consumption", escrita(consumoSchema, (dados, autor, request) => salvarConsumo(request.params.id, dados, autor)));
 reservationsRouter.put("/:id", escrita(edicaoDeReservaSchema, (dados, autor, request) => editarReserva(request.params.id, dados, autor)));
 reservationsRouter.post("/:id/status", escrita(mudancaDeStatusSchema, (dados, autor, request) => mudarStatus(request.params.id, dados, autor)));
 reservationsRouter.post("/:id/check-in", escrita(checkInSchema, (dados, autor, request) => fazerCheckIn(request.params.id, dados, autor)));

@@ -68,11 +68,21 @@ function dadosAoDesfazer(reserva: Reservation, para: Status, autor: Autor) {
   return { status: para, ...chegada, ...confirmacao };
 }
 
+/** Desfazer a chegada deixaria consumo (ou a referência do PDV) numa reserva que "não chegou". */
+async function conferirSemConsumo({ id: reservationId, pdvSaleRef }: Reservation) {
+  const [itens, pagamentos] = await Promise.all([
+    prisma.reservationConsumptionItem.count({ where: { reservationId } }),
+    prisma.reservationPayment.count({ where: { reservationId } }),
+  ]);
+  if (itens + pagamentos > 0 || pdvSaleRef) throw new ErroDeReserva(409, "Apague o consumo lançado antes de desfazer a chegada.");
+}
+
 export async function desfazerStatus(id: string, { from, reason }: Desfazer, autor: Autor) {
   const reserva = await buscar(id);
   // `from` é o status que a tela mostrava: um segundo toque não volta dois passos.
   if (reserva.status !== from) throw new ErroDeReserva(409, MUDOU_NO_CAMINHO);
   const para = DESFAZER[from];
   if (!para) throw new ErroDeReserva(409, "Não há o que desfazer nesta reserva.");
+  if (from === "CHEGOU") await conferirSemConsumo(reserva);
   return aplicar(reserva, { data: dadosAoDesfazer(reserva, para, autor), reason, action: "UNDO_RESERVATION_STATUS" }, autor);
 }
