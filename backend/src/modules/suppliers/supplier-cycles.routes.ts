@@ -8,6 +8,7 @@ import { addPurchaseToCycle, moverCompraEntreCiclos } from "./supplier-billing-c
 import { notasParaTrazer, type NotaEmCiclo } from "./supplier-cycle-choice.js";
 import { empresaDoCiclo } from "./supplier-cycle-company.js";
 import { compraLevaDespesaAoDre } from "../purchases/purchase-aggregators.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const supplierCyclesRouter = Router();
 
@@ -560,7 +561,7 @@ supplierCyclesRouter.post("/:id/close", async (request, response) => {
       await assertPeriodWritableForDate(secondDueDate, "Fechamento de ciclo de fornecedor (2o vencimento)");
     }
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return;
   }
 

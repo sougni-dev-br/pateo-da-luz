@@ -13,6 +13,7 @@ import {
   updateRecipientSchema
 } from "./recipients.service.js";
 import { sendWhatsAppText } from "./whatsapp.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 // Robustez do trigger — 3 camadas de proteção contra perda de envio:
 // (1) RETRY: se Baileys não está open, aguarda até MAX_WAIT_MS até conectar.
@@ -246,7 +247,7 @@ notificationsPublicRouter.post("/daily-summary/trigger", async (request, respons
     });
   } catch (error) {
     console.error("[daily-summary] falha ao gerar/enviar", error);
-    const message = error instanceof Error ? error.message : "Erro interno.";
+    const message = safeErrorMessage(error, "Erro interno.");
     return response.status(500).json({ ok: false, message });
   }
 });
@@ -341,7 +342,7 @@ notificationsAdminRouter.post("/whatsapp/logout", async (_request, response) => 
     await forceLogout();
     response.json({ ok: true, status: getStatus() });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro ao desconectar.";
+    const message = safeErrorMessage(error, "Erro ao desconectar.");
     console.error("[whatsapp] logout falhou", error);
     response.status(500).json({ ok: false, message });
   }

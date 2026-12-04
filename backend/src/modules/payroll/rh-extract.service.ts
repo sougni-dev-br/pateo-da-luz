@@ -16,6 +16,7 @@ import { aposSaida, duplicadosDe, ehComplemento, excluidoAMao } from "./folha-du
 import { avisoFeriasDoCombinado, avisoGorjetaPendente, feriasNoMes, gorjetasDaCompetencia, mapaCombinados } from "./salario-combinado.service.js";
 import { type GorjetaDaApuracao, gorjetaDaPessoa, salarioDaFolha } from "./salario-combinado-folha.js";
 import { nomeProprio } from "../../shared/utils/nome-proprio.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export type ExtratoFuncionario = {
   nome: string;
@@ -442,7 +443,7 @@ export async function importExtrato(opts: {
     if (gorjetas === undefined) {
       try { gorjetas = await gorjetasDaCompetencia(competenceYear, competenceMonth); } catch (err) {
         gorjetas = null;
-        avisosDaImportacao.push(`Não foi possível calcular a gorjeta de ${mmaaaa} para os salários combinados: ${(err as Error).message}`);
+        avisosDaImportacao.push(`Não foi possível calcular a gorjeta de ${mmaaaa} para os salários combinados: ${safeErrorMessage(err, "Erro desconhecido.")}`);
       }
     }
     return gorjetaDaPessoa(gorjetas, employeeId);
@@ -587,7 +588,7 @@ export async function importExtrato(opts: {
       }
       avisosDaImportacao.push(...soma.avisos);
     } catch (err) {
-      avisosDaImportacao.push(`Não foi possível somar o valor a mais (salário combinado ou período sem registro) ao 13º: ${(err as Error).message}. Gere a 1ª parcela na tela do 13º para somar.`);
+      avisosDaImportacao.push(`Não foi possível somar o valor a mais (salário combinado ou período sem registro) ao 13º: ${safeErrorMessage(err, "Erro desconhecido.")}. Gere a 1ª parcela na tela do 13º para somar.`);
     }
   }
 
