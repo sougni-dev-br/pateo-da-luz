@@ -54,6 +54,7 @@ import { AppUser, addMenuFavorite, getMe, getMenuFavorites, getStockCountSession
 import { PageHeader } from "./components/ui";
 import { SessionContext } from "./context/SessionContext";
 import { MockUserBadge } from "./components/MockUserBadge";
+import { Saudacao } from "./design-system/shell/Saudacao";
 import { IdleSessionGuard } from "./components/IdleSessionGuard";
 import {
   Alert,
@@ -722,9 +723,12 @@ export function App() {
               breadcrumb={topbarBreadcrumb}
               hideValues={hideSensitiveValues}
               onToggleValues={toggleSensitiveValues}
+              extras={<Saudacao nome={user.name} />}
             />
           )}
         >
+          {effectiveSection.id === "dashboard" && <Saudacao nome={user.name} variante="faixa" />}
+
           {!(effectiveSection as SectionDefinition).hidePageHeader && !(effectiveSection as SectionDefinition).hidePageHeaderPaths?.includes(location.pathname) && (
             <PageHeader title={activeLabel} description={(effectiveSection as SectionDefinition).description} />
           )}
