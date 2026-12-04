@@ -2,7 +2,7 @@
 // Usado para destacar dias no grid da escala e, na Fase 3, para a regra do VT
 // (ônibus grátis em SP aos domingos E feriados).
 
-function easterSunday(year: number): { month: number; day: number } {
+export function easterSunday(year: number): { month: number; day: number } {
   // Algoritmo de Gauss/Computus (Anonymous Gregorian).
   const a = year % 19;
   const b = Math.floor(year / 100);
