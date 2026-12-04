@@ -1,0 +1,63 @@
+/* Modo Lousa: cobre o sistema inteiro (abaixo só do aviso de inatividade, z-index 2000). */
+.lousa { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; gap: 12px; overflow: auto; background: #0b0f14; color: #fff; font-size: clamp(15px, 1.15vw, 26px); line-height: 1.3;
+  padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+.lousa p, .lousa h1, .lousa h2, .lousa ul { margin: 0; color: inherit; }
+.lousa-cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+.lousa-titulos { min-width: 0; }
+.lousa .lousa-titulos h1 { font-size: 1.7em; }
+.lousa .lousa-titulos h1::first-letter { text-transform: uppercase; }
+.lousa .lousa-titulos p { color: #c6ceda; font-size: .85em; }
+.lousa .lousa-cabeca .lousa-relogio { color: #fff; font-size: 2.4em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lousa-agora { text-align: center; }
+.lousa .lousa-agora .lousa-data-de-hoje { color: #c6ceda; font-size: .85em; }
+.lousa-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.lousa-botoes button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 14px; border: 1px solid #5b6675; border-radius: 8px; background: transparent; color: #fff; font: inherit; font-size: .85em; cursor: pointer; }
+.lousa-botoes button[aria-pressed="true"] { background: #fff; border-color: #fff; color: #0b0f14; font-weight: 700; }
+.lousa-botoes button:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
+.lousa p.lousa-aviso { padding: 12px 16px; border-radius: 8px; background: #fbbf24; color: #101828; font-weight: 700; }
+.lousa p.lousa-carregando { padding: 40px 0; text-align: center; }
+.lousa-quadro { flex: 1 0 auto; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+/* O mês precisa caber numa TV de 1080 linhas: célula compacta e um item por linha. */
+.lousa-quadro-mes { gap: 4px; font-size: .72em; line-height: 1.25; }
+.lousa-quadro-mes .lousa-dia { gap: 3px; padding: 4px 6px; }
+.lousa-quadro-mes .lousa-numero { font-size: 1.35em; }
+.lousa-quadro-mes .lousa-dia ul { gap: 3px; }
+.lousa-quadro-mes .lousa-item { flex-wrap: nowrap; gap: 6px; padding: 1px 6px; }
+.lousa-quadro-mes .lousa-titulo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lousa-quadro-mes .lousa-urgente { align-self: center; }
+.lousa-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.lousa-cabeca-dias { display: contents; }
+.lousa-cabeca-dias span { align-self: end; padding: 0 8px; color: #c6ceda; font-weight: 700; text-transform: uppercase; }
+.lousa-dia > * { flex-shrink: 0; }
+.lousa-quadro-semana .lousa-titulo { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.lousa-dia { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; border: 1px solid #2c3542; border-radius: 10px; background: #151b24; overflow-wrap: anywhere; }
+.lousa .lousa-dia h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 1em; }
+.lousa-numero { font-size: 1.6em; font-weight: 800; }
+.lousa-nome-do-dia { color: #c6ceda; font-weight: 400; }
+.lousa-quadro-mes .lousa-nome-do-dia { display: none; }
+.lousa-dia.lousa-hoje { border: 3px solid #fbbf24; background: #1f2630; }
+.lousa-passado { opacity: .6; }
+.lousa-dia.lousa-fora { background: transparent; opacity: .45; }
+.lousa .lousa-dia ul { display: flex; flex-direction: column; gap: 4px; padding: 0; list-style: none; }
+.lousa-item { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 4px 8px; border-left: 6px solid; border-radius: 4px; background: #222b37; }
+.lousa-hora { font-weight: 700; font-variant-numeric: tabular-nums; }
+.lousa-urgente { padding: 0 6px; border-radius: 4px; background: #f97066; color: #101828; font-size: .8em; font-weight: 700; text-transform: uppercase; }
+.lousa-feito .lousa-titulo { text-decoration: line-through; color: #c6ceda; }
+.lousa p.lousa-data { padding: 2px 8px; border-left: 6px solid; font-weight: 700; }
+.lousa p.lousa-mais { color: #c6ceda; }
+.lousa .lousa-dia p.cal-porte { align-self: center; color: #101828; white-space: normal; font-size: .85em; }
+/* Na TV o quadro tem exatamente a altura que sobra; o que não couber na célula vira "+N". */
+@media (min-width: 901px) {
+  .lousa-quadro { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .lousa-quadro-mes { grid-template-rows: auto; grid-auto-rows: minmax(0, 1fr); }
+  .lousa-quadro .lousa-dia { min-height: 0; overflow: hidden; }
+}
+/* Telas em pé ou pequenas: um dia embaixo do outro. */
+@media (max-width: 900px) {
+  .lousa-quadro { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; align-content: start; }
+  .lousa-cabeca-dias { display: none; }
+  .lousa-quadro-mes .lousa-nome-do-dia { display: inline; }
+  .lousa-quadro-mes .lousa-item { flex-wrap: wrap; }
+  .lousa-quadro-mes .lousa-titulo { white-space: normal; }
+  .lousa-quadro-mes .lousa-fora, .lousa-quadro-mes .lousa-vazio:not(.lousa-hoje) { display: none; }
+}
