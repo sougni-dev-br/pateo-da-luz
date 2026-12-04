@@ -10,6 +10,7 @@ import { registrarAlteracoes } from "./cadastro-historico.service.js";
 import { lerFichaDoFuncionario } from "./ficha-registro.service.js";
 import { cidadeProprio, nomeProprio } from "../../shared/utils/nome-proprio.js";
 import { mascararDadosSensiveis } from "./auditoria-mascara.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const employeeRouter = Router();
 
@@ -498,7 +499,7 @@ employeeRouter.post("/", async (request, response) => {
     try {
       await replaceLegs(created.id, legs);
     } catch (error) {
-      return response.status(400).json({ message: error instanceof Error ? error.message : "Trajeto inválido." });
+      return response.status(400).json({ message: safeErrorMessage(error, "Trajeto inválido.") });
     }
   }
 
@@ -571,7 +572,7 @@ employeeRouter.put("/:id", async (request, response) => {
     try {
       await replaceLegs(request.params.id, legs);
     } catch (error) {
-      return response.status(400).json({ message: error instanceof Error ? error.message : "Trajeto inválido." });
+      return response.status(400).json({ message: safeErrorMessage(error, "Trajeto inválido.") });
     }
   }
 

@@ -10,6 +10,7 @@ import { getNextPurchaseNumber } from "../cards/cards.service.js";
 import { montarParcelas, type ParcelaCalculada, type ParcelaInformada } from "./parcelamento-calc.js";
 import { motivoProdutoInvalido } from "./parcelamento-produto.js";
 import { resumirParcelas, situacaoDaParcela, type ParcelaLinha } from "./parcelamento-regras.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export class ParcelamentoError extends Error {
   constructor(message: string, public readonly status = 400) {
@@ -56,7 +57,7 @@ async function exigirPeriodosAbertos(datas: Date[], contexto: string) {
     try {
       await assertPeriodWritableForDate(d, contexto);
     } catch (error) {
-      travados.push(`${chave}: ${error instanceof Error ? error.message : "período fechado"}`);
+      travados.push(`${chave}: ${safeErrorMessage(error, "período fechado")}`);
     }
   }
   if (travados.length) throw new ParcelamentoError(travados.join(" | "));
@@ -87,7 +88,7 @@ function montar(e: NovoParcelamento): ParcelaCalculada[] {
   try {
     return montarParcelas({ total: e.total, quantidade: e.quantidade, primeiroVencimento: e.primeiroVencimento, informadas: e.informadas });
   } catch (error) {
-    throw new ParcelamentoError(error instanceof Error ? error.message : "Parcelas inválidas.");
+    throw new ParcelamentoError(safeErrorMessage(error, "Parcelas inválidas."));
   }
 }
 

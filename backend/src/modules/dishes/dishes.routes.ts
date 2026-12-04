@@ -19,6 +19,7 @@ import { registrarRevisao } from "./dish-revisions.js";
 import { registrarRotasDeListagem } from "./dish-listings.js";
 import { registrarRotasDeInsumos } from "./insumos-radar.routes.js";
 import { registrarRotaDeRazaoLiquida } from "./dish-net-ratios.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const dishesRouter = Router();
 
@@ -319,7 +320,7 @@ dishesRouter.get("/custo-referencia/simulacao", async (request, response) => {
   try {
     response.json(await simularCustoDeReferencia());
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Erro ao simular o custo de referência." });
+    response.status(500).json({ message: safeErrorMessage(error, "Erro ao simular o custo de referência.") });
   }
 });
 

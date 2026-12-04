@@ -16,6 +16,7 @@ import { aplicarCatalogoDeCodigos, guardarCodigosNovos } from "./tax-code-catalo
 import { limparUploadsAntigos, PASTA_UPLOADS_IMPOSTOS } from "./tax-payment-uploads.js";
 import { lerFuncionarioDaGuia } from "./tax-payment-employee.js";
 import { dataDePagamentoPlausivel, diaIso, hojeBrasilia, lerData, observacoesDaBaixa, observacoesDoEstorno, parseValorGuia, resolverUploadImportacao, statusDaGuia, statusDeGuiaEmAberto } from "./tax-payment-rules.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const taxPaymentRouter = Router();
 
@@ -1055,7 +1056,7 @@ taxPaymentRouter.post("/import-xlsx/preview", upload.single("file"), async (requ
     return response.json({ ...preview, importFileId: request.file.filename, categoriasPorTipo });
   } catch (error) {
     fs.unlink(request.file.path, () => undefined);
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao processar arquivo." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Erro ao processar arquivo.") });
   }
 });
 
@@ -1098,7 +1099,7 @@ taxPaymentRouter.post("/import-xlsx/confirm", async (request, response) => {
     preview = await previewTaxImport(emProcesso, existingKeySet);
   } catch (error) {
     limparArquivo();
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao processar arquivo." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Erro ao processar arquivo.") });
   }
 
   const toImport = preview.rows.filter((r) => r.valid && (!skipDuplicates || !r.isDuplicate));
