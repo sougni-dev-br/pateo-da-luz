@@ -1,0 +1,49 @@
+// Formato único dos itens do Calendário. Cada fonte tem um adaptador que lê o dado na origem:
+// nada é copiado nem alterado nos outros módulos.
+import type { MenuId } from "../../security/menu-permissions.js";
+
+export const CAMADAS = ["anotacoes", "datas", "eventos", "folgas", "reservas", "prazos"] as const;
+export type Camada = (typeof CAMADAS)[number];
+
+export type Turno = "ALMOCO" | "HAPPY_HOUR" | "JANTAR" | "DIA_TODO";
+
+export type Item = {
+  id: string;
+  origem: Camada;
+  tipo: "anotacao" | "feriado" | "data" | "evento_externo" | "folga" | "ferias" | "ausencia" | "reserva" | "evento_fechado";
+  titulo: string;
+  /** Texto local "AAAA-MM-DD" ou "AAAA-MM-DDTHH:MM"; nunca um instante em UTC. */
+  inicio: string;
+  fim: string;
+  diaInteiro: boolean;
+  turno: Turno;
+  ambiente: string | null;
+  pessoas: number | null;
+  status: string | null;
+  cor: string;
+  prioridade: "NORMAL" | "IMPORTANTE" | "URGENTE";
+  linkOrigem: string | null;
+  /** Não pode ir para o Modo Lousa. */
+  sensivel: boolean;
+  /** Anotação de categoria que fecha o dia ou bloqueia um ambiente. */
+  efeito?: "NENHUM" | "DIA_FECHADO" | "BLOQUEIO_AMBIENTE";
+  /** Evento fechado que ocupa o ambiente inteiro. */
+  bloqueiaAmbiente?: boolean;
+};
+
+export type PrevisaoDoDia = { data: string; almoco: number; tamanho: string; poucaBase: boolean };
+
+export type Periodo = { inicio: string; fim: string };
+
+export type Carga = { itens: Item[]; previsao?: PrevisaoDoDia[] };
+
+export type Adaptador = {
+  camada: Camada;
+  /** Módulo de origem cuja permissão de ver é exigida; null quando basta ver o Calendário. */
+  permissao: MenuId | null;
+  /** Preenchido quando a fonte ainda não existe no sistema. */
+  indisponivel?: string;
+  carregar(periodo: Periodo): Promise<Carga>;
+};
+
+export const comHora = (data: string, hora: string | null) => (hora ? `${data}T${hora}` : data);
