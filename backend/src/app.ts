@@ -24,6 +24,7 @@ import { dishesRouter } from "./modules/dishes/dishes.routes.js";
 import { wasteRouter } from "./modules/waste/waste.routes.js";
 import { buffetPlatesRouter } from "./modules/buffet-plates/buffet-plates.routes.js";
 import { eventsRouter } from "./modules/events/eventos.routes.js";
+import { calendarioRouter } from "./modules/calendar/calendario.routes.js";
 import { dreRouter } from "./modules/dre/dre.routes.js";
 import { monthlyRouter } from "./modules/monthly/monthly.routes.js";
 import { monthlyClosureRouter } from "./modules/monthly-closure/monthly-closure.routes.js";
@@ -104,6 +105,7 @@ app.use("/public/delivery/noventa-nove", express.json({
 // Um cenário de planejamento tem poucos KB (12 meses de premissas e no máximo 40 linhas de gasto): corpo pequeno
 // também aqui, antes do parser geral de 25 MB, que então pula o corpo já lido.
 app.use("/planning", express.json({ limit: "256kb" }));
+app.use("/calendario", express.json({ limit: "64kb" }));
 // Limite generoso para acomodar o payload do agente Agile PDV
 // (backfill de 6 meses pode ficar em ~10 MB de JSON com vendas + pagamentos + itens).
 // verify() salva o rawBody UTF-8 apenas em rotas que precisam validar
@@ -222,6 +224,7 @@ app.use("/dishes", dishesRouter);
 app.use("/buffet-plates", buffetPlatesRouter);
 app.use("/waste", wasteRouter);
 app.use("/events", eventsRouter);
+app.use("/calendario", calendarioRouter);
 app.use("/dre", dreRouter);
 app.use("/tax-payments", taxPaymentRouter);
 app.use("/integrations/agile", agileIntegrationRouter);
