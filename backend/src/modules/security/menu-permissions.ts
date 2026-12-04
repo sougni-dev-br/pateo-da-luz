@@ -12,6 +12,12 @@ export const accessLevels: MenuAccessLevel[] = ["NONE", "VIEW", "FULL"];
 
 export const menuCatalog = [
   { id: "dashboard", label: "Dashboard", group: "Visao geral" },
+  // Calendário: junta eventos, anotações, feriados e folgas. Cada camada segue ainda a permissão do módulo de origem.
+  // Categorias e datas comemorativas são configuração: pedem "administrar".
+  { id: "calendar", label: "Calendário", group: "Visao geral" },
+  // Sem rota própria: libera prazos financeiros no Calendário (junto da permissão de valores do módulo de origem).
+  { id: "calendar-values", label: "Calendário: prazos financeiros", group: "Visao geral" },
+  { id: "calendar-board", label: "Calendário: Modo Lousa", group: "Visao geral" },
   { id: "purchases", label: "Compras", group: "Operacao" },
   { id: "purchase-orders", label: "Pedidos de compra", group: "Operacao" },
   { id: "payables", label: "Financeiro / Contas a pagar", group: "Financeiro" },
@@ -466,6 +472,8 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/users")) return "users";
   if (path.startsWith("/audit")) return "audit";
   if (path.startsWith("/dashboard")) return "dashboard";
+  if (/^\/calendario\/lousa(\/|$)/.test(path)) return "calendar-board";
+  if (path.startsWith("/calendario")) return "calendar";
   if (path.startsWith("/supplier-cycles")) return "supplier-cycles";
   if (path.startsWith("/reimbursements")) return "reimbursements";
   if (path.startsWith("/oil-collections")) return "oil-collections";
@@ -592,6 +600,11 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   // Mudar o status ou fazer o check-in altera um registro que já existe.
   if (menuId === "reservations" && method === "POST" && /^\/reservations\/[^/]+\/(status|check-in)$/.test(path)) return "edit";
   if (menuId === "reservation-events" && method === "POST" && /^\/reservation-events\/[^/]+\/status$/.test(path)) return "edit";
+  // Os links de exibição da TV valem sem login: gerar, listar e revogar é administrar.
+  if (menuId === "calendar-board" && /^\/calendario\/lousa\/acessos(\/|$)/.test(path)) return "admin";
+  if (menuId === "calendar" && /^\/calendario\/(categorias|datas)(\/|$)/.test(path) && method !== "GET" && method !== "HEAD") return "admin";
+  // Concluir um lembrete muda um registro que já existe.
+  if (menuId === "calendar" && method === "POST" && /^\/calendario\/anotacoes\/[^/]+\/conclusao$/.test(path)) return "edit";
 
   // O limite do aviso de desperdício e configuração do módulo: administrar, não lançar.
   if (menuId === "inventory-waste" && path.startsWith("/waste/settings")) return "admin";

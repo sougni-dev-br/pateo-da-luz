@@ -16,6 +16,7 @@ import { pdfDoCorpo } from "./pdf-corpo.js";
 import { ehChaveUnicaDuplicada } from "./rescisao-trava.js";
 import { extrairTextoPdf } from "./rh-extract.service.js";
 import { round2 } from "./vt-calc.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const feriasReciboRouter = Router();
 
@@ -65,7 +66,7 @@ feriasReciboRouter.post("/", async (request, response) => {
     try {
       texto = await extrairTextoPdf(pdf.buffer);
     } catch (err) {
-      throw new Recusa(422, `Não foi possível ler o PDF do recibo. ${(err as Error).message}`);
+      throw new Recusa(422, `Não foi possível ler o PDF do recibo. ${safeErrorMessage(err, "Erro desconhecido.")}`);
     }
     if (!ehReciboDeFerias(texto)) throw new Recusa(422, "O arquivo não parece um aviso e recibo de férias.");
     const recibo = lerReciboDeFerias(texto);
@@ -112,7 +113,7 @@ feriasReciboRouter.post("/", async (request, response) => {
     try {
       await assertPeriodWritableForDate(start, "Lancamento de ferias");
     } catch (error) {
-      throw new Recusa(400, error instanceof Error ? error.message : "Periodo fechado.");
+      throw new Recusa(400, safeErrorMessage(error, "Periodo fechado."));
     }
     const afastados = await prisma.employeeScheduleDay.findMany({
       where: { employeeId: emp.id, type: "AFASTAMENTO", date: { gte: start, lte: end } },

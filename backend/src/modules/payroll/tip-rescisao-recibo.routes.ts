@@ -7,6 +7,7 @@ import { auditLog, getSessionUser, requestIp } from "../security/security-utils.
 import { lerPdfRescisao } from "./tip-trct.service.js";
 import { nomeCompleto } from "./nomes.js";
 import { barrouPorFechamento, participantesTravadosPelaRescisao, calcularParaTela } from "./tip-routes-comum.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const tipRescisaoReciboRouter = Router();
 const router = tipRescisaoReciboRouter;
@@ -29,7 +30,7 @@ router.post("/periods/:year/:month/rescisao-recibo", async (request, response) =
   try {
     lido = await lerPdfRescisao(pdf);
   } catch (err) {
-    return response.status(422).json({ message: "Não foi possível ler o PDF da rescisão. " + (err as Error).message });
+    return response.status(422).json({ message: "Não foi possível ler o PDF da rescisão. " + safeErrorMessage(err, "Erro desconhecido.") });
   }
   const { recibo, hash } = lido;
   if (!recibo.cpfDigitos) return response.status(422).json({ message: "Não achei o CPF no termo de rescisão para saber de quem é." });

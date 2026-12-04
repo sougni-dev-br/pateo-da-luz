@@ -8,6 +8,7 @@ import { CAMPOS_TRAVA, RecusaFolha, dataBr, nomeDe } from "./folha-lancamento.ro
 import { mensagemMembroDoLote } from "./folha-lote.js";
 import { travarFolhaDaPessoa } from "./folha-trava.js";
 import { computeStatus } from "./payroll.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export type DadosBaixa = {
   paymentDate: Date;
@@ -59,7 +60,7 @@ export async function validarBaixa(c: CamposLidos, valorDoTitulo: number, contex
   try {
     await assertPeriodWritableForDate(c.paymentDate, contexto);
   } catch (error) {
-    return { erro: error instanceof Error ? error.message : "Período fechado." };
+    return { erro: safeErrorMessage(error, "Período fechado.") };
   }
   if (!c.paidPaymentMethodId && !c.paidPaymentMethodNameInput) return { erro: "Forma de pagamento é obrigatória." };
   // Erro de digitação com ordem de grandeza a mais (R$ 1.200 virando 12.000): só barra o que é

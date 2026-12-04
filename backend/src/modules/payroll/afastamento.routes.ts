@@ -5,6 +5,7 @@ import { assertPeriodWritableForRange } from "../cmv-real/cmv-real.service.js";
 import { auditLog, getSessionUser, requestIp } from "../security/security-utils.js";
 import type { Prisma } from "@prisma/client";
 import { PontoFechadoError, chaveTravaMes, exigirPontoAberto, mesesDoIntervalo, travarMeses } from "./ponto-trava.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 // ─── Afastamento não remunerado ─────────────────────────────────────────────────
 //
@@ -65,7 +66,7 @@ async function mesesLiberados(inicio: Date, fim: Date, contexto: string) {
   try {
     await assertPeriodWritableForRange(inicio, fim, contexto);
   } catch (err) {
-    throw new Recusa(400, err instanceof Error ? err.message : "Período fechado.");
+    throw new Recusa(400, safeErrorMessage(err, "Período fechado."));
   }
   // Recusa cedo, com a mensagem certa; a conferência que vale é a de dentro da transação (travarEConferirPonto).
   await conferirPontoAberto(prisma, inicio, fim);

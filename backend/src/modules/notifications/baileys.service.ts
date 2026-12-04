@@ -12,6 +12,7 @@ import makeWASocket, {
 import qrcode from "qrcode";
 import { prisma } from "../../config/database.js";
 import { decideReconnect } from "./baileys-reconnect.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 // Integração WhatsApp usando Baileys como biblioteca embarcada no backend.
 // Substitui o OpenWA HTTP: uma conexão WhatsApp por processo, auth persistido
@@ -298,7 +299,7 @@ export async function initBaileys(): Promise<void> {
           state.status = "closed";
           const err = lastDisconnect?.error as Boom | undefined;
           const statusCode = err?.output?.statusCode;
-          state.lastError = err?.message ?? "connection closed";
+          state.lastError = safeErrorMessage(lastDisconnect?.error, "connection closed");
 
           // Se o logout foi acionado pelo admin (forceLogout), NÃO auto-
           // reconectar: o próprio forceLogout vai chamar initBaileys()
@@ -340,7 +341,7 @@ export async function initBaileys(): Promise<void> {
       });
     } catch (error) {
       state.status = "closed";
-      state.lastError = error instanceof Error ? error.message : String(error);
+      state.lastError = safeErrorMessage(error, String(error));
       console.error("[baileys] initBaileys falhou:", state.lastError);
     }
   })();
@@ -401,7 +402,7 @@ export async function sendText(to: string, text: string): Promise<SendResult> {
     console.info(`[baileys] enviado para ${jid} (msg=${id ?? "?"})`);
     return { ok: true, messageId: id };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = safeErrorMessage(error, String(error));
     console.error(`[baileys] falha ao enviar: ${message}`);
     return { ok: false, reason: message };
   }
