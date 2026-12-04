@@ -11,6 +11,7 @@ import { assertPeriodWritableForRange } from "../cmv-real/cmv-real.service.js";
 import { type DiaDoCartao, type TipoDoCartao, lerCartaoPonto } from "./cartao-ponto-parser.js";
 import { PontoRecusa } from "./ponto.service.js";
 import { chaveTravaMes, foiGravadoPeloPonto, tipoAnteriorDoPonto, travarMeses } from "./ponto-trava.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -185,7 +186,7 @@ export async function importarCartaoPonto(texto: string, userId: string, confirm
   try {
     await assertPeriodWritableForRange(diaDate(de), diaDate(ate), "Importação do cartão de ponto");
   } catch (err) {
-    throw new PontoRecusa(409, err instanceof Error ? err.message : "Período fechado.");
+    throw new PontoRecusa(409, safeErrorMessage(err, "Período fechado."));
   }
 
   for (let i = 0; i < planejados.length; i += TAMANHO_LOTE) {

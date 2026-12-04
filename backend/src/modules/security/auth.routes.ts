@@ -29,6 +29,7 @@ import {
   type ModulePermission,
   type ModulePermissionMap
 } from "./menu-permissions.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const authRouter = Router();
 export const userRouter = Router();
@@ -758,7 +759,7 @@ userRouter.post("/", async (request, response) => {
   try {
     validatePasswordPolicy(password);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Senha invalida." });
+    response.status(400).json({ message: safeErrorMessage(error, "Senha invalida.") });
     return;
   }
 
@@ -784,7 +785,7 @@ userRouter.post("/", async (request, response) => {
       userId: admin.id,
       action: "CREATE_USER_FAILED",
       entity: "User",
-      newValue: { name, email, role, message: error instanceof Error ? error.message : "unknown" },
+      newValue: { name, email, role, message: safeErrorMessage(error, "unknown") },
       ipAddress: requestIp(request),
       userAgent: String(request.headers["user-agent"] ?? "")
     }).catch(() => undefined);
@@ -1045,7 +1046,7 @@ userRouter.patch("/:id/password", async (request, response) => {
   try {
     validatePasswordPolicy(password);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Senha invalida." });
+    response.status(400).json({ message: safeErrorMessage(error, "Senha invalida.") });
     return;
   }
 
@@ -1108,7 +1109,7 @@ authRouter.post("/change-password", async (request, response) => {
   try {
     validatePasswordPolicy(newPassword);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Senha invalida." });
+    response.status(400).json({ message: safeErrorMessage(error, "Senha invalida.") });
     return;
   }
 
