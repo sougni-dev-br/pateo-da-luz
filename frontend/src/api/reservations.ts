@@ -22,11 +22,18 @@ export type ConfiguracaoDeReservas = {
   types: TipoDeReserva[]; areas: Ambiente[]; sources: Origem[]; shifts: TurnoConfigurado[]; channels: Canal[]; settings: Partial<RegrasDeReserva>;
 };
 
+export type Comanda = "INDIVIDUAL" | "UNICA";
+/** Sinal já recebido: só registro, não vira lançamento financeiro. */
+export type Sinal = { amount: number; date: string; paymentMethodId: string; notes: string | null };
+export type SinalDaReserva = Omit<Sinal, "paymentMethodId"> & { paymentMethodId: string | null; methodLabel: string | null };
+export type OpcoesDeReserva = ConfiguracaoDeReservas & { paymentMethods: Array<{ id: string; name: string }> };
+
 export type ReservaDaAgenda = {
   id: string; code: string; date: string; shift: Turno; arrivalTime: string | null; status: StatusDaReserva;
   adults: number; childrenPaid: number; childrenFree: number; actualPeople: number | null; expectedPeople: number;
   tables: string | null; occasion: string | null; notes: string | null; dietaryRestrictions: string | null;
   needsHighChair: boolean; needsAccessibility: boolean; bringsCake: boolean; needsDecoration: boolean;
+  billingMode: Comanda | null; courtesyPeople: number; courtesyNotes: string | null; deposit: SinalDaReserva | null;
   type: { id: string; name: string; color: string; isEvent: boolean };
   area: { id: string; name: string } | null;
   customer: { id: string; name: string; phone: string | null; isWhatsapp: boolean; anonymized: boolean };
@@ -45,6 +52,7 @@ export type NovaReserva = {
   customer?: { phone: string; name?: string; isWhatsapp?: boolean; sourceId?: string | null };
   typeId: string; date: string; shift: Turno; adults: number; childrenPaid: number; childrenFree: number;
   arrivalTime?: string | null; areaId?: string | null; channel?: Canal | null; notes?: string | null;
+  billingMode?: Comanda | null; courtesyPeople?: number; courtesyNotes?: string | null; deposit?: Sinal | null;
 };
 export type ReservaCriada = { id: string; code: string; date: string; customer?: { name: string } };
 export type ClienteDoTelefone = { phone: string; customer: { id: string; name: string; isWhatsapp: boolean } | null };
@@ -59,7 +67,7 @@ const comoJson = (method: "POST" | "PUT", corpo: unknown): RequestInit => ({
   method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo),
 });
 
-export const getOpcoesDeReserva = () => request<ConfiguracaoDeReservas>("/reservations/options");
+export const getOpcoesDeReserva = () => request<OpcoesDeReserva>("/reservations/options");
 export const getConfiguracaoDeReservas = () => request<ConfiguracaoDeReservas>("/reservations/settings");
 
 export function salvarRegrasDeReserva(regras: RegrasDeReserva & { shifts: TurnoConfigurado[] }) {

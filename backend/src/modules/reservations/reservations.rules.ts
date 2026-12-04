@@ -1,6 +1,9 @@
 // Regras de reserva que não dependem de banco.
 
 export const STATUS = ["PRE_RESERVA", "CONFIRMADA", "CHEGOU", "CONCLUIDA", "CANCELADA", "NO_SHOW"] as const;
+/** Cada pessoa paga a sua, ou a mesa inteira numa comanda só. */
+export const COMANDAS = ["INDIVIDUAL", "UNICA"] as const;
+
 export const TURNOS = ["ALMOCO", "HAPPY_HOUR", "JANTAR"] as const;
 export type Status = (typeof STATUS)[number];
 export type Turno = (typeof TURNOS)[number];

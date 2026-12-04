@@ -80,6 +80,7 @@ describe("Cadastro rápido de reserva", () => {
       customer: { phone: "(11) 90000-0001", name: "Cliente Novo", isWhatsapp: true, sourceId: null },
       typeId: "t2", date: "2026-12-10", shift: "JANTAR", adults: 3, childrenPaid: 0, childrenFree: 0,
       arrivalTime: null, areaId: null, channel: null, notes: null,
+      billingMode: null, courtesyPeople: 0, courtesyNotes: null, deposit: null,
     });
     expect(screen.getByTestId("destino")).toHaveTextContent("/reservas/agenda?data=2026-12-10");
     expect(screen.getByTestId("destino")).toHaveTextContent("RES-2026-000009");
@@ -258,5 +259,76 @@ describe("Cadastro rápido de reserva", () => {
     vi.mocked(getOpcoesDeReserva).mockResolvedValue(opcoes({ types: [] }));
     abrir();
     expect(await screen.findByText(/Nenhum tipo de reserva ativo/)).toBeInTheDocument();
+  });
+});
+
+describe("Comanda, cortesia e sinal", () => {
+  async function minimo() {
+    abrir();
+    await informarTelefone();
+    preencher("Nome do cliente", "Cliente Novo");
+    fireEvent.click(screen.getByRole("radio", { name: "Mesa" }));
+  }
+  const marcar = (nome: string) => fireEvent.click(screen.getByRole("radio", { name: nome }));
+
+  test("os campos do sinal só aparecem quando houve pagamento", async () => {
+    await minimo();
+    expect(screen.getByRole("radio", { name: "Sem sinal" })).toBeChecked();
+    expect(screen.queryByLabelText("Valor do sinal (R$)")).not.toBeInTheDocument();
+    marcar("Sinal pago");
+    expect(screen.getByLabelText("Data do pagamento")).not.toHaveValue("");
+    expect(screen.getByText(/não é lançado no Caixa/)).toBeInTheDocument();
+  });
+
+  test("envia comanda, cortesias, motivo e o sinal com valor, data, forma e observação", async () => {
+    await minimo();
+    marcar("Única");
+    fireEvent.click(screen.getByRole("button", { name: "Mais cortesias (pessoas que não pagam)" }));
+    preencher("Motivo ou outras cortesias", " Aniversariante ");
+    marcar("Sinal pago");
+    preencher("Valor do sinal (R$)", "150050");
+    expect(screen.getByLabelText("Valor do sinal (R$)")).toHaveValue("1.500,50");
+    preencher("Data do pagamento", "2026-01-15");
+    preencher("Forma de pagamento", "f1");
+    preencher("Observação do sinal", "Comprovante recebido");
+    salvar();
+    await screen.findByTestId("destino");
+    expect(vi.mocked(criarReserva).mock.calls[0][0]).toMatchObject({
+      billingMode: "UNICA", courtesyPeople: 1, courtesyNotes: "Aniversariante",
+      deposit: { amount: 1500.5, date: "2026-01-15", paymentMethodId: "f1", notes: "Comprovante recebido" },
+    });
+  });
+
+  test.each([
+    ["Informe o valor do sinal.", { valor: "", data: "2026-01-15", forma: "f1" }],
+    ["Informe a data do pagamento do sinal (até hoje).", { valor: "5000", data: "2099-01-01", forma: "f1" }],
+    ["Escolha a forma de pagamento do sinal.", { valor: "5000", data: "2026-01-15", forma: "" }],
+  ])("avisa: %s", async (aviso, { valor, data, forma }) => {
+    await minimo();
+    marcar("Sinal pago");
+    preencher("Valor do sinal (R$)", valor);
+    preencher("Data do pagamento", data);
+    preencher("Forma de pagamento", forma);
+    salvar();
+    expect(await screen.findByRole("alert")).toHaveTextContent(aviso);
+    expect(criarReserva).not.toHaveBeenCalled();
+  });
+
+  test("voltar para sem sinal não envia o que tinha sido digitado", async () => {
+    await minimo();
+    marcar("Sinal pago");
+    preencher("Valor do sinal (R$)", "5000");
+    marcar("Sem sinal");
+    salvar();
+    await screen.findByTestId("destino");
+    expect(vi.mocked(criarReserva).mock.calls[0][0].deposit).toBeNull();
+  });
+
+  test("mais cortesias que pagantes é avisado antes de enviar", async () => {
+    await minimo();
+    preencher("Cortesias (pessoas que não pagam)", "3");
+    salvar();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/cortesias não podem passar/i);
+    expect(criarReserva).not.toHaveBeenCalled();
   });
 });

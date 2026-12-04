@@ -169,7 +169,7 @@ describe("ficha e edição", () => {
   const edicao = {
     updatedAt: AGORA.toISOString(), typeId: "t1", date: HOJE, shift: "ALMOCO", arrivalTime: "13:00", adults: 6, childrenPaid: 0, childrenFree: 0, areaId: null,
     tables: "12", channel: "WHATSAPP", occasion: null, onSiteContactName: null, onSiteContactPhone: null, dietaryRestrictions: null,
-    needsHighChair: true, needsAccessibility: false, bringsCake: false, needsDecoration: false, notes: null,
+    needsHighChair: true, needsAccessibility: false, bringsCake: false, needsDecoration: false, notes: null, billingMode: null, deposit: null, courtesyPeople: 0, courtesyNotes: null,
   };
 
   test("a ficha traz histórico com nome de quem fez, próximos passos e o que dá para desfazer", async () => {

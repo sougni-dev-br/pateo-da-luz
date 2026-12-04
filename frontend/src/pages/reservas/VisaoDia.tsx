@@ -3,6 +3,7 @@ import { ObservacaoExpansivel } from "../../components/ObservacaoExpansivel";
 import { StatusBadge } from "../../design-system";
 import { ROTULO_DO_TURNO, SITUACAO, telefoneLegivel, textoDePessoas } from "./formato";
 import { Lotacao } from "./Lotacao";
+import { PagamentoDaReserva, temPagamento } from "./PagamentoDaReserva";
 import { observacoesDa } from "./resumos";
 
 type Props = { agenda: Agenda; turnos: TurnoConfigurado[]; turnoFiltrado: Turno | ""; filtrada: boolean };
@@ -57,7 +58,7 @@ function Reservas({ turno, reservas }: { turno: Turno; reservas: ReservaDaAgenda
       <div className="table-wrap rs-tabela">
         <table aria-label={`Reservas do ${ROTULO_DO_TURNO[turno]}`}>
           <thead>
-            <tr><th>Horário</th><th>Cliente</th><th>Pessoas</th><th>Tipo</th><th>Ambiente</th><th>Situação</th><th>Obs.</th></tr>
+            <tr><th>Horário</th><th>Cliente</th><th>Pessoas</th><th>Tipo</th><th>Ambiente</th><th>Pagamento</th><th>Situação</th><th>Obs.</th></tr>
           </thead>
           <tbody>
             {reservas.map((r) => (
@@ -67,6 +68,7 @@ function Reservas({ turno, reservas }: { turno: Turno; reservas: ReservaDaAgenda
                 <td><span className="rs-celula"><Pessoas r={r} /></span></td>
                 <td><Tipo r={r} /></td>
                 <td>{r.area?.name ?? "—"}</td>
+                <td><span className="rs-celula rs-pagamento">{temPagamento(r) ? <PagamentoDaReserva r={r} /> : "—"}</span></td>
                 <td><Situacao r={r} /></td>
                 <td><ObservacaoExpansivel sobre={r.customer.name} linhas={observacoesDa(r)} /></td>
               </tr>
@@ -88,6 +90,7 @@ function Reservas({ turno, reservas }: { turno: Turno; reservas: ReservaDaAgenda
               {r.area && <span>{r.area.name}</span>}
               {r.customer.phone && <span>{telefoneLegivel(r.customer.phone)}</span>}
             </div>
+            {temPagamento(r) && <div className="rs-cartao-dados rs-pagamento"><PagamentoDaReserva r={r} /></div>}
             <ObservacaoExpansivel sobre={r.customer.name} linhas={observacoesDa(r)} />
           </li>
         ))}

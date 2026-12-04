@@ -102,6 +102,12 @@
 .rs-grupo legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: var(--fs-sm); }
 .rs-opcoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; }
 .rs-opcoes--tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rs-opcoes--duas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rs-sinal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; border: 1px solid var(--gold-dark); border-radius: var(--radius-lg); background: var(--gold-tint); min-width: 0; }
+.rs-pagamento { font-size: var(--fs-sm); }
+/* Sem largura mínima, a observação aberta espremia a coluna e o valor invadia a vizinha. */
+.rs-celula.rs-pagamento { min-width: 8.5rem; }
+.rs-sinal-pago { font-weight: var(--fw-semibold); white-space: nowrap; }
 .rs-opcao { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--paper); font-size: var(--fs-sm); text-align: center; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
 .rs-opcao input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .rs-opcao:hover { background: var(--paper-soft); }
@@ -128,6 +134,9 @@
 .rs-marcar { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; font-size: var(--fs-sm); cursor: pointer; }
 .rs-marcar input { width: 18px; height: 18px; flex: none; accent-color: var(--gold-dark); }
 .rs-salvar { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 8px; padding: 10px 0 max(10px, env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); }
+/* O respiro de baixo da área de rolagem deixava o formulário aparecer sob a barra fixa. */
+.content:has(.rs-salvar) { padding-bottom: 0; }
+.rs-pagina:has(.rs-salvar) { padding-bottom: 16px; }
 .rs-salvar-botoes { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 
 /* ── Configurações ── */

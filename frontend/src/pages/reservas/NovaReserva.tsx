@@ -4,13 +4,15 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEve
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiError } from "../../api/client";
-import { TURNOS, criarReserva, getOpcoesDeReserva, type Canal, type ConfiguracaoDeReservas, type Turno } from "../../api/reservations";
+import { TURNOS, criarReserva, getOpcoesDeReserva, type Canal, type OpcoesDeReserva, type Turno } from "../../api/reservations";
 import { useSession } from "../../context/SessionContext";
 import { Alert, Button, Select, Textarea, TextField } from "../../design-system";
 import { hojeLocalIso } from "../../lib/datas";
 import { hasPermission } from "../../lib/permissions";
 import { useNavigationGuard } from "../../lib/navigationGuard";
 import { Cabecalho } from "./Cabecalho";
+import { CamposDeCobranca } from "./CamposDeCobranca";
+import { COBRANCA_VAZIA, cobrancaParaEnvio, oQueFaltaNaCobranca, type Cobranca } from "./cobranca";
 import { Contador } from "./Contador";
 import { FalhaDeCarga } from "./FalhaDeCarga";
 import { ROTULO_DO_CANAL, ROTULO_DO_TURNO, diaBr, diaPorExtenso, diaValido, horaInicialDoTurno, novoIdentificador, somarDias, telefonePronto } from "./formato";
@@ -64,10 +66,10 @@ function CarregarOpcoes() {
 
 const INICIO = {
   telefone: "", nome: "", ehWhatsapp: true, origem: "", tipo: "", adultos: 2, pagantes: 0, isentas: 0,
-  chegada: "", ambiente: "", canal: "", observacao: "",
+  chegada: "", ambiente: "", canal: "", observacao: "", ...COBRANCA_VAZIA,
 };
 
-function Formulario({ opcoes }: { opcoes: ConfiguracaoDeReservas }) {
+function Formulario({ opcoes }: { opcoes: OpcoesDeReserva }) {
   const navegar = useNavigate();
   const [params] = useSearchParams();
   const hoje = hojeLocalIso();
@@ -97,6 +99,10 @@ function Formulario({ opcoes }: { opcoes: ConfiguracaoDeReservas }) {
     setCampos((atual) => ({ ...atual, [campo]: valor }));
     setErro(null);
   };
+  const mudarCobranca = (parte: Partial<Cobranca>) => {
+    setCampos((atual) => ({ ...atual, ...parte }));
+    setErro(null);
+  };
   const escolherTipo = (id: string) => {
     mudar("tipo", id);
     const sugerido = opcoes.types.find((t) => t.id === id)?.defaultShift;
@@ -115,7 +121,7 @@ function Formulario({ opcoes }: { opcoes: ConfiguracaoDeReservas }) {
     if (!campos.tipo) return "Escolha o tipo de reserva.";
     if (!diaValido(data)) return "Informe a data.";
     if (campos.adultos + campos.pagantes + campos.isentas < 1) return "A reserva precisa de pelo menos 1 pessoa.";
-    return null;
+    return oQueFaltaNaCobranca(campos, campos.adultos + campos.pagantes, hoje);
   };
 
   const salvar = async (evento: FormEvent) => {
@@ -140,6 +146,7 @@ function Formulario({ opcoes }: { opcoes: ConfiguracaoDeReservas }) {
         adults: campos.adultos, childrenPaid: campos.pagantes, childrenFree: campos.isentas,
         arrivalTime: campos.chegada || null, areaId: campos.ambiente || null,
         channel: (campos.canal || null) as Canal | null, notes: campos.observacao.trim() || null,
+        ...cobrancaParaEnvio(campos),
       });
       navegar(`/reservas/agenda?data=${criada.date}`, { state: { salva: criada.code, cliente: criada.customer?.name } });
     } catch (e) {
@@ -223,6 +230,8 @@ function Formulario({ opcoes }: { opcoes: ConfiguracaoDeReservas }) {
         <Contador rotulo="Crianças pagantes" valor={campos.pagantes} onChange={(n) => mudar("pagantes", n)} />
         <Contador rotulo="Crianças isentas" valor={campos.isentas} onChange={(n) => mudar("isentas", n)} />
       </div>
+
+      <CamposDeCobranca valores={campos} hoje={hoje} formas={opcoes.paymentMethods} onMudar={mudarCobranca} />
 
       <details className="rs-detalhes">
         <summary>Mais detalhes (opcional)</summary>

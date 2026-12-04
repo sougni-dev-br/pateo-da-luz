@@ -12,6 +12,7 @@ vi.mock("../../../api/reservations", async (importOriginal) => ({
 }));
 
 import { type Agenda, getAgendaDeReservas, getConfiguracaoDeReservas, getOpcoesDeReserva } from "../../../api/reservations";
+import { HideValuesProvider } from "../../../design-system";
 import { AgendaReservas } from "../AgendaReservas";
 import { opcoes, reserva } from "./fixtures";
 
@@ -23,7 +24,11 @@ const agenda = (o: Partial<Agenda> = {}): Agenda => ({
 });
 const abrir = (endereco = "/reservas/agenda?data=2026-12-04", state?: unknown) => {
   const [pathname, search] = endereco.split("?");
-  return render(<MemoryRouter initialEntries={[{ pathname, search: search ? `?${search}` : "", state }]}><AgendaReservas /></MemoryRouter>);
+  return render(
+    <HideValuesProvider>
+      <MemoryRouter initialEntries={[{ pathname, search: search ? `?${search}` : "", state }]}><AgendaReservas /></MemoryRouter>
+    </HideValuesProvider>,
+  );
 };
 const turno = (nome: string) => screen.getByRole("region", { name: nome });
 const ultimoPedido = () => vi.mocked(getAgendaDeReservas).mock.calls.slice(-1)[0][0];
@@ -198,5 +203,35 @@ describe("Agenda de reservas", () => {
     responderPrimeiro(agenda());
     await Promise.resolve();
     expect(screen.queryByText("Cliente Teste")).not.toBeInTheDocument();
+  });
+});
+
+describe("Pagamento na agenda", () => {
+  const comPagamento = reserva({
+    billingMode: "UNICA", courtesyPeople: 2, courtesyNotes: "Aniversariante",
+    deposit: { amount: 200.5, date: "2026-12-01", paymentMethodId: "f1", methodLabel: "PIX", notes: null },
+  });
+
+  test("mostra sinal, comanda e cortesias; data, forma e motivo ficam na observação", async () => {
+    vi.mocked(getAgendaDeReservas).mockResolvedValue(agenda({ items: [comPagamento] }));
+    abrir();
+    const linha = within(await screen.findByRole("table", { name: "Reservas do Almoço" })).getByText("Cliente Teste").closest("tr")!;
+    expect(linha).toHaveTextContent("Sinal R$200,50");
+    expect(linha).toHaveTextContent("Comanda única");
+    expect(linha).toHaveTextContent("2 cortesias");
+    fireEvent.click(within(linha).getByRole("button", { name: /observa/i }));
+    expect(screen.getAllByText("Sinal pago em 01/12/2026 · PIX").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Cortesia: Aniversariante").length).toBeGreaterThan(0);
+  });
+
+  test("com valores ocultos, o sinal não mostra quanto foi", async () => {
+    sessao.user = { ...sessao.user };
+    Object.assign(sessao, { hideSensitiveValues: true, toggleSensitiveValues: () => {} });
+    vi.mocked(getAgendaDeReservas).mockResolvedValue(agenda({ items: [comPagamento] }));
+    abrir();
+    const linha = within(await screen.findByRole("table", { name: "Reservas do Almoço" })).getByText("Cliente Teste").closest("tr")!;
+    expect(within(linha).getByLabelText("valor oculto")).toBeInTheDocument();
+    expect(linha).not.toHaveTextContent("200,50");
+    Object.assign(sessao, { hideSensitiveValues: false });
   });
 });
