@@ -46,6 +46,9 @@ export function montarRetrato(comp: TipComputation, reservaLancada: Array<{ type
     ajusteServicoMotivo: comp.ajusteServicoMotivo,
     grossPool: comp.grossPool,
     deductionPercent: comp.deductionPercent,
+    quebraPercent: comp.quebraPercent,
+    destinoSobra: comp.destinoSobra,
+    tetoCobrancaPct: comp.tetoCobrancaPct,
     pointsTotal: comp.pointsBudget,
     diasPadrao: comp.diasPadrao,
     descontaFalta: comp.descontaFalta,
@@ -96,6 +99,8 @@ export function montarRetrato(comp: TipComputation, reservaLancada: Array<{ type
     tipoCalculo: p.tipoCalculo,
     pontosBase: p.basePoints,
     ajuste: p.pointsAdjustment,
+    // Retratos de antes das ocorrências não têm (= 0).
+    ...(p.pontosOcorrencias ? { ocorrencias: p.pontosOcorrencias } : {}),
     cotaFixa: p.fixedAmount,
     faltas: p.faltas,
     atestados: p.atestados,

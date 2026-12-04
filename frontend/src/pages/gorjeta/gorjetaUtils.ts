@@ -5,7 +5,7 @@ export const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho
 
 export const VALE_LABELS: Record<TipValeType, string> = {
   REFEICAO: "Refeição", VALE_CONSUMO: "Vale consumo", RETIRADA_CAIXA: "Retirada de caixa",
-  ADIANTAMENTO: "Adiantamento", OUTRO: "Outro desconto", CREDITO: "Crédito (soma)",
+  ADIANTAMENTO: "Adiantamento", OUTRO: "Outro desconto", CREDITO: "Crédito (soma)", COBRANCA_ERRADA: "Cobrança errada",
 };
 
 export const inputStyle: CSSProperties = {
@@ -50,11 +50,15 @@ export function fmtHoras(min: number | null): string {
   return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 }
 
-// Estimativa interna (aba "Controle HE" da planilha): hora normal = salário ÷ 220;
+// Divisor do salário-hora que a apuração manda (220; 210 desde 01/12/2026 no Pateo; 200 desde 16/12/2027).
+// Ausente (backend antigo) = 220, o de antes da EC 141/2026.
+export const divisorOuPadrao = (divisor: number | null | undefined): number => (divisor && divisor > 0 ? divisor : 220);
+
+// Estimativa interna (aba "Controle HE" da planilha): hora normal = salário ÷ divisor do período;
 // HE com 50%; adicional noturno de 20% sobre a hora noturna reduzida de 52,5 min.
-export function estimarAdicionais(salario: number | null, heMin: number | null, noturnoMin: number | null) {
+export function estimarAdicionais(salario: number | null, heMin: number | null, noturnoMin: number | null, divisor: number | null | undefined) {
   if (!salario) return null;
-  const hora = salario / 220;
+  const hora = salario / divisorOuPadrao(divisor);
   const he = heMin ? (heMin / 60) * hora * 1.5 : 0;
   const noturno = noturnoMin ? (noturnoMin / 60) * ((hora * 0.2 * 60) / 52.5) : 0;
   return { he, noturno, total: he + noturno };
@@ -129,7 +133,16 @@ export function valorHoraExtraTotal(p: Pick<TipComputedParticipant, "valorHoraEx
   if (p.valorHoraExtra == null) return null;
   return Math.round((p.valorHoraExtra + (p.valorAdicionalNoturno ?? 0)) * 100) / 100;
 }
-export const REGRA_HORA_EXTRA = "Hora extra = salário ÷ 220 × 1,5; adicional noturno = 20% sobre a hora noturna de 52,5 min.";
+const semTexto = (t: string | null | undefined) => t == null || t.trim() === "";
+/** Hora extra que vale: a digitada e, se nada foi digitado, a que o Ponto fechado trouxe. */
+export const horaExtraDe = (p: Pick<TipComputedParticipant, "horaExtra" | "horaExtraPonto">): string | null => (semTexto(p.horaExtra) ? p.horaExtraPonto ?? null : p.horaExtra);
+export const noturnoDe = (p: Pick<TipComputedParticipant, "adicionalNoturno" | "adicionalNoturnoPonto">): string | null => (semTexto(p.adicionalNoturno) ? p.adicionalNoturnoPonto ?? null : p.adicionalNoturno);
+/** Horas da linha da tela: o digitado e, vazio, as do Ponto. */
+export const horasDaLinha = (digitado: string, doPonto?: string | null): string | null => (digitado.trim() === "" ? doPonto ?? null : digitado);
+export const dicaDoPonto = (doPonto: string | null | undefined, digitado: string): string | undefined =>
+  doPonto && digitado.trim() === "" ? `Do Ponto fechado (${doPonto}). Digite para trocar.` : undefined;
+export const regraHoraExtra = (divisor: number | null | undefined): string =>
+  `Hora extra = salário ÷ ${divisorOuPadrao(divisor)} × 1,5; adicional noturno = 20% sobre a hora noturna de 52,5 min.`;
 export const NOTA_HORA_EXTRA_OCULTA = "A pagar já considera a hora extra.";
 
 // DSR sobre a hora extra e o noturno (sem registro, a partir de setembro/2026), já no A pagar.
@@ -138,10 +151,10 @@ export const NOTA_HORA_EXTRA_OCULTA = "A pagar já considera a hora extra.";
 export const REGRA_DSR = "DSR = (hora extra + noturno) × domingos e feriados ÷ dias úteis do mês.";
 export const NOTA_DSR_OCULTO = "A pagar já considera o DSR.";
 export function mostraDsr(
-  lista: Pick<TipComputedParticipant, "valorDsr" | "horaExtra" | "adicionalNoturno">[],
+  lista: Pick<TipComputedParticipant, "valorDsr" | "horaExtra" | "adicionalNoturno" | "horaExtraPonto" | "adicionalNoturnoPonto">[],
 ): boolean {
-  const temHoras = (p: Pick<TipComputedParticipant, "horaExtra" | "adicionalNoturno">) =>
-    (parseHoras(p.horaExtra) ?? 0) > 0 || (parseHoras(p.adicionalNoturno) ?? 0) > 0;
+  const temHoras = (p: Pick<TipComputedParticipant, "horaExtra" | "adicionalNoturno" | "horaExtraPonto" | "adicionalNoturnoPonto">) =>
+    (parseHoras(horaExtraDe(p)) ?? 0) > 0 || (parseHoras(noturnoDe(p)) ?? 0) > 0;
   return lista.some((p) => (p.valorDsr ?? 0) > 0 || (p.valorDsr === null && temHoras(p)));
 }
 

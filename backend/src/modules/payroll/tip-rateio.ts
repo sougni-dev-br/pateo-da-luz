@@ -26,10 +26,17 @@
 // NÃO sobe quando alguém do mês perde pontos por falta: a diferença fica como
 // saldo (retido pela casa). Saldo = líquido − distribuído.
 
-import { dsrDoMes, valoresAdicionais } from "./hora-extra.js";
+import { adicionaisDoMes, divisorHoras, valoresAdicionais, type PesoDaFaixa } from "./hora-extra.js";
 import { round2 } from "./vt-calc.js";
 
 const DIA_MS = 24 * 60 * 60 * 1000;
+
+// Mês cheio da gorjeta (dias padrão de trabalho): 26 na 6×1; 22 na 5×2, adotada pelo Pateo em 01/12/2026.
+// Vale para o período que nasce sem número; o campo "Dias padrão de trabalho" da apuração continua editável.
+const PRIMEIRA_COMPETENCIA_5X2 = 2026 * 12 + 12;
+export function diasPadraoDaCompetencia(ano: number, mes: number): number {
+  return ano * 12 + mes >= PRIMEIRA_COMPETENCIA_5X2 ? 22 : 26;
+}
 
 export type RegrasPeriodo = {
   start: Date;
@@ -48,6 +55,11 @@ export type RegrasPeriodo = {
   // Parte de quem saiu depois da saída: false = sobe o ponto de quem fica (padrão);
   // true = o ponto do mês não desconta as rescisões e a sobra vai para o livre.
   sobraRescisaoParaSaldo?: boolean;
+  // Destino dos pontos não distribuídos. REDISTRIBUIR reparte a sobra entre os pontos de quem
+  // participa (mais a reserva da casa): o valor do ponto sobe e não sobra nada.
+  destinoSobra?: DestinoSobra;
+  // Pontos da reserva da casa: contam no divisor quando a sobra é redistribuída.
+  reservaPontos?: number;
   pointsTotal: number;
   deductionPercent: number;
   netPool: number;
@@ -61,9 +73,18 @@ export type RegrasPeriodo = {
   adiantamentoDia?: number;
 };
 
+export type DestinoSobra = "FUNDO" | "LIVRE" | "REDISTRIBUIR";
+
+export function destinoSobraValido(v: unknown): DestinoSobra {
+  return v === "LIVRE" || v === "REDISTRIBUIR" ? v : "FUNDO";
+}
+
 export type ValeEntrada = { type: string; amount: number };
 
 export type ParticipanteEntrada = {
+  // Acerto de centavo do arredondamento (só o rateio calculado por pontos do mês). Vem de
+  // calcularRateio, nunca de quem digita. Ausente = 0.
+  ajusteCentavo?: number;
   kind: "FIXO" | "PONTOS";
   basePoints: number;
   ajuste: number;
@@ -133,6 +154,9 @@ export type ParticipanteEntrada = {
   // registro (o CLT recebe pela contabilidade). Ausente = nenhuma.
   horaExtraMin?: number;
   adicionalNoturnoMin?: number;
+  // Extra e noturno que o Ponto apurou em cada faixa do mês do salário: repartem as horas acima entre as
+  // regras de cada faixa. Ausente = repartir pelos dias.
+  pesosFaixas?: PesoDaFaixa[] | null;
   // Sem registro que não participa da gorjeta: está na lista só pelo salário. Não entra
   // no rateio (pontos e gorjeta zero, fora do ponto do mês e das cotas); vales descontam.
   foraDaGorjeta?: boolean;
@@ -147,7 +171,7 @@ export type ParticipanteCalculado = {
   foraDaGorjeta: boolean;
   diasElegiveis: number;
   diasPrevistos: number;
-  // Base da proporção: 26 no mês cheio; menos para quem saiu (até a saída).
+  // Base da proporção: os dias padrão no mês cheio (26 na 6×1, 22 na 5×2); menos para quem saiu (até a saída).
   diasReferencia: number;
   diasComputados: number;
   fatorPresenca: number;
@@ -246,13 +270,15 @@ export function regraEfetiva(regras: RegrasPeriodo, p: ParticipanteEntrada) {
 // Presença:
 //   previstos  = dias padrão × (dias no vínculo ÷ dias corridos) — o que a pessoa deveria trabalhar
 //   computados = previstos − ocorrências que descontam
-//   referência = base da proporção. Mês cheio = 26. Admitido no meio conta desde o
+//   referência = base da proporção. Mês cheio = dias padrão (26 na 6×1, 22 na 5×2). Admitido no meio conta desde o
 //                início do período (recebe proporcional); desligado conta só até a
 //                saída, porque o valor do ponto dele já é proporcional ao serviço
 //                até ali. Sem proporcional de entrada, referência = previstos.
 //   fator      = computados ÷ referência
+// Férias e afastamento não remunerado vêm em dias corridos (o período da Folha, a escala): quando descontam,
+// convertem na proporção dos dias-padrão — 15 de 31 corridos é metade do ciclo, não 15 dias de trabalho.
 // Afastamento não remunerado vem em dias corridos: quando desconta, converte na proporção
-// dos dias-padrão (26 de 31 corridos ≈ 22 dos 26). Quem fecha pode dar a gorjeta integral.
+// dos dias-padrão (na 6×1, 26 de 31 corridos ≈ 22 dos 26; na 5×2, 22 de 31 ≈ 19 dos 22). Quem fecha pode dar a gorjeta integral.
 function presenca(regras: RegrasPeriodo, p: ParticipanteEntrada) {
   const r = regraEfetiva(regras, p);
   const corridos = diasEntre(regras.start, regras.end);
@@ -266,7 +292,7 @@ function presenca(regras: RegrasPeriodo, p: ParticipanteEntrada) {
   const descontados =
     (r.descontaFalta ? p.faltas : 0) +
     (r.descontaAtestado ? p.atestados : 0) +
-    (r.descontaFerias ? p.ferias : 0) +
+    (r.descontaFerias ? proporcao(p.ferias) : 0) +
     (r.descontaOutros ? p.outrosDias : 0) +
     (r.descontaAfastamento ? proporcao(p.afastamento ?? 0) : 0);
   const computados = Math.max(0, previstos - descontados);
@@ -385,15 +411,20 @@ export function adiantamentoDoFechado(g: {
 }
 
 // Hora extra, adicional noturno e o DSR sobre eles a pagar na lista: só quem não tem registro.
-// O DSR é do mês civil do salário; sem ele (regras antigas, só o ciclo) não há mês para contar.
+// As horas são do mês civil do salário (o Ponto fechado do mês): o mês se divide nas viradas da EC 141/2026
+// (220 até 30/11/2026, 210 desde 01/12/2026 no Pateo, 200 a partir de 16/12/2027; DSR de 1/6 desde 01/12/2026), como
+// na folha CLT. Sem o mês (regras antigas, só o ciclo): divisor do fim do ciclo e sem DSR.
 function adicionaisSemRegistro(p: ParticipanteEntrada, regras: RegrasPeriodo) {
   if (!p.semRegistro) return { valorHoraExtra: 0, valorAdicionalNoturno: 0, valorDsr: 0 };
-  const { valorHoraExtra, valorAdicionalNoturno } = valoresAdicionais(p.salarioBase, p.horaExtraMin ?? 0, p.adicionalNoturnoMin ?? 0);
   const mes = regras.mesSalario;
-  const valorDsr = mes
-    ? dsrDoMes(valorHoraExtra, valorAdicionalNoturno, mes.start.getUTCFullYear(), mes.start.getUTCMonth() + 1)
-    : 0;
-  return { valorHoraExtra, valorAdicionalNoturno, valorDsr };
+  if (!mes) {
+    const { valorHoraExtra, valorAdicionalNoturno } = valoresAdicionais(p.salarioBase, p.horaExtraMin ?? 0, p.adicionalNoturnoMin ?? 0, divisorHoras(regras.end));
+    return { valorHoraExtra, valorAdicionalNoturno, valorDsr: 0 };
+  }
+  return adicionaisDoMes({
+    salario: p.salarioBase, ano: mes.start.getUTCFullYear(), mes: mes.start.getUTCMonth() + 1,
+    horaExtraMin: p.horaExtraMin ?? 0, noturnoMin: p.adicionalNoturnoMin ?? 0, pesos: p.pesosFaixas ?? null,
+  });
 }
 
 // Gorjeta real só substitui a calculada de quem está no mês, por pontos (e participa).
@@ -505,7 +536,7 @@ export function calcularParticipante(regras: RegrasPeriodo, p: ParticipanteEntra
       rateio = round2(pontosFinais * valorPonto);
     }
   } else {
-    rateio = round2(pontosFinais * valorPontoDoMes);
+    rateio = round2(round2(pontosFinais * valorPontoDoMes) + (p.ajusteCentavo ?? 0));
   }
   const gorjetaCalculada = rateio;
 
@@ -578,6 +609,8 @@ export function calcularParticipante(regras: RegrasPeriodo, p: ParticipanteEntra
 }
 
 export type ResumoRateio = {
+  /** REDISTRIBUIR só vale se houver pontos para dividir; sem eles a conta volta ao normal. */
+  sobraRedistribuida: boolean;
   valorPonto: number;
   /** Sem arredondar: é o que multiplica os pontos (e a reserva). */
   valorPontoBruto: number;
@@ -589,6 +622,55 @@ export type ResumoRateio = {
   pontosUsados: number;
   linhas: ParticipanteCalculado[];
 };
+
+// Sobra redistribuída: roda a conta normal e reparte o que sobrou (ou faltou) entre os pontos que
+// dependem do valor do ponto — quem fica no mês sem gorjeta real informada, mais a reserva da
+// casa. Rescisões, cotas fixas e gorjeta real não mudam; só o ponto do mês ajusta, então a soma
+// continua fechando no líquido. Sem pontos para dividir, a conta normal vale.
+function redistribuirSobra(
+  regras: RegrasPeriodo, valorPonto: number, linhas: ParticipanteCalculado[],
+): { valorPonto: number; divisor: number } | null {
+  const reserva = Math.max(0, regras.reservaPontos ?? 0);
+  const divisor = linhas.reduce((a, l) => a + (l.tipoCalculo === "MES" && !l.gorjetaRealAplicada ? l.pontosFinais : 0), 0) + reserva;
+  if (divisor <= 0) return null;
+  const distribuido = linhas.reduce((a, l) => a + l.rateio, 0);
+  const sobra = regras.netPool - distribuido - reserva * valorPonto;
+  return { valorPonto: Math.max(0, valorPonto + sobra / divisor), divisor };
+}
+
+const CENTAVO = 0.01;
+
+// Cada gorjeta é arredondada sozinha, então a soma dos centavos pode passar do líquido sem que
+// haja excesso de verdade (19 pessoas: +R$ 0,0074 virava R$ 0,01 e travava o fechamento). Tira o
+// centavo de quem mais ganhou no arredondamento, um por vez, até a soma caber no líquido.
+// Só corrige o que o arredondamento explica: se a conta exata já passa do líquido (pontos ou
+// ajustes a mais), nada é escondido; a checagem é aproximada em alguns décimos de centavo
+// quando há rescisão ou cota fixa, que já entram arredondadas. Rescisão, cota fixa, gorjeta real
+// e quem teve o mês pago pelo termo de rescisão não são mexidas.
+function corrigirCentavos(
+  regras: RegrasPeriodo, participantes: ParticipanteEntrada[], linhas: ParticipanteCalculado[], valorPonto: number,
+): ParticipanteCalculado[] {
+  const reservaExata = Math.max(0, regras.reservaPontos ?? 0) * valorPonto;
+  const reserva = round2(reservaExata);
+  const excessoCentavos = Math.round((linhas.reduce((a, l) => a + l.rateio, 0) + reserva - regras.netPool) / CENTAVO);
+  if (excessoCentavos <= 0) return linhas;
+  const candidatos = linhas
+    .map((l, i) => ({ i, erro: l.rateio - l.pontosFinais * valorPonto }))
+    .filter(({ i }) => {
+      const l = linhas[i];
+      return l.tipoCalculo === "MES" && !l.foraDaGorjeta && !l.gorjetaRealAplicada && participantes[i].kind === "PONTOS" && participantes[i].rescisaoValorFixo == null && l.rateio > 0;
+    });
+  if (candidatos.length === 0) return linhas;
+  const deArredondamento = candidatos.reduce((a, c) => a + c.erro, 0);
+  const contaExata = linhas.reduce((a, l) => a + l.rateio, 0) - deArredondamento + reservaExata;
+  if (contaExata - regras.netPool > CENTAVO / 2) return linhas;
+  const escolhidos = new Set(
+    [...candidatos].sort((a, b) => b.erro - a.erro || a.i - b.i).slice(0, excessoCentavos).map((c) => c.i),
+  );
+  return linhas.map((l, i) => (escolhidos.has(i)
+    ? calcularParticipante(regras, { ...participantes[i], ajusteCentavo: -CENTAVO }, valorPonto)
+    : l));
+}
 
 export function calcularRateio(regras: RegrasPeriodo, participantes: ParticipanteEntrada[]): ResumoRateio {
   const totalCotasFixas = round2(
@@ -608,9 +690,18 @@ export function calcularRateio(regras: RegrasPeriodo, participantes: Participant
   };
   // Modo "vai para o livre": as rescisões não saem da conta do ponto do mês.
   const paraSaldo = regras.sobraRescisaoParaSaldo === true;
-  const valorPonto = valorPontoMes(regras, totalCotasFixas, paraSaldo ? { valor: 0, pontos: 0 } : calculadas);
+  let valorPonto = valorPontoMes(regras, totalCotasFixas, paraSaldo ? { valor: 0, pontos: 0 } : calculadas);
   // 2ª passada: quem fica e as quitadas, com o valor do ponto que sobrou.
-  const linhas = participantes.map((p) => calcularParticipante(regras, p, valorPonto));
+  let linhas = participantes.map((p) => calcularParticipante(regras, p, valorPonto));
+  let redistribuido: { valorPonto: number; divisor: number } | null = null;
+  if (regras.destinoSobra === "REDISTRIBUIR") {
+    redistribuido = redistribuirSobra(regras, valorPonto, linhas);
+    if (redistribuido) {
+      valorPonto = redistribuido.valorPonto;
+      linhas = participantes.map((p) => calcularParticipante(regras, p, valorPonto));
+    }
+  }
+  linhas = corrigirCentavos(regras, participantes, linhas, valorPonto);
   const ehRescisao = (t: string) => t === "RESCISAO" || t === "RESCISAO_QUITADA";
   const rescisoes = {
     valor: round2(linhas.reduce((a, l) => a + (ehRescisao(l.tipoCalculo) ? l.rateio : 0), 0)),
@@ -619,11 +710,12 @@ export function calcularRateio(regras: RegrasPeriodo, participantes: Participant
   };
   const distribuido = round2(linhas.reduce((a, l) => a + l.rateio, 0));
   return {
+    sobraRedistribuida: redistribuido != null,
     valorPonto: round2(valorPonto),
     valorPontoBruto: valorPonto,
     rescisoes,
     // É o divisor do ponto do mês: no modo "vai para o livre" os pontos das rescisões não saem.
-    pontosDisponiveis: round2(paraSaldo ? regras.pointsTotal : regras.pointsTotal - rescisoes.pontos),
+    pontosDisponiveis: redistribuido ? round2(redistribuido.divisor) : round2(paraSaldo ? regras.pointsTotal : regras.pointsTotal - rescisoes.pontos),
     totalCotasFixas,
     distribuido,
     saldo: round2(regras.netPool - distribuido),

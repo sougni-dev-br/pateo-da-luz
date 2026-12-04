@@ -71,6 +71,8 @@ export async function concluirAdmissao(ficha: FichaCadastral, usuarioId: string)
     position: empresa.funcao,
     baseSalary: empresa.salario ?? null,
     modality: empresa.modalidade ?? "CLT",
+    // Sem isto vale o @default(SEIS_POR_UM) do banco; a 6×1 acaba em 16/12/2026 (EC 141/2026).
+    scheduleRegime: "CINCO_POR_DOIS",
     shiftStart: empresa.entrada ?? null, shiftEnd: empresa.saida ?? null,
     jornadaInicio: empresa.entrada ?? null, jornadaFim: empresa.saida ?? null,
     intervaloInicio: empresa.intervaloInicio ?? null, intervaloFim: empresa.intervaloFim ?? null,

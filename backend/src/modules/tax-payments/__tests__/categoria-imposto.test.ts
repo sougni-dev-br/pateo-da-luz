@@ -10,6 +10,7 @@ describe("categoria do DRE sugerida pelo tipo da guia", () => {
     ["Simples Nacional / DAS", null, "Simples Nacional"],
     ["SIMPLES NACIONAL - DASN", "IRPJ - CSLL - COFINS - PIS - INSS - ICMS", "Simples Nacional"],
     ["DASN", null, "Simples Nacional"],
+    ["DAS MEI", "INSS - MEI · ICMS - MEI", "Simples Nacional"],
     ["DARE", null, "GARE / ICMS"],
     ["DARE-SP", null, "GARE / ICMS"],
     ["GARE ICMS", null, "GARE / ICMS"],
@@ -36,6 +37,13 @@ describe("categoria do DRE sugerida pelo tipo da guia", () => {
   test("DARF da Receita só com contribuição previdenciária vai para INSS", () => {
     expect(sugerirCategoriaImposto("RECEITA FEDERAL", "CONTR PREV DESCONTA SEGURADO")).toBe("INSS");
     expect(sugerirCategoriaImposto("RECEITA FEDERAL", "CP SEGURADOS")).toBe("INSS");
+  });
+
+  test("DARF só com a linha 1099 (contribuinte individual) também é INSS", () => {
+    expect(sugerirCategoriaImposto("DARF", "CP DESCONTADA SEGURADO - CONTRIB INDIVIDUAL")).toBe("INSS");
+    expect(sugerirCategoriaImposto("DARF", "CONTR PREV DESCONTA SEGURADO-EMPREGADO/AVULSO · CP DESCONTADA SEGURADO - CONTRIB INDIVIDUAL")).toBe("INSS");
+    // com a 0561 na mesma guia continua IRRF / DARF (uma categoria por guia)
+    expect(sugerirCategoriaImposto("DARF", "CP DESCONTADA SEGURADO - CONTRIB INDIVIDUAL · IRRF - RENDIMENTO DO TRABALHO ASSALARIADO")).toBe("IRRF / DARF");
   });
 
   test("DARF da Receita que tem imposto de renda vai para IRRF / DARF, mesmo com INSS junto", () => {

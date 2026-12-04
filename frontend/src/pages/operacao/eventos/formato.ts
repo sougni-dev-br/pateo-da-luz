@@ -47,6 +47,12 @@ export function ehFimDeSemana(iso: string): boolean {
   return d === 0 || d === 6;
 }
 
+/** "qua 01/10/2025 a sex 03/10/2025" */
+export function quando(inicio: string, fim: string): string {
+  const um = (d: string) => `${diaDaSemana(d)} ${dataBr(d)}`;
+  return inicio === fim ? um(inicio) : `${um(inicio)} a ${um(fim)}`;
+}
+
 /** 07/10 */
 export function diaMes(iso: string): string {
   const [, m, d] = iso.split("-");
@@ -61,6 +67,19 @@ export function dataBr(iso: string): string {
 export function hojeIso(): string {
   const agora = new Date();
   return `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}-${String(agora.getDate()).padStart(2, "0")}`;
+}
+
+/** O histórico importado começa em 2024; vai até o ano que vem (circular adiantada). */
+const PRIMEIRO_ANO_DO_HISTORICO = 2024;
+export function opcoesDeAno(hoje: string): string[] {
+  const ultimo = Number(hoje.slice(0, 4)) + 1;
+  return Array.from({ length: ultimo - PRIMEIRO_ANO_DO_HISTORICO + 1 }, (_, i) => String(ultimo - i));
+}
+
+/** "107ª Bijoias" → "107ª edição". Sem número no título, vale o ano: o número não se adivinha. */
+export function nomeDaEdicao(titulo: string, inicio: string): string {
+  const numero = titulo.match(/(?<!\d)(\d{1,3})\s*[ºª°]/)?.[1];
+  return numero ? `${numero}ª edição` : `Edição de ${inicio.slice(0, 4)}`;
 }
 
 export function reais(valor: number | null | undefined): string {

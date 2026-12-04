@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { Router } from "express";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
-import { INACTIVITY_TIMEOUT_MS, auditLog, createToken, getSessionUser, hashPassword, hashToken, requestIp, requireAdmin, sessionExpiresAt, verifyPassword, type SessionUser } from "./security-utils.js";
+import { getAccessProblemsByUser, getActiveSessionsByUser, inactivityCutoff, type AccessProblem, type ActiveSession } from "./access-status.js";
+import { INACTIVITY_TIMEOUT_MINUTES, INACTIVITY_TIMEOUT_MS, auditLog, createToken, getSessionUser, hashPassword, hashToken, requestIp, requireAdmin, sessionExpiresAt, verifyPassword, type SessionUser } from "./security-utils.js";
 import {
   accessLevels,
   attachMenuPermissions,
@@ -27,6 +29,7 @@ import {
   type ModulePermission,
   type ModulePermissionMap
 } from "./menu-permissions.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const authRouter = Router();
 export const userRouter = Router();
@@ -37,7 +40,15 @@ type UserRow = SessionUser & {
   mustChangePassword: boolean;
   failedLoginAttempts: number;
   lockedUntil: Date | null;
+  temporaryPasswordExpiresAt: Date | null;
 };
+
+// Senha definida por outra pessoa, com troca obrigatoria, deixa de entrar depois deste prazo.
+const TEMPORARY_PASSWORD_MS = 1000 * 60 * 60 * 72;
+
+function temporaryPasswordDeadline(mustChangePassword: boolean) {
+  return mustChangePassword ? new Date(Date.now() + TEMPORARY_PASSWORD_MS) : null;
+}
 
 const allowedRoles = ["ADMIN", "GESTAO_COMPLETA", "ESTOQUISTA", "VISUALIZACAO"] as const;
 
@@ -50,6 +61,27 @@ function validatePasswordPolicy(password: string) {
   if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
     throw new Error("A senha deve ter no minimo 8 caracteres, uma letra e um numero.");
   }
+}
+
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCK_DURATION_MS = 1000 * 60 * 15;
+
+function lockedMessage(lockedUntil: Date) {
+  const horario = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(lockedUntil);
+  return `Usuário bloqueado até ${horario} por excesso de senhas erradas. Aguarde ou peça ao administrador para desbloquear.`;
+}
+
+// Quem ainda está com senha temporária não conta: ela pode vencer antes de a pessoa entrar.
+async function hasOtherActiveAdmin(userId: string) {
+  const [others] = await prisma.$queryRaw<Array<{ count: bigint }>>`
+    SELECT COUNT(*)::bigint AS count
+    FROM "User"
+    WHERE "role" = 'ADMIN'
+      AND "isActive" = true
+      AND "temporaryPasswordExpiresAt" IS NULL
+      AND "id" <> ${userId}
+  `;
+  return Number(others?.count ?? 0) > 0;
 }
 
 function parsePermissions(value: unknown) {
@@ -141,7 +173,7 @@ async function assertUserAdministrationTarget(actor: SessionUser, targetUserId: 
   return target;
 }
 
-async function assertDelegablePermissions(actor: SessionUser, permissions: Partial<Record<MenuId, ModulePermission>>, response: { status: (code: number) => { json: (body: unknown) => void } }) {
+async function assertDelegablePermissions(actor: SessionUser, permissions: Partial<Record<MenuId, ModulePermission>>, response: { status: (code: number) => { json: (body: unknown) => void } }, recusa = "Voce nao pode delegar") {
   if (actor.role === "ADMIN") return true;
 
   const actorPermissions = await getEffectiveModulePermissions(actor);
@@ -150,7 +182,7 @@ async function assertDelegablePermissions(actor: SessionUser, permissions: Parti
     for (const action of permissionActions) {
       if (requested[action] && !hasModulePermission(actorPermissions[menu.id], action)) {
         response.status(403).json({
-          message: `Voce nao pode delegar ${menu.label} / ${action} porque nao possui essa permissao.`
+          message: `${recusa} ${menu.label} / ${action} porque nao possui essa permissao.`
         });
         return false;
       }
@@ -158,6 +190,20 @@ async function assertDelegablePermissions(actor: SessionUser, permissions: Parti
   }
 
   return true;
+}
+
+// Modelo de acesso novo ou trocado: quem nao e Admin Geral so acrescenta o que tem. Retirar pode.
+async function assertDelegableRole(actor: SessionUser, userId: string | null, antes: Partial<Record<MenuId, ModulePermission>>, role: SessionUser["role"], response: Parameters<typeof assertDelegablePermissions>[2]) {
+  if (actor.role === "ADMIN") return true;
+
+  const modelo = await getRoleModulePermissions(role);
+  const individuais: Partial<Record<MenuId, ModulePermission>> = userId ? await getUserModuleOverrides(userId) : {};
+  const ganhos = Object.fromEntries(menuCatalog.map((menu) => {
+    const depois = normalizePermission(individuais[menu.id] ?? modelo[menu.id]);
+    const tinha = normalizePermission(antes[menu.id]);
+    return [menu.id, Object.fromEntries(permissionActions.map((action) => [action, depois[action] && !tinha[action]]))];
+  })) as Partial<Record<MenuId, ModulePermission>>;
+  return assertDelegablePermissions(actor, ganhos, response);
 }
 
 authRouter.post("/login", async (request, response) => {
@@ -179,7 +225,8 @@ authRouter.post("/login", async (request, response) => {
       "isActive",
       "mustChangePassword",
       "failedLoginAttempts",
-      "lockedUntil"
+      "lockedUntil",
+      "temporaryPasswordExpiresAt"
     FROM "User"
     WHERE lower("email") = ${email}
     LIMIT 1
@@ -195,7 +242,7 @@ authRouter.post("/login", async (request, response) => {
       ipAddress: requestIp(request),
       userAgent: String(request.headers["user-agent"] ?? "")
     });
-    response.status(423).json({ message: "Usuario bloqueado temporariamente. Tente novamente mais tarde." });
+    response.status(423).json({ message: lockedMessage(user.lockedUntil) });
     return;
   }
 
@@ -228,12 +275,18 @@ authRouter.post("/login", async (request, response) => {
   }
 
   if (!verifyPassword(password, user.passwordHash)) {
-    const attempts = Number(user.failedLoginAttempts ?? 0) + 1;
-    const lockedUntil = attempts >= 5 ? new Date(Date.now() + 1000 * 60 * 15) : null;
+    // Chegar aqui com lockedUntil preenchido significa bloqueio vencido: a contagem recomeça.
+    // A conta é feita no próprio UPDATE para que tentativas simultâneas não se sobrescrevam.
+    const now = new Date();
+    const lockEnd = new Date(now.getTime() + LOCK_DURATION_MS);
     await prisma.$executeRaw`
       UPDATE "User"
-      SET "failedLoginAttempts" = ${attempts},
-          "lockedUntil" = ${lockedUntil}
+      SET "failedLoginAttempts" = CASE WHEN "lockedUntil" <= ${now} THEN 1 ELSE "failedLoginAttempts" + 1 END,
+          "lockedUntil" = CASE
+            WHEN (CASE WHEN "lockedUntil" <= ${now} THEN 1 ELSE "failedLoginAttempts" + 1 END) >= ${MAX_LOGIN_ATTEMPTS}
+            THEN ${lockEnd}
+            ELSE NULL
+          END
       WHERE "id" = ${user.id}
     `;
     await auditLog({
@@ -246,6 +299,20 @@ authRouter.post("/login", async (request, response) => {
       userAgent: String(request.headers["user-agent"] ?? "")
     });
     response.status(401).json({ message: "Credenciais invalidas." });
+    return;
+  }
+
+  if (user.mustChangePassword && user.temporaryPasswordExpiresAt && user.temporaryPasswordExpiresAt <= new Date()) {
+    await auditLog({
+      userId: user.id,
+      action: "LOGIN_TEMP_PASSWORD_EXPIRED",
+      entity: "Auth",
+      entityId: user.id,
+      newValue: { email, expiredAt: user.temporaryPasswordExpiresAt },
+      ipAddress: requestIp(request),
+      userAgent: String(request.headers["user-agent"] ?? "")
+    });
+    response.status(401).json({ message: "A senha temporaria venceu. Peca uma nova ao administrador." });
     return;
   }
 
@@ -383,7 +450,8 @@ authRouter.post("/login", async (request, response) => {
       email: user.email,
       role: user.role,
       mustChangePassword: user.mustChangePassword
-    })
+    }),
+    inactivityTimeoutMinutes: INACTIVITY_TIMEOUT_MINUTES
   });
 });
 
@@ -417,7 +485,8 @@ authRouter.get("/sessions", async (request, response) => {
       s."lastActivityAt"
     FROM "UserSession" s
     JOIN "User" u ON u."id" = s."userId"
-    WHERE s."expiresAt" > CURRENT_TIMESTAMP
+    WHERE COALESCE(s."lastActivityAt", s."createdAt") > ${inactivityCutoff()}
+      AND s."expiresAt" > CURRENT_TIMESTAMP
     ORDER BY s."createdAt" DESC
   `;
 
@@ -430,16 +499,19 @@ authRouter.post("/logout", async (request, response) => {
 
   if (token) {
     const tokenHash = hashToken(token);
-    const [session] = await prisma.$queryRaw<Array<{ userId: string }>>`
-      SELECT "userId" FROM "UserSession" WHERE "tokenHash" = ${tokenHash} LIMIT 1
+    const [session] = await prisma.$queryRaw<Array<{ userId: string; lastActivityAt: Date | null }>>`
+      SELECT "userId", "lastActivityAt" FROM "UserSession" WHERE "tokenHash" = ${tokenHash} LIMIT 1
     `;
     if (session) {
       await prisma.$executeRaw`DELETE FROM "UserSession" WHERE "tokenHash" = ${tokenHash}`;
+      const porInatividade = request.body?.reason === "inactivity";
       await auditLog({
         userId: session.userId,
-        action: "LOGOUT",
+        action: porInatividade ? "LOGOUT_INACTIVITY" : "LOGOUT",
         entity: "Auth",
         entityId: session.userId,
+        // Saida automatica acontece bem depois do ultimo uso: e o ultimo uso que vale.
+        newValue: porInatividade ? { lastActivityAt: session.lastActivityAt } : undefined,
         ipAddress: requestIp(request),
         userAgent: String(request.headers["user-agent"] ?? "")
       });
@@ -447,6 +519,41 @@ authRouter.post("/logout", async (request, response) => {
   }
 
   response.json({ ok: true });
+});
+
+const LOGIN_HISTORY_ACTIONS = [
+  "LOGIN",
+  "LOGIN_TEMP_PASSWORD_EXPIRED",
+  "LOGIN_INVALID",
+  "LOGIN_BLOCKED",
+  "LOGIN_BLOCKED_SESSION_CONFLICT",
+  "LOGIN_AFTER_INACTIVITY_EXPIRY",
+  "SESSION_FORCE_REPLACED",
+  "LOGOUT",
+  "LOGOUT_INACTIVITY",
+  "SESSION_EXPIRED_BY_INACTIVITY"
+];
+
+// ADMIN: histórico de acessos de um usuário (logins, falhas, saídas e quedas por inatividade)
+authRouter.get("/login-history/:userId", async (request, response) => {
+  const admin = await requireAdmin(request, response);
+  if (!admin) return;
+
+  const events = await prisma.$queryRaw<Array<{
+    id: string;
+    action: string;
+    ipAddress: string | null;
+    userAgent: string | null;
+    createdAt: Date;
+  }>>`
+    SELECT "id", "action", "ipAddress", "userAgent", "createdAt"
+    FROM "AuditLog"
+    WHERE "userId" = ${request.params.userId}
+      AND "action" IN (${Prisma.join(LOGIN_HISTORY_ACTIONS)})
+    ORDER BY "createdAt" DESC
+    LIMIT 50
+  `;
+  response.json(events);
 });
 
 // ADMIN: encerrar sessão ativa de outro usuário
@@ -580,8 +687,13 @@ authRouter.get("/me", async (request, response) => {
     response.status(401).json({ message: "Sessao invalida." });
     return;
   }
-  response.json(await attachMenuPermissions(user as SessionUser));
+  response.json({
+    ...(await attachMenuPermissions(user as SessionUser)),
+    inactivityTimeoutMinutes: INACTIVITY_TIMEOUT_MINUTES
+  });
 });
+
+const USERS_PER_BATCH = 4;
 
 userRouter.get("/", async (request, response) => {
   const viewer = await requireUsersView(request, response);
@@ -598,14 +710,23 @@ userRouter.get("/", async (request, response) => {
       "passwordChangedAt",
       "failedLoginAttempts",
       "lockedUntil",
+      "temporaryPasswordExpiresAt",
       "lastLoginAt",
       "createdAt",
       "updatedAt"
     FROM "User"
     ORDER BY "name"
   `;
-  const usersWithPermissions = await Promise.all(users.map(async (user) => ({
+  // Quem esta conectado e quem errou a senha so interessa a quem pode agir sobre isso.
+  const administra = viewer.role === "ADMIN" || await userHasPermission(viewer, "users", "admin");
+  const activeSessions = administra ? await getActiveSessionsByUser() : new Map<string, ActiveSession>();
+  const accessProblems = administra ? await getAccessProblemsByUser() : new Map<string, AccessProblem>();
+  // Em lotes: cada pessoa custa varias consultas, e a tela pede esta lista a cada 30 segundos.
+  const comPermissoes = async (user: Record<string, unknown>) => ({
     ...user,
+    ...(administra ? {} : { failedLoginAttempts: 0, temporaryPasswordExpiresAt: null }),
+    activeSession: activeSessions.get(String(user.id)) ?? null,
+    accessProblem: accessProblems.get(String(user.id)) ?? null,
     menuPermissions: await getEffectiveMenuPermissions({
       id: String(user.id),
       role: user.role as SessionUser["role"]
@@ -616,7 +737,11 @@ userRouter.get("/", async (request, response) => {
     }),
     menuPermissionOverrides: await getUserMenuOverrides(String(user.id)),
     modulePermissionOverrides: await getUserModuleOverrides(String(user.id))
-  })));
+  });
+  const usersWithPermissions: Array<Awaited<ReturnType<typeof comPermissoes>>> = [];
+  for (let inicio = 0; inicio < users.length; inicio += USERS_PER_BATCH) {
+    usersWithPermissions.push(...await Promise.all(users.slice(inicio, inicio + USERS_PER_BATCH).map(comPermissoes)));
+  }
   response.json(usersWithPermissions);
 });
 
@@ -637,11 +762,19 @@ userRouter.post("/", async (request, response) => {
   const name = asText(request.body.name);
   const email = asText(request.body.email)?.toLowerCase();
   const password = String(request.body.password ?? "");
-  const role = asText(request.body.role) ?? "VISUALIZACAO";
+  const copyFromUserId = asText(request.body.copyFromUserId);
+  let role = asText(request.body.role) ?? "VISUALIZACAO";
 
   if (!name || !email || !password) {
     response.status(400).json({ message: "Nome, email e senha sao obrigatorios." });
     return;
+  }
+  if (copyFromUserId) {
+    const source = await assertUserAdministrationTarget(admin, copyFromUserId, response);
+    if (!source) return;
+    // Vale o acesso efetivo da origem (padrão do modelo + individuais): a cópia recebe os dois.
+    if (!(await assertDelegablePermissions(admin, await getEffectiveModulePermissions(source), response))) return;
+    role = source.role;
   }
   if (!(allowedRoles as readonly string[]).includes(role)) {
     response.status(400).json({ message: "Perfil de usuario invalido." });
@@ -651,25 +784,39 @@ userRouter.post("/", async (request, response) => {
     response.status(403).json({ message: "Somente o Admin Geral pode criar outro usuario ADMIN." });
     return;
   }
+  // A copia ja foi conferida pelo acesso efetivo da origem.
+  if (!copyFromUserId && !(await assertDelegableRole(admin, null, {}, role as SessionUser["role"], response))) return;
   try {
     validatePasswordPolicy(password);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Senha invalida." });
+    response.status(400).json({ message: safeErrorMessage(error, "Senha invalida.") });
     return;
   }
 
   const id = crypto.randomUUID();
+  // Cópia nasce com senha escolhida por outra pessoa, então a troca no primeiro acesso é obrigatória.
+  const mustChangePassword = Boolean(copyFromUserId);
+  const temporaryUntil = temporaryPasswordDeadline(mustChangePassword);
   try {
-    await prisma.$executeRaw`
-      INSERT INTO "User" ("id", "name", "email", "passwordHash", "role", "passwordChangedAt", "isActive", "updatedAt")
-      VALUES (${id}, ${name}, ${email}, ${hashPassword(password)}, CAST(${role} AS "UserRole"), CURRENT_TIMESTAMP, ${request.body.isActive ?? true}, CURRENT_TIMESTAMP)
-    `;
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        INSERT INTO "User" ("id", "name", "email", "passwordHash", "role", "passwordChangedAt", "isActive", "mustChangePassword", "temporaryPasswordExpiresAt", "updatedAt")
+        VALUES (${id}, ${name}, ${email}, ${hashPassword(password)}, CAST(${role} AS "UserRole"), CURRENT_TIMESTAMP, ${request.body.isActive ?? true}, ${mustChangePassword}, ${temporaryUntil}, CURRENT_TIMESTAMP)
+      `;
+      if (!copyFromUserId) return;
+      await tx.$executeRaw`
+        INSERT INTO "UserMenuPermission" ("userId", "menuId", "accessLevel", "canView", "canCreate", "canEdit", "canDelete", "canApprove", "canAdmin", "updatedAt")
+        SELECT ${id}, "menuId", "accessLevel", "canView", "canCreate", "canEdit", "canDelete", "canApprove", "canAdmin", CURRENT_TIMESTAMP
+        FROM "UserMenuPermission"
+        WHERE "userId" = ${copyFromUserId}
+      `;
+    });
   } catch (error) {
     await auditLog({
       userId: admin.id,
       action: "CREATE_USER_FAILED",
       entity: "User",
-      newValue: { name, email, role, message: error instanceof Error ? error.message : "unknown" },
+      newValue: { name, email, role, message: safeErrorMessage(error, "unknown") },
       ipAddress: requestIp(request),
       userAgent: String(request.headers["user-agent"] ?? "")
     }).catch(() => undefined);
@@ -684,11 +831,11 @@ userRouter.post("/", async (request, response) => {
     action: "CREATE_USER",
     entity: "User",
     entityId: id,
-    newValue: { name, email, role },
+    newValue: copyFromUserId ? { name, email, role, copyFromUserId } : { name, email, role },
     ipAddress: requestIp(request),
     userAgent: String(request.headers["user-agent"] ?? "")
   });
-  response.status(201).json(await attachMenuPermissions({ id, name, email, role: role as SessionUser["role"], isActive: true } as SessionUser & { isActive: boolean }));
+  response.status(201).json(await attachMenuPermissions({ id, name, email, role: role as SessionUser["role"], isActive: true, mustChangePassword } as SessionUser & { isActive: boolean }));
 });
 
 userRouter.patch("/:id/status", async (request, response) => {
@@ -707,22 +854,20 @@ userRouter.patch("/:id/status", async (request, response) => {
     response.status(403).json({ message: "Somente o Admin Geral pode alterar um usuario ADMIN." });
     return;
   }
-  if (!isActive && previous.role === "ADMIN") {
-    const [activeAdminCount] = await prisma.$queryRaw<Array<{ count: bigint }>>`
-      SELECT COUNT(*)::bigint AS count
-      FROM "User"
-      WHERE "role" = 'ADMIN'
-        AND "isActive" = true
-        AND "id" <> ${request.params.id}
-    `;
-    if (Number(activeAdminCount?.count ?? 0) === 0) {
-      response.status(400).json({ message: "Nao e permitido inativar o unico Administrador ativo." });
-      return;
-    }
+  if (!isActive && previous.role === "ADMIN" && !(await hasOtherActiveAdmin(request.params.id))) {
+    response.status(400).json({ message: "Nao e permitido inativar o unico Administrador ativo." });
+    return;
+  }
+  // Pedido repetido nao muda nada nem entra no historico (um "reativar" falso apagaria o alerta).
+  if (previous.isActive === isActive) {
+    response.json({ id: request.params.id, isActive });
+    return;
   }
   await prisma.$executeRaw`
     UPDATE "User" SET "isActive" = ${isActive}, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ${request.params.id}
   `;
+  // Sem isto, a sessao aberta antes voltaria a valer numa reativacao dentro do prazo.
+  if (!isActive) await prisma.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${request.params.id}`;
   await auditLog({
     action: isActive ? "REACTIVATE" : "INACTIVATE",
     entity: "User",
@@ -759,7 +904,7 @@ userRouter.put("/:id", async (request, response) => {
     return;
   }
   const [previous] = await prisma.$queryRaw<Array<Record<string, unknown>>>`
-    SELECT "id", "name", "email", "role"::text AS "role", "mustChangePassword" FROM "User" WHERE "id" = ${request.params.id}
+    SELECT "id", "name", "email", "role"::text AS "role", "mustChangePassword", "isActive" FROM "User" WHERE "id" = ${request.params.id}
   `;
   if (!previous) {
     response.status(404).json({ message: "Usuario nao encontrado." });
@@ -786,18 +931,18 @@ userRouter.put("/:id", async (request, response) => {
       return;
     }
   }
-  if (isActive === false && previous.role === "ADMIN") {
-    const [activeAdminCount] = await prisma.$queryRaw<Array<{ count: bigint }>>`
-      SELECT COUNT(*)::bigint AS count
-      FROM "User"
-      WHERE "role" = 'ADMIN'
-        AND "isActive" = true
-        AND "id" <> ${request.params.id}
-    `;
-    if (Number(activeAdminCount?.count ?? 0) === 0) {
-      response.status(400).json({ message: "Nao e permitido inativar o unico Administrador ativo." });
-      return;
-    }
+  if (previous.role === "ADMIN" && (isActive === false || role !== "ADMIN") && !(await hasOtherActiveAdmin(request.params.id))) {
+    response.status(400).json({
+      message: isActive === false
+        ? "Nao e permitido inativar o unico Administrador ativo."
+        : "Nao e permitido mudar o perfil do unico Administrador ativo."
+    });
+    return;
+  }
+
+  if (role !== previous.role && admin.role !== "ADMIN") {
+    const atual = await getEffectiveModulePermissions({ id: request.params.id, role: previous.role as SessionUser["role"] });
+    if (!(await assertDelegableRole(admin, request.params.id, atual, role as SessionUser["role"], response))) return;
   }
 
   await prisma.$executeRaw`
@@ -807,9 +952,12 @@ userRouter.put("/:id", async (request, response) => {
         "role" = CAST(${role} AS "UserRole"),
         "isActive" = COALESCE(${isActive}, "isActive"),
         "mustChangePassword" = ${mustChangePassword},
+        -- Desmarcar a troca obrigatoria torna a senha definitiva.
+        "temporaryPasswordExpiresAt" = CASE WHEN ${mustChangePassword} THEN "temporaryPasswordExpiresAt" END,
         "updatedAt" = CURRENT_TIMESTAMP
     WHERE "id" = ${request.params.id}
   `;
+  if (isActive === false) await prisma.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${request.params.id}`;
   await auditLog({
     userId: admin.id,
     action: "UPDATE_USER",
@@ -820,6 +968,17 @@ userRouter.put("/:id", async (request, response) => {
     ipAddress: requestIp(request),
     userAgent: String(request.headers["user-agent"] ?? "")
   });
+  // Reativar pelo formulário vale o mesmo que pelo botão: fica no histórico e encerra o alerta antigo.
+  if (previous.isActive === false && isActive === true) {
+    await auditLog({
+      userId: admin.id,
+      action: "REACTIVATE",
+      entity: "User",
+      entityId: request.params.id,
+      ipAddress: requestIp(request),
+      userAgent: String(request.headers["user-agent"] ?? "")
+    });
+  }
   response.json({ id: request.params.id, name, email, role, isActive, mustChangePassword });
 });
 
@@ -906,15 +1065,21 @@ userRouter.put("/roles/:role/menu-permissions", async (request, response) => {
 userRouter.patch("/:id/password", async (request, response) => {
   const admin = await requireUsersAdmin(request, response);
   if (!admin) return;
+  if (request.params.id === admin.id) {
+    response.status(400).json({ message: "Para trocar a propria senha, use Alterar minha senha, informando a senha atual." });
+    return;
+  }
   const target = await assertUserAdministrationTarget(admin, request.params.id, response);
   if (!target) return;
+  // Definir a senha de alguem permite entrar como essa pessoa: vale a mesma regra de conceder o acesso dela.
+  if (admin.role !== "ADMIN" && !(await assertDelegablePermissions(admin, await getEffectiveModulePermissions(target), response, "Voce nao pode definir a senha de quem acessa"))) return;
 
   const password = String(request.body.password ?? "");
   const mustChangePassword = Boolean(request.body.mustChangePassword);
   try {
     validatePasswordPolicy(password);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Senha invalida." });
+    response.status(400).json({ message: safeErrorMessage(error, "Senha invalida.") });
     return;
   }
 
@@ -922,6 +1087,7 @@ userRouter.patch("/:id/password", async (request, response) => {
     UPDATE "User"
     SET "passwordHash" = ${hashPassword(password)},
         "mustChangePassword" = ${mustChangePassword},
+        "temporaryPasswordExpiresAt" = ${temporaryPasswordDeadline(mustChangePassword)},
         "passwordChangedAt" = CURRENT_TIMESTAMP,
         "failedLoginAttempts" = 0,
         "lockedUntil" = NULL,
@@ -941,6 +1107,30 @@ userRouter.patch("/:id/password", async (request, response) => {
   response.json({ id: request.params.id, mustChangePassword });
 });
 
+userRouter.post("/:id/unlock", async (request, response) => {
+  const admin = await requireUsersAdmin(request, response);
+  if (!admin) return;
+  const target = await assertUserAdministrationTarget(admin, request.params.id, response);
+  if (!target) return;
+
+  await prisma.$executeRaw`
+    UPDATE "User"
+    SET "failedLoginAttempts" = 0,
+        "lockedUntil" = NULL,
+        "updatedAt" = CURRENT_TIMESTAMP
+    WHERE "id" = ${target.id}
+  `;
+  await auditLog({
+    userId: admin.id,
+    action: "UNLOCK_USER",
+    entity: "User",
+    entityId: target.id,
+    ipAddress: requestIp(request),
+    userAgent: String(request.headers["user-agent"] ?? "")
+  });
+  response.json({ id: target.id });
+});
+
 authRouter.post("/change-password", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) {
@@ -953,7 +1143,7 @@ authRouter.post("/change-password", async (request, response) => {
   try {
     validatePasswordPolicy(newPassword);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Senha invalida." });
+    response.status(400).json({ message: safeErrorMessage(error, "Senha invalida.") });
     return;
   }
 
@@ -965,10 +1155,16 @@ authRouter.post("/change-password", async (request, response) => {
     return;
   }
 
+  if (newPassword === currentPassword) {
+    response.status(400).json({ message: "A nova senha deve ser diferente da atual." });
+    return;
+  }
+
   await prisma.$executeRaw`
     UPDATE "User"
     SET "passwordHash" = ${hashPassword(newPassword)},
         "mustChangePassword" = false,
+        "temporaryPasswordExpiresAt" = NULL,
         "passwordChangedAt" = CURRENT_TIMESTAMP,
         "updatedAt" = CURRENT_TIMESTAMP
     WHERE "id" = ${user.id}

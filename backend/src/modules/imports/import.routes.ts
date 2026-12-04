@@ -16,6 +16,7 @@ import { previewPurchaseSpreadsheet } from "./excel-preview.service.js";
 import { confirmPurchaseImport, deleteImportBatch } from "./purchase-import.service.js";
 import { requestIp, requireAdmin, requireRole } from "../security/security-utils.js";
 import { prisma } from "../../config/database.js";
+import { isPrismaError, safeErrorMessage } from "../../shared/http-error.js";
 
 const upload = multer({ dest: "uploads/" });
 const PURCHASE_UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
@@ -40,7 +41,7 @@ function importErrorMessage(error: unknown, fallback: string) {
   ) {
     return "Este arquivo ja possui uma previa/importacao registrada. Gere uma nova previa ou desfaça o lote anterior antes de importar novamente.";
   }
-  return message || fallback;
+  return safeErrorMessage(error, fallback) || fallback;
 }
 
 type UploadHandler = (request: Request, response: Response, callback: (error?: unknown) => void) => void;
@@ -91,6 +92,9 @@ function classifyPurchasePreviewError(error: unknown) {
       message: "Falha ao receber o arquivo enviado para preview."
     };
   }
+
+  // A mensagem do Prisma cita "sheet", "coluna" e afins: sem este ramo ela passaria por erro da planilha.
+  if (isPrismaError(error)) return { status: 500, message: "Erro interno ao gerar preview da planilha." };
 
   const message = error instanceof Error ? error.message : "";
   const normalized = message.toLowerCase();
@@ -245,7 +249,7 @@ importRouter.post("/purchases/confirm", async (request, response) => {
     );
   } catch (error) {
     response.status(400).json({
-      message: error instanceof Error ? error.message : "Erro ao confirmar importacao."
+      message: safeErrorMessage(error, "Erro ao confirmar importacao.")
     });
   }
 });
@@ -257,7 +261,7 @@ importRouter.delete("/purchases/:importBatchId", async (request, response) => {
     response.json(await deleteImportBatch(request.params.importBatchId, { userId: admin.id }));
   } catch (error) {
     response.status(400).json({
-      message: error instanceof Error ? error.message : "Erro ao excluir importacao."
+      message: safeErrorMessage(error, "Erro ao excluir importacao.")
     });
   }
 });
@@ -367,7 +371,7 @@ importRouter.delete("/catalog/:importBatchId", async (request, response) => {
     response.json(await undoCatalogImportBatch(request.params.importBatchId));
   } catch (error) {
     response.status(400).json({
-      message: error instanceof Error ? error.message : "Erro ao desfazer importacao de cadastro."
+      message: safeErrorMessage(error, "Erro ao desfazer importacao de cadastro.")
     });
   }
 });

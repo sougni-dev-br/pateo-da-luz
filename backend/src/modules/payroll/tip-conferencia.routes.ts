@@ -21,6 +21,7 @@ import { cancelarLiberacao, contarSalariosSoltos, liberarLotes, lotesDaCompetenc
 import {
   type Apelidos, type Combinados, type ExtratoEmpresa, type LinhaExtrato, type PessoaApurada, aplicarAcertosAjustados, diferencasDoExtrato, salariosDesatualizados, conferir, textoContaBancaria, ehPendente, esconderTeto, montarFolhaLiquidos, separarJaPagos, somarSalariosPagos,
 } from "./tip-conferencia.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const tipConferenciaRouter = Router();
 
@@ -203,7 +204,10 @@ tipConferenciaRouter.post("/periods/:year/:month/extratos", async (request, resp
   if (buffer.length > LIMITE_PDF) return response.status(413).json({ message: "Arquivo grande demais para um extrato (máximo 5 MB)." });
   let lido;
   try { lido = await parseExtratoMensal(buffer); } catch (err) {
-    return response.status(422).json({ message: "Não foi possível ler o PDF do extrato. " + (err as Error).message });
+    return response.status(422).json({ message: "Não foi possível ler o PDF do extrato. " + safeErrorMessage(err, "Erro desconhecido.") });
+  }
+  if (lido.calculo === "DECIMO_TERCEIRO") {
+    return response.status(422).json({ message: "Este é o extrato do 13º salário. A conferência da gorjeta usa o extrato da folha do mês; o do 13º sobe em RH → Retorno do RH." });
   }
   if (lido.calculo === "ADIANTAMENTO") {
     return response.status(422).json({ message: "Este é o extrato do ADIANTAMENTO (dia 20). A conferência da gorjeta usa o extrato da folha do mês; o do adiantamento sobe em RH → Retorno do RH." });
@@ -546,7 +550,7 @@ tipConferenciaRouter.post("/periods/:year/:month/salarios-combinados/sincronizar
   try {
     response.json(await sincronizarSalariosCombinados(year, month, { id: user.id, name: user.name }));
   } catch (err) {
-    response.status(409).json({ message: (err as Error).message });
+    response.status(409).json({ message: safeErrorMessage(err, "Erro desconhecido.") });
   }
 });
 

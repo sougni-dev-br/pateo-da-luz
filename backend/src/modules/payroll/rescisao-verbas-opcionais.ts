@@ -58,18 +58,29 @@ export function avosFerias(inicio: Date, saida: Date): AvosFerias {
 
 // 13º: ano civil da saída, de max(01/01, início) até a saída; cada mês com 15 dias ou mais
 // trabalhados conta 1 avo.
-export function avos13(inicio: Date, saida: Date): { avos: number; desde: string } {
+// `diasAfastados` (AAAA-MM-DD): afastamento sem remuneração; esses dias não são trabalhados e saem
+// da conta dos 15 dias do mês.
+export function mesesDe13(inicio: Date, saida: Date, diasAfastados?: ReadonlySet<string>): { meses: number[]; desde: string } {
   const ano = saida.getUTCFullYear();
   const primeiro = new Date(Date.UTC(ano, 0, 1));
   const desde = utc(inicio) > utc(primeiro) ? inicio : primeiro;
-  if (utc(desde) > utc(saida)) return { avos: 0, desde: isoDia(desde) };
-  let avos = 0;
+  if (utc(desde) > utc(saida)) return { meses: [], desde: isoDia(desde) };
+  const meses: number[] = [];
   for (let mes0 = desde.getUTCMonth(); mes0 <= saida.getUTCMonth(); mes0 += 1) {
     const ini = new Date(Math.max(utc(desde), Date.UTC(ano, mes0, 1)));
     const fim = new Date(Math.min(utc(saida), Date.UTC(ano, mes0, ultimoDia(ano, mes0))));
-    if (diasEntre(ini, fim) >= DIAS_FRACAO_AVO) avos += 1;
+    let afastados = 0;
+    if (diasAfastados && diasAfastados.size > 0) {
+      for (let t = utc(ini); t <= utc(fim); t += 86_400_000) if (diasAfastados.has(isoDia(new Date(t)))) afastados += 1;
+    }
+    if (diasEntre(ini, fim) - afastados >= DIAS_FRACAO_AVO) meses.push(mes0 + 1);
   }
-  return { avos, desde: isoDia(desde) };
+  return { meses, desde: isoDia(desde) };
+}
+
+export function avos13(inicio: Date, saida: Date, diasAfastados?: ReadonlySet<string>): { avos: number; desde: string } {
+  const { meses, desde } = mesesDe13(inicio, saida, diasAfastados);
+  return { avos: meses.length, desde };
 }
 
 // Aviso prévio indenizado: 30 dias + 3 por ano completo, até 90.
@@ -125,13 +136,15 @@ export const AVISO_FERIAS_VENCIDAS = "Há período de férias completo sem regis
 // os que começam a partir do início do aquisitivo anterior.
 export function calcularVerbasOpcionais(e: {
   salarioBase: number | null; inicio: Date | null; saida: Date; feriasRegistradas: Date[];
+  // Recomeço da contagem do 13º (rescisão anterior no papel): só o 13º parte dele; férias e aviso seguem pelo início.
+  inicioDecimo?: Date | null;
 }): CalculoVerbas | null {
   if (!e.inicio || e.salarioBase == null || !(e.salarioBase > 0)) return null;
   const S = round2(e.salarioBase);
   const f = avosFerias(e.inicio, e.saida);
   const ferias = round2((S / 12) * f.avos);
   const terco = round2(ferias / 3);
-  const t = avos13(e.inicio, e.saida);
+  const t = avos13(e.inicioDecimo ?? e.inicio, e.saida);
   const a = diasAviso(e.inicio, e.saida);
   const aquisitivoAnterior = somarMeses(new Date(`${f.inicioAquisitivo}T00:00:00Z`), -12);
   const cobertas = e.feriasRegistradas.some((x) => utc(x) >= utc(aquisitivoAnterior));

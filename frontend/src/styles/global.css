@@ -187,7 +187,6 @@ select {
 .tabs-row,
 .upload-row,
 .mobile-drawer,
-.revenue-mobile-card,
 .cmv-mobile-card,
 .mobile-note-panel,
 .mobile-count-bottom-actions {
@@ -207,7 +206,6 @@ select {
 .tabs-row,
 .upload-row,
 .mobile-drawer,
-.revenue-mobile-card,
 .cmv-mobile-card,
 .mobile-note-panel {
   overflow-wrap: anywhere;
@@ -978,7 +976,7 @@ select:focus {
 .table-wrap table {
   width: 100%;
   max-width: none;
-  min-width: 760px;
+  min-width: 720px;
   table-layout: auto;
 }
 
@@ -2073,6 +2071,54 @@ select:disabled {
 /* Tabela: DS Table; wrapper permanece para o hide mobile. */
 .supp-table-wrap {
   min-width: 0;
+}
+
+/* Lista de fornecedores: colunas mais enxutas e a coluna de ações fixa à direita, para o
+   lápis e o menu "..." ficarem sempre à vista, sem precisar rolar a tabela para o lado. */
+.supp-table-wrap .ds-table-th,
+.supp-table-wrap .ds-table-td {
+  padding-inline: 10px;
+}
+
+.supp-table-wrap .ds-table-cell-actions {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--paper);
+  box-shadow: -10px 0 8px -8px rgba(0, 0, 0, 0.14);
+}
+
+.supp-table-wrap .ds-table-th.ds-table-cell-actions {
+  background: var(--paper-soft);
+}
+
+/* Larguras fixas para as colunas curtas: o Fornecedor fica com toda a sobra, e o espaço não
+   se espalha entre o Código e o nome. */
+.supp-table-wrap .ds-table {
+  table-layout: fixed;
+  min-width: 760px;
+}
+
+.supp-table-wrap .ds-table-th:nth-child(1) { width: 84px; }
+.supp-table-wrap .ds-table-th:nth-child(2) { width: 92px; }
+.supp-table-wrap .ds-table-th:nth-child(4) { width: 150px; }
+.supp-table-wrap .ds-table-th:nth-child(5) { width: 108px; }
+.supp-table-wrap .ds-table-th:nth-child(6) { width: 104px; }
+
+/* Nome do fornecedor com contato e categoria numa linha de apoio (no lugar de duas colunas). */
+.supp-cell-name,
+.supp-cell-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.supp-cell-sub {
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: var(--fs-xs, 0.75rem);
+  font-weight: var(--fw-regular, 400);
 }
 
 /* Linha em edição destacada sobre o hover creme do DS. */
@@ -6147,6 +6193,22 @@ details[open] .modal-section-summary::before {
   }
 }
 
+/* No celular o cabeçalho do app fica acima da .main-col: ela ocupa o que sobra da tela. Com altura própria
+   de 100dvh, o fim de toda tela ficava fora da área visível, pelo tamanho do cabeçalho. Só em tela, para
+   não mexer na paginação das impressões (uma folha A4 também entra nesta largura). */
+@media screen and (max-width: 900px) {
+  main.app-shell {
+    display: flex;
+    flex-direction: column;
+  }
+
+  main.app-shell > .main-col {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+}
+
 @media (max-width: 900px) {
   .app-shell {
     display: block;
@@ -6679,24 +6741,11 @@ details[open] .modal-section-summary::before {
   padding: 6px 8px;
 }
 
-.revenue-header-actions {
-  justify-content: flex-end;
-}
 
-.revenue-filters > * {
-  min-width: 0;
-}
 
-.revenue-filter-button {
-  white-space: normal;
-}
 
-.revenue-mobile-list {
-  display: none;
-}
 
 .mobile-list-card,
-.revenue-mobile-card,
 .cmv-mobile-card {
   display: grid;
   gap: 10px;
@@ -6710,58 +6759,18 @@ details[open] .modal-section-summary::before {
   box-shadow: var(--shadow-soft);
 }
 
-.revenue-mobile-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-  font-size: 0.9rem;
-}
 
-.revenue-mobile-row span:first-child {
-  color: var(--muted);
-}
 
-.revenue-mobile-row strong,
-.revenue-mobile-row span:last-child {
-  min-width: 0;
-  text-align: right;
-  overflow-wrap: anywhere;
-}
 
-.revenue-mobile-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
-}
 
 /* Revenue: toggle de filtros — oculto por padrão no desktop */
-.revenue-filter-toggle {
-  display: none;
-}
 
-.revenue-filter-chevron {
-  flex-shrink: 0;
-  transition: transform 150ms ease;
-}
 
-.revenue-filter-chevron.open {
-  transform: rotate(180deg);
-}
+
 
 /* Revenue: linha de venda total com destaque visual */
-.revenue-mobile-row--highlight {
-  border-top: 1px solid var(--line);
-  margin-top: 6px;
-  padding-top: 10px;
-}
 
-.revenue-mobile-row--highlight strong {
-  color: #1d3d6b;
-  font-size: 1.05rem;
-  font-variant-numeric: tabular-nums;
-}
+
 
 .cmv-mobile-list {
   display: none;
@@ -7777,19 +7786,11 @@ details[open] .modal-section-summary::before {
     min-height: 38px;
   }
 
-  .revenue-desktop-entries {
-    display: none;
-  }
+  
 
-  .revenue-mobile-list {
-    display: grid;
-    gap: 8px;
-  }
+  
 
-  .revenue-mobile-actions button {
-    flex: 1 1 auto;
-    min-height: 38px;
-  }
+  
 
   .count-session-launch {
     gap: 12px;
@@ -8599,25 +8600,13 @@ details[open] .modal-section-summary::before {
     width: 100%;
   }
 
-  .revenue-header-actions {
-    width: 100%;
-  }
+  
 
-  .revenue-header-actions .primary-button,
-  .revenue-header-actions .secondary-button {
-    flex: 1 1 100%;
-  }
+  
 
-  .revenue-header-actions .icon-button {
-    flex: 0 0 40px;
-    align-self: flex-start;
-  }
+  
 
-  .revenue-filters .custom-period-filter,
-  .revenue-filters label,
-  .revenue-filters .revenue-filter-button {
-    width: 100%;
-  }
+  
 
   .simple-chart-row {
     grid-template-columns: 1fr;
@@ -8651,61 +8640,31 @@ details[open] .modal-section-summary::before {
     display: block;
   }
 
-  .revenue-desktop-entries {
-    display: block;
-  }
+  
 }
 
 /* ─── Revenue: melhorias mobile ─────────────────────────────────────────── */
 
 @media (max-width: 640px) {
   /* Toggle de filtros visível e compacto no mobile */
-  .revenue-filter-toggle {
-    align-items: center;
-    display: flex;
-    gap: 6px;
-    justify-content: center;
-    margin-bottom: 4px;
-    min-height: 40px;
-    width: 100%;
-  }
+  
 
   /* Filtros ocultos quando o painel está fechado */
-  .revenue-filters[data-open="false"] {
-    display: none;
-  }
+  
 
   /* KPI grid: 2 colunas com Bruto e Líquido em destaque */
-  .revenue-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
+  
 
   /* Faturamento bruto (1º card) e Faturamento líquido (3º card) — full-width, destacados */
-  .revenue-kpi-grid > article:nth-child(1),
-  .revenue-kpi-grid > article:nth-child(3) {
-    background: rgba(47, 95, 152, 0.04) !important;
-    border-color: rgba(47, 95, 152, 0.2) !important;
-    grid-column: 1 / -1;
-  }
+  
 
-  .revenue-kpi-grid > article:nth-child(1) strong,
-  .revenue-kpi-grid > article:nth-child(3) strong {
-    color: #1d3d6b;
-    font-size: 1.35rem;
-    font-variant-numeric: tabular-nums;
-  }
+  
 
   /* Cards de entradas: padding mais generoso */
-  .revenue-mobile-card {
-    padding: 14px !important;
-  }
+  
 
   /* Inputs dos filtros de Faturamento: font-size 16px para evitar zoom iOS */
-  .revenue-filters input,
-  .revenue-filters select {
-    font-size: 16px;
-    min-height: 40px;
-  }
+  
 }
 
 /* ─── Radix UI Components ──────────────────────────────────────────────── */
@@ -10024,6 +9983,123 @@ tr.dre-row-selected td {
   gap: 4px;
 }
 
+/* Situação de acesso: cada estado tem uma cor, repetida no selo da lista */
+.is-liberado   { --acesso: var(--success); --acesso-fundo: #e5f5ec; }
+.is-conectado  { --acesso: #1d4f91; --acesso-fundo: #e8f0fb; }
+.is-bloqueado  { --acesso: var(--danger, #9b1c1c); --acesso-fundo: #fdecec; }
+.is-nao-entrou { --acesso: #8a5a00; --acesso-fundo: #fdf3dc; }
+.is-inativo    { --acesso: var(--muted); --acesso-fundo: #f3f3f3; }
+
+.access-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  border-left: 4px solid var(--acesso);
+}
+
+.access-card-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 260px;
+}
+
+.access-card-state svg { color: var(--acesso); flex: none; margin-top: 2px; }
+.access-card-text { display: flex; flex-direction: column; gap: 2px; }
+.access-card-text strong { color: var(--acesso); }
+.access-card-text small { color: var(--muted); line-height: 1.4; }
+.access-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.access-card-password {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fdf6e3;
+}
+
+.access-card-password code { font-size: 1.15rem; font-weight: 700; letter-spacing: 0.06em; user-select: all; }
+.access-card-password small { flex: 1 0 100%; color: var(--muted); }
+
+.access-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--acesso);
+  background: var(--acesso-fundo);
+  white-space: nowrap;
+}
+
+.users-shell .user-list-login { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.user-list-row .user-list-item { width: 100%; }
+.users-list-empty { padding: 16px; color: var(--muted); font-size: 0.85rem; }
+
+.users-find { display: flex; flex-direction: column; flex-shrink: 0; gap: 8px; padding: 10px 12px; }
+/* No celular a lista fica acima do detalhe: busca e filtros não podem tomar o espaço das pessoas. */
+@media (max-width: 768px) {
+  .users-shell .users-sidebar { max-height: 480px; }
+}
+.users-find input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #ddd8cc;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.users-find input:focus-visible { outline: 2px solid #b08d3c; outline-offset: 1px; }
+.users-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.users-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid #ddd8cc;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.users-filter:hover { border-color: currentColor; }
+.users-filter:focus-visible { outline: 2px solid #b08d3c; outline-offset: 2px; }
+.users-filter.is-active { background: #1b1914; border-color: #1b1914; color: #fff; }
+.users-filter.is-empty:not(.is-active) { opacity: 0.55; }
+.users-filter.is-bloqueado:not(.is-active):not(.is-empty),
+.users-filter.is-nao-entrou:not(.is-active):not(.is-empty) { color: var(--acesso); background: var(--acesso-fundo); border-color: transparent; }
+.users-updated { color: var(--muted); font-size: 0.7rem; }
+.users-updated.is-stale { color: #8a5a00; }
+
+.users-single-admin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+
+.user-header-card {
+  flex-wrap: wrap;
+}
+
+.user-header-info {
+  flex-basis: 200px;
+}
+
+@media (max-width: 560px) {
+  .users-copy-btn,
+  .access-card-actions,
+  .access-card-actions button,
+  .users-single-admin button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 /* Status badges in header */
 .status-badge {
   font-size: 0.68rem;
@@ -10556,6 +10632,7 @@ tr.dre-row-selected td {
 
 .mobile-card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
@@ -10883,6 +10960,22 @@ tr.dre-row-selected td {
   background: var(--tint-warning);
   color: var(--warning);
   font-weight: 500;
+}
+
+/* Resumo "o que acontece ao salvar" do lançamento de guia: a pessoa vê o destino antes de gravar. */
+.tax-resumo {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--brand);
+  border-radius: 6px;
+  background: var(--paper);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.tax-resumo ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
 }
 
 /* ── pnova field helpers (reutilizado em TaxPayments e Requisitions) ─── */
@@ -16254,6 +16347,7 @@ td.count-list-divergent {
 .rq-status.is-ok { color: var(--success); }
 .rq-status.is-erro { color: var(--danger); font-weight: 600; }
 .rq-status.is-aviso { color: var(--warning); font-weight: 600; }
+.rq-barra-negativo { color: var(--warning); font-weight: 600; flex-basis: 100%; white-space: normal; }
 .rq-tirar { border: none; background: transparent; color: var(--muted); font-size: 12.5px; text-decoration: underline; cursor: pointer; min-height: 40px; padding: 0 8px; }
 .rq-tirar:hover { color: var(--danger); }
 
@@ -16292,7 +16386,7 @@ td.count-list-divergent {
   border-top: 1px solid var(--line);
 }
 /* Uma linha só: contagem, estado e botões, sem cobrir a lista com um cartão alto */
-.rq-barra-resumo { flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rq-barra-resumo { flex: 1; min-width: 0; display: flex; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rq-barra-resumo strong { color: var(--ink); font-size: 13.5px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .rq-barra-resumo span { overflow: hidden; text-overflow: ellipsis; }
 .rq-barra-problema { padding: 0; border: none; background: transparent; color: var(--danger); font-weight: 700; font-size: 12px; text-align: left; cursor: pointer; text-decoration: underline; }
@@ -16500,3 +16594,55 @@ td.count-list-divergent {
 .ea-itens li:last-child { border-bottom: none; }
 .ea-item-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ea-itens b { font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* Pedidos de compra ligados à nota (formulário de compra) */
+.pnova-pedidos-block { display: grid; gap: 12px; margin-top: 16px; padding: 16px; border: 1px solid var(--line); background: var(--paper-soft); }
+.pnova-pedido-grupo { border: 1px solid var(--line); background: var(--paper); }
+.pnova-pedido-grupo > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.pnova-pedido-grupo ul { list-style: none; margin: 0; padding: 0; }
+.pnova-pedido-grupo li { display: grid; grid-template-columns: minmax(0, 1fr) auto 96px; align-items: center; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.pnova-pedido-grupo li:first-child { border-top: 0; }
+.pnova-pedido-grupo label { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.pnova-pedido-produto { overflow-wrap: anywhere; }
+.pnova-pedido-falta { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pnova-pedidos-aviso { margin: 0; color: var(--warning); }
+@media (max-width: 640px) {
+  .pnova-pedido-grupo li { grid-template-columns: minmax(0, 1fr) 96px; }
+  .pnova-pedido-falta { grid-column: 1 / -1; order: 3; white-space: normal; }
+}
+
+.po-notas-ligadas { margin-top: 16px; }
+.po-notas-ligadas ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.po-nota-cancelada { color: var(--muted); text-decoration: line-through; }
+
+.pnova-pedidos-resumo { margin: 0; }
+.pnova-pedidos-block details > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
+.pnova-pedidos-block details[open] > summary { margin-bottom: 8px; }
+
+/* Histórico de acessos (Configurações → Usuários → Sessões) */
+.login-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.login-history-item { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.login-history-item:last-child { border-bottom: 0; }
+.login-history-dot { flex-shrink: 0; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--line-strong); }
+.login-history-dot.tone-ok { background: var(--success); }
+.login-history-dot.tone-warn { background: var(--gold); }
+.login-history-dot.tone-bad { background: var(--danger); }
+.login-history-label { font-weight: 600; font-size: 0.9rem; }
+
+/* Aviso de queda de sessão por inatividade */
+.idle-guard-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(20, 16, 10, 0.55); }
+.idle-guard-card { width: min(420px, 100%); padding: 24px; border-radius: 14px; background: var(--surface, #fff); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3); display: flex; flex-direction: column; gap: 12px; }
+.idle-guard-card h2 { margin: 0; font-size: 1.15rem; }
+.idle-guard-card p { margin: 0; color: var(--muted); }
+
+/* Aviso de meta de CMV no detalhe do pedido de compra (AvisoMetaCmv) */
+.po-meta-nota { display: block; margin-top: 4px; color: var(--muted); font-size: var(--fs-xs, 12px); }
+.po-meta-falha { margin: 0; color: var(--muted); font-size: var(--fs-sm, 13px); }
+
+.access-card .access-card-alert { display: block; margin-top: 4px; font-weight: 600; color: #8a4b08; }
+
+/* No celular o texto ficava espremido ao lado dos botões. */
+@media (max-width: 768px) {
+  .confirm-banner-body { flex-basis: 100%; }
+  .confirm-banner-actions { width: 100%; justify-content: flex-end; }
+}

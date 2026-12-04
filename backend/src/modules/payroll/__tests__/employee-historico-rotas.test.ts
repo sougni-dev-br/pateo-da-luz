@@ -125,6 +125,39 @@ describe("salvar o cadastro grava o histórico", () => {
   });
 });
 
+describe("regime de escala na edição", () => {
+  const emSeisPorUm = { ...existente, scheduleRegime: "SEIS_POR_UM" };
+  beforeEach(() => {
+    db.employee.findFirst.mockImplementation(async (q: { where: { id?: unknown } }) => (typeof q.where.id === "string" ? emSeisPorUm : null));
+  });
+
+  test("corpo sem o regime não muda o cadastro nem grava histórico", async () => {
+    const r = await request(app).put("/employees/e1").send(corpo());
+    expect(r.status).toBe(200);
+    expect(db.employee.update.mock.calls[0][0].data.scheduleRegime).toBeUndefined();
+    expect(db.employeeHistorico.createMany).not.toHaveBeenCalled();
+  });
+
+  test("trocar para 5×2 grava a linha com o \"vale a partir de\" informado", async () => {
+    const r = await request(app).put("/employees/e1").send(corpo({ scheduleRegime: "CINCO_POR_DOIS", vigenteDesde: "2026-12-16" }));
+    expect(r.status).toBe(200);
+    expect(linhasGravadas()).toEqual([expect.objectContaining({
+      campo: "scheduleRegime", valorAnterior: "SEIS_POR_UM", valorNovo: "CINCO_POR_DOIS", vigenteDesde: new Date("2026-12-16T00:00:00Z"), origem: "CADASTRO",
+    })]);
+  });
+});
+
+describe("PATCH /employees/:id/holiday-comp — ajuste manual da folga de feriado", () => {
+  test("pode ficar negativo (tira um crédito automático que não vale) e devolve o novo ajuste", async () => {
+    db.employee.findFirst.mockResolvedValue({ ...existente, holidayCompBalance: 0 });
+    db.employee.update.mockImplementation(async ({ data }: { data: object }) => ({ ...existente, ...data }));
+    const r = await request(app).patch("/employees/e1/holiday-comp").send({ delta: -1 });
+    expect(r.status).toBe(200);
+    expect(db.employee.update.mock.calls[0][0].data).toMatchObject({ holidayCompBalance: -1 });
+    expect(r.body.holidayCompBalance).toBe(-1);
+  });
+});
+
 describe("GET /employees/:id/historico", () => {
   const linhas = [
     { id: "h2", campo: "companyId", valorAnterior: null, valorNovo: "c1", vigenteDesde: new Date("2026-09-01T00:00:00Z"), motivo: null, origem: "EQUIPE_GORJETA", criadoPorNome: "Eli", createdAt: new Date("2026-09-01T12:00:00Z") },

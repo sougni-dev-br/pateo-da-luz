@@ -7,7 +7,10 @@ vi.mock("../../../config/database.js", () => ({
     employeeHistorico: { findMany: vi.fn() },
     employee: { findFirst: vi.fn(), findMany: vi.fn() },
     company: { findMany: vi.fn() },
-    tipPeriod: { findUnique: vi.fn(), findFirst: vi.fn() },
+    tipPeriod: { findUnique: vi.fn(), findFirst: vi.fn() , findMany: vi.fn(async () => []) },
+    ocorrencia: { groupBy: vi.fn(async () => []) },
+    // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
+    tipCobrancaErrada: { findMany: vi.fn(async () => []) },
     tipVale: { findMany: vi.fn() },
     employeeScheduleDay: { groupBy: vi.fn(), findMany: vi.fn() },
     vtFaltaDeduction: { findMany: vi.fn() },
@@ -213,3 +216,6 @@ describe("gorjeta informada no período fechado", () => {
     expect(p).not.toHaveProperty("gorjetaInformadaPeloTeto");
   });
 });
+
+// O Ponto fechado não entra nestes cenários: sem Ponto fechado, valem a Escala e o que foi digitado.
+vi.mock("../ponto-apuracao.js", () => ({ carregarPontoDaApuracao: async () => ({ faltas: () => null, horas: () => null }) }));

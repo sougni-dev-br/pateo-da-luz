@@ -151,6 +151,7 @@ enum TaxPaymentSource {
 }
 
 model Company {
+  installmentPlans           InstallmentPlan[]
   id                         String                      @id @default(cuid())
   code                       String                      @unique
   tradeName                  String
@@ -239,11 +240,13 @@ model Supplier {
   closingChecklistGroup    String?
 
   purchases            Purchase[]
+  closingRequirements  SupplierClosingRequirement[]
+  installmentPlans     InstallmentPlan[]
   billingCycles        SupplierBillingCycle[]
-  reimbursedPurchases  Purchase[]             @relation("PurchaseReimbursementPayee")
+  reimbursedPurchases  Purchase[]                   @relation("PurchaseReimbursementPayee")
   reimbursementReports ReimbursementReport[]
-  createdAt            DateTime               @default(now())
-  updatedAt            DateTime               @updatedAt
+  createdAt            DateTime                     @default(now())
+  updatedAt            DateTime                     @updatedAt
 
   @@index([name])
   @@index([normalizedName])
@@ -297,6 +300,7 @@ model User {
   passwordChangedAt   DateTime?
   failedLoginAttempts Int                  @default(0)
   lockedUntil         DateTime?
+  temporaryPasswordExpiresAt DateTime?
   lastLoginAt         DateTime?
   sessions            UserSession[]
   menuPermissions     UserMenuPermission[]
@@ -388,21 +392,30 @@ model AuditLog {
   createdAt     DateTime @default(now())
 
   @@index([entity, entityId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([action, createdAt])
 }
 
 model Category {
-  id            String        @id @default(cuid())
-  name          String
-  mainGroup     String?
-  isActive      Boolean       @default(true)
-  notes         String?
-  subcategories Subcategory[]
-  products      Product[]
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  id                   String         @id @default(cuid())
+  name                 String
+  mainGroup            String?
+  /// Natureza dos itens desta categoria: a categoria pertence a uma natureza so (nullable ate a limpeza dos dados).
+  nature               ProductNature?
+  /// Categoria DRE usual dos itens da categoria; sugere, nao obriga.
+  defaultDreCategoryId String?
+  defaultDreCategory   DRECategory?   @relation("CategoryDefaultDre", fields: [defaultDreCategoryId], references: [id])
+  isActive             Boolean        @default(true)
+  notes                String?
+  subcategories        Subcategory[]
+  products             Product[]
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
 
   @@unique([name])
   @@index([mainGroup])
+  @@index([nature])
+  @@index([defaultDreCategoryId])
   @@index([isActive])
 }
 
@@ -473,23 +486,57 @@ model ExpenseTypeMaster {
   @@index([isActive])
 }
 
+// Lançamento que um fornecedor obrigatório no fechamento precisa ter em TODO mês,
+// reconhecido pelo PRODUTO dos itens da compra. Ex.: o condomínio do shopping tem dois —
+// "Condomínio do mês" e "Parcelamento de dívida" —, e o segundo vale até o acordo ser
+// quitado (settledAt preenchido encerra a cobrança, sem apagar o histórico).
+// Sem nenhuma exigência ativa, vale a regra antiga: qualquer compra do mês basta.
+model SupplierClosingRequirement {
+  id              String    @id @default(cuid())
+  supplierId      String
+  supplier        Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  label           String
+  productId       String
+  product         Product   @relation(fields: [productId], references: [id])
+  settledAt       DateTime?
+  settledByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Dois lançamentos com o mesmo produto seriam indistinguíveis: um produto por exigência.
+  @@unique([supplierId, productId])
+  @@index([supplierId])
+}
+
+/// O que o item e (insumo, embalagem, consumo, duravel, servico). Sugere DRE e estoque no cadastro;
+/// nao altera o calculo do CMV, que segue lendo o grupo da categoria DRE.
+enum ProductNature {
+  INSUMO
+  EMBALAGEM
+  CONSUMO
+  DURAVEL
+  SERVICO
+}
+
 model Product {
   pdvBebidas                AgileProdutoInsumo[]
-  id                        String                     @id @default(cuid())
-  externalCode              String?                    @unique
+  closingRequirements       SupplierClosingRequirement[]
+  installmentPlans          InstallmentPlan[]
+  id                        String                       @id @default(cuid())
+  externalCode              String?                      @unique
   name                      String
   normalizedName            String
   unit                      String?
   unitMeasureId             String?
-  unitMeasure               UnitMeasure?               @relation(fields: [unitMeasureId], references: [id])
+  unitMeasure               UnitMeasure?                 @relation(fields: [unitMeasureId], references: [id])
   stockUnit                 String?
   purchaseUnit              String?
   baseUnit                  String?
-  conversionFactor          Decimal?                   @db.Decimal(12, 6)
-  packageWeight             Decimal?                   @db.Decimal(12, 3)
+  conversionFactor          Decimal?                     @db.Decimal(12, 6)
+  packageWeight             Decimal?                     @db.Decimal(12, 3)
   conversionNotes           String?
   logisticsNotes            String?
-  isActive                  Boolean                    @default(true)
+  isActive                  Boolean                      @default(true)
   notes                     String?
   categoryId                String?
   subcategoryId             String?
@@ -500,16 +547,17 @@ model Product {
   storagePosition           String?
   storageNotes              String?
   accountType               String?
-  controlsStock             Boolean                    @default(true)
-  estoqueMinimo             Decimal?                   @db.Decimal(14, 3)
-  estoqueIdeal              Decimal?                   @db.Decimal(14, 3)
+  nature                    ProductNature?
+  controlsStock             Boolean                      @default(true)
+  estoqueMinimo             Decimal?                     @db.Decimal(14, 3)
+  estoqueIdeal              Decimal?                     @db.Decimal(14, 3)
   leadTimeCompraDias        Int?
   fornecedorPrincipalId     String?
   dreCategoryId             String?
-  dreCategory               DRECategory?               @relation(fields: [dreCategoryId], references: [id])
-  category                  Category?                  @relation(fields: [categoryId], references: [id])
-  subcategory               Subcategory?               @relation(fields: [subcategoryId], references: [id])
-  inventorySector           InventorySector?           @relation(fields: [inventorySectorId], references: [id])
+  dreCategory               DRECategory?                 @relation(fields: [dreCategoryId], references: [id])
+  category                  Category?                    @relation(fields: [categoryId], references: [id])
+  subcategory               Subcategory?                 @relation(fields: [subcategoryId], references: [id])
+  inventorySector           InventorySector?             @relation(fields: [inventorySectorId], references: [id])
   aliases                   ProductAlias[]
   conversions               ProductUnitConversion[]
   items                     PurchaseItem[]
@@ -520,14 +568,15 @@ model Product {
   operationalInventoryItems OperationalInventoryItem[]
   dishItems                 DishItem[]
   wasteEntries              WasteEntry[]
-  createdAt                 DateTime                   @default(now())
-  updatedAt                 DateTime                   @updatedAt
+  createdAt                 DateTime                     @default(now())
+  updatedAt                 DateTime                     @updatedAt
 
   @@index([normalizedName])
   @@index([unitMeasureId])
   @@index([inventorySectorId])
   @@index([controlsStock])
   @@index([accountType])
+  @@index([nature])
   @@index([fornecedorPrincipalId])
   @@index([dreCategoryId])
   @@index([stockUnit])
@@ -584,6 +633,7 @@ model CreditCard {
   notes       String?
   statements  CreditCardStatement[]
   purchases   Purchase[]
+  finais      CreditCardFinal[]
   createdAt   DateTime              @default(now())
   updatedAt   DateTime              @updatedAt
 
@@ -593,22 +643,82 @@ model CreditCard {
   @@index([isActive])
 }
 
+// Cartao vinculado a conta (ex.: fisico e virtual na mesma fatura do banco).
+model CreditCardFinal {
+  id              String                          @id @default(cuid())
+  creditCardId    String
+  creditCard      CreditCard                      @relation(fields: [creditCardId], references: [id])
+  label           String
+  last4Digits     String
+  kind            String                          @default("PHYSICAL")
+  isActive        Boolean                         @default(true)
+  items           CreditCardStatementItem[]
+  statementTotals CreditCardStatementFinalTotal[]
+  adjustments     CreditCardStatementAdjustment[]
+  createdAt       DateTime                        @default(now())
+  updatedAt       DateTime                        @updatedAt
+
+  @@unique([creditCardId, last4Digits])
+  @@index([creditCardId])
+}
+
+// Credito ou estorno que o banco lanca na fatura e que nao e uma compra do ERP (a compra cancelada
+// nao existe aqui). Entra no total da fatura e no subtotal do cartao; nao entra no DRE nem no CMV.
+// amount tem sinal: negativo reduz a fatura (estorno), positivo aumenta (cobranca ja estornada).
+model CreditCardStatementAdjustment {
+  id              String              @id @default(cuid())
+  statementId     String
+  statement       CreditCardStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  cardFinalId     String?
+  cardFinal       CreditCardFinal?    @relation(fields: [cardFinalId], references: [id], onDelete: SetNull)
+  kind            String
+  description     String
+  amount          Decimal             @db.Decimal(12, 2)
+  adjustmentDate  DateTime?
+  notes           String?
+  createdByUserId String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([statementId])
+  @@index([cardFinalId])
+}
+
+// Total que o extrato do banco traz para um final, informado pelo Eli para conferir.
+model CreditCardStatementFinalTotal {
+  id           String              @id @default(cuid())
+  statementId  String
+  statement    CreditCardStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  cardFinalId  String
+  cardFinal    CreditCardFinal     @relation(fields: [cardFinalId], references: [id])
+  statedAmount Decimal             @db.Decimal(12, 2)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@unique([statementId, cardFinalId])
+  @@index([cardFinalId])
+}
+
 model CreditCardStatement {
-  id                  String                    @id @default(cuid())
+  id                  String                          @id @default(cuid())
   creditCardId        String
-  creditCard          CreditCard                @relation(fields: [creditCardId], references: [id])
+  creditCard          CreditCard                      @relation(fields: [creditCardId], references: [id])
   name                String?
   competenceYear      Int
   competenceMonth     Int
   closingDate         DateTime
   dueDate             DateTime
-  totalAmount         Decimal                   @default(0) @db.Decimal(12, 2)
-  status              CreditCardStatementStatus @default(OPEN)
+  totalAmount         Decimal                         @default(0) @db.Decimal(12, 2)
+  status              CreditCardStatementStatus       @default(OPEN)
   notes               String?
   generatedPurchaseId String?
   items               CreditCardStatementItem[]
-  createdAt           DateTime                  @default(now())
-  updatedAt           DateTime                  @updatedAt
+  finalTotals         CreditCardStatementFinalTotal[]
+  adjustments         CreditCardStatementAdjustment[]
+  /// Total da fatura como o banco informa, para conferir com a soma dos itens e dos ajustes.
+  statedTotalAmount   Decimal?                        @db.Decimal(12, 2)
+  createdAt           DateTime                        @default(now())
+  updatedAt           DateTime                        @updatedAt
 
   @@unique([creditCardId, competenceYear, competenceMonth])
   @@index([creditCardId])
@@ -636,6 +746,8 @@ model CreditCardStatementItem {
   smallExpenseTypeId String?
   smallExpenseType   SmallExpenseType?   @relation(fields: [smallExpenseTypeId], references: [id])
   responsibleName    String?
+  cardFinalId        String?
+  cardFinal          CreditCardFinal?    @relation(fields: [cardFinalId], references: [id], onDelete: SetNull)
   checked            Boolean             @default(false)
   hasDivergence      Boolean             @default(false)
   notes              String?
@@ -643,6 +755,7 @@ model CreditCardStatementItem {
   updatedAt          DateTime            @updatedAt
 
   @@index([statementId])
+  @@index([cardFinalId])
   @@index([purchaseId])
   @@index([purchaseItemId])
   @@index([smallExpenseTypeId])
@@ -1097,13 +1210,18 @@ model Purchase {
   restoredByUserId              String?
   rawRow                        Json?
   items                         PurchaseItem[]
+  pedidoLinks                   PurchaseOrderItemLink[]
   cardStatementItems            CreditCardStatementItem[]
   installments                  PaymentInstallment[]
+  installmentPlanId             String?
+  installmentPlan               InstallmentPlan?          @relation(fields: [installmentPlanId], references: [id])
+  planInstallmentNumber         Int?
   billingCycleItem              SupplierBillingCycleItem?
   createdAt                     DateTime                  @default(now())
   updatedAt                     DateTime                  @updatedAt
 
   @@index([purchaseDate])
+  @@index([installmentPlanId])
   @@index([purchaseNumber])
   @@index([purchaseOrderNumber])
   @@index([duplicateKey])
@@ -1200,6 +1318,7 @@ model PaymentInstallment {
   rawValue              String?
   createdAt             DateTime            @default(now())
 
+  @@index([purchaseId])
   @@index([dueDate])
   @@index([sourceType])
   @@index([paidDate])
@@ -1255,6 +1374,8 @@ model PurchaseOrderItem {
   requestedQuantity      Decimal       @db.Decimal(14, 3)
   approvedQuantity       Decimal?      @db.Decimal(14, 3)
   receivedQuantity       Decimal?      @db.Decimal(14, 3)
+  // Parte do recebido registrada à mão (Registrar recebimento), fora das notas. Recebido = manual + soma dos vínculos.
+  receivedManualQuantity Decimal?      @db.Decimal(14, 3)
   lastCountedQuantity    Decimal?      @db.Decimal(14, 3)
   estoqueMinimoSnapshot  Decimal?      @db.Decimal(14, 3)
   estoqueIdealSnapshot   Decimal?      @db.Decimal(14, 3)
@@ -1266,8 +1387,26 @@ model PurchaseOrderItem {
   createdAt              DateTime      @default(now())
   updatedAt              DateTime      @updatedAt
 
+  notaLinks PurchaseOrderItemLink[]
+
   @@index([purchaseOrderId])
   @@index([productId])
+}
+
+// Quanto de cada item do pedido uma nota (compra) cobriu. O recebido do pedido é a soma destes vínculos,
+// ignorando notas canceladas; uma nota pode atender vários pedidos e um pedido várias notas.
+model PurchaseOrderItemLink {
+  id                  String            @id @default(cuid())
+  purchaseOrderItemId String
+  purchaseOrderItem   PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
+  purchaseId          String
+  purchase            Purchase          @relation(fields: [purchaseId], references: [id])
+  quantity            Decimal           @db.Decimal(14, 3)
+  createdByUserId     String?
+  createdAt           DateTime          @default(now())
+
+  @@unique([purchaseOrderItemId, purchaseId])
+  @@index([purchaseId])
 }
 
 model InventorySnapshot {
@@ -1776,6 +1915,7 @@ model Dish {
   revisions            DishRevision[]
   wasteEntries         WasteEntry[]
   pdvProducts          AgileProdutoPrato[]
+  buffetPlateItems     BuffetPlateItem[]    @relation("BuffetPlateDish")
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -1885,10 +2025,16 @@ model BuffetPlateItem {
   nameEn    String
   category  String
   isActive  Boolean  @default(true)
+  // Ficha técnica (Dish) que dá o custo deste prato na pesagem do buffet. Sem ficha, o prato é pesado mas fica sem custo.
+  // SetNull: apagar a ficha não pode apagar nem impedir o prato da plaquinha.
+  dishId    String?
+  dish      Dish?    @relation("BuffetPlateDish", fields: [dishId], references: [id], onDelete: SetNull)
+  weighings BuffetWeighing[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([isActive, category])
+  @@index([dishId])
 }
 
 // Lista montada para um dia ou evento. `items` guarda [{ itemId, qty }] na ordem da folha.
@@ -1922,6 +2068,44 @@ model BuffetPlatePrint {
   @@index([kind, servedOn])
 }
 
+// Panela do buffet com o peso dela vazia (tara, em gramas): quem pesa anota o peso bruto e o sistema abate a panela,
+// sem precisar tarar a balança. O peso da panela é cadastrado uma vez.
+model BuffetPot {
+  id         String            @id @default(cuid())
+  code       String            @unique
+  name       String?
+  tareG      Int
+  isActive   Boolean           @default(true)
+  weighings  BuffetWeighing[]
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+}
+
+// Uma pesagem de panela de um prato do buffet. `phase` PRODUCAO = o que foi para o buffet (inclui reposição:
+// várias linhas do mesmo prato somam); SOBRA = o que voltou no fim do serviço. `tareG` guarda o peso da panela
+// NA HORA, porque a panela pode ser re-pesada depois sem mudar o histórico. netG = grossG - tareG.
+model BuffetWeighing {
+  id          String          @id @default(cuid())
+  servedOn    DateTime        @db.Date
+  kind        String          @default("BUFFET")
+  itemId      String
+  item        BuffetPlateItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  potId       String
+  pot         BuffetPot       @relation(fields: [potId], references: [id], onDelete: Restrict)
+  phase       String          @default("PRODUCAO")
+  grossG      Int
+  tareG       Int
+  netG        Int
+  notes       String?
+  createdById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([servedOn, kind])
+  @@index([itemId, servedOn])
+  @@index([potId])
+}
+
 // Cardápio do evento impresso para o display de acrílico (frente e verso).
 // `sections` guarda [{ face: "front"|"back", titlePt, titleEn, items: [{ namePt, nameEn }] }] na ordem
 // de impressão. Os pratos ficam escritos aqui (são composições à la carte, nem sempre do catálogo).
@@ -1946,18 +2130,19 @@ model BuffetMenuCard {
 }
 
 model DRECategory {
-  id                String             @id @default(cuid())
-  name              String             @unique
-  dreGroup          String             @default("DESPESAS_OPERACIONAIS")
-  sortOrder         Int                @default(0)
-  isActive          Boolean            @default(true)
-  notes             String?
-  smallExpenseTypes SmallExpenseType[]
-  products          Product[]
-  taxPayments       TaxPayment[]
-  payrollItems      PayrollItem[]
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  id                   String             @id @default(cuid())
+  name                 String             @unique
+  dreGroup             String             @default("DESPESAS_OPERACIONAIS")
+  sortOrder            Int                @default(0)
+  isActive             Boolean            @default(true)
+  notes                String?
+  smallExpenseTypes    SmallExpenseType[]
+  products             Product[]
+  defaultForCategories Category[]         @relation("CategoryDefaultDre")
+  taxPayments          TaxPayment[]
+  payrollItems         PayrollItem[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
   @@index([dreGroup])
   @@index([sortOrder])
@@ -2073,7 +2258,17 @@ model TaxPayment {
   updatedById    String?
   deletedAt      DateTime?
   deletedById    String?
+  // Número do documento (DAS/DARF) ou identificador (GFD do FGTS): a chave que impede lançar a mesma guia duas vezes.
+  // ATENÇÃO: existe um índice único parcial por expressão no banco (migration 20261026100100_impostos_documento_unico),
+  // que o Prisma não representa neste schema: ao gerar migrations novas, conferir que não venha um DROP INDEX dele.
+  documentNumber String?
+  // FGTS Digital: quantidade de trabalhadores que a guia informa (opcional).
+  workersCount   Int?
+  // FGTS de rescisão: o funcionário desligado a que a guia se refere (opcional).
+  employeeId     String?
+  employee       Employee?              @relation(fields: [employeeId], references: [id], onDelete: SetNull)
   attachments    TaxPaymentAttachment[]
+  items          TaxPaymentItem[]
   createdAt      DateTime               @default(now())
   updatedAt      DateTime               @updatedAt
 
@@ -2082,11 +2277,42 @@ model TaxPayment {
   @@index([paymentDate])
   @@index([status])
   @@index([companyId])
+  @@index([documentNumber])
+  @@index([employeeId])
   @@index([documentType])
   @@index([dreCategoryId])
   @@index([deletedAt])
   @@index([importBatchId])
   @@index([createdAt])
+}
+
+// Discriminação da guia (a "Composição do Documento de Arrecadação"): cada código com principal, multa e juros.
+// O valor da guia é a soma destas linhas; guias antigas e importadas por planilha não têm linhas.
+model TaxPaymentItem {
+  id           String     @id @default(cuid())
+  taxPaymentId String
+  taxPayment   TaxPayment @relation(fields: [taxPaymentId], references: [id], onDelete: Cascade)
+  position     Int
+  code         String?
+  description  String
+  principal    Decimal    @db.Decimal(12, 2)
+  fine         Decimal    @default(0) @db.Decimal(12, 2)
+  interest     Decimal    @default(0) @db.Decimal(12, 2)
+  createdAt    DateTime   @default(now())
+
+  @@index([taxPaymentId])
+}
+
+// Catálogo de códigos das guias (DAS, DARF...): o código digitado traz a denominação, que a tela não deixa alterar.
+// Começa com os códigos conhecidos e aprende os novos ao lançar uma guia.
+model TaxCodeCatalog {
+  id           String   @id @default(cuid())
+  documentType String
+  code         String
+  description  String
+  createdAt    DateTime @default(now())
+
+  @@unique([documentType, code])
 }
 
 model TaxPaymentAttachment {
@@ -2153,6 +2379,7 @@ model DeliveryStore {
   ifoodMonthlyExpenses IfoodMonthlyExpense[]
 
   noventaNoveSales           NoventaNoveSale[]
+  noventaNoveSaleItems       NoventaNoveSaleItem[]
   noventaNoveSettlements     NoventaNoveSettlement[]
   noventaNoveFees            NoventaNoveFee[]
   noventaNoveSyncLogs        NoventaNoveSyncLog[]
@@ -2366,11 +2593,36 @@ model NoventaNoveSale {
   paymentMethod        String?
   channel              String?
   rawPayload           Json?
+  // Quando os itens do pedido (detalhe da 99) foram buscados; null = ainda falta buscar.
+  itemsFetchedAt       DateTime?
   createdAt            DateTime      @default(now())
 
   @@unique([deliveryStoreId, externalOrderId], map: "nnsale_store_order_uniq")
   @@index([deliveryStoreId, competenceYear, competenceMonth], map: "nnsale_store_competence_idx")
   @@index([deliveryStoreId, orderDate], map: "nnsale_store_orderdate_idx")
+}
+
+// Itens vendidos em cada pedido de delivery da 99 (detalhe do pedido). Dá o VOLUME por prato que o bill financeiro
+// não traz. Valores em centavos, como a 99 manda. Só os itens principais viram linha; os adicionais ficam em subItems.
+model NoventaNoveSaleItem {
+  id              String        @id @default(cuid())
+  deliveryStoreId String
+  deliveryStore   DeliveryStore @relation(fields: [deliveryStoreId], references: [id], onDelete: Cascade)
+  externalOrderId String
+  itemSeq         Int
+  orderDate       DateTime
+  // app_item_id da 99 (casa com DishListing.externalItemId); null quando o pedido não traz.
+  appItemId       String?
+  name            String
+  quantity        Int
+  unitPriceCents  Int
+  totalPriceCents Int
+  subItems        Json?
+  createdAt       DateTime      @default(now())
+
+  @@unique([deliveryStoreId, externalOrderId, itemSeq], map: "nnsaleitem_store_order_seq_uniq")
+  @@index([orderDate], map: "nnsaleitem_orderdate_idx")
+  @@index([deliveryStoreId, appItemId], map: "nnsaleitem_store_item_idx")
 }
 
 model NoventaNoveSettlement {
@@ -2512,9 +2764,11 @@ model Receivable {
   totalInstallments       Int?
   // Auto-relação usada por eventos parcelados: a parcela mãe é o próprio
   // contrato; parcelas filhas apontam pra ela via parentReceivableId.
+  oilCollection           OilCollection?
   parentReceivableId      String?
   parent                  Receivable?            @relation("ReceivableInstallments", fields: [parentReceivableId], references: [id], onDelete: SetNull)
   installments            Receivable[]           @relation("ReceivableInstallments")
+  receipts                ReceivableReceipt[]
   status                  ReceivableStatus       @default(OPEN)
   notes                   String?
   createdAt               DateTime               @default(now())
@@ -2528,6 +2782,29 @@ model Receivable {
   @@index([competenceYear, competenceMonth])
   @@index([companyId, expectedDate])
   @@index([parentReceivableId])
+}
+
+// Cada recebimento (total ou parcial) de uma conta a receber. `Receivable.paidAmount`,
+// `receivedDate` e `status` são o resumo derivado destes lançamentos, mantido pelo
+// serviço (a coleta de óleo e a Keeta leem esses campos). Estornar marca o lançamento,
+// não apaga: o histórico fica.
+model ReceivableReceipt {
+  id               String     @id @default(cuid())
+  receivableId     String
+  receivable       Receivable @relation(fields: [receivableId], references: [id], onDelete: Cascade)
+  receivedDate     DateTime
+  amount           Decimal    @db.Decimal(14, 2)
+  paymentMethod    String?
+  bankAccountId    String?
+  notes            String?
+  createdByUserId  String?
+  createdAt        DateTime   @default(now())
+  reversedAt       DateTime?
+  reversedByUserId String?
+  reversalReason   String?
+
+  @@index([receivableId])
+  @@index([receivedDate])
 }
 
 // ─── WhatsApp (Baileys) ───────────────────────────────────────────────────
@@ -2768,23 +3045,33 @@ model Employee {
   modality               EmployeeModality           @default(CLT)
   scheduleRegime         WorkScheduleRegime         @default(SEIS_POR_UM)
   includeInSchedule      Boolean                    @default(true)
+  // Bate ponto (relógio ou papel). Quem não bate (ex.: 5x2 fixo) fica fora da apuração do Ponto.
+  registraPonto          Boolean                    @default(true)
+  // Recebe 13º: desligado, a pessoa some do painel e da geração do 13º (ex.: quem não tem direito).
+  recebeDecimoTerceiro   Boolean                    @default(true)
   admissionDate          DateTime?
   // Data de registro na carteira (vem do extrato da contabilidade). Pode ser depois do
   // início real (admissionDate): quem começa sem registro, em teste ou recebendo seguro.
   // Só informativo: gorjeta, VT e escala contam pelo admissionDate.
   admissaoCarteira       DateTime?                  @db.Date
+  // Início do 13º: quando a contagem de avos RECOMEÇA (ex.: rescisão formal e a pessoa seguiu trabalhando sem registro).
+  // Vazio = conta pelo início real (admissionDate). Só vale para o 13º de quem não é CLT; vale o que for mais recente.
+  decimoTerceiroInicio   DateTime?                  @db.Date
   // Vale-transporte. TRANSPORTE_PUBLICO calcula pelas pernas (vtLegs) × escala;
   // BILHETE_MENSAL usa uma tarifa de base MENSAL; AUXILIO_COMBUSTIVEL usa o valor fixo.
   vtType                 VtType                     @default(TRANSPORTE_PUBLICO)
   vtPeriodicity          VtPeriodicity              @default(QUINZENAL)
   vtFixedAmount          Decimal?                   @db.Decimal(12, 2)
   vtLegs                 EmployeeVtLeg[]
-  vtFaltaDeductions      VtFaltaDeduction[]
+  decimoVariaveis        DecimoTerceiroVariavel[]
+  gorjetasInformadas     GorjetaIntegralInformada[]
+  vtFaltaDeductions     VtFaltaDeduction[]
   vtMonthlyFareId        String?
   vtMonthlyFare          VtFare?                    @relation("EmployeeMonthlyFare", fields: [vtMonthlyFareId], references: [id])
   // Desligamento
   terminationDate        DateTime?
   terminationReason      String?
+  taxPayments            TaxPayment[]
   isActive               Boolean                    @default(true)
   notes                  String?
   holidayCompBalance     Int                        @default(0)
@@ -2820,6 +3107,7 @@ model Employee {
   tipFunctionId          String?
   tipFunction            TipFunction?               @relation(fields: [tipFunctionId], references: [id])
   tipParticipations      TipParticipant[]
+  tipCobrancasErradas    TipCobrancaErrada[]
   tipHistory             EmployeeTipHistory[]
   historicoCadastro      EmployeeHistorico[]
   tipReserveMovements    TipReserveMovement[]
@@ -2864,7 +3152,12 @@ model Employee {
   dependentes            EmployeeDependente[]
   fichasCadastrais       FichaCadastral[]
   feriasRegistradas      EmployeeFerias[]
+  pontoDias              PontoDia[]
+  pontoFechamentos       PontoFechamento[]
   feriasProgramadas      FeriasProgramacao[]
+  feriasSolicitadas      FeriasSolicitacao[]
+  brindesRecebidos       BrindeEntrega[]
+  ocorrencias            Ocorrencia[]
   anotacoesCarteira      EmployeeAnotacaoCarteira[]
   // Auditoria / soft delete
   createdById            String
@@ -3070,6 +3363,7 @@ enum PayrollItemType {
   VALE_TRANSPORTE
   RESCISAO
   FERIAS
+  DECIMO_TERCEIRO
 }
 
 enum PayrollItemStatus {
@@ -3159,6 +3453,8 @@ enum TipValeType {
   OUTRO
   // Único tipo que SOMA ao valor a receber (ajuste a favor do funcionário).
   CREDITO
+  // Parcela de uma cobrança errada (TipCobrancaErrada): gerada pelo fechamento, não à mão.
+  COBRANCA_ERRADA
 }
 
 // Função/nível e seus pontos-base no rateio (aba "Regras e Pontos" da planilha).
@@ -3205,6 +3501,44 @@ model EmployeeTipHistory {
 // Histórico do cadastro: salário, vínculo, empresa, cargo etc. com a data a partir da
 // qual valem. Cálculo de mês passado usa o valor VIGENTE naquele mês, não o atual.
 // Valores em texto ("2200.00", "NAO_CLT", "true"); nunca guarda CPF.
+// Variável (gorjeta + hora extra + adicional noturno) de um mês informada à mão para o 13º, quando
+// a apuração do mês não tem o dado da pessoa (ex.: gorjeta paga por fora). Substitui o valor da
+// apuração só no cálculo do 13º; não altera a gorjeta nem gera pagamento.
+model DecimoTerceiroVariavel {
+  id          String   @id
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  ano         Int
+  mes         Int
+  valor       Decimal  @db.Decimal(12, 2)
+  motivo      String
+  criadoPorId String?
+  atualizadoPorId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([employeeId, ano, mes])
+  @@index([ano])
+}
+
+// Gorjeta integral de um mês digitada à mão (uma por pessoa e competência AAAA-MM), usada pelas férias do salário
+// combinado (modal "Complementar pelo combinado") e pelo 13º. Só PREENCHE mês sem apuração no sistema: a apuração vale mais.
+model GorjetaIntegralInformada {
+  id              String   @id
+  employeeId      String
+  employee        Employee @relation(fields: [employeeId], references: [id])
+  competencia     String
+  valor           Decimal  @db.Decimal(12, 2)
+  origem          String   @default("INFORMADA")
+  criadoPorId     String?
+  atualizadoPorId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([employeeId, competencia])
+  @@index([competencia])
+}
+
 model EmployeeHistorico {
   id            String   @id
   employeeId    String
@@ -3214,7 +3548,7 @@ model EmployeeHistorico {
   valorNovo     String?
   vigenteDesde  DateTime @db.Date
   motivo        String?
-  origem        String // CADASTRO | EQUIPE_GORJETA | CONFERENCIA_GORJETA | IMPORTADOR_PLANILHA | BACKFILL
+  origem        String // CADASTRO | EQUIPE_GORJETA | CONFERENCIA_GORJETA | IMPORTADOR_PLANILHA | BACKFILL | FICHA_REGISTRO
   // Backfill: id do AuditLog de onde a linha veio (rodar de novo não duplica).
   origemRef     String?
   criadoPorId   String?
@@ -3247,6 +3581,24 @@ model EmployeeDependente {
 // CALCULADOS da admissão (ferias-calc.ts); aqui fica só o que alguém decidiu: quando a pessoa
 // sai, por quantos dias, se vende o abono (até 10 dias) e se já gozou. O histórico lido da
 // ficha de registro continua em EmployeeFerias (só consulta).
+// O que o colaborador pediu para as férias de um período aquisitivo (quando e quantos dias). A empresa decide
+// pela FeriasProgramacao; aqui fica o pedido para comparar e atender. Um pedido por período.
+model FeriasSolicitacao {
+  id               String   @id @default(cuid())
+  employeeId       String
+  employee         Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  aquisitivoInicio DateTime @db.Date
+  inicio           DateTime @db.Date
+  dias             Int
+  diasAbono        Int      @default(0)
+  observacao       String?
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([employeeId, aquisitivoInicio])
+}
+
 model FeriasProgramacao {
   id               String    @id @default(cuid())
   employeeId       String
@@ -3257,6 +3609,9 @@ model FeriasProgramacao {
   diasAbono        Int       @default(0)
   status           String    @default("PROGRAMADA") // PROGRAMADA | GOZADA
   observacao       String?
+  // Quando a pessoa foi avisada por escrito das datas (CLT art. 135) e quem marcou. Mudar as datas apaga o aviso.
+  avisadoEm        DateTime?
+  avisadoPorId     String?
   createdById      String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
@@ -3409,6 +3764,12 @@ model TipPeriod {
   saldoRetido            Decimal                @default(0) @db.Decimal(14, 2)
   // Pontos que vão para o fundo de reserva da gorjeta (valor = pontos × valor do ponto).
   reservaPontos          Decimal                @default(0) @db.Decimal(8, 2)
+  // Quebra: retenção da casa (pratos, utensílios etc.), % do serviço além da retenção; sai do líquido que vira ponto.
+  quebraPct              Decimal                @default(0) @db.Decimal(5, 2)
+  // Destino dos pontos não distribuídos: FUNDO (fundo de reserva) | LIVRE (fica no período, sem ir ao fundo) | REDISTRIBUIR (sobe o valor do ponto).
+  destinoSobra           String                 @default("FUNDO")
+  // Teto da parcela de cobrança errada: % da gorjeta da pessoa no período (o resto passa ao próximo).
+  tetoCobrancaPct        Decimal                @default(30) @db.Decimal(5, 2)
   reserveMovements       TipReserveMovement[]
   closings               TipPeriodClosing[]
   extratos               TipExtrato[]
@@ -3515,9 +3876,45 @@ model TipVale {
   reciboImpressoPor String?
   reciboImpressoes  Int                 @default(0)
   reserveMovement   TipReserveMovement?
+  // Parcela de cobrança errada: gravada no fechamento, apagada ao reabrir.
+  cobrancaId        String?
+  cobranca          TipCobrancaErrada?  @relation(fields: [cobrancaId], references: [id], onDelete: Restrict)
 
   @@index([participantId])
   @@index([canceledAt])
+  @@index([cobrancaId])
+}
+
+// Cobrança errada de um funcionário (cobrou a menos, esqueceu item): o prejuízo volta para a
+// casa descontado da gorjeta, em parcelas limitadas ao teto do período. Só desconta da
+// gorjeta, nunca do salário. Na saída, o restante desconta da gorjeta da rescisão e o que
+// não couber fica registrado como perdoado.
+model TipCobrancaErrada {
+  id               String    @id
+  employeeId       String
+  employee         Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  ocorrenciaEm     DateTime  @db.Date
+  // Mesa, comanda ou número da venda no PDV.
+  referencia       String?
+  descricao        String
+  valorTotal       Decimal   @db.Decimal(14, 2)
+  // ABERTA | QUITADA | CANCELADA
+  status           String    @default("ABERTA")
+  // Parte não descontada na saída (perdoada) e o período cujo fechamento quitou ou perdoou.
+  perdoadoValor    Decimal   @default(0) @db.Decimal(14, 2)
+  encerradaPeriodId String?
+  canceledAt       DateTime?
+  canceledById     String?
+  canceledByName   String?
+  cancelReason     String?
+  createdById      String
+  createdByName    String?
+  createdAt        DateTime  @default(now())
+  updatedById      String?
+  updatedAt        DateTime?
+  parcelas         TipVale[]
+
+  @@index([employeeId, status])
 }
 
 /// Ciclo operacional de estoque: o intervalo real entre duas contagens de
@@ -3924,12 +4321,15 @@ model EventEdition {
   /// PLANILHA | CIRCULAR | MANUAL
   source            String            @default("MANUAL")
   notes             String?
+  /// Eventos feitos juntos (coligação): as edições com o mesmo valor. Marcado à mão.
+  coalitionId       String?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   days              EventEditionDay[]
 
   @@unique([seriesId, startDate])
   @@index([startDate])
+  @@index([coalitionId])
 }
 
 /// Um dia de uma edição. Só o que é do evento; o que é do restaurante fica em OperationDay.
@@ -4093,4 +4493,330 @@ model ProductConversionReview {
   note             String?
   reviewedByUserId String?
   reviewedAt       DateTime @default(now())
+}
+
+// Coleta de óleo de fritura (Retióleo): o coletor leva o óleo, deixa o CDF (certificado de destino
+// final) e paga o valor impresso nele por PIX ao longo do dia. Cada coleta tem um título no Contas a
+// Receber (receivableId): a baixa é feita lá e a situação do PIX desta tela vem do título. Nada aqui
+// entra no faturamento (RevenueEntry) nem no DRE.
+model OilCollection {
+  id                 String      @id @default(cuid())
+  collectionDate     DateTime    @db.Date
+  collectorName      String      @default("Retióleo")
+  certificateNumber  String?
+  volumeLiters       Decimal     @db.Decimal(10, 2)
+  amount             Decimal     @db.Decimal(12, 2)
+  receivableId       String?     @unique
+  receivable         Receivable? @relation(fields: [receivableId], references: [id], onDelete: SetNull)
+  notes              String?
+  registeredByUserId String?
+  cancelledAt        DateTime?
+  cancelledByUserId  String?
+  cancellationReason String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@unique([collectorName, certificateNumber])
+  @@index([collectionDate])
+}
+
+// Parcelamento em lote (ex.: dívida renegociada com o shopping). Cada parcela é uma Purchase
+// comum de 1 item e 1 PaymentInstallment, com competência no mês do vencimento; assim DRE,
+// Contas a Pagar, baixa, estorno e travas de período valem sem tratamento especial.
+// "Quitado" não é gravado: sai da contagem de parcelas pagas.
+model InstallmentPlan {
+  id                 String            @id @default(cuid())
+  supplierId         String
+  supplier           Supplier          @relation(fields: [supplierId], references: [id])
+  companyId          String
+  productId          String
+  description        String
+  totalAmount        Decimal           @db.Decimal(12, 2)
+  installmentCount   Int
+  // ACTIVE | RENEGOTIATED (saldo foi para outro parcelamento) | CANCELLED
+  status             String            @default("ACTIVE")
+  // Dívida cuja despesa já foi lançada nos meses de origem: o título aparece no Contas a Pagar e no
+  // caixa, mas não entra no DRE nem nos totais de resultado (evita contar duas vezes).
+  excludeFromDre     Boolean           @default(false)
+  renegotiatedFromId String?
+  renegotiatedFrom   InstallmentPlan?  @relation("PlanRenegotiation", fields: [renegotiatedFromId], references: [id])
+  renegotiatedTo     InstallmentPlan[] @relation("PlanRenegotiation")
+  notes              String?
+  createdByUserId    String?
+  purchases          Purchase[]
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  Company            Company           @relation(fields: [companyId], references: [id])
+  Product            Product           @relation(fields: [productId], references: [id])
+
+  @@index([supplierId])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Ponto — apuração de horas para o fechamento da folha (regras da CLT).
+// PontoDia guarda as batidas de um dia, vindas do relógio (AFD do RHiD) ou digitadas
+// do papel. Uma linha por pessoa e dia: a importação do relógio nunca sobrescreve um dia
+// editado à mão. PontoFechamento congela o resultado do mês (extra a pagar, banco, faltas).
+// ─────────────────────────────────────────────────────────────────────────
+
+enum PontoOrigem {
+  PAPEL
+  RELOGIO
+}
+
+enum PontoFechamentoStatus {
+  ABERTO
+  FECHADO
+}
+
+model PontoDia {
+  id            String      @id @default(cuid())
+  employeeId    String
+  employee      Employee    @relation(fields: [employeeId], references: [id])
+  date          DateTime    @db.Date
+  origem        PontoOrigem
+  /// Batidas "HH:mm" em ordem: entrada, saída, entrada, saída…
+  marcacoes     String[]
+  /// Dia do relógio que alguém corrigiu à mão: a próxima importação não o sobrescreve.
+  editadoManual Boolean     @default(false)
+  /// Horas do dia abonadas por atestado de horas, médico do trabalho etc.: pagas, não viram atraso nem saem do banco.
+  abonoMin      Int         @default(0)
+  /// ATESTADO_HORAS | MEDICO_TRABALHO | ACOMPANHAR_FAMILIAR | OUTRO (validado no serviço).
+  abonoMotivo   String?
+  notes         String?
+  createdById   String
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([date])
+}
+
+model PontoFechamento {
+  id               String                @id @default(cuid())
+  employeeId       String
+  employee         Employee              @relation(fields: [employeeId], references: [id])
+  year             Int
+  month            Int
+  status           PontoFechamentoStatus @default(ABERTO)
+  /// Banco de horas (minutos; negativo = devendo).
+  saldoInicialMin  Int                   @default(0)
+  saldoFinalMin    Int                   @default(0)
+  atrasoMin        Int                   @default(0)
+  debitoFolgaMin   Int                   @default(0)
+  /// Extra comum do período e a parte dela que abateu a dívida do banco.
+  extraMin         Int                   @default(0)
+  abatidoMin       Int                   @default(0)
+  extraAPagarMin   Int                   @default(0)
+  /// Domingo e feriado trabalhados, pagos à parte.
+  extraDescansoMin Int                   @default(0)
+  noturnoMin       Int                   @default(0)
+  faltas           Int                   @default(0)
+  closedAt         DateTime?
+  closedById       String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@unique([employeeId, year, month])
+  @@index([year, month])
+}
+
+// Histórico mensal do Salão para meses SEM lançamento diário no ERP (2025, antes do Agile PDV). Alimenta o
+// comparativo ano × ano de Planejamento. Onde existe RevenueEntry do canal Salão, o ERP vence e esta tabela
+// é ignorada. Valores SEM serviço (venda de Mesas); clientes = pessoas do turno (o "TC" do fechamento).
+model SalaoHistoricoMensal {
+  id             String   @id @default(cuid())
+  ano            Int
+  mes            Int
+  vendasAlmoco   Decimal  @db.Decimal(14, 2)
+  vendasJantar   Decimal  @db.Decimal(14, 2)
+  clientesAlmoco Int
+  clientesJantar Int
+  servico        Decimal  @default(0) @db.Decimal(14, 2)
+  // De onde veio o número (ex.: "fechamento-exemplo.xls"), só para a pessoa conferir.
+  fonte          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([ano, mes], map: "salaohistoricomensal_ano_mes_key")
+}
+
+// Cenário de projeção do Salão (Planejamento > Cenários): premissas mês a mês sobre um ano-base real.
+// As premissas (JSON validado por zod na rota) são frações: 0,05 = 5%.
+model PlanejamentoCenario {
+  id          String   @id @default(cuid())
+  ano         Int
+  anoBase     Int
+  nome        String
+  premissas   Json
+  // % de serviço sobre as vendas (fração). Abate da folha de pagamento informada; null = não considerar.
+  servicoPercentual Decimal? @db.Decimal(6, 4)
+  // Premissas do regime de caixa (Fase 3c-1): formas de pagamento, prazos, saldo inicial. null = padrão.
+  caixa       Json?
+  gastos      PlanejamentoGastoLinha[]
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([ano, nome], map: "planejamentocenario_ano_nome_key")
+}
+
+// Linha de gasto do cenário (Fase 3a). 12 valores (jan a dez): R$ no modo FIXO, fração das vendas no PERCENTUAL.
+model PlanejamentoGastoLinha {
+  id        String              @id @default(cuid())
+  cenarioId String
+  cenario   PlanejamentoCenario @relation(fields: [cenarioId], references: [id], onDelete: Cascade)
+  grupo     String
+  nome      String
+  modo      String
+  valores   Json
+  // Fração do gasto paga no mês do gasto; o resto sai no mês seguinte (regime de caixa).
+  pagoNoMes Decimal             @default(1) @db.Decimal(5, 4)
+  ordem     Int                 @default(0)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@unique([cenarioId, nome], map: "planejamentogastolinha_cenario_nome_key")
+}
+
+// Comentário explicativo do Comparativo, preso ao ano comparado + mês + métrica + turno. Aparece em qualquer
+// comparação que envolva esse ano comparado/mês; o ano-base é só informativo. mes nulo = comentário do ano inteiro.
+// Sem FK para User (padrão de TipVale/TipPeriodEtapa): o nome do autor fica gravado e sobrevive a desligamentos.
+model PlanejamentoComentario {
+  id            String    @id @default(cuid())
+  contexto      String    @default("COMPARATIVO")
+  anoBase       Int
+  anoComparado  Int
+  mes           Int?
+  metrica       String
+  turno         String    @default("TOTAL")
+  texto         String
+  naImpressao   Boolean   @default(true)
+  autorId       String
+  autorNome     String
+  editadoEm      DateTime?
+  // Lixeira: apagar só marca (os três juntos, CHECK no banco). Restaurar limpa os três.
+  apagadoEm      DateTime?
+  apagadoPorId   String?
+  apagadoPorNome String?
+  // Número do ponto quando o comentário foi escrito (nulo se o ponto não tinha número). A edição não muda.
+  valorBase      Decimal?  @db.Decimal(14, 4)
+  valorComparado Decimal?  @db.Decimal(14, 4)
+  variacao       Decimal?  @db.Decimal(10, 6)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  // O índice do ponto é parcial (WHERE "apagadoEm" IS NULL) e fica só na migration 20261126120000.
+}
+
+// Brinde para os colaboradores (Natal e outras datas). Uma campanha por ocasião; a entrega registra
+// quem recebeu, quando e quem marcou. A lista de elegíveis NÃO é gravada: são os funcionários ativos
+// na hora de abrir a tela; quem recebeu e depois saiu continua aparecendo pela entrega.
+model BrindeCampanha {
+  id          String          @id @default(cuid())
+  nome        String
+  ano         Int
+  observacao  String?
+  createdById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  entregas    BrindeEntrega[]
+
+  @@unique([nome, ano])
+}
+
+model BrindeEntrega {
+  id           String         @id @default(cuid())
+  campanhaId   String
+  campanha     BrindeCampanha @relation(fields: [campanhaId], references: [id], onDelete: Cascade)
+  employeeId   String
+  employee     Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  entregueEm   DateTime       @db.Date
+  observacao   String?
+  registradoPorId String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@unique([campanhaId, employeeId])
+  @@index([employeeId])
+}
+
+/// Meta de CMV % (compras / faturamento) com vigencia. Escopo GERAL (sectorId nulo) ou SETOR.
+/// Mudar a meta cria uma vigencia nova; a anterior e encerrada, nunca sobrescrita.
+model CmvMeta {
+  id               String    @id @default(cuid())
+  escopo           String    @default("GERAL")
+  sectorId         String?
+  /// Escopo DIVISAO: COZINHA | BUFFET | PIZZARIA | BAR | DELIVERY (divisão do CMV da loja).
+  divisao          String?
+  alvoPercentual   Decimal   @db.Decimal(6, 2)
+  alertaPercentual Decimal   @db.Decimal(6, 2)
+  vigenciaInicio   DateTime  @db.Date
+  vigenciaFim      DateTime? @db.Date
+  observacao       String?
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([escopo, sectorId, vigenciaInicio])
+  @@index([escopo, divisao, vigenciaInicio])
+}
+
+/// Rateio do custo de um produto entre as divisões do CMV (Cozinha à la carte, Buffet, Pizzaria/Forneria, Bar, Delivery).
+/// Vale a regra mais específica: PRODUTO > SUBCATEGORIA > CATEGORIA > CATEGORIA_DRE. Percentuais somam 100 (CHECK no banco).
+model CmvDivisaoRegra {
+  id           String   @id @default(cuid())
+  nivel        String
+  referenciaId String
+  cozinha      Decimal  @default(0) @db.Decimal(5, 2)
+  buffet       Decimal  @default(0) @db.Decimal(5, 2)
+  pizzaria     Decimal  @default(0) @db.Decimal(5, 2)
+  bar          Decimal  @default(0) @db.Decimal(5, 2)
+  delivery     Decimal  @default(0) @db.Decimal(5, 2)
+  updatedById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([nivel, referenciaId])
+}
+
+/// Tipos de ocorrência (atraso, uniforme…) com os pontos que descontam da gorjeta por padrão.
+/// Nunca se apaga: desativar tira o tipo da lista de lançamento e mantém o histórico.
+model OcorrenciaTipo {
+  id          String       @id @default(cuid())
+  nome        String       @unique
+  pontos      Decimal      @db.Decimal(6, 2)
+  ativo       Boolean      @default(true)
+  ocorrencias Ocorrencia[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+/// Ocorrência de um funcionário: desconta `pontos` do rateio da gorjeta do ciclo (26→25) que
+/// contém a data. Cancelar não apaga (fica autor, data e motivo); ciclo fechado não aceita mudança.
+model Ocorrencia {
+  id             String         @id @default(cuid())
+  employeeId     String
+  employee       Employee       @relation(fields: [employeeId], references: [id])
+  tipoId         String
+  tipo           OcorrenciaTipo @relation(fields: [tipoId], references: [id])
+  data           DateTime       @db.Date
+  pontos         Decimal        @db.Decimal(6, 2)
+  descricao      String
+  // Obrigatório quando os pontos diferem do padrão do tipo.
+  motivoPontos   String?
+  createdById    String
+  createdByName  String?
+  updatedById    String?
+  updatedByName  String?
+  canceledAt     DateTime?
+  canceledById   String?
+  canceledByName String?
+  cancelReason   String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([employeeId, data])
+  @@index([data])
 }

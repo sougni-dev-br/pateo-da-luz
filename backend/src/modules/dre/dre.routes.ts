@@ -7,6 +7,7 @@ import { FERIAS_CATEGORY, FOLHA_CATEGORY, RESCISAO_CATEGORY, VT_CATEGORY } from 
 import { custoExtrasSql } from "../payroll/extras-custo.js";
 import { createDrePdf, type DreSummary } from "./dre-pdf.js";
 import { suggestCategory } from "./sugestao-categoria.js";
+import { intervaloAnoAnterior, intervaloMesAnterior } from "./dre-periodo.js";
 import {
   CATEGORIAS_CMV_GERENCIAL,
   getCmvPurchaseTotalByCompetenceMonth,
@@ -14,6 +15,8 @@ import {
   type CmvVisionKey,
 } from "../cmv-real/cmv-purchase-base.service.js";
 import { excludeAggregatorsSql } from "../purchases/purchase-aggregators.js";
+import { semParcelamentoForaDoDreSql } from "../parcelamentos/parcelamento-dre.js";
+import { taxPaymentDreLinhasSql } from "../tax-payments/tax-payment-dre.js";
 
 export const dreRouter = Router();
 
@@ -180,22 +183,6 @@ function parseRange(query: Record<string, unknown>): { from: Date; to: Date; com
   return null;
 }
 
-function prevMonth(from: Date, to: Date): { from: Date; to: Date } {
-  const d = new Date(from);
-  d.setMonth(d.getMonth() - 1);
-  const dTo = new Date(to);
-  dTo.setMonth(dTo.getMonth() - 1);
-  return { from: d, to: dTo };
-}
-
-function prevYear(from: Date, to: Date): { from: Date; to: Date } {
-  const d = new Date(from);
-  d.setFullYear(d.getFullYear() - 1);
-  const dTo = new Date(to);
-  dTo.setFullYear(dTo.getFullYear() - 1);
-  return { from: d, to: dTo };
-}
-
 // Importada de cmv-purchase-base, onde o predicado de CMV usa a MESMA lista. Os
 // dois predicados sao complementares e precisam concordar: divergir faz a despesa
 // sumir das duas pontas ou contar nas duas.
@@ -213,6 +200,8 @@ function expensePredicateByMode(mode: CmvVisionKey) {
 // — R$ [valor] de despesa contada duas vezes. Vale para a soma, o detalhamento
 // e as pendencias. O helper cobre os tres tipos (ver purchase-aggregators.ts).
 const semTituloDeAgregador = excludeAggregatorsSql("p");
+// Parcelamento marcado "fora do DRE" (despesa já lançada nos meses de origem) não entra de novo.
+const semParcelamentoForaDoDre = semParcelamentoForaDoDreSql("p");
 
 // Parte A da despesa = nota SEM itens (servico, despesa fixa). Era reconhecida
 // por pagamento, com fallback no vencimento: regime de
@@ -229,9 +218,11 @@ function filtroDespesaSemItens(competencia: Competencia | null, from: Date, to: 
 
 // Parte B = nota COM itens de produto, fora de CMV_COMPRAS.
 function filtroDespesaComItens(competencia: Competencia | null, from: Date, to: Date) {
-  return competencia
+  const periodo = competencia
     ? Prisma.sql`p."competenceYear" = ${competencia.year} AND p."competenceMonth" = ${competencia.month}`
     : Prisma.sql`p."purchaseDate" >= ${from} AND p."purchaseDate" <= ${to}`;
+  // Parcelamento marcado "fora do DRE": a despesa já foi lançada nos meses de origem.
+  return Prisma.sql`${periodo} AND ${semParcelamentoForaDoDre}`;
 }
 
 type ExpenseItem = DreSummary["expenses"][number];
@@ -361,6 +352,7 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
         WHERE p.status = 'ACTIVE'
           AND pi.status NOT IN ('CANCELLED')
           AND ${semTituloDeAgregador}
+          AND ${semParcelamentoForaDoDre}
           AND NOT EXISTS (SELECT 1 FROM "PurchaseItem" px WHERE px."purchaseId" = p.id)
           AND ${filtroDespesaSemItens(competencia, from, to)}
         GROUP BY pi."dreCategory", dc.name, dc."sortOrder", dc."dreGroup"
@@ -416,6 +408,7 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
         WHERE p.status = 'ACTIVE'
           AND pi.status NOT IN ('CANCELLED')
           AND ${semTituloDeAgregador}
+          AND ${semParcelamentoForaDoDre}
           AND NOT EXISTS (SELECT 1 FROM "PurchaseItem" px WHERE px."purchaseId" = p.id)
           AND ${filtroDespesaSemItens(competencia, from, to)}
         GROUP BY pi."dreCategory", dc.name, dc."sortOrder", dc."dreGroup"
@@ -444,6 +437,7 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
     // ── Impostos e Guias por competência ──
     // TaxPayments entram no DRE pela competenceDate (não pela data de pagamento).
     // Registros sem competenceDate são ignorados do DRE (entram apenas no fluxo de caixa).
+    // O DARF que junta INSS e IRRF é dividido por linha (taxPaymentDreLinhasSql): cada parte vai para a sua categoria.
     prisma.$queryRaw<Array<{
       dreCategory: string | null;
       dreCategoryName: string | null;
@@ -458,8 +452,8 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
         dc."sortOrder"      AS "dreSortOrder",
         dc."dreGroup"       AS "dreGroup",
         SUM(tp.amount)::text AS total,
-        COUNT(*)::int        AS count
-      FROM "TaxPayment" tp
+        COUNT(DISTINCT tp."taxPaymentId")::int AS count
+      FROM (${taxPaymentDreLinhasSql}) tp
       LEFT JOIN "DRECategory" dc ON dc.id = tp."dreCategoryId"
       WHERE tp."deletedAt" IS NULL
         AND tp.status NOT IN ('CANCELED')
@@ -648,6 +642,18 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
 // ROUTES
 // ─────────────────────────────────────────────
 
+/**
+ * Gastos do mês por grupo do DRE e receita bruta, pelo MESMO cálculo da tela DRE Gerencial (visão atual).
+ * Usado pelo Planejamento para sugerir os gastos de um cenário a partir do realizado.
+ */
+export async function calcularDreDoMes(ano: number, mes: number) {
+  const dre = await calcDRE(new Date(ano, mes - 1, 1), new Date(ano, mes, 0, 23, 59, 59, 999), { year: ano, month: mes });
+  return {
+    gastosPorGrupo: Object.fromEntries(dre.expenseGroups.map((g) => [g.key, g.total])) as Record<string, number>,
+    receitaBruta: dre.revenue.grossAmount
+  };
+}
+
 dreRouter.get("/summary", async (request, response) => {
   const range = parseRange(request.query as Record<string, unknown>);
   if (!range) {
@@ -659,8 +665,8 @@ dreRouter.get("/summary", async (request, response) => {
 
   const [current, prevM, prevY] = await Promise.all([
     calcDRE(range.from, range.to, range.competencia),
-    withComparatives ? calcDRE(prevMonth(range.from, range.to).from, prevMonth(range.from, range.to).to, competenciaMesAnterior(range.competencia)) : Promise.resolve(null),
-    withComparatives ? calcDRE(prevYear(range.from, range.to).from, prevYear(range.from, range.to).to, competenciaAnoAnterior(range.competencia)) : Promise.resolve(null)
+    withComparatives ? calcDRE(intervaloMesAnterior(range.from, range.to).from, intervaloMesAnterior(range.from, range.to).to, competenciaMesAnterior(range.competencia)) : Promise.resolve(null),
+    withComparatives ? calcDRE(intervaloAnoAnterior(range.from, range.to).from, intervaloAnoAnterior(range.from, range.to).to, competenciaAnoAnterior(range.competencia)) : Promise.resolve(null)
   ]);
 
   response.json({ current, prevMonth: prevM, prevYear: prevY });
@@ -720,6 +726,7 @@ dreRouter.get("/expense-drill", async (request, response) => {
       WHERE p.status = 'ACTIVE'
         AND pi.status NOT IN ('CANCELLED')
         AND ${semTituloDeAgregador}
+        AND ${semParcelamentoForaDoDre}
         AND pi."dreCategory" = ${dreCategoryId}
         AND (
           (pi."paidDate" IS NOT NULL AND pi."paidDate" >= ${range.from} AND pi."paidDate" <= ${range.to})
@@ -752,6 +759,7 @@ dreRouter.get("/expense-drill", async (request, response) => {
       WHERE p.status = 'ACTIVE'
         AND pi.status NOT IN ('CANCELLED')
         AND ${semTituloDeAgregador}
+        AND ${semParcelamentoForaDoDre}
         AND pi."dreCategory" IS NULL
         AND (
           (pi."paidDate" IS NOT NULL AND pi."paidDate" >= ${range.from} AND pi."paidDate" <= ${range.to})
@@ -974,6 +982,7 @@ dreRouter.get("/pending", async (request, response) => {
       WHERE p.status = 'ACTIVE'
         AND pi.status NOT IN ('CANCELLED')
         AND ${semTituloDeAgregador}
+        AND ${semParcelamentoForaDoDre}
         AND pi."dreCategory" IS NULL
         AND (
           (pi."paidDate"  IS NOT NULL AND pi."paidDate"  >= ${range.from} AND pi."paidDate"  <= ${range.to})
@@ -999,6 +1008,7 @@ dreRouter.get("/pending", async (request, response) => {
       WHERE p.status = 'ACTIVE'
         AND pi.status NOT IN ('CANCELLED')
         AND ${semTituloDeAgregador}
+        AND ${semParcelamentoForaDoDre}
         AND pi."dreCategory" IS NULL
         AND (
           (pi."paidDate"  IS NOT NULL AND pi."paidDate"  >= ${range.from} AND pi."paidDate"  <= ${range.to})

@@ -10,8 +10,12 @@ vi.mock("../../../config/database.js", () => {
     employee: { findMany: vi.fn() },
     employeeScheduleDay: { findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
     payrollItem: { findMany: vi.fn() },
+    feriasProgramacao: { findMany: vi.fn() },
     scheduleDayEvent: { findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
     payrollSettings: { findUnique: vi.fn() },
+    pontoFechamento: { findFirst: vi.fn() },
+    employeeHistorico: { findMany: vi.fn() },
+    $executeRaw: vi.fn(),
     $transaction: vi.fn(),
   };
   return { prisma };
@@ -40,7 +44,7 @@ function funcionario(id: string, includeInSchedule: boolean, over: Record<string
   };
 }
 
-type Linha = { employeeId: string; date: Date; type: string };
+type Linha = { employeeId: string; date: Date; type: string; notes?: string | null };
 let linhas: Linha[] = [];
 
 // Filtro mínimo do findMany da escala: funcionário, tipo e faixa de datas (inclusive o OR das bordas).
@@ -61,12 +65,116 @@ beforeEach(() => {
   vi.mocked(getSessionUser).mockResolvedValue({ id: "u1", name: "Eli", email: "e@x", role: "VISUALIZACAO", mustChangePassword: false } as never);
   db.employeeScheduleDay.findMany.mockImplementation(async ({ where }: { where: Record<string, unknown> }) => filtrar(where));
   db.payrollItem.findMany.mockResolvedValue([]);
+  db.feriasProgramacao.findMany.mockResolvedValue([]);
   db.scheduleDayEvent.findMany.mockResolvedValue([]);
   db.payrollSettings.findUnique.mockResolvedValue(null);
+  db.pontoFechamento.findFirst.mockResolvedValue(null);
+  db.employeeHistorico.findMany.mockResolvedValue([]);
   db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
 });
 
 afterEach(() => { vi.useRealTimers(); });
+
+describe("GET /schedule — regime vigente no mês (histórico do cadastro)", () => {
+  // Trocado para 5×2 em 30/11, vigente desde 16/12/2026: dezembro começa ainda no 6×1.
+  const troca = { employeeId: "dentro", campo: "scheduleRegime", valorAnterior: "SEIS_POR_UM", valorNovo: "CINCO_POR_DOIS", vigenteDesde: d("2026-12-16"), createdAt: new Date("2026-11-30T15:00:00Z") };
+
+  test("dezembro: regime do mês é o 6×1 (vigente no dia 1º); o cadastro já diz 5×2", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true, { scheduleRegime: "CINCO_POR_DOIS" })]);
+    db.employeeHistorico.findMany.mockResolvedValue([troca]);
+    const res = await request(app).get("/schedule?year=2026&month=12");
+    expect(res.body.employees[0]).toMatchObject({ scheduleRegime: "CINCO_POR_DOIS", regimeNoMes: "SEIS_POR_UM" });
+  });
+
+  test("janeiro/2027: 5×2 nos dois", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true, { scheduleRegime: "CINCO_POR_DOIS" })]);
+    db.employeeHistorico.findMany.mockResolvedValue([troca]);
+    const res = await request(app).get("/schedule?year=2027&month=1");
+    expect(res.body.employees[0]).toMatchObject({ scheduleRegime: "CINCO_POR_DOIS", regimeNoMes: "CINCO_POR_DOIS" });
+  });
+
+  test("sem histórico, o regime do mês é o do cadastro", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]);
+    const res = await request(app).get("/schedule?year=2026&month=12");
+    expect(res.body.employees[0].regimeNoMes).toBe("SEIS_POR_UM");
+  });
+});
+
+describe("POST /schedule/bulk — ponto do mês fechado", () => {
+  test("recusa mudar a escala de um mês cujo ponto já foi fechado, sem gravar nada", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]);
+    db.pontoFechamento.findFirst.mockResolvedValue({ id: "f1" });
+
+    const res = await request(app).post("/schedule/bulk").send({ year: 2026, month: 10, entries: [{ employeeId: "dentro", day: 3, type: "FOLGA" }] });
+
+    expect(res.status).toBe(409);
+    expect(res.body.message).toContain("10/2026");
+    expect(db.pontoFechamento.findFirst.mock.calls[0][0].where).toMatchObject({ year: 2026, month: 10, status: "FECHADO" });
+    expect(db.employeeScheduleDay.deleteMany).not.toHaveBeenCalled();
+    expect(db.employeeScheduleDay.createMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /schedule/bulk — escala desatualizada e anotações do Ponto", () => {
+  const corpo = { year: 2026, month: 10, entries: [{ employeeId: "dentro", day: 3, type: "FOLGA" }] };
+
+  test("GET devolve a versão da escala do mês", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]);
+    linhas = [{ employeeId: "dentro", date: d("2026-10-05"), type: "FOLGA" }];
+    const res = await request(app).get("/schedule?year=2026&month=10");
+    expect(res.status).toBe(200);
+    expect(res.body.version).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  test("a versão muda quando uma marca entra (por exemplo, falta lançada pelo Ponto)", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]);
+    linhas = [{ employeeId: "dentro", date: d("2026-10-05"), type: "FOLGA" }];
+    const antes = (await request(app).get("/schedule?year=2026&month=10")).body.version;
+    linhas = [...linhas, { employeeId: "dentro", date: d("2026-10-06"), type: "FALTA" }];
+    const depois = (await request(app).get("/schedule?year=2026&month=10")).body.version;
+    expect(depois).not.toBe(antes);
+  });
+
+  test("salvar com a versão antiga é recusado (409) e nada é apagado", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]);
+    linhas = [{ employeeId: "dentro", date: d("2026-10-05"), type: "FOLGA" }];
+    const versaoAberta = (await request(app).get("/schedule?year=2026&month=10")).body.version;
+    linhas = [...linhas, { employeeId: "dentro", date: d("2026-10-06"), type: "FALTA" }]; // o Ponto lançou uma falta no meio
+
+    const res = await request(app).post("/schedule/bulk").send({ ...corpo, version: versaoAberta });
+
+    expect(res.status).toBe(409);
+    expect(res.body.codigo).toBe("ESCALA_MUDOU");
+    expect(db.employeeScheduleDay.deleteMany).not.toHaveBeenCalled();
+    expect(db.employeeScheduleDay.createMany).not.toHaveBeenCalled();
+  });
+
+  test("salvar com a versão certa grava e preserva a anotação de quem continua igual", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]);
+    linhas = [{ employeeId: "dentro", date: d("2026-10-03"), type: "FOLGA_BANCO_HORAS", notes: "ponto antes:TURNO" } as never];
+    const versao = (await request(app).get("/schedule?year=2026&month=10")).body.version;
+
+    const res = await request(app)
+      .post("/schedule/bulk")
+      .send({ year: 2026, month: 10, version: versao, entries: [{ employeeId: "dentro", day: 3, type: "FOLGA_BANCO_HORAS" }] });
+
+    expect(res.status).toBe(200);
+    const dados = db.employeeScheduleDay.createMany.mock.calls[0][0].data;
+    expect(dados[0]).toMatchObject({ type: "FOLGA_BANCO_HORAS", notes: "ponto antes:TURNO" });
+  });
+
+  test("sem versão (tela antiga) o salvamento continua funcionando", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]);
+    const res = await request(app).post("/schedule/bulk").send(corpo);
+    expect(res.status).toBe(200);
+  });
+
+  test("toma a trava do mês dentro da transação", async () => {
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]);
+    await request(app).post("/schedule/bulk").send(corpo);
+    expect(db.$executeRaw).toHaveBeenCalled();
+  });
+});
 
 describe("GET /schedule — quem está fora da escala", () => {
   test("a listagem não filtra mais por 'Entra na escala' e marca quem está fora como só ocorrências", async () => {
@@ -136,6 +244,20 @@ describe("GET /schedule — quem está fora da escala", () => {
     const porId = Object.fromEntries(res.body.employees.map((e: { id: string; holidayCompBalance: number }) => [e.id, e.holidayCompBalance]));
     expect(porId.dentro).toBeGreaterThan(0); // 02/11 e 15/11 trabalhados
     expect(porId.fora).toBe(0); // 1 do ajuste manual − 1 folga de feriado, sem crédito
+  });
+
+  test("manda, por pessoa, os feriados trabalhados e as folgas de feriado tiradas (a lista da Escala)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(d("2026-11-18"));
+    db.employee.findMany.mockResolvedValue([funcionario("dentro", true), funcionario("fora", false, { holidayCompBalance: 1 })]);
+    linhas = [
+      { employeeId: "dentro", date: d("2026-11-05"), type: "FALTA" },
+      { employeeId: "fora", date: d("2026-11-05"), type: "FOLGA_FERIADO" },
+    ];
+    const res = await request(app).get("/schedule?year=2026&month=11");
+    const porId = Object.fromEntries(res.body.employees.map((e: { id: string; folgaFeriado: unknown }) => [e.id, e.folgaFeriado]));
+    expect(porId.dentro).toEqual({ trabalhados: ["2026-11-02", "2026-11-15"], tiradas: [] });
+    expect(porId.fora).toEqual({ trabalhados: [], tiradas: ["2026-11-05"] });
   });
 });
 
@@ -210,5 +332,36 @@ describe("POST /schedule/bulk — só ocorrências", () => {
     db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]);
     const res = await salvar([{ employeeId: "dentro", day: 3, type: "TURNO" }]);
     expect(res.status).toBe(200);
+  });
+});
+
+describe("GET /schedule — férias programadas em RH > Férias", () => {
+  const ver = () => request(app).get("/schedule?year=2026&month=10");
+  beforeEach(() => { db.employee.findMany.mockResolvedValue([funcionario("dentro", true)]); });
+
+  test("férias programadas (ainda fora da folha) sombreiam a escala, inclusive as que começaram no mês anterior", async () => {
+    // 28/09 + 10 dias = 28/09 a 07/10: no mês de outubro, dias 1 a 7
+    db.feriasProgramacao.findMany.mockResolvedValue([{ employeeId: "dentro", gozoInicio: d("2026-09-28"), dias: 10 }]);
+    const res = await ver();
+    expect(res.status).toBe(200);
+    expect(res.body.vacationDays).toEqual([1, 2, 3, 4, 5, 6, 7].map((day) => ({ employeeId: "dentro", day, origem: "PROGRAMACAO" })));
+    const where = db.feriasProgramacao.findMany.mock.calls[0][0].where;
+    expect(where.status).toEqual({ in: ["PROGRAMADA", "GOZADA"] });
+    expect(where.gozoInicio.lt).toEqual(d("2026-11-01"));
+    expect(where.gozoInicio.gte).toEqual(d("2026-09-02"));
+  });
+
+  test("o dia que está na folha e na programação vale como FOLHA", async () => {
+    db.payrollItem.findMany.mockResolvedValue([{ employeeId: "dentro", periodStart: d("2026-10-05"), periodEnd: d("2026-10-06") }]);
+    db.feriasProgramacao.findMany.mockResolvedValue([{ employeeId: "dentro", gozoInicio: d("2026-10-05"), dias: 3 }]);
+    const res = await ver();
+    expect(res.body.vacationDays).toEqual([
+      { employeeId: "dentro", day: 5, origem: "FOLHA" }, { employeeId: "dentro", day: 6, origem: "FOLHA" }, { employeeId: "dentro", day: 7, origem: "PROGRAMACAO" },
+    ]);
+  });
+
+  test("sem férias, a lista vem vazia", async () => {
+    const res = await ver();
+    expect(res.body.vacationDays).toEqual([]);
   });
 });

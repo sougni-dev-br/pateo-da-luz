@@ -27,6 +27,8 @@ import { recusaDoItemMudado, recusaPorLote } from "./folha-lote.service.js";
 import { folhaLoteRouter } from "./folha-lote.routes.js";
 import { folhaRecibosRouter } from "./recibo-pagamento.routes.js";
 import { pagamentoMeioRouter } from "./pagamento-meio.routes.js";
+import { decimoTerceiroRouter } from "./decimo-terceiro.routes.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const payrollRouter = Router();
 // Lançamento manual (POST /) e conferência do lote antes da baixa (POST /pay-check).
@@ -39,6 +41,9 @@ payrollRouter.use("/folha-lotes", folhaLoteRouter);
 payrollRouter.use(folhaRecibosRouter);
 // Lista do adiantamento / 1ª quinzena para conferir e pagar.
 payrollRouter.use(pagamentoMeioRouter);
+
+// 13º dos sem registro (prévia + geração das 2 parcelas).
+payrollRouter.use("/decimo-terceiro", decimoTerceiroRouter);
 
 function parseYearMonth(q: { year?: unknown; month?: unknown }) {
   const now = new Date();
@@ -72,6 +77,9 @@ const DETALHES_NA_LISTA: Record<string, readonly string[]> = {
   // do acerto da lista de pagamento (salário, adiantamento, gorjeta, vales…) sai.
   SALARIO: ["calculo", "empresa", "origem", "origemValor", "pendenteGorjeta", "observacao", "lancamentoManual", "duplicaDe", "aposSaida", "semRegistro"],
   ADIANTAMENTO: ["calculo", "empresa", "origem", "origemValor", "pendenteGorjeta", "observacao", "lancamentoManual", "duplicaDe", "aposSaida", "semRegistro", "primeiraQuinzena"],
+  // 13º: só as marcas. A base (salário + média das variáveis), o total, os avos e a memória do
+  // cálculo revelam o salário e saem; o líquido do extrato é o próprio valor do lançamento.
+  DECIMO_TERCEIRO: ["calculo", "empresa", "decimoTerceiro", "parcela", "semRegistro", "combinado", "preRegistro", "semRegistroAte", "registroEm", "lancamentoManual", "duplicaDe"],
 };
 export function detalhesNaLista(type: string, details: unknown, podeVer: boolean): unknown {
   const permitidos = DETALHES_NA_LISTA[type];
@@ -173,7 +181,8 @@ payrollRouter.get("/", async (request, response) => {
 // ─── PREVIEW (calcula sem persistir) ────────────────────────────────────────────
 payrollRouter.post("/preview", async (request, response) => {
   const { year, month } = parseYearMonth(request.body as { year?: unknown; month?: unknown });
-  const result = await computePayroll(year, month);
+  const opcoes = { ajudaProporcional: (request.body as { ajudaProporcional?: unknown }).ajudaProporcional === true };
+  const result = await computePayroll(year, month, null, opcoes);
   response.json(result);
 });
 
@@ -182,14 +191,14 @@ payrollRouter.post("/generate", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
 
-  const body = request.body as { year?: unknown; month?: unknown; kind?: unknown; overrides?: unknown };
+  const body = request.body as { year?: unknown; month?: unknown; kind?: unknown; overrides?: unknown; ajudaProporcional?: unknown };
   const { year, month } = parseYearMonth(body);
   // O DRE posiciona a folha pela competencia (competenceYear/Month), entao gerar folha
   // de um mes travado ou com CMV fechado alteraria um periodo ja encerrado.
   try {
     await assertPeriodWritableForDate(new Date(year, month - 1, 1), "Geracao de folha");
   } catch (error) {
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
   }
 
   const kind = PAYROLL_KINDS.includes(String(body.kind) as PayrollKind) ? (String(body.kind) as PayrollKind) : "ALL";
@@ -205,7 +214,7 @@ payrollRouter.post("/generate", async (request, response) => {
     }))
     .filter((o) => o.employeeId && o.type && o.periodLabel && Number.isFinite(o.amount) && o.amount > 0);
 
-  const result = await generatePayroll(year, month, user.id, kind, overrides);
+  const result = await generatePayroll(year, month, user.id, kind, overrides, { ajudaProporcional: body.ajudaProporcional === true });
 
   await auditLog({
     userId: user.id, action: "GENERATE_PAYROLL", entity: "PayrollItem",
@@ -277,7 +286,7 @@ async function competenciaDeFolhaBloqueada(
     await assertPeriodWritableForDate(competence, contexto);
     return false;
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return true;
   }
 }
@@ -1030,7 +1039,7 @@ payrollRouter.patch("/:id/reverse", async (request, response) => {
   try {
     await assertPeriodWritableForDate(existing.paymentDate, "Estorno de lançamento de folha");
   } catch (error) {
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Período fechado." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Período fechado.") });
   }
 
   const updated = await prisma.payrollItem.update({
@@ -1152,7 +1161,7 @@ payrollRouter.patch("/:id", async (request, response) => {
   try {
     await assertPeriodWritableForDate(new Date(existing.competenceYear, existing.competenceMonth - 1, 1), "Edicao de lancamento de folha");
   } catch (error) {
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
   }
 
   if (existing.paymentDate) return response.status(400).json({ message: "Lançamento já pago — estorne no Contas a Pagar antes de editar." });
@@ -1221,7 +1230,7 @@ payrollRouter.delete("/:id", async (request, response) => {
   try {
     await assertPeriodWritableForDate(new Date(existing.competenceYear, existing.competenceMonth - 1, 1), "Exclusao de lancamento de folha");
   } catch (error) {
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
   }
 
 

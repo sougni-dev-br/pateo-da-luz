@@ -1,0 +1,31 @@
+/* ═══════════════════════════════════════════════════════════════════
+   RH → Férias → Complementar pelo combinado. Prefixo fe-comb-.
+   Usa o Dialog e os componentes do design system; aqui só o arranjo.
+═══════════════════════════════════════════════════════════════════ */
+.fe-comb-corpo { display: grid; gap: 20px; }
+.fe-comb-nota { margin: 0; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+
+.fe-comb-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fe-comb-kpis[aria-busy="true"] { opacity: 0.55; transition: opacity 0.15s; }
+.fe-comb-kpis .ds-kpi-card { min-height: 0; }
+
+/* A conta: números alinhados, somas em destaque */
+.fe-comb-conta small { color: var(--muted); font-size: var(--fs-xs); margin-left: 4px; }
+.fe-comb-conta .ds-table-td { font-variant-numeric: tabular-nums; }
+.fe-comb-soma .ds-table-td { font-weight: 600; background: var(--tint-info); }
+.fe-comb-total .ds-table-td { background: var(--tint-success); }
+
+/* 12 meses */
+.fe-comb-meses { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
+.fe-comb-mes { display: grid; gap: 10px; padding: 12px; height: 100%; box-sizing: border-box; }
+.fe-comb-mes-topo { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.fe-comb-mes-topo strong { font-variant-numeric: tabular-nums; }
+.fe-comb-mes-valor { font-weight: 600; font-variant-numeric: tabular-nums; min-height: 34px; display: flex; align-items: center; }
+.fe-comb-mes-ref { font-size: 12px; color: var(--color-text-muted, #6b6258); font-variant-numeric: tabular-nums; }
+
+/* Ações no fim do modal */
+.fe-comb-acoes { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+
+@media (max-width: 640px) {
+  .fe-comb-kpis { grid-template-columns: 1fr; }
+}

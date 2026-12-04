@@ -29,7 +29,22 @@ export type Programacao = {
   diasAbono: number;
   status: "PROGRAMADA" | "GOZADA";
   observacao: string | null;
+  /** ISO de quando a pessoa foi avisada das datas; null/ausente = ainda não avisada. */
+  avisadoEm?: string | null;
 };
+/** O que o colaborador pediu para um período aquisitivo; a empresa decide pela programação. */
+export type Solicitacao = {
+  id: string;
+  aquisitivoInicio: string;
+  inicio: string;
+  dias: number;
+  diasAbono: number;
+  observacao: string | null;
+  /** ISO de quando o pedido foi registrado. */
+  registradaEm: string;
+};
+export type SolicitacaoNoPeriodo = Omit<Solicitacao, "aquisitivoInicio"> & { fim: string };
+
 export type HistoricoFerias = {
   aquisitivoInicio: string;
   gozoInicio: string | null;
@@ -38,7 +53,9 @@ export type HistoricoFerias = {
   abonoFim?: string | null;
 };
 
-export type ProgramacaoNoPeriodo = Programacao & { gozoFim: string | null; passouDaData: boolean };
+/** O título de pagamento lançado para estas férias (vem do recibo da contabilidade ou do lançamento manual). */
+export type PagamentoDasFerias = { id: string; valor: number; vencimento: string; pago: boolean };
+export type ProgramacaoNoPeriodo = Programacao & { gozoFim: string | null; passouDaData: boolean; pagamento?: PagamentoDasFerias | null };
 
 export type PeriodoFerias = {
   aquisitivoInicio: string;
@@ -61,6 +78,8 @@ export type PeriodoFerias = {
   foraDoPrazo: boolean;
   doHistorico: boolean;
   programacoes: ProgramacaoNoPeriodo[];
+  /** O pedido do colaborador para este período, se houver. */
+  solicitacao?: SolicitacaoNoPeriodo | null;
 };
 
 const DIA_MS = 86_400_000;
@@ -98,9 +117,10 @@ export type EntradaPeriodos = {
   hoje: string;
   programacoes: Programacao[];
   historico: HistoricoFerias[];
+  solicitacoes?: Solicitacao[];
 };
 
-export function periodosDeFerias({ admissao, hoje, programacoes, historico }: EntradaPeriodos): PeriodoFerias[] {
+export function periodosDeFerias({ admissao, hoje, programacoes, historico, solicitacoes = [] }: EntradaPeriodos): PeriodoFerias[] {
   const periodos: PeriodoFerias[] = [];
   const corte = somarMeses(hoje, -MESES_DE_HISTORICO);
   for (let n = 0; ; n++) {
@@ -123,7 +143,7 @@ export function periodosDeFerias({ admissao, hoje, programacoes, historico }: En
     const pendentes = Math.max(0, DIAS_DIREITO - gozados - programados - abono);
     const doHistorico = diasFicha + abonoFicha >= DIAS_DIREITO;
     // Quem ainda tem menos de 30 dias a tirar pode começar mais tarde e ainda terminar no concessivo.
-    const limite = somarDias(fimConcessivo, -(Math.min(pendentes > 0 && !emAquisicao ? pendentes : DIAS_DIREITO, DIAS_DIREITO) - 1));
+    const limite = somarDias(fimConcessivo, -(Math.min(pendentes > 0 ? pendentes : DIAS_DIREITO, DIAS_DIREITO) - 1));
     // Uma parte menor pode começar depois do "limite" e ainda terminar no concessivo.
     const foraDoPrazo = doPeriodo.some((p) => p.status === "PROGRAMADA" && p.gozoInicio !== null && somarDias(p.gozoInicio, p.dias - 1) > fimConcessivo);
 
@@ -133,7 +153,7 @@ export function periodosDeFerias({ admissao, hoje, programacoes, historico }: En
     if (emAquisicao) situacao = "EM_AQUISICAO";
     else if (pendentes > 0) ({ situacao, nivel } = situacaoDoPendente(diasParaLimite as number));
     else situacao = programados > 0 ? "PROGRAMADA" : "GOZADA";
-    if (!emAquisicao && foraDoPrazo) nivel = "perigo";
+    if (foraDoPrazo) nivel = "perigo"; // vale também para uma pré-programação que passa do concessivo
 
     periodos.push({
       aquisitivoInicio: inicio,
@@ -144,7 +164,8 @@ export function periodosDeFerias({ admissao, hoje, programacoes, historico }: En
       diasGozados: gozados,
       diasProgramados: programados,
       diasAbono: abono,
-      diasPendentes: emAquisicao ? DIAS_DIREITO : pendentes,
+      // Em aquisição também desconta o que já foi pré-programado.
+      diasPendentes: pendentes,
       situacao,
       nivel,
       diasParaLimite,
@@ -156,9 +177,17 @@ export function periodosDeFerias({ admissao, hoje, programacoes, historico }: En
         gozoFim: p.gozoInicio ? somarDias(p.gozoInicio, p.dias - 1) : null,
         passouDaData: p.status === "PROGRAMADA" && p.gozoInicio !== null && p.gozoInicio <= hoje,
       })),
+      solicitacao: solicitacaoDoPeriodo(solicitacoes, inicio),
     });
   }
   return periodos;
+}
+
+function solicitacaoDoPeriodo(solicitacoes: Solicitacao[], aquisitivoInicio: string): SolicitacaoNoPeriodo | null {
+  const s = solicitacoes.find((x) => x.aquisitivoInicio === aquisitivoInicio);
+  if (!s) return null;
+  const { aquisitivoInicio: _fora, ...resto } = s;
+  return { ...resto, fim: somarDias(s.inicio, s.dias - 1) };
 }
 
 const PESO: Record<NivelAlerta, number> = { perigo: 2, atencao: 1, ok: 0 };

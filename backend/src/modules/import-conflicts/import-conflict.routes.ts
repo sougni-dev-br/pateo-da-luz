@@ -4,6 +4,7 @@ import { prisma } from "../../config/database.js";
 import { normalizeText } from "../../shared/utils/normalize-text.js";
 import { requireRole } from "../security/security-utils.js";
 import type { ConflictAction, ConflictEntityType, ConflictType } from "./conflict-detection.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const importConflictRouter = Router();
 
@@ -221,7 +222,7 @@ importConflictRouter.post("/decisions", async (request, response) => {
     response.status(201).json(decision);
   } catch (error) {
     response.status(400).json({
-      message: error instanceof Error ? error.message : "Erro ao salvar decisao de conflito."
+      message: safeErrorMessage(error, "Erro ao salvar decisao de conflito.")
     });
   }
 });

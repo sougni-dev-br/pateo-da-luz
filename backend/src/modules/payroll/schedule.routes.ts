@@ -4,6 +4,30 @@ import { Router } from "express";
 import { prisma } from "../../config/database.js";
 import { auditLog, getSessionUser, requestIp } from "../security/security-utils.js";
 import { holidaysForYear } from "./holidays.js";
+import { carregarHistorico } from "./cadastro-historico.service.js";
+import { valorVigenteEm } from "./cadastro-historico.js";
+import { PontoFechadoError, chaveTravaMes, exigirPontoAberto, travarMeses } from "./ponto-trava.js";
+import { diasDeFeriasNoMes, fimDoGozo } from "./schedule-ferias.js";
+
+// A escala que a tela abriu mudou antes de ela salvar (outra pessoa, ou o Ponto lançando falta ou folga do banco).
+class EscalaMudouError extends Error {}
+
+/**
+ * "Versão" da escala de um mês: um resumo de todas as marcas (pessoa, dia, tipo). A tela guarda o valor
+ * ao abrir e o devolve ao salvar; se mudou no meio, o salvamento é recusado em vez de apagar o que entrou.
+ */
+export async function versaoDaEscala(
+  cliente: Pick<typeof prisma, "employeeScheduleDay">,
+  monthStart: Date,
+  nextMonthStart: Date,
+): Promise<string> {
+  const marcas = await cliente.employeeScheduleDay.findMany({
+    where: { date: { gte: monthStart, lt: nextMonthStart } },
+    select: { employeeId: true, date: true, type: true },
+  });
+  const linhas = marcas.map((m) => `${m.employeeId}|${m.date.toISOString().slice(0, 10)}|${m.type}`).sort();
+  return crypto.createHash("sha1").update(linhas.join("\n")).digest("hex");
+}
 
 export const scheduleRouter = Router();
 
@@ -101,11 +125,14 @@ async function domingosAnteriores(
 // quer dizer "trabalhou", e uma falta marcada no mês faria cada feriado dele
 // virar feriado trabalhado. Continua com o ajuste manual, e a folga de feriado
 // marcada debita normalmente.
+// O saldo e de onde ele vem: a Escala lista quem tem folga de feriado a tirar.
+type SaldoFolgaFeriado = { saldo: number; trabalhados: string[]; tiradas: string[] };
+
 async function saldosDeFolgaFeriado(
   employees: Array<{ id: string; holidayCompBalance: number; admissionDate: Date | null; terminationDate: Date | null; includeInSchedule: boolean }>,
-): Promise<Map<string, number>> {
+): Promise<Map<string, SaldoFolgaFeriado>> {
   const ids = employees.map((e) => e.id);
-  const saldos = new Map<string, number>();
+  const saldos = new Map<string, SaldoFolgaFeriado>();
   if (ids.length === 0) return saldos;
 
   const [rows, ffRows] = await Promise.all([
@@ -117,7 +144,7 @@ async function saldosDeFolgaFeriado(
     // Para o débito: todas as folgas de feriado, sem corte.
     prisma.employeeScheduleDay.findMany({
       where: { employeeId: { in: ids }, type: "FOLGA_FERIADO" },
-      select: { employeeId: true },
+      select: { employeeId: true, date: true },
     }),
   ]);
 
@@ -130,8 +157,8 @@ async function saldosDeFolgaFeriado(
     if (!(TIPOS_NAO_TRABALHADOS as readonly string[]).includes(r.type)) continue;
     naoTrabalhado.add(`${r.employeeId}|${r.date.toISOString().slice(0, 10)}`);
   }
-  const ffTiradas = new Map<string, number>();
-  for (const r of ffRows) ffTiradas.set(r.employeeId, (ffTiradas.get(r.employeeId) ?? 0) + 1);
+  const ffTiradas = new Map<string, string[]>();
+  for (const r of ffRows) ffTiradas.set(r.employeeId, [...(ffTiradas.get(r.employeeId) ?? []), r.date.toISOString().slice(0, 10)]);
 
   const hoje = new Date();
   const anos = new Set<number>();
@@ -146,15 +173,16 @@ async function saldosDeFolgaFeriado(
   }
 
   for (const emp of employees) {
-    let trabalhados = 0;
+    const trabalhados: string[] = [];
     for (const f of emp.includeInSchedule ? feriados : []) {
       if (!mesesComEscala.has(`${emp.id}|${f.getUTCFullYear()}-${f.getUTCMonth()}`)) continue;
       if (emp.admissionDate && f < emp.admissionDate) continue;
       if (emp.terminationDate && f > emp.terminationDate) continue;
       if (naoTrabalhado.has(`${emp.id}|${f.toISOString().slice(0, 10)}`)) continue;
-      trabalhados += 1;
+      trabalhados.push(f.toISOString().slice(0, 10));
     }
-    saldos.set(emp.id, emp.holidayCompBalance + trabalhados - (ffTiradas.get(emp.id) ?? 0));
+    const tiradas = [...(ffTiradas.get(emp.id) ?? [])].sort();
+    saldos.set(emp.id, { saldo: emp.holidayCompBalance + trabalhados.length - tiradas.length, trabalhados: trabalhados.sort(), tiradas });
   }
   return saldos;
 }
@@ -240,14 +268,20 @@ scheduleRouter.get("/", async (request, response) => {
     },
     select: { employeeId: true, periodStart: true, periodEnd: true },
   });
-  const lastDay = new Date(nextMonthStart.getTime() - 86400000);
-  const vacationDays: Array<{ employeeId: string; day: number }> = [];
-  for (const f of feriasItems) {
-    if (!f.periodStart || !f.periodEnd) continue;
-    const from = f.periodStart < monthStart ? monthStart : f.periodStart;
-    const to = f.periodEnd > lastDay ? lastDay : f.periodEnd;
-    for (let d = from.getUTCDate(); d <= to.getUTCDate(); d++) vacationDays.push({ employeeId: f.employeeId, day: d });
-  }
+  // Férias combinadas em RH > Férias (programadas ou já gozadas, com data) também ocupam a escala, mesmo antes de irem para a folha.
+  // O gozo dura no máximo 30 dias: quem começou até 29 dias antes do mês ainda pode estar de férias nele.
+  const programadas = await prisma.feriasProgramacao.findMany({
+    where: {
+      employeeId: { in: empIds }, status: { in: ["PROGRAMADA", "GOZADA"] },
+      gozoInicio: { gte: new Date(monthStart.getTime() - 29 * 86400000), lt: nextMonthStart },
+    },
+    select: { employeeId: true, gozoInicio: true, dias: true },
+  });
+  const vacationDays = diasDeFeriasNoMes(
+    feriasItems.flatMap((f) => (f.periodStart && f.periodEnd ? [{ employeeId: f.employeeId, inicio: f.periodStart, fim: f.periodEnd }] : [])),
+    programadas.flatMap((g) => (g.gozoInicio ? [{ employeeId: g.employeeId, inicio: g.gozoInicio, fim: fimDoGozo(g.gozoInicio, g.dias) }] : [])),
+    monthStart, nextMonthStart,
+  );
 
   // Eventos por data (do dia inteiro) — Pequeno/Médio/Grande, marcados no cabeçalho.
   const eventRows = await prisma.scheduleDayEvent.findMany({
@@ -282,16 +316,24 @@ scheduleRouter.get("/", async (request, response) => {
   const regraDomingo = { mulher: cfg?.dsrDomingoMulherSemanas ?? 2, geral: cfg?.dsrDomingoGeralSemanas ?? 3 };
   const sundayHistory = await domingosAnteriores(idsNaEscala, monthStart);
   const saldos = await saldosDeFolgaFeriado(employees);
+  // Regime vigente no 1º dia do mês (histórico do cadastro): a troca para 5×2 vale desde 01/12/2026 (início no Pateo). O `scheduleRegime` continua o do cadastro atual.
+  const historico = await carregarHistorico(empIds);
+  const regimeNoMes = (e: { id: string; scheduleRegime: string }) =>
+    valorVigenteEm((historico.get(e.id) ?? []).filter((l) => l.campo === "scheduleRegime"), e.scheduleRegime, monthStart) ?? e.scheduleRegime;
   const employeesComSaldo = employees.map(({ includeInSchedule, ...e }) => ({
     ...e,
+    regimeNoMes: regimeNoMes(e),
     /** Fora da escala: a tela mostra numa seção à parte, sem turno. */
     somenteOcorrencias: !includeInSchedule,
-    holidayCompBalance: saldos.get(e.id) ?? e.holidayCompBalance,
+    holidayCompBalance: saldos.get(e.id)?.saldo ?? e.holidayCompBalance,
+    /** Feriados trabalhados (crédito, desde o corte) e folgas de feriado tiradas (débito), AAAA-MM-DD. */
+    folgaFeriado: { trabalhados: saldos.get(e.id)?.trabalhados ?? [], tiradas: saldos.get(e.id)?.tiradas ?? [] },
     /** A parte lançada à mão, para a tela poder explicar de onde vem o saldo. */
     holidayCompManual: e.holidayCompBalance,
   }));
 
-  response.json({ year, month, daysInMonth, days, employees: employeesComSaldo, entries, vacationDays, dateEvents, borderDays, sundayHistory, regraDomingo });
+  const version = await versaoDaEscala(prisma, monthStart, nextMonthStart);
+  response.json({ year, month, daysInMonth, days, version, employees: employeesComSaldo, entries, vacationDays, dateEvents, borderDays, sundayHistory, regraDomingo });
 });
 
 // ─── POST /schedule/bulk ─────────────────────────────────────────────────────────
@@ -301,9 +343,15 @@ scheduleRouter.post("/bulk", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
 
-  const b = request.body as { year?: unknown; month?: unknown; entries?: unknown; dateEvents?: unknown };
+  const b = request.body as { year?: unknown; month?: unknown; entries?: unknown; dateEvents?: unknown; version?: unknown };
+  const versaoDaTela = typeof b.version === "string" ? b.version : undefined;
   const { year, month } = parseYearMonth(b);
   const daysInMonth = new Date(year, month, 0).getDate();
+  // O ponto do mês já fechado foi apurado e pago com base nesta escala: mudar a escala agora faria as duas divergirem.
+  const pontoFechado = await prisma.pontoFechamento.findFirst({ where: { year, month, status: "FECHADO" }, select: { id: true } });
+  if (pontoFechado) {
+    return response.status(409).json({ message: `O ponto de ${String(month).padStart(2, "0")}/${year} já está fechado (RH → Ponto). Reabra o ponto do mês para mudar a escala.` });
+  }
   const rawEntries = Array.isArray(b.entries) ? b.entries : [];
   const rawEvents = Array.isArray(b.dateEvents) ? b.dateEvents : [];
 
@@ -390,37 +438,61 @@ scheduleRouter.post("/bulk", async (request, response) => {
   }
   const gravaveis = entries.filter((e) => e.type !== "AFASTAMENTO");
 
-  await prisma.$transaction(async (tx) => {
-    await tx.employeeScheduleDay.deleteMany({
-      where: { date: { gte: monthStart, lt: nextMonthStart }, employeeId: { in: [...activeIds] }, type: { not: "AFASTAMENTO" } },
+  try {
+    await prisma.$transaction(async (tx) => {
+      // Mesma trava do Ponto: o fechamento do mês não acontece no meio deste salvamento.
+      await travarMeses(tx, [chaveTravaMes(year, month)]);
+      await exigirPontoAberto(tx, monthStart, monthStart);
+      if (versaoDaTela !== undefined && (await versaoDaEscala(tx, monthStart, nextMonthStart)) !== versaoDaTela) throw new EscalaMudouError();
+
+      // As anotações (por exemplo o tipo que o Ponto guardou para desfazer uma folga do banco) acompanham a marca que continua igual.
+      const anteriores = await tx.employeeScheduleDay.findMany({
+        where: { date: { gte: monthStart, lt: nextMonthStart }, employeeId: { in: [...activeIds] }, type: { not: "AFASTAMENTO" } },
+        select: { employeeId: true, date: true, type: true, notes: true },
+      });
+      const notasAnteriores = new Map(anteriores.map((a) => [`${a.employeeId}|${a.date.getUTCDate()}|${a.type}`, a.notes]));
+
+      await tx.employeeScheduleDay.deleteMany({
+        where: { date: { gte: monthStart, lt: nextMonthStart }, employeeId: { in: [...activeIds] }, type: { not: "AFASTAMENTO" } },
+      });
+      if (gravaveis.length > 0) {
+        await tx.employeeScheduleDay.createMany({
+          data: gravaveis.map((e) => ({
+            id: crypto.randomUUID(),
+            employeeId: e.employeeId,
+            date: new Date(Date.UTC(year, month - 1, e.day)),
+            type: e.type,
+            notes: notasAnteriores.get(`${e.employeeId}|${e.day}|${e.type}`) ?? null,
+            createdById: user.id,
+          })),
+          skipDuplicates: true,
+        });
+      }
+      // Eventos por data do mês: replace completo (delete + insert).
+      await tx.scheduleDayEvent.deleteMany({
+        where: { date: { gte: monthStart, lt: nextMonthStart } },
+      });
+      if (dateEvents.length > 0) {
+        await tx.scheduleDayEvent.createMany({
+          data: dateEvents.map((e) => ({
+            id: crypto.randomUUID(),
+            date: new Date(Date.UTC(year, month - 1, e.day)),
+            size: e.size,
+          })),
+          skipDuplicates: true,
+        });
+      }
     });
-    if (gravaveis.length > 0) {
-      await tx.employeeScheduleDay.createMany({
-        data: gravaveis.map((e) => ({
-          id: crypto.randomUUID(),
-          employeeId: e.employeeId,
-          date: new Date(Date.UTC(year, month - 1, e.day)),
-          type: e.type,
-          createdById: user.id,
-        })),
-        skipDuplicates: true,
+  } catch (err) {
+    if (err instanceof PontoFechadoError) return response.status(409).json({ message: err.message });
+    if (err instanceof EscalaMudouError) {
+      return response.status(409).json({
+        message: "A escala deste mês mudou desde que você a abriu (outra pessoa, ou o Ponto lançou faltas ou folgas do banco). Recarregue a tela para ver as mudanças antes de salvar.",
+        codigo: "ESCALA_MUDOU",
       });
     }
-    // Eventos por data do mês: replace completo (delete + insert).
-    await tx.scheduleDayEvent.deleteMany({
-      where: { date: { gte: monthStart, lt: nextMonthStart } },
-    });
-    if (dateEvents.length > 0) {
-      await tx.scheduleDayEvent.createMany({
-        data: dateEvents.map((e) => ({
-          id: crypto.randomUUID(),
-          date: new Date(Date.UTC(year, month - 1, e.day)),
-          size: e.size,
-        })),
-        skipDuplicates: true,
-      });
-    }
-  });
+    throw err;
+  }
 
   await auditLog({
     userId: user.id,
@@ -431,5 +503,7 @@ scheduleRouter.post("/bulk", async (request, response) => {
     userAgent: String(request.headers["user-agent"] ?? ""),
   });
 
-  response.json({ ok: true, year, month, count: entries.length, events: dateEvents.length });
+  // A tela usa esta versão no próximo salvamento: o que acabou de ser gravado não pode contar como "mudança de outra pessoa".
+  const version = await versaoDaEscala(prisma, monthStart, nextMonthStart);
+  response.json({ ok: true, year, month, count: entries.length, events: dateEvents.length, version });
 });

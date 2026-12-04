@@ -13,14 +13,17 @@ import crypto from "node:crypto";
 import { prisma } from "../../config/database.js";
 import { getOrDefaultSettings } from "./payroll.service.js";
 import { round2 } from "./vt-calc.js";
-import { motivoParaNaoRetirar, saldoReserva, travarFundo } from "./tip-historico.service.js";
-import { proximoCodigoApuracao, registrarFechamento, registrarReabertura } from "./tip-fechamento.service.js";
-import { DIA_PRIMEIRA_QUINZENA, adiantamentoDoFechado, calcularRateio, emTesteNaGorjeta, motivoGorjetaRealSemEfeito, type ParticipanteEntrada, type RegrasPeriodo, type TipoCalculo, regraEfetiva } from "./tip-rateio.js";
-import { minutosValidos, parseHoras } from "./hora-extra.js";
+import { proximoCodigoApuracao } from "./tip-fechamento.service.js";
+import { TETO_COBRANCA_PADRAO, parcelasDoPeriodo, rotuloDaParcela, type ParcelaCobranca } from "./tip-cobranca.js";
+import { cobrancasAbertas } from "./tip-cobranca.service.js";
+import { DIA_PRIMEIRA_QUINZENA, adiantamentoDoFechado, calcularRateio, diasPadraoDaCompetencia, destinoSobraValido, emTesteNaGorjeta, motivoGorjetaRealSemEfeito, type DestinoSobra, type ParticipanteEntrada, type RegrasPeriodo, regraEfetiva } from "./tip-rateio.js";
+import { divisorHoras, fmtHoras, minutosValidos, parseHoras, textosDoMes } from "./hora-extra.js";
+import { carregarPontoDaApuracao } from "./ponto-apuracao.js";
 import { apelidoDe, nomeCompleto } from "./nomes.js";
 import { diaDeReferencia } from "./cadastro-historico.js";
-import { cadastrosVigentes, cadastrosVigentesEmDatas } from "./cadastro-historico.service.js";
+import { cadastrosVigentesEmDatas } from "./cadastro-historico.service.js";
 import { gorjetaInformada } from "./gorjeta-informada.js";
+import { pontosDeOcorrencias } from "./ocorrencias.service.js";
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 
@@ -64,216 +67,15 @@ export async function findOverlappingPeriod(start: Date, end: Date, excludePerio
   });
 }
 
-// Pontos-base do cadastro: os da função mais o ponto extra (±) da pessoa.
-export function pontosBaseDoCadastro(emp: { pontosExtra: unknown; tipFunction: { points: unknown } | null }): number {
-  const funcao = emp.tipFunction ? Number(emp.tipFunction.points) : 0;
-  const extra = emp.pontosExtra == null ? 0 : Number(emp.pontosExtra);
-  return Math.max(0, Math.round((funcao + extra) * 100) / 100);
-}
 
-// ─── Tipos de saída ─────────────────────────────────────────────────────────
-export type ReciboGravado = {
-  fonte: "TRCT";
-  arquivo: string;
-  hash: string;
-  gorjeta: number;
-  liquido: number | null;
-  admissao: string | null;
-  afastamento: string | null;
-  pagamento: string | null;
-  importadoEm: string;
-  importadoPor: string;
-};
-export type ComputedVale = { id: string; type: string; amount: number; date: string | null; notes: string | null };
-export type Origem = "ESCALA" | "MANUAL";
+// Os tipos, a sincronização com o cadastro e o fechamento moram em arquivos próprios;
+// reexportados aqui para quem já importa tudo deste módulo.
+export type * from "./tip-commission.types.js";
+export { pontosBaseDoCadastro, mesDoSalario, carregarParaSync, syncParticipantsFromCadastro } from "./tip-sync.service.js";
+export { closeTipPeriod, reopenTipPeriod } from "./tip-ciclo.service.js";
+import type { ComputedParticipant, ComputedVale, FolgasEscala, ItemDeSituacao, Origem, RescisaoContasPagar, ReciboGravado, TipComputation } from "./tip-commission.types.js";
+import { mesDoSalario, pontosBaseDoCadastro, syncParticipantsFromCadastro } from "./tip-sync.service.js";
 
-export type RescisaoContasPagar = {
-  valor: number | null;
-  vencimento: string;
-  status: "PENDING" | "PAID" | "OVERDUE";
-  parcelas: number;
-  // A gorjeta paga na apuração veio desta rescisão: só muda por lá.
-  gorjetaDefinida: boolean;
-  // Lançada pela regra "tudo na rescisão" (sem registro que saiu depois do ciclo, no mês do
-  // salário): só ela zera a lista do mês. Ausente nas lançadas antes do marcador.
-  tudoNaRescisao?: boolean;
-};
-
-export type ComputedParticipant = {
-  participantId: string | null;
-  employeeId: string;
-  employeeName: string;
-  // Apelido ("como quero ser chamado"), mostrado embaixo do nome; null se igual ou vazio.
-  apelido: string | null;
-  companyId: string | null;
-  companyName: string | null;
-  functionName: string | null;
-  isActive: boolean;
-  semRegistro: boolean;
-  // Sem registro que não participa da gorjeta: está só pelo salário (gorjeta e pontos zero).
-  foraDaGorjeta: boolean;
-  admissionDate: string | null;
-  terminationDate: string | null;
-  kind: "FIXO" | "PONTOS";
-  basePoints: number;
-  pointsAdjustment: number;
-  fixedAmount: number | null;
-  // O que está na Escala agora, digitado ou não: para quem confere ver a diferença.
-  escala: { faltas: number; atestados: number; ferias: number; afastamento: number };
-  // Folgas da Escala no período. Só informação: a folga normal já está nos dias padrão
-  // e nada disto entra no cálculo. Fechado, vem do retrato (null se o retrato é antigo).
-  folgasEscala: FolgasEscala | null;
-  // Presença (valor efetivo + de onde veio)
-  faltas: number; faltasOrigem: Origem;
-  atestados: number; atestadosOrigem: Origem;
-  ferias: number; feriasOrigem: Origem;
-  // Afastamento não remunerado: dias da Escala no ciclo. Sempre desconta; não se digita.
-  afastamento: number; afastamentoOrigem: "ESCALA";
-  // Dias de afastamento no mês civil do salário (sem registro). Fechado: o do retrato.
-  afastamentoSalario: number;
-  outrosDias: number;
-  diasPrevistosOverride: number | null;
-  diasElegiveis: number;
-  diasPrevistos: number;
-  diasReferencia: number;
-  diasComputados: number;
-  // Decisão de quem fecha para esta pessoa (null = regra do período) e o que vale no fim.
-  regras: ParticipanteEntrada["regras"];
-  regrasEfetivas: ReturnType<typeof regraEfetiva>;
-  fatorPresenca: number;
-  pontosApurados: number;
-  points: number;          // pontos finais
-  // Rescisão quitada: direito × o que a gorjeta paga vale em pontos.
-  pontosDireito: number;
-  pontosDevolvidos: number;
-  extraRescisao: number;
-  // Quitada: o que o direito valia (a gorjeta que o sistema apuraria sem o valor pago).
-  valorDireito: number | null;
-  // Gorjeta real digitada no lugar da calculada (null = vale a calculada). Gravada mas
-  // sem efeito (virou fixo, saiu, ficou fora do período) também sai null, com aviso.
-  gorjetaCalculada: number;
-  gorjetaReal: { valor: number; motivo: string | null; por: string | null; em: string | null } | null;
-  justificativaExtra: string | null;
-  tipoCalculo: TipoCalculo;
-  valorPonto: number;
-  rescisaoServicoBruto: number | null;
-  rescisaoServicoOrigem: "FATURAMENTO" | "MANUAL" | null;
-  rescisaoValorFixo: number | null;
-  rescisaoPendente: boolean;
-  // Gorjeta quitada na rescisão: já foi paga pela contabilidade, não entra na lista a pagar.
-  pagoNaRescisao: boolean;
-  rescisaoRecibo: ReciboGravado | null;
-  // Rescisão lançada em Contas a Pagar para quem saiu no período. O valor só com
-  // permissão de Funcionários; saber que existe, sempre.
-  rescisaoContasPagar: RescisaoContasPagar | null;
-  rateioAmount: number;
-  descontos: number;
-  creditos: number;
-  valesTotal: number;      // descontos − créditos
-  netCommission: number;   // rateio − descontos + créditos
-  // Gorjeta que vai à contabilidade (envio): com teto do IR (CLT), teto − salário registrado
-  // vigentes no mês; sem teto, = netCommission. A pessoa recebe netCommission do mesmo jeito.
-  // Com teto e sem a permissão de Funcionários vem null (o valor revelaria o salário): só o indicador.
-  gorjetaInformada: number | null;
-  gorjetaInformadaPeloTeto: boolean;
-  // Teto do IR vigente no mês: só com a permissão de Funcionários.
-  tetoIrGorjeta: number | null;
-  diasSalarioOverride: number | null;
-  diasSalario: number;
-  salarioProporcional: number;
-  // Sem registro: adiantamento salarial já pago no mês do salário, descontado do total.
-  // Deriva do salário: null sem a permissão de Funcionários.
-  adiantamentoSalarial: number | null;
-  // Sem registro que recebe por quinzena: a 1ª quinzena já paga no dia 15, descontada do
-  // total (acerto do dia 30). Metade do salário base: null sem a permissão de Funcionários.
-  primeiraQuinzena: number | null;
-  // Cadastro vigente no mês: recebe por quinzena (o acerto vence no fim do mês, não no 5º dia útil).
-  pagamentoQuinzenal: boolean;
-  // Sem registro: hora extra (+50%) e adicional noturno, já somados no total a pagar.
-  // CLT = 0 (só informativo, vai à contabilidade). Derivam do salário: null sem a permissão.
-  valorHoraExtra: number | null;
-  valorAdicionalNoturno: number | null;
-  // Sem registro: DSR sobre a hora extra e o noturno, já somado no total. Idem: null sem a permissão.
-  valorDsr: number | null;
-  totalAPagar: number;
-  // Só com permissão de Funcionários (ficha com salário e PIX).
-  baseSalary: number | null;
-  pixKeyType: string | null;
-  pixKey: string | null;
-  horaExtra: string | null;
-  adicionalNoturno: string | null;
-  justificada: boolean;
-  vales: ComputedVale[];
-};
-
-export type TipComputation = {
-  year: number;
-  month: number;
-  label: string;
-  periodId: string | null;
-  code: string | null;
-  // Versão vigente do registro de fechamento (null enquanto nunca fechou).
-  fechamento: { id: string; code: string; version: number; closedAt: string; closedByName: string } | null;
-  status: "OPEN" | "CLOSED" | null;
-  periodStart: string;
-  periodEnd: string;
-  grossPool: number;
-  // Serviço arrecadado = faturamento + ajuste manual (serviço fora do sistema).
-  servicoFaturamento: number;
-  ajusteServico: number;
-  ajusteServicoMotivo: string | null;
-  deductionPercent: number;
-  netPool: number;
-  fixedTotal: number;
-  // O que as rescisões levam, em reais e em pontos. Só sai da apuração do mês no
-  // modo padrão; com sobraRescisaoParaSaldo o divisor é o total de pontos.
-  rescisoes: { valor: number; pontos: number };
-  pontosDisponiveis: number;
-  pointsPool: number;
-  pointsBudget: number;
-  totalPoints: number;
-  pointsRemaining: number;
-  pointValue: number;
-  diasPadrao: number;
-  descontaFalta: boolean;
-  descontaAtestado: boolean;
-  descontaFerias: boolean;
-  descontaOutros: boolean;
-  // Afastamento não remunerado desconta na gorjeta (regra do período; a pessoa pode ter a dela).
-  descontaAfastamento: boolean;
-  proporcionalEntrada: boolean;
-  // Parte de quem saiu depois da saída: true = vai para o livre; false = sobe o ponto de quem fica.
-  sobraRescisaoParaSaldo: boolean;
-  distribuido: number;
-  // De onde sai o distribuído: quem está no mês, quem saiu no período, a reserva e as cotas fixas.
-  composicao: {
-    mes: { valor: number; pontos: number; pessoas: number };
-    rescisoes: { valor: number; pontos: number; pessoas: number; pendentes: number };
-    reserva: { valor: number; pontos: number };
-    fixos: { valor: number; pessoas: number };
-  };
-  saldo: number;
-  reservaTotal: number;
-  // Pontos do período que vão para o fundo de reserva e o saldo acumulado do fundo.
-  reservaPontos: number;
-  fundoReservaSaldo: number;
-  participants: ComputedParticipant[];
-  // Regra do adiantamento salarial (Folha → configurações), para explicar a lista.
-  adiantamento: { percent: number; dia: number };
-  // adiantamentos, horasExtrasSemRegistro (hora extra + noturno da lista) e dsrSemRegistro:
-  // null sem a permissão de Funcionários.
-  totals: {
-    rateio: number; vales: number; netCommission: number; salarios: number; adiantamentos: number | null;
-    // 1ª quinzena já paga (sem registro por quinzena): null sem a permissão de Funcionários.
-    primeirasQuinzenas: number | null;
-    horasExtrasSemRegistro: number | null; dsrSemRegistro: number | null; totalAPagar: number; pagoNaRescisao: number;
-  };
-  check: { expectedNetPool: number; sumRateios: number; ok: boolean; diff: number };
-  pendencias: string[];
-  warnings: string[];
-};
-
-export type FolgasEscala = { total: number; folga: number; feriado: number; bancoHoras: number };
 type ScheduleCounts = { faltas: number; atestados: number; ferias: number; afastamento: number; folgas: FolgasEscala };
 
 const semOcorrencias = (): ScheduleCounts => ({ faltas: 0, atestados: 0, ferias: 0, afastamento: 0, folgas: { total: 0, folga: 0, feriado: 0, bancoHoras: 0 } });
@@ -371,6 +173,17 @@ function afastamentosDoRetrato(participantes: unknown): Map<string, AfastamentoF
   for (const p of participantes as Array<{ employeeId?: unknown; afastamento?: unknown; afastamentoSalario?: unknown }>) {
     if (typeof p.employeeId !== "string") continue;
     mapa.set(p.employeeId, { afastamento: dias(p.afastamento), afastamentoSalario: dias(p.afastamentoSalario) });
+  }
+  return mapa;
+}
+
+// Pontos de ocorrências gravados no retrato. Retrato sem o campo (antes das ocorrências, ou
+// pessoa sem ocorrência) = 0.
+function ocorrenciasDoRetrato(participantes: unknown): Map<string, number> {
+  const mapa = new Map<string, number>();
+  if (!Array.isArray(participantes)) return mapa;
+  for (const p of participantes as Array<{ employeeId?: unknown; ocorrencias?: unknown }>) {
+    if (typeof p.employeeId === "string" && typeof p.ocorrencias === "number") mapa.set(p.employeeId, p.ocorrencias);
   }
   return mapa;
 }
@@ -547,12 +360,19 @@ export async function computeTipCommission(
   const servicoFaturamento = period ? round2(Number(period.servicoFaturamento)) : grossPool;
   const ajusteServico = period ? round2(Number(period.ajusteServico)) : 0;
   const deductionPercent = period ? Number(period.deductionPercent) : 20;
-  const netPool = round2(grossPool * (1 - deductionPercent / 100));
+  // Quebra: % sobre o valor LÍQUIDO da retenção (bruto − 20%), não sobre o bruto; o líquido que vira ponto já vem sem ela.
+  const quebraPercent = period ? Number(period.quebraPct ?? 0) : 0;
+  const liquidoAposRetencao = grossPool * (1 - deductionPercent / 100);
+  const quebraValor = round2(liquidoAposRetencao * (quebraPercent / 100));
+  const deducaoEfetivaPercent = 100 * (1 - (1 - deductionPercent / 100) * (1 - quebraPercent / 100));
+  const destinoSobra = destinoSobraValido(period?.destinoSobra);
+  const netPool = round2(liquidoAposRetencao * (1 - quebraPercent / 100));
   const pointsBudget = period ? Number(period.pointsTotal) : 100;
   const config = await getOrDefaultSettings();
   const regras: RegrasPeriodo = {
-    start, end, netPool, deductionPercent, pointsTotal: pointsBudget,
-    diasPadrao: period?.diasPadrao ?? 26,
+    start, end, netPool, deductionPercent: deducaoEfetivaPercent, pointsTotal: pointsBudget,
+    destinoSobra, reservaPontos: Number(period?.reservaPontos ?? 0),
+    diasPadrao: period?.diasPadrao ?? diasPadraoDaCompetencia(year, month),
     descontaFalta: period?.descontaFalta ?? true,
     descontaAtestado: period?.descontaAtestado ?? true,
     descontaFerias: period?.descontaFerias ?? true,
@@ -577,6 +397,10 @@ export async function computeTipCommission(
   const escala = await contarOcorrenciasDaEscala(rows.map((r) => r.employeeId), start, end);
   // Faltas do mês civil, para o salário (as do fim do mês anterior são daquele salário).
   const escalaMes = await contarOcorrenciasDaEscala(rows.map((r) => r.employeeId), regras.mesSalario!.start, regras.mesSalario!.end);
+  // O Ponto fechado alimenta faltas e hora extra / noturno. Período fechado não muda: vale o que o fechamento gravou.
+  const pontoNaApuracao = periodoFechado
+    ? null
+    : await carregarPontoDaApuracao(rows.map((r) => r.employeeId), [{ ini: start, fim: end }, { ini: regras.mesSalario!.start, fim: regras.mesSalario!.end }], { year, month });
 
   // Serviço até o desligamento, para quem saiu dentro do período (inclusive com a gorjeta
   // paga: é ele que dá o valor do ponto da saída para medir o que foi pago).
@@ -648,21 +472,39 @@ export async function computeTipCommission(
     })
     : null;
   const afastamentosFechados = registro ? afastamentosDoRetrato(registro.participants) : null;
+  // Ocorrências (atraso, uniforme…) descontam do rateio junto com o ajuste do mês. Fechado: vale o
+  // retrato, para uma ocorrência gravada durante o fechamento não mudar a gorjeta já fechada.
+  const ocorrencias = registro
+    ? ocorrenciasDoRetrato(registro.participants)
+    : await pontosDeOcorrencias(rows.map((r) => r.employeeId), start, end);
   const afastamentoDe = (employeeId: string, aoVivo: AfastamentoFechado): AfastamentoFechado =>
     afastamentosFechados ? afastamentosFechados.get(employeeId) ?? { afastamento: 0, afastamentoSalario: 0 } : aoVivo;
 
+  // Do Ponto fechado: faltas do ciclo e do mês do salário, e as horas (sem registro: entram no total da lista;
+  // CLT: só vão para a contabilidade, o total não muda).
+  const pontoDe = (r: (typeof rows)[number]) => {
+    const horas = pontoNaApuracao?.horas(r.employeeId) ?? null;
+    return {
+      faltasCiclo: pontoNaApuracao?.faltas(r.employeeId, start, end) ?? null,
+      faltasMes: pontoNaApuracao?.faltas(r.employeeId, regras.mesSalario!.start, regras.mesSalario!.end) ?? null,
+      horas,
+    };
+  };
+  const semTexto = (t: string | null | undefined) => t == null || t.trim() === "";
+
   const entradas: ParticipanteEntrada[] = rows.map((r) => {
     const e = escala.get(r.employeeId) ?? semOcorrencias();
+    const ponto = pontoDe(r);
     const afast = afastamentoDe(r.employeeId, { afastamento: e.afastamento, afastamentoSalario: escalaMes.get(r.employeeId)?.afastamento ?? 0 });
     return {
       kind: r.kind,
       basePoints: Number(r.basePoints ?? r.points ?? 0),
-      ajuste: Number(r.pointsAdjustment ?? 0),
+      ajuste: round2(Number(r.pointsAdjustment ?? 0) - (ocorrencias.get(r.employeeId) ?? 0)),
       fixedAmount: num(r.fixedAmount),
       admissao: r.employee.admissionDate,
       inicioGorjeta: r.employee.inicioGorjeta ?? null,
       desligamento: r.employee.terminationDate,
-      faltas: r.faltas ?? e.faltas,
+      faltas: r.faltas ?? ponto.faltasCiclo ?? e.faltas,
       atestados: r.atestados ?? e.atestados,
       ferias: r.ferias ?? e.ferias,
       afastamento: afast.afastamento,
@@ -682,7 +524,7 @@ export async function computeTipCommission(
       salarioBaseAdiantamento: vigentesAdiantamento.get(r.employeeId)?.baseSalary ?? null,
       diasSalarioOverride: r.diasSalarioOverride,
       // Faltas digitadas na apuração não dizem o dia: valem também para o salário.
-      faltasSalario: r.faltas ?? escalaMes.get(r.employeeId)?.faltas ?? 0,
+      faltasSalario: r.faltas ?? ponto.faltasMes ?? escalaMes.get(r.employeeId)?.faltas ?? 0,
       recebeAdiantamento: vigenteDe(r).recebeAdiantamento,
       adiantamentoLancado: vigenteDe(r).modality === "NAO_CLT" ? adiantamentosLancados.get(r.employeeId) : undefined,
       quinzenaLancada: vigenteDe(r).modality === "NAO_CLT" ? quinzenasLancadas.get(r.employeeId) : undefined,
@@ -690,14 +532,42 @@ export async function computeTipCommission(
       rescisaoLancada: rescisaoCobreEstePeriodo(r),
       rescisaoTudoNaRescisao: rescisoesLancadas.get(r.employeeId)?.tudoNaRescisao === true,
       gorjetaReal: num(r.gorjetaReal),
-      horaExtraMin: minutosValidos(r.horaExtra),
-      adicionalNoturnoMin: minutosValidos(r.adicionalNoturno),
+      horaExtraMin: semTexto(r.horaExtra) && ponto.horas ? ponto.horas.horaExtraMin : minutosValidos(r.horaExtra),
+      adicionalNoturnoMin: semTexto(r.adicionalNoturno) && ponto.horas ? ponto.horas.noturnoMin : minutosValidos(r.adicionalNoturno),
+      // Como as horas se dividem nas faixas do mês (viradas da EC 141/2026): pelo Ponto, mesmo quando digitadas.
+      pesosFaixas: ponto.horas?.pesos ?? null,
       foraDaGorjeta: foraDe(r),
       vales: r.vales.map((v) => ({ type: v.type, amount: Number(v.amount) })),
     };
   });
 
-  const rateio = calcularRateio(regras, entradas);
+  let rateio = calcularRateio(regras, entradas);
+  // Cobrança errada: com o período aberto, a parcela é calculada sobre a gorjeta de cada um
+  // e entra como vale; o fechamento grava esses vales. Fechado, eles já vêm do banco.
+  const tetoCobrancaPct = period ? Number(period.tetoCobrancaPct ?? TETO_COBRANCA_PADRAO) : TETO_COBRANCA_PADRAO;
+  let parcelasCobranca: ParcelaCobranca[] = [];
+  let cobrancasDoPeriodo: Array<{ id: string; employeeId: string }> = [];
+  if (period && !periodoFechado) {
+    const abertas = await cobrancasAbertas(rows.map((r) => r.employeeId), { id: period.id, periodStart: start, periodEnd: end });
+    cobrancasDoPeriodo = abertas;
+    parcelasCobranca = parcelasDoPeriodo(abertas, rows.map((r, i) => {
+      const l = rateio.linhas[i];
+      return {
+        employeeId: r.employeeId, gorjeta: l.rateio, descontos: l.descontos, creditos: l.creditos,
+        saida: l.tipoCalculo === "RESCISAO" || l.tipoCalculo === "RESCISAO_QUITADA",
+        // Sem registro que saiu: a rescisão lançada já descontou a parcela; o fechamento a grava.
+        // CLT com a gorjeta paga no termo da contabilidade: não há de onde descontar.
+        semGorjeta: l.foraDaGorjeta || l.tipoCalculo === "FORA_DO_PERIODO" || (l.pagoNaRescisao && !entradas[i].semRegistro),
+      };
+    }), tetoCobrancaPct);
+    if (parcelasCobranca.some((pc) => pc.valor > 0)) {
+      rows.forEach((r, i) => {
+        const minhas = parcelasCobranca.filter((pc) => pc.employeeId === r.employeeId && pc.valor > 0);
+        if (minhas.length) entradas[i] = { ...entradas[i], vales: [...entradas[i].vales, ...minhas.map((pc) => ({ type: "COBRANCA_ERRADA", amount: pc.valor }))] };
+      });
+      rateio = calcularRateio(regras, entradas);
+    }
+  }
   const closed = periodoFechado;
   const folgasFechadas = registro ? folgasDoRetrato(registro.participants) : null;
   const adicionaisFechados = registro ? adicionaisDoRetrato(registro.participants) : null;
@@ -766,12 +636,13 @@ export async function computeTipCommission(
       terminationDate: r.employee.terminationDate?.toISOString() ?? null,
       kind: r.kind,
       basePoints: ent.basePoints,
-      pointsAdjustment: ent.ajuste,
+      pointsAdjustment: Number(r.pointsAdjustment ?? 0),
+      pontosOcorrencias: ocorrencias.get(r.employeeId) ?? 0,
       fixedAmount: ent.fixedAmount,
       escala: { faltas: naEscala.faltas, atestados: naEscala.atestados, ferias: naEscala.ferias, afastamento: naEscala.afastamento },
       // Fechado: o que o retrato guardou (mudar a escala depois não reescreve o fechado).
       folgasEscala: closed ? folgasFechadas?.get(r.employeeId) ?? null : naEscala.folgas,
-      faltas: ent.faltas, faltasOrigem: r.faltas == null ? "ESCALA" : "MANUAL",
+      faltas: ent.faltas, faltasOrigem: r.faltas != null ? "MANUAL" : pontoDe(r).faltasCiclo != null && pontoDe(r).faltasCiclo !== naEscala.faltas ? "PONTO" : "ESCALA",
       atestados: ent.atestados, atestadosOrigem: r.atestados == null ? "ESCALA" : "MANUAL",
       ferias: ent.ferias, feriasOrigem: r.ferias == null ? "ESCALA" : "MANUAL",
       afastamento: ent.afastamento ?? 0,
@@ -834,39 +705,67 @@ export async function computeTipCommission(
       pixKey: dadosPessoais ? r.employee.pixKey : null,
       horaExtra: r.horaExtra ?? null,
       adicionalNoturno: r.adicionalNoturno ?? null,
+      horaExtraPonto: pontoDe(r).horas ? fmtHoras(pontoDe(r).horas!.horaExtraMin) : null,
+      adicionalNoturnoPonto: pontoDe(r).horas ? fmtHoras(pontoDe(r).horas!.noturnoMin) : null,
       justificada: Boolean(r.justificada),
-      vales: r.vales.map((v) => ({
-        id: v.id, type: v.type, amount: Number(v.amount),
-        date: v.date ? v.date.toISOString() : null, notes: v.notes ?? null,
-      })),
+      vales: [
+        ...r.vales.map((v) => ({
+          id: v.id, type: v.type, amount: Number(v.amount),
+          date: v.date ? v.date.toISOString() : null, notes: v.notes ?? null, cobrancaId: v.cobrancaId ?? null,
+        })),
+        // Parcela calculada (período aberto): só vira vale no fechamento.
+        ...parcelasCobranca.filter((pc) => pc.employeeId === r.employeeId && pc.valor > 0).map((pc) => ({
+          id: `cobranca:${pc.cobrancaId}`, type: "COBRANCA_ERRADA", amount: pc.valor,
+          date: end.toISOString(), notes: rotuloDaParcela(pc), cobrancaId: pc.cobrancaId,
+        })),
+      ],
     };
   });
 
   // Distribuído = o que foi para as pessoas + a reserva da casa.
   const distribuido = round2(participants.reduce((a, p) => a + p.rateioAmount, 0) + reservaValor);
   const saldo = round2(netPool - distribuido);
+  const destinoEfetivo: DestinoSobra = destinoSobra === "REDISTRIBUIR" && !rateio.sobraRedistribuida ? "LIVRE" : destinoSobra;
+  const saldoAoFundo = destinoEfetivo === "FUNDO" ? Math.max(0, saldo) : 0;
   const totalPoints = round2(participants.reduce((a, p) => a + (p.kind === "PONTOS" ? p.points : 0), 0) + reservaPontos);
   const pointsPool = round2(netPool - rateio.totalCotasFixas);
 
   const pendencias: string[] = [];
   const warnings: string[] = [];
+  // Os mesmos textos, com quem eles citam: a tela leva até a linha da pessoa.
+  const itens: ItemDeSituacao[] = [];
+  const pendencia = (texto: string, pessoas: Array<{ employeeId: string }> = []) => {
+    pendencias.push(texto);
+    itens.push({ gravidade: "PENDENCIA", texto, employeeIds: pessoas.map((p) => p.employeeId) });
+  };
+  const aviso = (texto: string, pessoas: Array<{ employeeId: string }> = []) => {
+    warnings.push(texto);
+    itens.push({ gravidade: "AVISO", texto, employeeIds: pessoas.map((p) => p.employeeId) });
+  };
   const noPeriodo = participants.filter((p) => p.tipoCalculo !== "FORA_DO_PERIODO");
+  // Cobrança errada em aberto sem de onde descontar: só salário, ou gorjeta paga no termo da contabilidade.
+  const cobrancaSemDesconto = participants.filter((p) => (p.foraDaGorjeta || (p.pagoNaRescisao && !p.semRegistro))
+    && cobrancasDoPeriodo.some((c) => c.employeeId === p.employeeId)
+    && !parcelasCobranca.some((pc) => pc.employeeId === p.employeeId));
+  if (cobrancaSemDesconto.length) {
+    aviso(`Cobrança errada em aberto sem gorjeta para descontar neste período (só salário, ou gorjeta paga no termo de rescisão): ${cobrancaSemDesconto.map((p) => p.employeeName).join(", ")}. Desconte por fora e cancele a cobrança em Vales → Cobranças erradas, com o motivo.`, cobrancaSemDesconto);
+  }
   // Avisos da gorjeta (pontos, rescisão, gorjeta real) não valem para quem só recebe salário.
   const naGorjeta = noPeriodo.filter((p) => !p.foraDaGorjeta);
   // Um aviso por tipo de problema, com os nomes juntos — um por pessoa afoga a tela.
   const listar = (lista: ComputedParticipant[]) => lista.map((p) => p.employeeName).join(", ");
 
   for (const p of noPeriodo.filter((x) => x.rescisaoPendente)) {
-    pendencias.push(`${p.employeeName}: saiu em ${fmtIso(p.terminationDate)} e falta o valor da rescisão. Em "Rescisões do período", digite a gorjeta paga (ou leia o termo da contabilidade) ou o serviço até a saída.`);
+    pendencia(`${p.employeeName}: saiu em ${fmtIso(p.terminationDate)} e falta o valor da rescisão. Em "Rescisões do período", digite a gorjeta paga (ou leia o termo da contabilidade) ou o serviço até a saída.`, [p]);
   }
   if (pointsPool < 0) {
-    pendencias.push(`As cotas fixas (${brl(rateio.totalCotasFixas)}) passam do líquido do período (${brl(netPool)}).`);
+    pendencia(`As cotas fixas (${brl(rateio.totalCotasFixas)}) passam do líquido do período (${brl(netPool)}).`, participants.filter((p) => p.kind === "FIXO"));
   } else if (saldo < -0.005) {
     const extraRescisoes = round2(participants.reduce((a, p) => a + (p.extraRescisao ?? 0), 0));
-    pendencias.push(`A distribuição (${brl(distribuido)}) passa do líquido (${brl(netPool)}) em ${brl(Math.abs(saldo))}.`
+    pendencia(`A distribuição (${brl(distribuido)}) passa do líquido (${brl(netPool)}) em ${brl(Math.abs(saldo))}.`
       + (extraRescisoes > 0
         ? ` Parte vem da gorjeta paga acima do direito nas rescisões (+${extraRescisoes.toLocaleString("pt-BR")} pts de extra automático). Reduza pontos ou ajustes da equipe, ou confira o valor pago.`
-        : " Reduza pontos ou ajustes."));
+        : " Reduza pontos ou ajustes."), participants.filter((p) => (p.extraRescisao ?? 0) > 0));
   }
 
   // Teto do IR sem salário registrado no mês: não dá para calcular a gorjeta informada.
@@ -875,13 +774,13 @@ export async function computeTipCommission(
     return !p.semRegistro && vigenteDe(rows[i]).tetoIrGorjeta != null && entradas[i].salarioBase == null;
   });
   if (tetoSemSalario.length) {
-    warnings.push(`${listar(tetoSemSalario)}: tem teto do IR para a gorjeta, mas está sem salário registrado no mês. O envio à contabilidade leva a gorjeta do rateio; preencha o salário no cadastro.`);
+    aviso(`${listar(tetoSemSalario)}: tem teto do IR para a gorjeta, mas está sem salário registrado no mês. O envio à contabilidade leva a gorjeta do rateio; preencha o salário no cadastro.`, tetoSemSalario);
   }
   const semBase = naGorjeta.filter((p) => p.kind === "PONTOS" && p.basePoints <= 0);
-  if (semBase.length) warnings.push(`Sem pontos-base (defina a função em "Equipe e funções"): ${listar(semBase)}.`);
+  if (semBase.length) aviso(`Sem pontos-base (defina a função em "Equipe e funções"): ${listar(semBase)}.`, semBase);
   const semSalario = participants.filter((p, i) =>
     p.semRegistro && p.tipoCalculo !== "FORA_DO_PERIODO" && entradas[i].salarioBase == null);
-  if (semSalario.length) warnings.push(`Sem registro e sem salário no cadastro (a lista de pagamento sai só com a gorjeta): ${listar(semSalario)}.`);
+  if (semSalario.length) aviso(`Sem registro e sem salário no cadastro (a lista de pagamento sai só com a gorjeta): ${listar(semSalario)}.`, semSalario);
   // Adiantamento do sem registro: a lista desconta o título lançado (o pago). Sem baixa ou sem
   // título o valor é estimado — quem fecha precisa ver. Fechado: vale o retrato, sem aviso.
   if (!closed) {
@@ -890,36 +789,36 @@ export async function computeTipCommission(
       .filter(({ p }) => p.semRegistro && p.tipoCalculo !== "FORA_DO_PERIODO" && !p.pagoNaRescisao);
     // Quinzena prevalece: o título lançado para quem recebe por quinzena não é descontado.
     const quinzenaComTitulo = naLista.filter(({ e }) => e.pagamentoQuinzenal && e.adiantamentoLancado).map(({ p }) => p);
-    if (quinzenaComTitulo.length) warnings.push(`Recebem por quinzena, mas têm adiantamento de ${competencia} lançado em Contas a Pagar — a lista não desconta esse título (desconta a 1ª quinzena). Cancele o título ou corrija o cadastro: ${listar(quinzenaComTitulo)}.`);
+    if (quinzenaComTitulo.length) aviso(`Recebem por quinzena, mas têm adiantamento de ${competencia} lançado em Contas a Pagar — a lista não desconta esse título (desconta a 1ª quinzena). Cancele o título ou corrija o cadastro: ${listar(quinzenaComTitulo)}.`, quinzenaComTitulo);
     // 1ª quinzena: a lista desconta o título "1ª quinzena" (o pago). Sem baixa ou sem título, o estimado.
     const quinzenaEmAberto = naLista.filter(({ p }) => quinzenasLancadas.get(p.employeeId)?.emAberto).map(({ p }) => p);
-    if (quinzenaEmAberto.length) warnings.push(`1ª quinzena de ${competencia} lançada mas ainda sem baixa em Contas a Pagar (a lista desconta o valor previsto; dê a baixa com o valor pago): ${listar(quinzenaEmAberto)}.`);
+    if (quinzenaEmAberto.length) aviso(`1ª quinzena de ${competencia} lançada mas ainda sem baixa em Contas a Pagar (a lista desconta o valor previsto; dê a baixa com o valor pago): ${listar(quinzenaEmAberto)}.`, quinzenaEmAberto);
     // O cálculo (c) decide, não o valor exibido: sem a permissão ele vem oculto, e o aviso sai igual.
     const quinzenaSemTitulo = naLista.filter(({ e, c }) => e.pagamentoQuinzenal && !e.quinzenaLancada && c.primeiraQuinzena > 0).map(({ p }) => p);
-    if (quinzenaSemTitulo.length) warnings.push(`Recebem por quinzena, mas falta lançar a 1ª quinzena de ${competencia} em Contas a Pagar — a lista desconta a metade do salário do cadastro, não o que foi pago. Lance na Folha, na lista de pagamento "1ª quinzena (dia 15)", e dê a baixa com o valor pago: ${listar(quinzenaSemTitulo)}.`);
+    if (quinzenaSemTitulo.length) aviso(`Recebem por quinzena, mas falta lançar a 1ª quinzena de ${competencia} em Contas a Pagar — a lista desconta a metade do salário do cadastro, não o que foi pago. Lance na Folha, na lista de pagamento "1ª quinzena (dia 15)", e dê a baixa com o valor pago: ${listar(quinzenaSemTitulo)}.`, quinzenaSemTitulo);
     const emAberto = naLista.filter(({ p, e }) => !e.pagamentoQuinzenal && adiantamentosLancados.get(p.employeeId)?.emAberto).map(({ p }) => p);
-    if (emAberto.length) warnings.push(`Adiantamento de ${competencia} lançado mas ainda sem baixa em Contas a Pagar (a lista desconta o valor previsto; dê a baixa com o valor pago): ${listar(emAberto)}.`);
+    if (emAberto.length) aviso(`Adiantamento de ${competencia} lançado mas ainda sem baixa em Contas a Pagar (a lista desconta o valor previsto; dê a baixa com o valor pago): ${listar(emAberto)}.`, emAberto);
     // Sem a permissão de Funcionários o valor vem null (oculto): o aviso sai do mesmo jeito, sem valor.
     const semTitulo = naLista.filter(({ p, e }) => e.recebeAdiantamento && !e.pagamentoQuinzenal && !e.adiantamentoLancado
       && (p.adiantamentoSalarial == null || p.adiantamentoSalarial > 0)).map(({ p }) => p);
-    if (semTitulo.length) warnings.push(`Recebem adiantamento, mas o de ${competencia} não está lançado em Contas a Pagar — a lista desconta os ${regras.adiantamentoPercent ?? 0}% do cadastro, não o que foi pago. Lance em Folha → Adiantamento e 1ª quinzena e dê a baixa com o valor pago: ${listar(semTitulo)}.`);
+    if (semTitulo.length) aviso(`Recebem adiantamento, mas o de ${competencia} não está lançado em Contas a Pagar — a lista desconta os ${regras.adiantamentoPercent ?? 0}% do cadastro, não o que foi pago. Lance em Folha → Adiantamento (dia 20) ou 1ª quinzena (dia 15) e dê a baixa com o valor pago: ${listar(semTitulo)}.`, semTitulo);
   }
   // Texto de horas que a conta não entende vira zero: quem fecha precisa ver.
   const ilegivel = (t: string | null) => t != null && t.trim() !== "" && (parseHoras(t) == null || parseHoras(t)! < 0);
   const horasIlegiveis = noPeriodo.filter((p) => ilegivel(p.horaExtra) || ilegivel(p.adicionalNoturno));
-  if (horasIlegiveis.length) warnings.push(`Hora extra ou adicional noturno ilegível (use h:mm, ex.: 7:30): ${listar(horasIlegiveis)}. Contado como zero.`);
+  if (horasIlegiveis.length) aviso(`Hora extra ou adicional noturno ilegível (use h:mm, ex.: 7:30): ${listar(horasIlegiveis)}. Contado como zero.`, horasIlegiveis);
   // Sem registro com rescisão lançada sai da lista: a hora extra é paga na rescisão.
   const heNaRescisao = noPeriodo.filter((p) => p.semRegistro && p.pagoNaRescisao
     && (minutosValidos(p.horaExtra) > 0 || minutosValidos(p.adicionalNoturno) > 0));
-  if (heNaRescisao.length) warnings.push(`Hora extra ou adicional noturno de quem tem a rescisão lançada não entra na lista (é paga na rescisão; confira lá): ${listar(heNaRescisao)}.`);
+  if (heNaRescisao.length) aviso(`Hora extra ou adicional noturno de quem tem a rescisão lançada não entra na lista (é paga na rescisão; confira lá): ${listar(heNaRescisao)}.`, heNaRescisao);
   // Quem só recebe salário também: sem a rescisão lançada, o salário sai na lista.
   const saiuNoCiclo = (p: ComputedParticipant) => p.terminationDate != null && new Date(p.terminationDate) <= end;
   const saiuSemRescisao = noPeriodo.filter((p) => !p.rescisaoContasPagar && (p.foraDaGorjeta
     ? saiuNoCiclo(p)
     : p.tipoCalculo === "RESCISAO" || p.tipoCalculo === "RESCISAO_QUITADA"));
   if (saiuSemRescisao.length) {
-    warnings.push(`Saíram no período sem rescisão lançada em Contas a Pagar (lance em Folha → Rescisão): ${listar(saiuSemRescisao)}.`
-      + (saiuSemRescisao.some((p) => p.semRegistro) ? " Sem registro sem rescisão lançada recebe salário e gorjeta na lista do mês." : ""));
+    aviso(`Saíram no período sem rescisão lançada em Contas a Pagar (lance em Folha → Rescisão): ${listar(saiuSemRescisao)}.`
+      + (saiuSemRescisao.some((p) => p.semRegistro) ? " Sem registro sem rescisão lançada recebe salário e gorjeta na lista do mês." : ""), saiuSemRescisao);
   }
   // Saiu depois do ciclo com o termo importado aqui: a lista não paga; o termo deve bater
   // com a gorjeta do mês menos os vales.
@@ -927,35 +826,36 @@ export async function computeTipCommission(
   for (const p of termoDoMes) {
     const termo = p.rescisaoValorFixo ?? 0;
     if (Math.abs(termo - p.netCommission) > 0.05) {
-      warnings.push(`${p.employeeName}: o termo de rescisão pagou ${brl(termo)} de gorjeta, mas a gorjeta do mês menos os vales dá ${brl(p.netCommission)}. A lista não paga nada a ele; confira a diferença com a contabilidade.`);
+      aviso(`${p.employeeName}: o termo de rescisão pagou ${brl(termo)} de gorjeta, mas a gorjeta do mês menos os vales dá ${brl(p.netCommission)}. A lista não paga nada a ele; confira a diferença com a contabilidade.`, [p]);
     }
   }
   // Sem registro que saiu depois do ciclo, no mês do salário, com a rescisão lançada: a
   // rescisão paga o mês inteiro (decisão do Eli, "tudo na rescisão"); a lista não paga nada.
   const mesNaRescisao = noPeriodo.filter((p) => p.semRegistro && p.tipoCalculo === "MES" && p.pagoNaRescisao);
   if (mesNaRescisao.length) {
-    warnings.push(`Saíram depois do fim do ciclo, ainda no mês do salário, com a rescisão lançada: salário, gorjeta do ciclo, vales e hora extra do mês vão na rescisão, não nesta lista: ${listar(mesNaRescisao)}.`);
+    aviso(`Saíram depois do fim do ciclo, ainda no mês do salário, com a rescisão lançada: salário, gorjeta do ciclo, vales e hora extra do mês vão na rescisão, não nesta lista: ${listar(mesNaRescisao)}.`, mesNaRescisao);
   }
-  const diasForaDaRescisao = rows.filter((r) => parteForaDaRescisao(r)).map((r) => nomeCompleto(r.employee));
+  const linhasForaDaRescisao = rows.filter((r) => parteForaDaRescisao(r));
+  const diasForaDaRescisao = linhasForaDaRescisao.map((r) => nomeCompleto(r.employee));
   if (diasForaDaRescisao.length) {
-    warnings.push(`A gorjeta dos dias depois do ciclo não entrou na rescisão ("tudo na rescisão" lançada sem este período): esta lista paga esses dias a ${diasForaDaRescisao.join(", ")}.`);
+    aviso(`A gorjeta dos dias depois do ciclo não entrou na rescisão ("tudo na rescisão" lançada sem este período): esta lista paga esses dias a ${diasForaDaRescisao.join(", ")}.`, linhasForaDaRescisao);
   }
   const comReal = naGorjeta.filter((p) => p.gorjetaReal != null && p.tipoCalculo === "MES");
   if (comReal.length) {
     const diferenca = round2(comReal.reduce((a, p) => a + (p.gorjetaCalculada - p.rateioAmount), 0));
-    warnings.push(`Gorjeta real no lugar da calculada: ${listar(comReal)}. ${diferenca >= 0 ? "Sobram" : "Faltam"} ${brl(Math.abs(diferenca))} no livre para distribuir por isso.`);
+    aviso(`Gorjeta real no lugar da calculada: ${listar(comReal)}. ${diferenca >= 0 ? "Sobram" : "Faltam"} ${brl(Math.abs(diferenca))} no livre para distribuir por isso.`, comReal);
   }
   // Gorjeta real gravada que o cálculo não usa mais: ninguém vê o valor, mas ele
   // volta a valer se a situação mudar de novo. Quem fecha precisa rever.
   rows.forEach((r, i) => {
     if (r.gorjetaReal == null || rateio.linhas[i].gorjetaRealAplicada) return;
     const motivo = motivoGorjetaRealSemEfeito(rateio.linhas[i].tipoCalculo, r.kind, foraDe(r));
-    warnings.push(`A gorjeta real de ${nomeCompleto(r.employee)} (${brl(Number(r.gorjetaReal))}) não vale mais porque ${motivo}. Reveja: apague-a ou ajuste o cadastro.`);
+    aviso(`A gorjeta real de ${nomeCompleto(r.employee)} (${brl(Number(r.gorjetaReal))}) não vale mais porque ${motivo}. Reveja: apague-a ou ajuste o cadastro.`, [r]);
   });
   const semAdmissao = noPeriodo.filter((p) => !p.admissionDate);
-  if (semAdmissao.length) warnings.push(`Sem data de admissão (considerados no período inteiro): ${listar(semAdmissao)}.`);
+  if (semAdmissao.length) aviso(`Sem data de admissão (considerados no período inteiro): ${listar(semAdmissao)}.`, semAdmissao);
   const valesDemais = naGorjeta.filter((p) => p.descontos > 0 && p.netCommission < 0);
-  if (valesDemais.length) warnings.push(`Vales maiores que a gorjeta: ${listar(valesDemais)}.`);
+  if (valesDemais.length) aviso(`Vales maiores que a gorjeta: ${listar(valesDemais)}.`, valesDemais);
   // Fora da gorjeta os vales descontam do salário: avisa quando passam do que há a pagar.
   const valesAlemDoSalario = noPeriodo.filter((p) => p.foraDaGorjeta && !p.pagoNaRescisao && p.descontos > 0 && p.totalAPagar < 0);
   // Estava só pelo salário e deixou de ser sem registro: o vale lançado o segura no período.
@@ -964,11 +864,11 @@ export async function computeTipCommission(
   for (const r of rows.filter(emTeste)) {
     const adm = r.employee.admissionDate ? `desde a admissão em ${fmtIso(r.employee.admissionDate.toISOString())}` : "sem data de admissão no cadastro";
     const depois = r.employee.inicioGorjeta ? `; a entrada na gorjeta (${fmtIso(r.employee.inicioGorjeta.toISOString())}) é depois deste ciclo` : "";
-    warnings.push(`${nomeCompleto(r.employee)} está em teste (fora da gorjeta ${adm}${depois}). Para incluir, preencha 'Entra na gorjeta em' no cadastro.`);
+    aviso(`${nomeCompleto(r.employee)} está em teste (fora da gorjeta ${adm}${depois}). Para incluir, preencha 'Entra na gorjeta em' no cadastro.`, [r]);
   }
   const foraSemDireito = participants.filter((p) => p.foraDaGorjeta && !emTesteIds.has(p.employeeId) && (!p.semRegistro || p.tipoCalculo === "FORA_DO_PERIODO"));
-  if (foraSemDireito.length) warnings.push(`Não participam da gorjeta e não têm salário a receber neste mês, mas seguem no período por causa de vale lançado: ${listar(foraSemDireito)}. Cancele o vale (ou lance no mês certo) e recarregue os participantes.`);
-  if (valesAlemDoSalario.length) warnings.push(`Vales maiores que o salário a pagar (não participam da gorjeta): ${listar(valesAlemDoSalario)}.`);
+  if (foraSemDireito.length) aviso(`Não participam da gorjeta e não têm salário a receber neste mês, mas seguem no período por causa de vale lançado: ${listar(foraSemDireito)}. Cancele o vale (ou lance no mês certo) e recarregue os participantes.`, foraSemDireito);
+  if (valesAlemDoSalario.length) aviso(`Vales maiores que o salário a pagar (não participam da gorjeta): ${listar(valesAlemDoSalario)}.`, valesAlemDoSalario);
   for (const r of rows) {
     const fn = r.employee.tipFunction;
     if (foraDe(r)) continue;
@@ -978,12 +878,12 @@ export async function computeTipCommission(
     const max = num(fn.maxPoints);
     if ((min != null && pontos < min) || (max != null && pontos > max)) {
       const nome = nomeCompleto(r.employee);
-      warnings.push(`${nome}: ${pontos} pontos com o extra, fora da faixa de "${fn.name}" (${min ?? "—"} a ${max ?? "—"}).`);
+      aviso(`${nome}: ${pontos} pontos com o extra, fora da faixa de "${fn.name}" (${min ?? "—"} a ${max ?? "—"}).`, [r]);
     }
   }
 
   // Fechado: os avisos servem para editar, e não há mais o que editar.
-  if (closed) { pendencias.length = 0; warnings.length = 0; }
+  if (closed) { pendencias.length = 0; warnings.length = 0; itens.length = 0; }
   const ok = pendencias.length === 0 && pointsPool >= 0;
 
   return {
@@ -996,9 +896,17 @@ export async function computeTipCommission(
     status: period?.status ?? null,
     periodStart: start.toISOString(),
     periodEnd: end.toISOString(),
+    // Divisor do fim do mês do salário (as horas são do mês civil); o texto mostra as duas regras quando o mês tem a virada.
+    divisorHoras: divisorHoras(regras.mesSalario?.end ?? end),
+    ...(() => {
+      const ref = regras.mesSalario?.start ?? end;
+      const t = textosDoMes(ref.getUTCFullYear(), ref.getUTCMonth() + 1);
+      return { regraHoraExtra: t.horaExtra, regraDsr: t.dsr };
+    })(),
     grossPool, servicoFaturamento, ajusteServico,
     ajusteServicoMotivo: period?.ajusteServicoMotivo ?? null,
-    deductionPercent, netPool,
+    deductionPercent, quebraPercent, quebraValor, destinoSobra, destinoEfetivo, saldoAoFundo, netPool,
+    tetoCobrancaPct, parcelasCobranca,
     fixedTotal: rateio.totalCotasFixas,
     rescisoes: rateio.rescisoes,
     pontosDisponiveis: rateio.pontosDisponiveis,
@@ -1059,6 +967,7 @@ export async function computeTipCommission(
     check: { expectedNetPool: netPool, sumRateios: distribuido, ok, diff: round2(distribuido - netPool) },
     pendencias,
     warnings,
+    situacao: itens,
   };
 }
 
@@ -1090,6 +999,8 @@ export async function ensureTipPeriod(year: number, month: number, userId: strin
           competenceYear: year, competenceMonth: month,
           periodStart: start, periodEnd: end, label,
           grossPool, servicoFaturamento: grossPool, poolSource: "REVENUE", deductionPercent: 20, netPool,
+          // 26 na 6×1; 22 na 5×2 (desde a competência 12/2026). Sem isto valeria o @default(26) do banco.
+          diasPadrao: diasPadraoDaCompetencia(year, month),
           createdById: userId,
         },
       });
@@ -1106,290 +1017,4 @@ export async function ensureTipPeriod(year: number, month: number, userId: strin
   return period;
 }
 
-// Mês civil do salário de quem não tem registro: a competência 09 paga 01 a 30/09
-// (o mesmo intervalo de regras.mesSalario no cálculo).
-export function mesDoSalario(year: number, month: number): { start: Date; end: Date } {
-  return { start: new Date(Date.UTC(year, month - 1, 1)), end: new Date(Date.UTC(year, month, 0)) };
-}
 
-type CandidatoSoSalario = {
-  id: string; modality: unknown; terminationDate: Date | null; admissionDate?: Date | null; isActive?: boolean;
-  tipFunction: { name: string } | null;
-};
-
-// Vínculo no mês do salário (o mesmo filtro da consulta de quem não participa): admitido
-// até o último dia, não desligado antes do primeiro, e ativo ou com data de saída.
-function vinculadoNoMes(c: CandidatoSoSalario, mes: { start: Date; end: Date }): boolean {
-  if (c.admissionDate && c.admissionDate > mes.end) return false;
-  if (c.terminationDate && c.terminationDate < mes.start) return false;
-  return c.isActive !== false || c.terminationDate != null;
-}
-
-// Sem registro que não participa da gorjeta e tem vínculo no mês do salário: entra no
-// período só para receber o salário na lista de pagamento (foraDaGorjeta). Também quem
-// participa mas está em teste (sem a entrada na gorjeta neste ciclo): vem em emTeste.
-async function semRegistroSoSalario(
-  year: number, month: number, emTeste: CandidatoSoSalario[] = [],
-): Promise<Array<{ id: string; tipFunction: { name: string } | null }>> {
-  const mes = mesDoSalario(year, month);
-  const candidatos: CandidatoSoSalario[] = await prisma.employee.findMany({
-    where: {
-      participaGorjeta: false, deletedAt: null,
-      // Vínculo no mês: admitido até o último dia e não desligado antes do primeiro.
-      AND: [
-        { OR: [{ admissionDate: null }, { admissionDate: { lte: mes.end } }] },
-        { OR: [{ terminationDate: null }, { terminationDate: { gte: mes.start } }] },
-        // Inativo sem data de saída não é vínculo: não ganha salário do mês inteiro.
-        { OR: [{ isActive: true }, { terminationDate: { not: null } }] },
-      ],
-    },
-    select: { id: true, modality: true, terminationDate: true, tipFunction: { select: { name: true } } },
-  });
-  candidatos.push(...emTeste.filter((c) => vinculadoNoMes(c, mes)));
-  // Vínculo vigente no mês (como o cálculo faz): quem virou CLT depois ainda era sem registro.
-  const vigentes = await cadastrosVigentes(
-    candidatos.map((c) => ({ id: c.id, modality: c.modality as string, terminationDate: c.terminationDate })),
-    (c) => diaDeReferencia(year, month, c.terminationDate),
-  );
-  return candidatos.filter((c) => vigentes.get(c.id)?.modality === "NAO_CLT");
-}
-
-// Traz para o período quem participa da gorjeta no cadastro e ainda não está nele
-// (inclusive desligados, que recebem pela rescisão). Também atualiza os pontos-base
-// de quem já está, porque a base vem sempre do cadastro — o ajuste do mês é que se
-// edita no período. Não remove quem participa.
-//
-// Sem registro que não participa entra como "fora da gorjeta" (só salário). Se passar a
-// participar, vira participante normal com os pontos da função; se deixar de participar,
-// vira fora da gorjeta. Quem estava só pelo salário e deixou de ter direito (virou CLT,
-// saiu antes do mês) sai do período — a não ser que tenha vale lançado.
-export async function syncParticipantsFromCadastro(periodId: string): Promise<{ added: number; elegiveis: number; atualizados: number; removidos: number }> {
-  const periodo = await prisma.tipPeriod.findUniqueOrThrow({
-    where: { id: periodId }, select: { periodStart: true, periodEnd: true, competenceYear: true, competenceMonth: true },
-  });
-  const participam = await prisma.employee.findMany({
-    where: {
-      participaGorjeta: true, deletedAt: null,
-      // Quem saiu antes do período começar já recebeu no período dele.
-      OR: [{ terminationDate: null }, { terminationDate: { gte: periodo.periodStart } }],
-    },
-    select: {
-      id: true, tipoGorjeta: true, pontosExtra: true, cotaFixaGorjeta: true, tipFunction: { select: { points: true, name: true } },
-      participaGorjeta: true, inicioGorjeta: true, modality: true, admissionDate: true, terminationDate: true, isActive: true,
-    },
-  });
-  // Em teste (sem a entrada na gorjeta neste ciclo): sem registro fica só pelo salário;
-  // CLT não entra no rateio.
-  const estaEmTeste = (e: (typeof participam)[number]) =>
-    emTesteNaGorjeta({ participaGorjeta: true, inicioGorjeta: e.inicioGorjeta ?? null }, periodo.periodEnd);
-  const elegiveis = participam.filter((e) => !estaEmTeste(e));
-  const emTeste = participam.filter(estaEmTeste);
-  const soSalario = await semRegistroSoSalario(periodo.competenceYear, periodo.competenceMonth, emTeste);
-  const existing = await prisma.tipParticipant.findMany({
-    where: { periodId },
-    select: { id: true, employeeId: true, kind: true, basePoints: true, functionName: true, foraDaGorjeta: true, _count: { select: { vales: true } } },
-  });
-  const byEmp = new Map(existing.map((e) => [e.employeeId, e]));
-  const toAdd = elegiveis.filter((e) => !byEmp.has(e.id));
-  const soSalarioNovos = soSalario.filter((e) => !byEmp.has(e.id));
-  if (toAdd.length > 0 || soSalarioNovos.length > 0) {
-    await prisma.tipParticipant.createMany({
-      data: [
-        ...toAdd.map((e) => ({
-          id: crypto.randomUUID(),
-          periodId,
-          employeeId: e.id,
-          kind: e.tipoGorjeta,
-          basePoints: e.tipoGorjeta === "PONTOS" ? pontosBaseDoCadastro(e) : null,
-          functionName: e.tipFunction?.name ?? null,
-          fixedAmount: e.tipoGorjeta === "FIXO" ? (e.cotaFixaGorjeta ?? 0) : null,
-        })),
-        ...soSalarioNovos.map((e) => ({
-          id: crypto.randomUUID(),
-          periodId,
-          employeeId: e.id,
-          kind: "PONTOS" as const,
-          basePoints: 0,
-          functionName: e.tipFunction?.name ?? null,
-          foraDaGorjeta: true,
-        })),
-      ],
-      skipDuplicates: true,
-    });
-  }
-  let atualizados = 0;
-  for (const e of elegiveis) {
-    const atual = byEmp.get(e.id);
-    if (!atual) continue;
-    const funcao = e.tipFunction?.name ?? null;
-    // Passou a participar: sai do "só salário" com os pontos (ou a cota) do cadastro.
-    if (atual.foraDaGorjeta) {
-      await prisma.tipParticipant.update({
-        where: { id: atual.id },
-        data: {
-          foraDaGorjeta: false, kind: e.tipoGorjeta, functionName: funcao,
-          basePoints: e.tipoGorjeta === "PONTOS" ? pontosBaseDoCadastro(e) : null,
-          fixedAmount: e.tipoGorjeta === "FIXO" ? (e.cotaFixaGorjeta ?? 0) : null,
-        },
-      });
-      atualizados += 1;
-      continue;
-    }
-    if (e.tipoGorjeta !== "PONTOS") continue;
-    const base = pontosBaseDoCadastro(e);
-    if (Number(atual.basePoints ?? -1) !== base || atual.functionName !== funcao) {
-      await prisma.tipParticipant.update({ where: { id: atual.id }, data: { basePoints: base, functionName: funcao } });
-      atualizados += 1;
-    }
-  }
-  // Deixou de participar (ou voltou para teste), sem registro no mês: fica só pelo salário.
-  // CLT em teste que estava no rateio sai dele (vira "só salário" e é removido abaixo).
-  const soSalarioIds = new Set(soSalario.map((e) => e.id));
-  const cltEmTeste = emTeste.filter((e) => !soSalarioIds.has(e.id));
-  const foraAgora = new Set<string>();
-  for (const e of [...soSalario, ...cltEmTeste]) {
-    const atual = byEmp.get(e.id);
-    if (!atual || atual.foraDaGorjeta) continue;
-    await prisma.tipParticipant.update({ where: { id: atual.id }, data: { foraDaGorjeta: true } });
-    foraAgora.add(atual.id);
-    atualizados += 1;
-  }
-  // Estava só pelo salário e não tem mais direito a nada aqui: sai, se não tiver vale.
-  const continua = new Set([...elegiveis.map((e) => e.id), ...soSalario.map((e) => e.id)]);
-  const semDireito = existing.filter((x) => (x.foraDaGorjeta || foraAgora.has(x.id)) && !continua.has(x.employeeId) && x._count.vales === 0);
-  if (semDireito.length > 0) {
-    await prisma.tipParticipant.deleteMany({ where: { id: { in: semDireito.map((x) => x.id) }, foraDaGorjeta: true } });
-  }
-  return { added: toAdd.length + soSalarioNovos.length, elegiveis: elegiveis.length + soSalario.length, atualizados, removidos: semDireito.length };
-}
-
-// ─── Fechar: recalcula, grava os valores e trava ─────────────────────────────
-// Grava também as ocorrências e o serviço da rescisão que vieram da Escala e do
-// faturamento, para o período fechado não mudar se essas fontes mudarem depois.
-export async function closeTipPeriod(year: number, month: number, usuario: { id: string; name: string }) {
-  const userId = usuario.id;
-  // Com os dados pessoais: o retrato do fechamento guarda o adiantamento salarial.
-  // Nada deste cálculo volta ao navegador (a resposta é recalculada no fim).
-  const comp = await computeTipCommission(year, month, { incluirDadosPessoais: true });
-  if (!comp.periodId) throw new Error("Período não encontrado.");
-  if (!comp.check.ok) {
-    throw new Error(comp.pendencias[0] ?? "As cotas fixas passam do líquido do período.");
-  }
-
-  await prisma.$transaction(async (tx) => {
-    for (const p of comp.participants) {
-      if (!p.participantId) continue;
-      await tx.tipParticipant.update({
-        where: { id: p.participantId },
-        data: {
-          points: p.kind === "PONTOS" ? p.points : null,
-          rateioAmount: p.rateioAmount,
-          valesTotal: p.valesTotal,
-          netCommission: p.netCommission,
-          salarioProporcional: p.salarioProporcional,
-          totalAPagar: p.totalAPagar,
-          faltas: p.faltas,
-          atestados: p.atestados,
-          ferias: p.ferias,
-          rescisaoServicoBruto: p.rescisaoServicoBruto,
-          functionName: p.functionName,
-        },
-      });
-    }
-    // Fundo de reserva: o que o fechamento guarda. Refazer um fechamento troca os lançamentos dele.
-    await travarFundo(tx);
-    const anteriores = await tx.tipReserveMovement.findMany({
-      where: { periodId: comp.periodId!, type: { in: ["FECHAMENTO_RESERVA", "FECHAMENTO_SALDO"] } }, select: { amount: true },
-    });
-    const retirada = round2(anteriores.reduce((a, m) => a + Number(m.amount), 0) - comp.composicao.reserva.valor - Math.max(0, comp.saldo));
-    const bloqueio = motivoParaNaoRetirar(await saldoReserva(tx), retirada, `${String(month).padStart(2, "0")}/${year}`);
-    if (bloqueio) throw new Error(bloqueio);
-    await tx.tipReserveMovement.deleteMany({ where: { periodId: comp.periodId!, type: { in: ["FECHAMENTO_RESERVA", "FECHAMENTO_SALDO"] } } });
-    const dataFechamento = new Date(comp.periodEnd);
-    const rotulo = `${String(month).padStart(2, "0")}/${year}`;
-    if (comp.composicao.reserva.valor > 0) {
-      await tx.tipReserveMovement.create({
-        data: {
-          id: crypto.randomUUID(), date: dataFechamento, type: "FECHAMENTO_RESERVA", amount: comp.composicao.reserva.valor,
-          periodId: comp.periodId!, notes: `Reserva de ${rotulo}: ${comp.reservaPontos} pontos × ${comp.pointValue.toFixed(2)}`, createdById: userId,
-        },
-      });
-    }
-    if (comp.saldo > 0.005) {
-      await tx.tipReserveMovement.create({
-        data: {
-          id: crypto.randomUUID(), date: dataFechamento, type: "FECHAMENTO_SALDO", amount: comp.saldo,
-          periodId: comp.periodId!, notes: `Saldo não distribuído de ${rotulo}`, createdById: userId,
-        },
-      });
-    }
-    await tx.tipPeriod.update({
-      where: { id: comp.periodId! },
-      data: {
-        netPool: comp.netPool, pointValue: comp.pointValue, saldoRetido: Math.max(0, comp.saldo),
-        status: "CLOSED", closedAt: new Date(), updatedById: userId,
-      },
-    });
-    // Registro permanente deste fechamento (retrato + hash), na mesma transação.
-    const lancadas = await tx.tipReserveMovement.findMany({
-      where: { periodId: comp.periodId!, type: { in: ["FECHAMENTO_RESERVA", "FECHAMENTO_SALDO"] } },
-      select: { type: true, amount: true, notes: true },
-    });
-    await registrarFechamento(tx, comp, usuario, await saldoReserva(tx),
-      lancadas.map((l) => ({ type: l.type, amount: Number(l.amount), notes: l.notes })));
-  });
-
-  return computeTipCommission(year, month);
-}
-
-// ─── Reabrir: destrava um período fechado para correções ─────────────────────
-export async function reopenTipPeriod(year: number, month: number, usuario: { id: string; name: string }, motivo: string) {
-  const userId = usuario.id;
-  const texto = motivo.trim();
-  if (texto.length < 10) throw new Error("Informe o motivo da reabertura (pelo menos 10 caracteres). Ele fica gravado no registro do fechamento.");
-  const period = await prisma.tipPeriod.findUnique({
-    where: { competenceYear_competenceMonth: { competenceYear: year, competenceMonth: month } },
-  });
-  if (!period) throw new Error("Período não encontrado.");
-  if (period.status !== "CLOSED") throw new Error("O período não está fechado.");
-  // Reabrir desmarca o envio e o OK (abaixo). Com títulos da folha ainda em aberto é permitido
-  // (decisão do dono, 08/10/2026: corrigir a apuração depois de liberar acontece): ao fechar de
-  // novo, os acertos são relançados e o total dos títulos acompanha. Com título já PAGO, não:
-  // mudaria salário já pago — estorne a baixa antes.
-  const pagos = await prisma.folhaLote.count({ where: { competenceYear: year, competenceMonth: month, status: "PAGO" } });
-  if (pagos > 0) {
-    throw new Error("Há título da folha desta competência já pago: reabrir mudaria salário já pago. Estorne a baixa no Contas a Pagar antes de reabrir (ou use 'Trocar extrato' se só o extrato mudou).");
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await travarFundo(tx);
-    const guardado = await tx.tipReserveMovement.findMany({
-      where: { periodId: period.id, type: { in: ["FECHAMENTO_RESERVA", "FECHAMENTO_SALDO"] } }, select: { amount: true },
-    });
-    const retirada = round2(guardado.reduce((a, m) => a + Number(m.amount), 0));
-    const bloqueio = motivoParaNaoRetirar(await saldoReserva(tx), retirada, `${String(month).padStart(2, "0")}/${year}`);
-    if (bloqueio) throw new Error(bloqueio);
-    await tx.tipReserveMovement.deleteMany({ where: { periodId: period.id, type: { in: ["FECHAMENTO_RESERVA", "FECHAMENTO_SALDO"] } } });
-    await registrarReabertura(tx, period.id, usuario, texto);
-    // Reabrir pode mudar valores já enviados: as etapas marcadas (envio, OK, folha
-    // paga) são desmarcadas e a conferência tem de ser refeita.
-    const etapas = await tx.tipPeriodEtapa.findMany({ where: { periodId: period.id }, orderBy: { em: "asc" } });
-    const ultima = new Map<string, string>();
-    for (const e of etapas) ultima.set(e.etapa, e.acao);
-    for (const [etapa, acao] of ultima) {
-      if (acao !== "MARCOU") continue;
-      await tx.tipPeriodEtapa.create({
-        data: {
-          id: crypto.randomUUID(), periodId: period.id, etapa, acao: "DESMARCOU",
-          obs: `Período reaberto: ${texto}`.slice(0, 300), porId: usuario.id, por: usuario.name,
-        },
-      });
-    }
-    await tx.tipPeriod.update({
-      where: { competenceYear_competenceMonth: { competenceYear: year, competenceMonth: month } },
-      data: { status: "OPEN", closedAt: null, updatedById: userId },
-    });
-  });
-
-  return computeTipCommission(year, month);
-}

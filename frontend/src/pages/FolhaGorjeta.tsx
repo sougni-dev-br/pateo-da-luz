@@ -1,11 +1,13 @@
 import { Check, ChevronLeft, ChevronRight, Lock, Maximize2, Minimize2, Plus, RefreshCw, Save, Unlock, UserPlus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  type TipComputation, type TipComputedParticipant, type TipRosterEmployee,
+  type DestinoSobra, type TipComputation, type TipComputedParticipant, type TipRosterEmployee,
   closeTipPeriodApi, getTipCommission, getTipRoster, openTipPeriod,
   refreshTipService, removeTipParticipant, setTipGorjetaReal, reopenTipPeriodApi, saveTipParticipants, syncTipParticipants, updateTipPeriod,
 } from "../api/client";
 import { AjusteServico } from "./gorjeta/AjusteServico";
+import { irParaLinhaQuandoPronta } from "./gorjeta/irParaPessoa";
+import { classificarSaldo } from "./gorjeta/saldoPequeno";
 import { Notice, useNotice } from "../components/Notice";
 import { useSession } from "../context/SessionContext";
 import { Button, FormField, FormGrid, StatusBadge, Tabs } from "../design-system";
@@ -13,6 +15,7 @@ import { hasPermission } from "../lib/permissions";
 import "./gorjeta/gorjeta.css";
 import { AbaApuracao } from "./gorjeta/AbaApuracao";
 import { AbaEquipe } from "./gorjeta/AbaEquipe";
+import { AvisoCadastro } from "./gorjeta/AvisoCadastro";
 import { AbaFuncoes } from "./gorjeta/AbaFuncoes";
 import { AbaContabilidade } from "./gorjeta/AbaContabilidade";
 import { AbaVales } from "./gorjeta/AbaVales";
@@ -34,6 +37,9 @@ type Parametros = {
   proporcionalEntrada: boolean;
   sobraRescisaoParaSaldo: boolean;
   reservaPontos: string;
+  quebraPct: string;
+  tetoCobrancaPct: string;
+  destinoSobra: DestinoSobra;
 };
 
 function parametrosDe(c: TipComputation): Parametros {
@@ -45,12 +51,17 @@ function parametrosDe(c: TipComputation): Parametros {
     proporcionalEntrada: c.proporcionalEntrada,
     sobraRescisaoParaSaldo: c.sobraRescisaoParaSaldo === true,
     reservaPontos: String(c.reservaPontos),
+    quebraPct: String(c.quebraPercent ?? 0),
+    tetoCobrancaPct: String(c.tetoCobrancaPct ?? 30),
+    destinoSobra: c.destinoSobra ?? "FUNDO",
   };
 }
 
 export function FolhaGorjeta() {
   const { user } = useSession();
   const canEdit = hasPermission(user, "payroll-tips", "edit");
+  const canCreate = hasPermission(user, "payroll-tips", "create");
+  const canDelete = hasPermission(user, "payroll-tips", "delete");
   const canApprove = hasPermission(user, "payroll-tips", "approve");
   const podeReabrir = hasPermission(user, "payroll-tips", "admin");
   const { notice, setNotice } = useNotice();
@@ -76,6 +87,15 @@ export function FolhaGorjeta() {
   const [busy, setBusy] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
   const [ajustandoServico, setAjustandoServico] = useState(false);
+  const nomesDosParticipantes = useMemo(
+    () => new Map((comp?.participants ?? []).map((p) => [p.employeeId, p.apelido ?? p.employeeName] as const)),
+    [comp],
+  );
+  // Do painel de pendências até a linha da pessoa: a tabela está na aba Apuração.
+  function irParaPessoa(employeeId: string) {
+    trocarAba("apuracao");
+    irParaLinhaQuandoPronta(employeeId, () => setNotice({ tone: "warning", message: "Não achei a linha dessa pessoa na tabela. Limpe os filtros da Apuração e tente de novo." }));
+  }
   // Autosave: a edição agenda um salvamento; qualquer outra ação salva antes o que
   // estiver pendente (flush), para não sobrescrever um sync nem bater num período já fechado.
   const rowsRef = useRef<LocalRow[]>([]);
@@ -123,12 +143,21 @@ export function FolhaGorjeta() {
     setParams(parametrosDe(c));
   }
 
+  // O cálculo mais recente, também quando a edição acabou de ser salva e a tela ainda não redesenhou.
+  const compRef = useRef<TipComputation | null>(null);
+  compRef.current = comp;
+  async function calculoAtual(): Promise<TipComputation> {
+    await flush();
+    if (!compRef.current) throw new Error("a apuração ainda não carregou");
+    return compRef.current;
+  }
+
   function salvarLinhas(): Promise<void> {
     const periodId = periodoEditavel.current;
     if (!periodId) return Promise.resolve();
     setAutoSaving(true);
     const p = saveTipParticipants(periodId, rowsRef.current.map(toPayload))
-      .then((c) => { setComp(c); })
+      .then((c) => { compRef.current = c; setComp(c); })
       .catch(erro)
       .finally(() => { setAutoSaving(false); emVoo.current = null; });
     emVoo.current = p;
@@ -189,18 +218,28 @@ export function FolhaGorjeta() {
     if (!params || !comp) return;
     setBusy(true);
     try {
+      const quebra = Number(params.quebraPct.replace(",", ".")) || 0;
+      const retencao = Number(String(params.deduction).replace(",", "."));
+      if (quebra < 0 || quebra > 100 || !Number.isFinite(retencao) || retencao < 0 || retencao + quebra > 100) {
+        setNotice({ tone: "error", message: "Retenção e quebra precisam ficar entre 0% e 100% somadas." });
+        return;
+      }
       const id = await ensurePeriod();
       const datasMudaram = params.start !== comp.periodStart.slice(0, 10) || params.end !== comp.periodEnd.slice(0, 10);
       await updateTipPeriod(id, {
         deductionPercent: Number(params.deduction),
         pointsTotal: Math.max(1, Math.round(Number(params.pointsTotal) || 100)),
-        diasPadrao: Math.round(Number(params.diasPadrao) || 26),
+        diasPadrao: Math.round(Number(params.diasPadrao) || comp.diasPadrao),
         descontaFalta: params.descontaFalta, descontaAtestado: params.descontaAtestado,
         descontaFerias: params.descontaFerias, descontaOutros: params.descontaOutros,
         descontaAfastamento: params.descontaAfastamento,
         proporcionalEntrada: params.proporcionalEntrada,
         sobraRescisaoParaSaldo: params.sobraRescisaoParaSaldo,
         reservaPontos: Math.max(0, Number(params.reservaPontos.replace(",", ".")) || 0),
+        quebraPct: Math.min(100, Math.max(0, Number(params.quebraPct.replace(",", ".")) || 0)),
+        // Vazio não zera o teto (zero pararia todo desconto sem aviso): fica o que estava.
+        tetoCobrancaPct: params.tetoCobrancaPct.trim() === "" ? undefined : Math.min(100, Math.max(0, Number(params.tetoCobrancaPct.replace(",", ".")) || 0)),
+        destinoSobra: params.destinoSobra,
         ...(datasMudaram ? { periodStart: params.start, periodEnd: params.end } : {}),
       });
       await load();
@@ -237,13 +276,14 @@ export function FolhaGorjeta() {
     setBusy(true);
     try {
       const id = await ensurePeriod();
-      const { added, elegiveis, atualizados, removidos, computation } = await syncTipParticipants(id);
+      const { added, elegiveis, atualizados, removidos, desligadosLimpos, computation } = await syncTipParticipants(id);
       aplicar(computation);
       const saiu = removidos ? ` ${removidos} saiu(íram): só recebia(m) salário e deixou(aram) de ter direito.` : "";
+      const limpos = desligadosLimpos?.length ? ` Desligados de ciclos fechados saíram do cadastro da gorjeta: ${desligadosLimpos.join(", ")}.` : "";
       setNotice(
         elegiveis === 0
           ? { tone: "warning", message: "Ninguém está marcado como participante. Marque a equipe na aba \"Equipe e funções\"." }
-          : { tone: "success", message: `${added} incluído(s) e ${atualizados} atualizado(s) do cadastro.${saiu}` },
+          : { tone: "success", message: `${added} incluído(s) e ${atualizados} atualizado(s) do cadastro.${saiu}${limpos}` },
       );
     } catch (e) { erro(e); } finally { setBusy(false); }
   }
@@ -277,7 +317,7 @@ export function FolhaGorjeta() {
       titulo: `Fechar a gorjeta de ${MONTHS[month - 1]}/${year}?`,
       texto: <>
         <p>Os valores ficam gravados no registro de fechamentos ({comp.code}) e não mudam mais sem reabrir, com motivo.</p>
-        <p>Distribuído <strong>{money(comp.distribuido)}</strong> · valor do ponto <strong>{money(comp.pointValue)}</strong>{comp.saldo > 0.005 && <> · saldo de <strong>{money(comp.saldo)}</strong> vai para o fundo de reserva</>}.</p>
+        <p>Distribuído <strong>{money(comp.distribuido)}</strong> · valor do ponto <strong>{money(comp.pointValue)}</strong>{comp.saldo > 0.005 && <> · {classificarSaldo(comp).tipo === "arredondamento" ? "arredondamento" : "saldo"} de <strong>{money(comp.saldo)}</strong> {(comp.saldoAoFundo ?? comp.saldo) > 0.005 ? "vai para o fundo de reserva" : "fica livre no período (não vai ao fundo de reserva)"}</>}.</p>
       </>,
       confirmar: "Fechar período",
     });
@@ -355,13 +395,14 @@ export function FolhaGorjeta() {
       {aba === "equipe" && (
         <AbaEquipe
           canEdit={canEdit}
+          inicioDoCiclo={comp?.periodStart?.slice(0, 10) ?? null}
           onNotice={(tone, message) => setNotice({ tone, message })}
           onChanged={() => { if (comp?.periodId && !closed) void getTipCommission(year, month).then(setComp); }}
         />
       )}
 
       {aba === "vales" && comp?.periodId && (
-        <AbaVales year={year} month={month} canEdit={canEdit} pedidoPessoa={pedidoVales}
+        <AbaVales year={year} month={month} canEdit={canEdit} pedidoPessoa={pedidoVales} tetoCobrancaPct={comp.tetoCobrancaPct ?? null} canCreate={canCreate} canDelete={canDelete}
           onNotice={(tone, message) => setNotice({ tone, message })} onChanged={() => void load()} />
       )}
       {aba === "vales" && !comp?.periodId && (
@@ -425,6 +466,7 @@ export function FolhaGorjeta() {
           ) : (
             <>
               <Pendencias pendencias={comp.pendencias} avisos={comp.warnings} fechado={closed} compacto={telaCheia || aba === "pagamento"}
+                situacao={comp.situacao} nomes={nomesDosParticipantes} onIrPessoa={irParaPessoa}
                 onIrRescisoes={() => {
                   trocarAba("apuracao");
                   // Espera a aba desenhar; rola até o bloco e leva o foco para ele.
@@ -440,7 +482,7 @@ export function FolhaGorjeta() {
                   <summary>
                     Parâmetros do período <span style={{ ...mutedStyle, fontWeight: 400 }}>
                       — {comp.diasPadrao} dias padrão; descontam: {[comp.descontaFalta && "falta", comp.descontaAtestado && "atestado", comp.descontaFerias && "férias", comp.descontaAfastamento !== false && "afastamento", comp.descontaOutros && "outros"].filter(Boolean).join(", ") || "nada"}{comp.proporcionalEntrada ? "; admitido recebe proporcional" : ""}
-                      ; parte de quem saiu: {comp.sobraRescisaoParaSaldo ? "vai para o livre" : "fica com quem continua"}
+                      ; sobra: {({ FUNDO: "fundo de reserva", LIVRE: "livre no período", REDISTRIBUIR: "redistribuída" } as const)[comp.destinoSobra ?? "FUNDO"]}{(comp.quebraPercent ?? 0) > 0 ? `; quebra ${comp.quebraPercent}%` : ""}; parte de quem saiu: {comp.sobraRescisaoParaSaldo ? "vai para o livre" : "fica com quem continua"}
                     </span>
                   </summary>
                   <div className="painel-detalhes-corpo">
@@ -449,6 +491,8 @@ export function FolhaGorjeta() {
                     <FormField label="Fim"><input style={inputStyle} type="date" value={params.end} disabled={readonly} onChange={(e) => setParams({ ...params, end: e.target.value })} /></FormField>
                     <FormField label="Retenção (%)"><input style={inputStyle} type="number" step="0.01" value={params.deduction} disabled={readonly} onChange={(e) => setParams({ ...params, deduction: e.target.value })} /></FormField>
                     <FormField label="Pontos de referência"><input style={inputStyle} type="number" step="1" min="1" value={params.pointsTotal} disabled={readonly} onChange={(e) => setParams({ ...params, pointsTotal: e.target.value })} /></FormField>
+                    <FormField label="Quebra (%)"><input style={inputStyle} type="number" step="0.01" min="0" max="100" value={params.quebraPct} disabled={readonly} title="Retenção da casa para quebra de pratos, utensílios etc.: sai do serviço além da retenção e não vira ponto" onChange={(e) => setParams({ ...params, quebraPct: e.target.value })} /></FormField>
+                    <FormField label="Teto da cobrança errada (%)"><input style={inputStyle} type="number" step="1" min="0" max="100" value={params.tetoCobrancaPct} disabled={readonly} title="Quanto da gorjeta de cada pessoa a cobrança errada pode descontar por período; o resto passa ao próximo" onChange={(e) => setParams({ ...params, tetoCobrancaPct: e.target.value })} /></FormField>
                     <FormField label="Dias padrão de trabalho"><input style={inputStyle} type="number" step="1" min="1" max="31" value={params.diasPadrao} disabled={readonly} onChange={(e) => setParams({ ...params, diasPadrao: e.target.value })} /></FormField>
                     <FormField label="Pontos da reserva da casa"><input style={inputStyle} type="number" step="0.5" min="0" value={params.reservaPontos} disabled={readonly} title="Vão para o fundo de reserva: pontos × valor do ponto" onChange={(e) => setParams({ ...params, reservaPontos: e.target.value })} /></FormField>
                   </FormGrid>
@@ -470,10 +514,23 @@ export function FolhaGorjeta() {
                       </label>
                     ))}
                   </fieldset>
+                  <fieldset style={{ border: "none", margin: 0, padding: 0, display: "flex", gap: 16, flexWrap: "wrap", fontSize: 14 }}>
+                    <legend style={{ ...mutedStyle, padding: 0, marginBottom: 6 }}>Pontos não distribuídos (o que sobra do líquido):</legend>
+                    {([["FUNDO", "Vão para o fundo de reserva"], ["LIVRE", "Ficam livres no período (não vão ao fundo)"], ["REDISTRIBUIR", "Redistribuir entre quem participa (sobe o ponto)"]] as const).map(([valor, label]) => (
+                      <label key={valor} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <input type="radio" name="destinoSobra" checked={params.destinoSobra === valor} disabled={readonly}
+                          onChange={() => setParams({ ...params, destinoSobra: valor })} />{label}
+                      </label>
+                    ))}
+                  </fieldset>
                   <span style={mutedStyle}>Estas são as regras do período; em cada pessoa, o botão de regras (engrenagem) permite decidir diferente. Folga normal não desconta: já está embutida nos dias padrão. Mudar as datas repuxa o serviço do faturamento (o ajuste é mantido). O ajuste do serviço fica em "Serviço arrecadado → ajustar", no resumo.</span>
                   {!readonly && <div><Button onClick={() => void salvarParametros()} disabled={busy} leadingIcon={<Save size={14} />}>Salvar parâmetros</Button></div>}
                   </div>
                 </details>
+              )}
+
+              {aba === "apuracao" && !readonly && !telaCheia && comp.periodId != null && (
+                <AvisoCadastro periodId={comp.periodId} versao={comp} ocupado={busy} podeAtualizar={canEdit} onAtualizar={() => void sincronizar()} onNotice={(tone, message) => setNotice({ tone, message })} />
               )}
 
               {aba === "apuracao" && !readonly && !telaCheia && (
@@ -494,7 +551,7 @@ export function FolhaGorjeta() {
 
               {aba === "apuracao" && (
                 <AbaApuracao comp={comp} rows={rows} readonly={readonly} onRow={setRow}
-                  onRemove={(p) => void remover(p)} onGorjetaReal={gravarGorjetaReal} onVerVales={(id) => { pedidosVales.current += 1; setPedidoVales(id ? { pessoa: id, n: pedidosVales.current } : null); setAba("vales"); }}
+                  onRemove={(p) => void remover(p)} onGorjetaReal={gravarGorjetaReal} conferencia={{ obterCalculo: calculoAtual, onErro: (m) => setNotice({ tone: "error", message: m }) }} onVerVales={(id) => { pedidosVales.current += 1; setPedidoVales(id ? { pessoa: id, n: pedidosVales.current } : null); setAba("vales"); }}
                   recibo={{
                     antesDeGravar: flush,
                     onAplicado: (c) => { aplicar(c); setNotice({ tone: "success", message: "Termo de rescisão lido: a gorjeta paga ficou registrada e saiu da lista a pagar." }); },

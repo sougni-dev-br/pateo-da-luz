@@ -4,13 +4,17 @@ import { prisma } from "../../config/database.js";
 import { requireRole } from "../security/security-utils.js";
 import { getMonthlyCmv } from "../monthly/monthly.service.js";
 import { excludeAggregatorsSql } from "../purchases/purchase-aggregators.js";
-import { carregarFerias, contarAlertas } from "../payroll/ferias.routes.js";
+import { semParcelamentoForaDoDreSql } from "../parcelamentos/parcelamento-dre.js";
+import { montarRankings } from "./dashboard-rankings.js";
+import { carregarFerias, contarAlertas, contarDireitoChegando, JANELA_DIREITO_CHEGANDO_DIAS } from "../payroll/ferias.routes.js";
+import { calcularResultadoCompleto } from "./dashboard-resultado.js";
+import { montarFaturamentoPorCanal, type SomaPorOrigem } from "./dashboard-canais.js";
+import { calcularTicketsSalao, variacaoPercentual, type BaseTicketSalao } from "./dashboard-ticket.js";
+import { REVENUE_CHANNEL_SALON } from "../monthly/revenue-channels.js";
+import { getRevenueCoverage, hojeEmBrasilia } from "../monthly/revenue-coverage.service.js";
+import { resumoDeAtrasos } from "../monthly/revenue-coverage.js";
 
 export const dashboardRouter = Router();
-
-/** Linha sintetica que segura o que a nota cobra mas nenhum item explica. */
-const UNITEMIZED_CATEGORY_LABEL = "Sem itemização";
-const UNITEMIZED_MIN_AMOUNT = 1;
 
 function dateKey(value: Date) {
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
@@ -60,6 +64,7 @@ dashboardRouter.get("/purchases", async (request, response) => {
       : Prisma.sql`"purchaseDate" >= CAST(${startDate} AS timestamp) AND "purchaseDate" <= CAST(${endDate} AS timestamp)`}
       AND "status" = 'ACTIVE'
       AND ${excludeAggregatorsSql()}
+      AND ${semParcelamentoForaDoDreSql()}
   `;
 
   const previousIds = await prisma.$queryRaw<Array<{ id: string }>>`
@@ -68,6 +73,7 @@ dashboardRouter.get("/purchases", async (request, response) => {
       AND "competenceMonth" = ${previousMonth}
       AND "status" = 'ACTIVE'
       AND ${excludeAggregatorsSql()}
+      AND ${semParcelamentoForaDoDreSql()}
   `;
 
   const [revenue] = await prisma.$queryRaw<Array<{
@@ -107,7 +113,7 @@ dashboardRouter.get("/purchases", async (request, response) => {
   const [purchases, previousPurchases] = await Promise.all([
     prisma.purchase.findMany({
       where: { id: { in: purchaseIds.map((row) => row.id) } },
-      include: { supplier: true, items: { include: { product: { include: { category: true } } } } },
+      include: { supplier: true, items: { include: { product: { include: { category: true, subcategory: true } } } } },
       orderBy: { purchaseDate: "desc" }
     }),
     prisma.purchase.findMany({
@@ -121,54 +127,25 @@ dashboardRouter.get("/purchases", async (request, response) => {
     (sum, purchase) => sum + Number(purchase.totalAmount),
     0
   );
-  const byCategory = new Map<string, number>();
-  const bySupplier = new Map<string, number>();
-  const byProduct = new Map<string, { total: number; quantity: number }>();
-
-  // Fornecedor soma a NOTA; categoria e produto somam os ITENS. Quando uma nota
-  // entra sem itemizacao as duas visoes se separam em silencio — foi assim que o
-  // FLV apareceu com R$ [valor] na categoria e R$ [valor] nos fornecedores de
-  // hortifruti. O residuo passa a ser uma linha propria em vez de sumir.
-  let unitemizedTotal = 0;
-
-  for (const purchase of purchases) {
-    bySupplier.set(
-      purchase.supplier.name,
-      (bySupplier.get(purchase.supplier.name) ?? 0) + Number(purchase.totalAmount)
-    );
-
-    const itemsTotal = purchase.items.reduce((sum, item) => sum + Number(item.totalPrice), 0);
-    unitemizedTotal += Number(purchase.totalAmount) - itemsTotal;
-
-    for (const item of purchase.items) {
-      const category = item.rawCategory ?? item.product.category?.name ?? "Sem categoria";
-      byCategory.set(category, (byCategory.get(category) ?? 0) + Number(item.totalPrice));
-
-      const product = item.product.name;
-      const current = byProduct.get(product) ?? { total: 0, quantity: 0 };
-      current.total += Number(item.totalPrice);
-      current.quantity += Number(item.quantity);
-      byProduct.set(product, current);
-    }
-  }
-
-  // Centavos de arredondamento dos itens nao viram linha — jun/2026 fecha com
-  // -R$ 0,03 e nao ha nada para o Eli fazer com isso. Diferenca de verdade, sim.
-  if (Math.abs(unitemizedTotal) >= UNITEMIZED_MIN_AMOUNT) {
-    byCategory.set(
-      UNITEMIZED_CATEGORY_LABEL,
-      (byCategory.get(UNITEMIZED_CATEGORY_LABEL) ?? 0) + unitemizedTotal
-    );
-  }
-
-  const sortTotal = <T extends { total: number }>(items: T[]) =>
-    items.sort((a, b) => b.total - a.total);
-
-  const sum = (values: Iterable<number>) => {
-    let acc = 0;
-    for (const value of values) acc += value;
-    return acc;
-  };
+  // Rankings separados pela natureza do item (insumo, embalagem, consumo, durável,
+  // serviço): misturados, um serviço de manutenção aparecia entre o salmão e a
+  // alcatra. A categoria é a do CADASTRO; a escrita na nota só vale sem cadastro.
+  const rankings = montarRankings(
+    purchases.map((purchase) => ({
+      supplierName: purchase.supplier.name,
+      totalAmount: Number(purchase.totalAmount),
+      items: purchase.items.map((item) => ({
+        totalPrice: Number(item.totalPrice),
+        productName: item.product.name,
+        categoryName: item.product.category?.name ?? null,
+        rawCategory: item.rawCategory ?? null,
+        nature: item.product.nature ?? null,
+        categoryNature: item.product.category?.nature ?? null,
+        subcategoryName: item.product.subcategory?.name ?? null,
+      })),
+    }))
+  );
+  const todas = rankings.views.TODAS!;
 
   response.json({
     year,
@@ -200,21 +177,16 @@ dashboardRouter.get("/purchases", async (request, response) => {
       }))
     },
     // Os totais vao junto porque o painel corta cada lista no top 10: sem eles o
-    // frontend calcularia o percentual sobre as 10 linhas exibidas, e um
-    // fornecedor de 20,7% do periodo aparecia como 22,0% do top 10.
-    bySupplierTotal: sum(bySupplier.values()),
-    byCategoryTotal: sum(byCategory.values()),
-    byProductTotal: sum([...byProduct.values()].map((v) => v.total)),
-    unitemizedTotal,
-    bySupplier: sortTotal(
-      [...bySupplier.entries()].map(([name, total]) => ({ name, total }))
-    ).slice(0, 10),
-    byCategory: sortTotal(
-      [...byCategory.entries()].map(([name, total]) => ({ name, total }))
-    ).slice(0, 10),
-    byProduct: sortTotal(
-      [...byProduct.entries()].map(([name, values]) => ({ name, ...values }))
-    ).slice(0, 10),
+    // frontend calcularia o percentual sobre as 10 linhas exibidas.
+    bySupplierTotal: todas.supplier.total,
+    byCategoryTotal: todas.category.total,
+    byProductTotal: todas.product.total,
+    unitemizedTotal: rankings.unitemizedTotal,
+    bySupplier: todas.supplier.rows,
+    byCategory: todas.category.rows,
+    byProduct: todas.product.rows,
+    byNature: rankings.byNature,
+    rankingViews: rankings.views,
     recentPurchases: purchases.slice(0, 20)
   });
 });
@@ -241,6 +213,68 @@ async function revenueByDay(year: number, month: number): Promise<RevenueDay[]> 
     netAmount: Number(row.netAmount ?? 0),
     serviceAmount: Number(row.serviceAmount ?? 0),
   }));
+}
+
+// Base do ticket médio: líquido (sem serviço e deduções) só do canal Salão (ver dashboard-ticket.ts).
+async function salonTicketBase(year: number, month: number): Promise<BaseTicketSalao> {
+  const [row] = await prisma.$queryRaw<Array<{ netAmount: unknown; tickets: unknown; peopleServed: unknown }>>`
+    SELECT
+      COALESCE(SUM("netAmount"), 0)     AS "netAmount",
+      COALESCE(SUM("tickets"), 0)       AS "tickets",
+      COALESCE(SUM("peopleServed"), 0)  AS "peopleServed"
+    FROM "RevenueEntry"
+    WHERE "competenceYear" = ${year}
+      AND "competenceMonth" = ${month}
+      AND "channel" = ${REVENUE_CHANNEL_SALON}
+      AND "status" <> 'CANCELLED'
+  `;
+  return {
+    netAmount: Number(row?.netAmount ?? 0),
+    tickets: Number(row?.tickets ?? 0),
+    peopleServed: Number(row?.peopleServed ?? 0),
+  };
+}
+
+// Faturamento do mês aberto nos canais, com o último dia lançado de cada um (ver dashboard-canais.ts).
+// A cobertura (atraso) só vale para o mês corrente; em mês passado só o valor e o último dia.
+// Falha ao calcular a cobertura não derruba o resumo: o canal aparece sem a situação.
+async function faturamentoPorCanal(year: number, month: number) {
+  const hoje = hojeEmBrasilia();
+  const fimDeHoje = new Date(`${hoje}T23:59:59Z`);
+  const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+    SELECT
+      "channel",
+      "sourcePlatform",
+      COALESCE(SUM("grossAmount"), 0) AS "grossAmount",
+      COALESCE(SUM("netAmount"), 0)   AS "netAmount",
+      COUNT(*)                        AS "count",
+      to_char(MAX("date") FILTER (WHERE "date" <= ${fimDeHoje}), 'YYYY-MM-DD') AS "ultimoDia",
+      to_char(MAX("date") FILTER (WHERE "date" > ${fimDeHoje}), 'YYYY-MM-DD')  AS "diaFuturo"
+    FROM "RevenueEntry"
+    WHERE "competenceYear" = ${year}
+      AND "competenceMonth" = ${month}
+      AND "status" <> 'CANCELLED'
+    GROUP BY "channel", "sourcePlatform"
+  `;
+  const somas: SomaPorOrigem[] = rows.map((row) => ({
+    channel: String(row.channel ?? ""),
+    sourcePlatform: row.sourcePlatform === null || row.sourcePlatform === undefined ? null : String(row.sourcePlatform),
+    grossAmount: Number(row.grossAmount ?? 0),
+    netAmount: Number(row.netAmount ?? 0),
+    count: Number(row.count ?? 0),
+    ultimoDia: row.ultimoDia ? String(row.ultimoDia) : null,
+    diaFuturo: row.diaFuturo ? String(row.diaFuturo) : null
+  }));
+
+  let cobertura = null;
+  if (hoje.startsWith(`${year}-${String(month).padStart(2, "0")}`)) {
+    try {
+      cobertura = (await getRevenueCoverage({ year, month })).channels;
+    } catch (error) {
+      console.error("[dashboard] cobertura de faturamento indisponível:", error);
+    }
+  }
+  return montarFaturamentoPorCanal(somas, cobertura);
 }
 
 // ─────────────────────────────────────────────
@@ -273,6 +307,8 @@ dashboardRouter.get("/summary", async (request, response) => {
     monthlyCmvViews,
     dailyRows,
     prevDailyRows,
+    salonRow,
+    prevSalonRow,
   ] = await Promise.all([
     // Faturamento período atual (por competência)
     prisma.$queryRaw<Array<{ grossAmount: unknown; netAmount: unknown; serviceAmount: unknown; tickets: unknown; peopleServed: unknown; count: unknown }>>`
@@ -310,6 +346,7 @@ dashboardRouter.get("/summary", async (request, response) => {
         AND "status" = 'ACTIVE'
         AND ("isSmallExpense" = false OR "isSmallExpense" IS NULL)
         AND ${excludeAggregatorsSql()}
+        AND ${semParcelamentoForaDoDreSql()}
     `,
     // Compras regulares mês anterior
     prisma.$queryRaw<Array<{ total: unknown }>>`
@@ -320,6 +357,7 @@ dashboardRouter.get("/summary", async (request, response) => {
         AND "status" = 'ACTIVE'
         AND ("isSmallExpense" = false OR "isSmallExpense" IS NULL)
         AND ${excludeAggregatorsSql()}
+        AND ${semParcelamentoForaDoDreSql()}
     `,
     // Pequenos gastos período atual
     prisma.$queryRaw<Array<{ total: unknown; cnt: unknown }>>`
@@ -330,6 +368,7 @@ dashboardRouter.get("/summary", async (request, response) => {
         AND "status" = 'ACTIVE'
         AND "isSmallExpense" = true
         AND ${excludeAggregatorsSql()}
+        AND ${semParcelamentoForaDoDreSql()}
     `,
     // Pequenos gastos mês anterior
     prisma.$queryRaw<Array<{ total: unknown }>>`
@@ -340,6 +379,7 @@ dashboardRouter.get("/summary", async (request, response) => {
         AND "status" = 'ACTIVE'
         AND "isSmallExpense" = true
         AND ${excludeAggregatorsSql()}
+        AND ${semParcelamentoForaDoDreSql()}
     `,
     // CMV Real (fechamento mensal)
     prisma.monthlyCmv.findFirst({
@@ -359,6 +399,8 @@ dashboardRouter.get("/summary", async (request, response) => {
     // A serie permite comparar o mesmo trecho e desenhar o ritmo do mes.
     revenueByDay(year, month),
     revenueByDay(prevYear, prevMonth),
+    salonTicketBase(year, month),
+    salonTicketBase(prevYear, prevMonth),
   ]);
 
   // ── Extrair valores ──
@@ -373,6 +415,8 @@ dashboardRouter.get("/summary", async (request, response) => {
   const prevRevTickets = Number(prevRevRow[0]?.tickets       ?? 0);
   const prevRevPeople  = Number(prevRevRow[0]?.peopleServed  ?? 0);
   const revPeople      = Number(revRow[0]?.peopleServed ?? 0);
+  const ticketSalao     = calcularTicketsSalao(salonRow);
+  const prevTicketSalao = calcularTicketsSalao(prevSalonRow);
 
   const purchasesTotal     = Number(purchasesRow[0]?.total     ?? 0);
   const purchasesCount     = Number(purchasesRow[0]?.cnt       ?? 0);
@@ -409,8 +453,16 @@ dashboardRouter.get("/summary", async (request, response) => {
   const estimatedResult = revNet - purchasesTotal - smallExpTotal;
   const estimatedMargin = revNet > 0 ? (estimatedResult / revNet) * 100 : null;
 
+  const fullResult = await calcularResultadoCompleto(year, month, {
+    net: revNet,
+    purchasesTotal,
+    smallExpenses: smallExpTotal,
+  });
+
   const delta = (current: number, previous: number) =>
     previous > 0 ? ((current - previous) / previous) * 100 : null;
+
+  const byChannel = await faturamentoPorCanal(year, month);
 
   response.json({
     year,
@@ -421,30 +473,28 @@ dashboardRouter.get("/summary", async (request, response) => {
       serviceAmount: revService,
       tickets: revTickets,
       count: revCount,
-      ticketAverage: revTickets > 0 ? revGross / revTickets : 0,
+      byChannel,
+      ticketAverage: ticketSalao.perTable,
       peopleServed: revPeople,
-      ticketAveragePerTable: revTickets > 0 ? revGross / revTickets : 0,
-      ticketAveragePerPerson: revPeople > 0 ? revGross / revPeople : 0,
+      // Ticket de mesa e de pessoa é do salão; tickets/peopleServed acima seguem totais.
+      salonTickets: salonRow.tickets,
+      salonPeopleServed: salonRow.peopleServed,
+      ticketAveragePerTable: ticketSalao.perTable,
+      ticketAveragePerPerson: ticketSalao.perPerson,
       prev: {
         grossAmount: prevRevGross,
         netAmount: prevRevNet,
         serviceAmount: prevRevService,
         tickets: prevRevTickets,
         peopleServed: prevRevPeople,
-        ticketAveragePerTable: prevRevTickets > 0 ? prevRevGross / prevRevTickets : 0,
-        ticketAveragePerPerson: prevRevPeople > 0 ? prevRevGross / prevRevPeople : 0
+        ticketAveragePerTable: prevTicketSalao.perTable,
+        ticketAveragePerPerson: prevTicketSalao.perPerson
       },
       deltaPercent: delta(revNet, prevRevNet),
       deltaGrossPercent: delta(revGross, prevRevGross),
       deltaServicePercent: delta(revService, prevRevService),
-      deltaTicketAvgPerTablePercent: delta(
-        revTickets > 0 ? revGross / revTickets : 0,
-        prevRevTickets > 0 ? prevRevGross / prevRevTickets : 0
-      ),
-      deltaTicketAvgPerPersonPercent: delta(
-        revPeople > 0 ? revGross / revPeople : 0,
-        prevRevPeople > 0 ? prevRevGross / prevRevPeople : 0
-      ),
+      deltaTicketAvgPerTablePercent: variacaoPercentual(ticketSalao.perTable, prevTicketSalao.perTable),
+      deltaTicketAvgPerPersonPercent: variacaoPercentual(ticketSalao.perPerson, prevTicketSalao.perPerson),
     },
     purchases: {
       total: purchasesTotal,
@@ -483,6 +533,9 @@ dashboardRouter.get("/summary", async (request, response) => {
       value: estimatedResult,
       marginPercent: estimatedMargin,
     },
+    // Mesma conta com folha, impostos e ocupação. Compras já vem sem o que
+    // pertence a essas três linhas (ver dashboard-resultado.ts).
+    fullResult,
   });
 });
 
@@ -742,9 +795,33 @@ dashboardRouter.get("/alerts", async (request, response) => {
     });
   }
 
+  // Canal que parou de lançar. "Dias sem lançamento" acima olha todos os canais juntos: com o
+  // Salão em dia, 99Food ou Keeta parados não apareciam e o líquido saía incompleto sem aviso.
+  // Só faz sentido no mês corrente; nunca derruba o painel se a leitura falhar.
+  try {
+    if (hojeEmBrasilia().slice(0, 7) === `${year}-${String(month).padStart(2, "0")}`) {
+      const atrasos = resumoDeAtrasos((await getRevenueCoverage({ year, month })).channels);
+      if (atrasos) {
+        alerts.push({
+          type: "warning",
+          code: "REVENUE_CHANNELS_LATE",
+          title: "Canal de faturamento atrasado",
+          description: atrasos.description,
+          count: atrasos.count,
+          actionLabel: "Ver cobertura",
+          actionPath: "/financeiro/faturamento"
+        });
+      }
+    }
+  } catch (err) {
+    console.error("[dashboard] alerta de cobertura indisponível:", err instanceof Error ? err.message : err);
+  }
+
   // Férias: só contagem (sem nomes) e nunca derruba o painel se a leitura falhar.
   try {
-    const { vencidas, aVencer } = contarAlertas(await carregarFerias());
+    const pessoasFerias = await carregarFerias(undefined, { comEscala: false });
+    const { vencidas, aVencer } = contarAlertas(pessoasFerias);
+    const direitoChegando = contarDireitoChegando(pessoasFerias);
     const plural = (n: number) => (n !== 1 ? "s" : "");
     if (vencidas > 0) {
       alerts.push({
@@ -765,6 +842,17 @@ dashboardRouter.get("/alerts", async (request, response) => {
         description: `${aVencer} período${plural(aVencer)} de férias chega${aVencer !== 1 ? "m" : ""} ao limite para gozo em até 90 dias e ainda não ${aVencer !== 1 ? "têm" : "tem"} datas.`,
         count: aVencer,
         actionLabel: "Programar férias",
+        actionPath: "/rh/ferias"
+      });
+    }
+    if (direitoChegando > 0) {
+      alerts.push({
+        type: "info",
+        code: "VACATION_RIGHT_COMING",
+        title: "Direito a férias chegando",
+        description: `${direitoChegando} período${plural(direitoChegando)} aquisitivo${plural(direitoChegando)} se completa${direitoChegando !== 1 ? "m" : ""} em até ${JANELA_DIREITO_CHEGANDO_DIAS} dias: a pessoa passa a ter direito a férias.`,
+        count: direitoChegando,
+        actionLabel: "Ver férias",
         actionPath: "/rh/ferias"
       });
     }

@@ -1,3 +1,4 @@
+﻿import type { ItemEmAberto } from "../lib/vinculoPedido";
 export const API_BASE_URL = import.meta.env.VITE_API_URL ?? "/api";
 export const BACKEND_TARGET_URL = import.meta.env.VITE_BACKEND_TARGET_URL ?? "http://127.0.0.1:3334";
 const FALLBACK_BACKEND_URL = BACKEND_TARGET_URL;
@@ -8,6 +9,9 @@ const NETWORK_ERROR_MESSAGE = "Não foi possível conectar ao servidor. Tente no
 const NETWORK_IMPORT_ERROR_MESSAGE = "Nao foi possivel gerar o preview porque o backend nao respondeu. Verifique a conexao com a API e tente novamente.";
 const TIMEOUT_ERROR_MESSAGE = "A requisicao demorou demais para responder. Tente novamente.";
 const TIMEOUT_IMPORT_ERROR_MESSAGE = "A geracao do preview demorou demais para responder. Tente novamente.";
+
+/** Disparado pouco antes de a página recarregar por sessão expirada: telas com trabalho em andamento guardam o que puderem. */
+export const EVENTO_SESSAO_EXPIRADA = "pateo:sessao-expirada";
 
 export class ApiError extends Error {
   constructor(
@@ -111,6 +115,7 @@ async function request<T>(path: string, options?: RequestInit, timeoutMs = REQUE
 
       // Sessão inválida ou encerrada: limpar token e recarregar para a tela de login
       if (response.status === 401 && !path.startsWith("/auth/")) {
+        window.dispatchEvent(new Event(EVENTO_SESSAO_EXPIRADA));
         localStorage.removeItem(SESSION_TOKEN_KEY);
         sessionStorage.removeItem(SESSION_TOKEN_KEY);
         window.location.reload();
@@ -169,6 +174,7 @@ async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<
       if (response.ok) break;
 
       if (response.status === 401) {
+        window.dispatchEvent(new Event(EVENTO_SESSAO_EXPIRADA));
         localStorage.removeItem(SESSION_TOKEN_KEY);
         sessionStorage.removeItem(SESSION_TOKEN_KEY);
         window.location.reload();
@@ -911,18 +917,86 @@ export type Supplier = {
   closingChecklistGroup?: string | null;
 };
 
+export type SupplierHistoryTitleState = "NONE" | "OPEN" | "OVERDUE" | "PAID";
+
+export type SupplierHistoryParcel = {
+  number: number;
+  dueDate: string | null;
+  amount: number;
+  state: "OPEN" | "OVERDUE" | "PAID";
+  paidDate: string | null;
+  paidAmount: number;
+};
+
+/** Título (Contas a Pagar) gerado pela compra — ou pelo fechamento do ciclo, quando `viaCycle`. */
+export type SupplierHistoryTitle = {
+  state: SupplierHistoryTitleState;
+  parcels: SupplierHistoryParcel[];
+  installments: number;
+  paidInstallments: number;
+  amount: number;
+  paidAmount: number;
+  nextDueDate: string | null;
+  paidDate: string | null;
+  viaCycle: boolean;
+};
+
+export type SupplierHistoryTitleFilter = "open" | "overdue" | "paid" | "none";
+
+export type SupplierHistoryPurchase = {
+  id: string;
+  purchaseNumber: string | null;
+  invoiceNumber: string | null;
+  purchaseDate: string;
+  totalAmount: string;
+  status: string;
+  paymentMethod: string | null;
+  title: SupplierHistoryTitle;
+};
+
 export type SupplierHistory = {
-  monthTotal: number;
-  yearTotal: number;
-  lastPurchase: Purchase | null;
-  recentInvoices: Array<{ id: string; purchaseNumber: string | null; invoiceNumber: string | null; purchaseDate: string; totalAmount: string; status: string }>;
-  topProducts: Array<{ name: string; quantity: string; total: string }>;
-  paymentMethods: Array<{ name: string; count: number }>;
+  period: { from: string | null; to: string | null };
+  periodTotal: number;
+  purchaseCount: number;
+  /** Do histórico todo (não depende do período filtrado). */
+  lastPurchase: { id: string; purchaseDate: string; totalAmount: string; purchaseNumber: string | null; invoiceNumber: string | null } | null;
   averagePaymentTermDays: number | null;
+  purchases: { items: SupplierHistoryPurchase[]; total: number; page: number; pageSize: number; truncated: boolean };
+  /** Compras do filtro atual por situação do título (antes do filtro de situação). */
+  titleBuckets: Record<"all" | SupplierHistoryTitleFilter, { count: number; amount: number }>;
+  paymentMethods: Array<{ name: string; count: number; total: string }>;
+};
+
+export type SupplierHistoryFilters = {
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  includeCancelled?: boolean;
+  titleState?: SupplierHistoryTitleFilter;
+  /** Todas as compras do filtro numa resposta só (para exportar). */
+  all?: boolean;
+};
+
+export type ProductNature = "INSUMO" | "EMBALAGEM" | "CONSUMO" | "DURAVEL" | "SERVICO";
+
+/** Padrões de cada natureza, vindos do servidor (/products/form-options): a tela não repete a regra. */
+export type NatureOption = {
+  value: ProductNature;
+  label: string;
+  description: string;
+  /** Grupos de DRE sugeridos; o primeiro é o padrão. */
+  dreGroups: string[];
+  controlsStock: boolean;
+  /** Item físico: pede unidade e categoria. Serviço não. */
+  fisico: boolean;
+  entraNoCmv: boolean;
 };
 
 export type Product = {
   id: string;
+  nature?: ProductNature | null;
   externalCode: string | null;
   name: string;
   normalizedName: string;
@@ -980,6 +1054,10 @@ export type Category = {
   id: string;
   name: string;
   mainGroup: string | null;
+  /** Natureza dos itens da categoria. Nula até a reorganização dos cadastros. */
+  nature?: ProductNature | null;
+  /** Categoria DRE usual dos itens: sugere no cadastro de produto, não obriga. */
+  defaultDreCategoryId?: string | null;
   isActive: boolean;
   notes: string | null;
 };
@@ -1050,6 +1128,15 @@ export type SmallExpenseType = {
   naturezaGerencial: NaturezaGerencial | null;
 };
 
+export type CreditCardFinal = {
+  id: string;
+  creditCardId: string;
+  label: string;
+  last4Digits: string;
+  kind: "PHYSICAL" | "VIRTUAL" | string;
+  isActive: boolean;
+};
+
 export type CreditCard = {
   id: string;
   name: string;
@@ -1061,6 +1148,7 @@ export type CreditCard = {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  finais?: CreditCardFinal[];
   _count?: {
     statements: number;
     purchases: number;
@@ -1082,6 +1170,8 @@ export type CreditCardStatement = {
   createdAt: string;
   updatedAt: string;
   creditCard?: CreditCard;
+  itensSemCartao?: number;
+  itensConferidos?: number;
   _count?: { items: number };
 };
 
@@ -1099,6 +1189,7 @@ export type CreditCardStatementItem = {
   categoryName: string | null;
   smallExpenseTypeId: string | null;
   responsibleName: string | null;
+  cardFinalId: string | null;
   checked: boolean;
   hasDivergence: boolean;
   notes: string | null;
@@ -1114,6 +1205,9 @@ export type Purchase = {
   supplierId: string;
   purchaseNumber?: string | null;
   purchaseOrderNumber?: string | null;
+  /** Parcela de um parcelamento em lote: não se edita nem cancela aqui, só dentro do parcelamento. */
+  installmentPlanId?: string | null;
+  planInstallmentNumber?: number | null;
   workflowStatus?: string | null;
   cycleStatus?: string | null;
   purchaseDate: string;
@@ -1126,7 +1220,7 @@ export type Purchase = {
   paymentMethod: string | null;
   paymentMethodId: string | null;
   creditCardId?: string | null;
-  /** Funcionario que pagou do proprio bolso; a compra vai para o reembolso dele. */
+  /** Pessoa (funcionario, socio, terceiro) que pagou do proprio bolso; a compra vai para o reembolso dela. */
   reimbursementPayeeId?: string | null;
   smallExpenseTypeId?: string | null;
   isSmallExpense?: boolean;
@@ -1318,6 +1412,10 @@ export type Payable = {
   paidPaymentMethodId?: string | null;
   paidPaymentMethodName?: string | null;
   paymentNotes?: string | null;
+  /** Parcela de um parcelamento em lote (rótulo "Parcelamento 2/12"). */
+  planDescription?: string | null;
+  planInstallmentNumber?: number | null;
+  planInstallmentCount?: number | null;
   sourceType?: "DIRECT" | "CARD_STATEMENT" | "LEGACY_CREDIT_CARD" | "SUPPLIER_CYCLE" | "TAX_PAYMENT" | "PAYROLL" | "EXTRA" | string | null;
   status: "OPEN" | "PAID" | "PAID_LATE" | "OVERDUE" | "CANCELLED" | string;
   rawValue: string | null;
@@ -1335,6 +1433,8 @@ export type Payable = {
   taxCompanyName?: string | null;
   taxCnpj?: string | null;
   taxCompetenceDate?: string | null;
+  /** Número do documento da guia de imposto (DAS/DARF) ou identificador (FGTS). */
+  taxDocumentNumber?: string | null;
   taxDreCategoryName?: string | null;
   /** Folha: salário de quem tem salário combinado (só para quem pode ver salários). */
   salarioComposicao?: SalarioComposicao | null;
@@ -1357,13 +1457,19 @@ export type MembroFolhaLote = {
 };
 
 export type SalarioComposicao = {
-  tipo: "SALARIO_COMBINADO" | "PENDENTE_GORJETA";
+  tipo: "SALARIO_COMBINADO" | "PENDENTE_GORJETA" | "DECIMO_SOMADO" | "FERIAS_SOMADO";
+  /** 13º somado ao título do extrato: o que foi somado ao líquido (diferença do combinado ou 13º do período sem registro). */
+  descricao?: string | null;
   liquidoExtrato: number;
   complemento: number;
   total: number;
   combinado: number | null;
   adiantamento: number | null;
   gorjetaIntegral: number | null;
+  /** Férias somadas: fórmula com a média e a origem dos meses; meses (AAAA-MM) que ficaram fora da média. */
+  formula?: string | null;
+  mesesContados?: number | null;
+  mesesAusentes?: string[] | null;
 };
 
 export type SmallExpenseReportRow = {
@@ -1399,9 +1505,31 @@ export type SmallExpenseReport = {
   };
 };
 
+export type SubtotalDoCartao = { cardFinalId: string | null; itens: number; total: number };
+export type DivergenciaDoCartao = { cardFinalId: string; calculado: number; declarado: number; diferenca: number };
+
+export type CreditCardStatementAdjustment = {
+  id: string;
+  statementId: string;
+  cardFinalId: string | null;
+  kind: "ESTORNO" | "COBRANCA_ESTORNADA" | string;
+  description: string;
+  amount: string;
+  adjustmentDate: string | null;
+  notes: string | null;
+  createdAt: string;
+};
+
 export type CreditCardStatementDetail = Omit<CreditCardStatement, "_count"> & {
   creditCard: CreditCard;
   items: CreditCardStatementItem[];
+  finalTotals?: Array<{ cardFinalId: string; statedAmount: string }>;
+  adjustments?: CreditCardStatementAdjustment[];
+  totalDosItens?: number;
+  totalDosAjustes?: number;
+  statedTotalAmount?: string | null;
+  subtotaisPorCartao?: SubtotalDoCartao[];
+  divergenciasPorCartao?: DivergenciaDoCartao[];
 };
 
 export type PurchaseFilters = {
@@ -1436,6 +1564,11 @@ export type AppUser = {
   failedLoginAttempts?: number;
   lockedUntil?: string | null;
   lastLoginAt?: string | null;
+  // Sessão em uso (já descontada a inatividade) e tentativas frustradas desde a última entrada.
+  activeSession?: { since: string; lastActivityAt: string } | null;
+  accessProblem?: { wrongPasswords: number; blockedTries: number; sessionConflicts: number; lastAt: string; lastKind?: "senha" | "bloqueio" | "sessao" | "vencida" } | null;
+  temporaryPasswordExpiresAt?: string | null;
+  inactivityTimeoutMinutes?: number;
   menuPermissions?: MenuPermissionMap;
   modulePermissions?: ModulePermissionMap;
   menuPermissionOverrides?: Partial<MenuPermissionMap>;
@@ -1477,6 +1610,8 @@ export type InventoryRequisitionItem = {
   stockBefore: string | null;
   stockAfter: string | null;
   currentStock?: string | null;
+  /** Unidade em que a quantidade foi gravada (a do estoque no dia): `unit` é a do cadastro de hoje. */
+  recordedUnit?: string | null;
   /** Local do produto no estoque (câmara fria, freezer...): a folha impressa agrupa por ele. */
   storageSectorName?: string | null;
   createdAt: string;
@@ -1502,6 +1637,10 @@ export type InventoryRequisition = {
   purchaseOrderCodes?: string | null;
   items?: InventoryRequisitionItem[];
   createdAt: string;
+  /** Versão da requisição: a edição manda a que abriu, e o servidor recusa se outra pessoa salvou antes. */
+  updatedAt?: string;
+  /** Itens que ficaram com saldo negativo ao registrar ou editar. */
+  negativeStock?: Array<{ productId: string; productName: string; requested: number; available: number; unit: string | null }>;
 };
 
 export type CreateRequisitionPayload = {
@@ -1618,6 +1757,17 @@ export function createRequisition(payload: CreateRequisitionPayload) {
   }, 45_000);
 }
 
+export type UpdateRequisitionPayload = Omit<CreateRequisitionPayload, "clientRequestId" | "draftId"> & { expectedUpdatedAt: string };
+
+/** Edita uma requisição já registrada: o servidor lança no estoque só a diferença de cada produto. */
+export function updateRequisition(id: string, payload: UpdateRequisitionPayload) {
+  return request<InventoryRequisition>(`/inventory/requisitions/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  }, 45_000);
+}
+
 /** O que o rascunho da requisição guarda: cabeçalho e, por produto, unidade e quantidade digitadas. */
 export type ConteudoDoRascunhoDaRequisicao = {
   cabecalho: { date: string; shift: string; reason: string; reasonNotes: string; sectorId: string; notes: string };
@@ -1698,7 +1848,7 @@ export type StockCount = {
 };
 
 export type StockCountSessionType = "GERAL" | "SETORIAL" | "CATEGORIA" | "SUBCATEGORIA" | "FINAL_MES" | "ALEATORIA" | "TAREFA" | "IMPORTACAO_PLANILHA" | "COMPLEMENTAR_CMV" | "RECONTAGEM";
-export type StockCountSessionStatus = "ABERTA" | "EM_ANDAMENTO" | "CONCLUIDA" | "CANCELADA";
+export type StockCountSessionStatus = "ABERTA" | "EM_ANDAMENTO" | "CONCLUIDA" | "CANCELADA" | "ARQUIVADA";
 export type StockCountSessionItemStatus = "PENDENTE" | "CONTADO" | "ZERO" | "DIVERGENTE";
 
 export type StockCountSessionItem = {
@@ -2161,7 +2311,7 @@ export type PurchaseOrder = {
   code: string;
   supplierId: string;
   supplierNameSnapshot: string;
-  status: "RASCUNHO" | "EM_REVISAO" | "APROVADO" | "ENVIADO" | "RECEBIDO_PARCIAL" | "RECEBIDO" | "CANCELADO";
+  status: "RASCUNHO" | "EM_REVISAO" | "APROVADO" | "ENVIADO" | "RECEBIDO_PARCIAL" | "RECEBIDO" | "CANCELADO" | "ENCERRADO_LEGADO";
   source: "MANUAL" | "PRE_LISTA_COMPRADOR" | "PLANEJAMENTO_COMPRA" | "REQUISICAO";
   /** Requisição de insumos de onde o pedido foi gerado (source = REQUISICAO). */
   sourceRequisitionId?: string | null;
@@ -2271,6 +2421,19 @@ export type AuditLog = {
   createdAt: string;
 };
 
+export type DashboardNatureKey = ProductNature | "SEM_NATUREZA";
+export type DashboardRanking = {
+  rows: Array<{ name: string; total: number; group?: string; children?: Array<{ name: string; total: number }> }>;
+  total: number;
+};
+export type DashboardRankingView = {
+  category: DashboardRanking;
+  /** Opcional: backend anterior não manda. */
+  subcategory?: DashboardRanking;
+  supplier: DashboardRanking;
+  product: DashboardRanking;
+};
+
 export type DashboardData = {
   year: number;
   month: number;
@@ -2300,7 +2463,10 @@ export type DashboardData = {
   unitemizedTotal?: number;
   bySupplier: Array<{ name: string; total: number }>;
   byCategory: Array<{ name: string; total: number }>;
-  byProduct: Array<{ name: string; total: number; quantity: number }>;
+  byProduct: Array<{ name: string; total: number }>;
+  // Rankings separados pela natureza do item. Opcionais: backend anterior não manda.
+  byNature?: Array<{ nature: DashboardNatureKey; total: number; items: number }>;
+  rankingViews?: Partial<Record<"TODAS" | DashboardNatureKey, DashboardRankingView>>;
   recentPurchases: Purchase[];
 };
 
@@ -2396,6 +2562,16 @@ function toQueryString(filters?: Record<string, string | boolean | undefined>) {
 
 export function getPurchases(filters?: PurchaseFilters) {
   return request<Purchase[]>(`/purchases${toQueryString(filters)}`);
+}
+
+/** Igual a getPurchases, mas diz se o backend cortou a lista no limite de segurança (cabeçalho X-Purchases-Truncado). */
+export async function getPurchasesComLimite(filters?: PurchaseFilters): Promise<{ compras: Purchase[]; truncado: boolean }> {
+  let truncado = false;
+  const compras = await request<Purchase[]>(`/purchases${toQueryString(filters)}`, undefined, REQUEST_TIMEOUT_MS, (response) => {
+    const valor = response.headers.get("X-Purchases-Truncado");
+    truncado = valor !== null && valor !== "0" && valor.toLowerCase() !== "false";
+  });
+  return { compras, truncado };
 }
 
 export function getPurchase(id: string) {
@@ -2517,9 +2693,16 @@ export function getPayables(filters?: {
   startDate?: string;
   endDate?: string;
   noDueDate?: boolean;
-  origin?: "all" | "purchases" | "taxes";
+  /** Folha, diárias e lotes da pessoa (a folha não tem fornecedor). */
+  employeeId?: string;
+  origin?: "all" | "purchases" | "taxes" | "payroll";
 }) {
   return request<Payable[]>(`/purchases/payables${toQueryString(filters)}`);
+}
+
+/** Funcionários com lançamento de folha ou diária: as opções do filtro "Funcionário". */
+export function getPayablesPessoas() {
+  return request<Array<{ id: string; nome: string }>>("/purchases/payables/pessoas");
 }
 
 /** Igual a getPayables, mas diz se o backend cortou a lista no limite de segurança (cabeçalho X-Payables-Truncado). */
@@ -2650,8 +2833,22 @@ export function setSupplierStatus(id: string, isActive: boolean) {
   });
 }
 
-export function getSupplierHistory(id: string, filters?: { year?: string; month?: string }) {
-  return request<SupplierHistory>(`/suppliers/${id}/history${toQueryString(filters)}`);
+function supplierHistoryQuery(filters?: SupplierHistoryFilters) {
+  return toQueryString({
+    ...filters,
+    page: filters?.page === undefined ? undefined : String(filters.page),
+    pageSize: filters?.pageSize === undefined ? undefined : String(filters.pageSize)
+  });
+}
+
+/** Planilha (.xlsx) com as mesmas compras do filtro: sempre a lista inteira, não só a página. */
+export function downloadSupplierHistoryXlsx(id: string, filters: SupplierHistoryFilters, filename: string) {
+  const { page: _page, pageSize: _pageSize, all: _all, ...rest } = filters;
+  return download(`/suppliers/${id}/history/export.xlsx${supplierHistoryQuery(rest)}`, filename);
+}
+
+export function getSupplierHistory(id: string, filters?: SupplierHistoryFilters) {
+  return request<SupplierHistory>(`/suppliers/${id}/history${supplierHistoryQuery(filters)}`);
 }
 
 export type ProductListFilters = {
@@ -2662,8 +2859,12 @@ export type ProductListFilters = {
   controlsStock?: string;
   isActive?: string;
   semDreCategoria?: string;
-  /** "sem-setor" | "sem-categoria" | "sem-subcategoria" | "sem-dre" */
+  /** Uma ou várias, separadas por vírgula (valem juntas): "sem-setor" | "sem-categoria" | "sem-subcategoria" | "sem-dre" | "sem-natureza" */
   pendencia?: string;
+  /** Coluna da ordenação: "name" | "nature" | "category" | "sector" | "stock" | "dre" (padrão: nome). */
+  sort?: string;
+  dir?: "asc" | "desc";
+  nature?: ProductNature;
   /** Sem page/pageSize a resposta vem completa — telas que montam autocomplete dependem disso. */
   page?: number;
   pageSize?: number;
@@ -2698,6 +2899,18 @@ export async function getProducts(filters?: ProductListFilters): Promise<Product
   return resposta;
 }
 
+/** Quantos produtos cada opção dos filtros teria, com os outros filtros aplicados. */
+export type ProductFacets = {
+  categorias: Array<{ nome: string; count: number }>;
+  naturezas: Array<{ valor: string; count: number }>;
+  setores: Array<{ nome: string; count: number }>;
+  pendencias: Record<string, number>;
+};
+
+export function getProductFacets(filters?: Omit<ProductListFilters, "page" | "pageSize" | "sort" | "dir">) {
+  return request<ProductFacets>(`/products/facets${toQueryString(filters)}`);
+}
+
 export type ProductSummary = {
   total: number;
   ativos: number;
@@ -2717,6 +2930,17 @@ export function getProductHistory(id: string) {
   return request<ProductHistory>(`/products/${id}/history`);
 }
 
+export function getProductById(id: string) {
+  return request<Product>(`/products/${encodeURIComponent(id)}`);
+}
+
+export type SimilarProduct = { id: string; name: string; externalCode: string | null; unit: string | null; score: number };
+
+/** Produtos de nome parecido, para avisar antes de cadastrar em duplicidade. */
+export function getSimilarProducts(name: string) {
+  return request<{ items: SimilarProduct[] }>(`/products/similar${toQueryString({ name })}`);
+}
+
 export function getNextProductCode() {
   return request<{ code: string }>("/products/next-code");
 }
@@ -2728,6 +2952,8 @@ export type ProductFormOptions = {
   units: UnitMeasure[];
   suppliers: Supplier[];
   dreCategories: DRECategory[];
+  /** Ausente em servidor anterior a esta versão. */
+  natures?: NatureOption[];
   nextCode: string;
 };
 
@@ -2763,6 +2989,70 @@ export function bulkPatchProductDreCategory(ids: string[], dreCategoryId: string
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ids, dreCategoryId })
+  });
+}
+
+export type MudancasDoLote = {
+  categoryId?: string;
+  subcategoryId?: string | null;
+  inventorySectorId?: string | null;
+  nature?: ProductNature;
+  controlsStock?: boolean;
+  isActive?: boolean;
+};
+
+/** Quem entra no lote: os ids marcados na tela ou todo o filtro (o servidor refaz a busca). */
+export type AlvoDoLote = { ids: string[] } | { filtro: Record<string, string | undefined> };
+
+export type ResumoDoLote = {
+  aplicado: boolean;
+  loteId?: string | null;
+  total: number;
+  alterar: number;
+  semMudanca: number;
+  recusados: number;
+  recusadosPorMotivo: Array<{ motivo: string; count: number; exemplos: string[] }>;
+  contagens: { categoria: number; subcategoria: number; setor: number; natureza: number; estoque: number; situacao: number };
+  avisos: string[];
+  /** Os primeiros produtos que mudam, com cada mudança escrita "campo: antes → depois". */
+  amostra: Array<{ nome: string; linhas: string[] }>;
+};
+
+export type ItemDoPanorama = { rotulo: string; count: number };
+
+/** Como os produtos escolhidos estão hoje em cada campo. */
+export type PanoramaDoLote = {
+  total: number;
+  categoria: ItemDoPanorama[];
+  subcategoria: ItemDoPanorama[];
+  setor: ItemDoPanorama[];
+  natureza: ItemDoPanorama[];
+  estoque: ItemDoPanorama[];
+  situacao: ItemDoPanorama[];
+};
+
+export function obterPanoramaDoLote(alvo: AlvoDoLote) {
+  return request<PanoramaDoLote>("/products/bulk-update/panorama", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(alvo)
+  });
+}
+
+/** `esperado` é a quantidade que o resumo mostrou: o servidor recusa aplicar se o plano mudou desde então. */
+export function organizarProdutosEmLote(alvo: AlvoDoLote, mudancas: MudancasDoLote, aplicar: boolean, esperado?: number) {
+  return request<ResumoDoLote>("/products/bulk-update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...alvo, mudancas, aplicar, ...(aplicar ? { esperado } : {}) })
+  });
+}
+
+export function desfazerLoteDeProdutos(loteId: string) {
+  return request<{ desfeitos: number; ignorados: number }>(`/products/bulk-update/${encodeURIComponent(loteId)}/desfazer`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}"
   });
 }
 
@@ -2807,11 +3097,99 @@ export function getCards(search?: string) {
   return request<CreditCard[]>(`/cards${toQueryString({ search })}`);
 }
 
-export function saveCard(payload: Partial<CreditCard> & { name: string; bankName: string; last4Digits: string; closingDay: number; dueDay: number }) {
+export type SaveCardPayload = {
+  id?: string;
+  name: string;
+  bankName: string;
+  closingDay: number;
+  dueDay: number;
+  notes?: string;
+  isActive?: boolean;
+  last4Digits?: string;
+  finais?: Array<{ id?: string; label: string; last4Digits: string; kind: "PHYSICAL" | "VIRTUAL"; isActive: boolean }>;
+};
+
+export type CardHistoryEntry = { id: string; createdAt: string; usuario: string; resumo: string[] };
+
+export function saveCard(payload: SaveCardPayload) {
   return request<CreditCard>("/cards", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
+  });
+}
+
+export function getCardHistory(cardId: string) {
+  return request<CardHistoryEntry[]>(`/cards/${cardId}/historico`);
+}
+
+export function saveCardFinal(
+  cardId: string,
+  payload: { id?: string; label: string; last4Digits: string; kind: string; isActive?: boolean }
+) {
+  return request<CreditCardFinal>(`/cards/${cardId}/finais`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+
+export function setStatementItemsFinal(statementId: string, itemIds: string[], cardFinalId: string | null) {
+  return request<{ atualizados: number; reabertaPorDivergencia: boolean }>(`/cards/statements/${statementId}/items-final`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ itemIds, cardFinalId })
+  });
+}
+
+export function getCardFinalSugerido(cardId: string, supplierName: string) {
+  return request<{ cardFinalId: string | null }>(`/cards/${cardId}/final-sugerido${toQueryString({ supplierName })}`);
+}
+
+export function setStatementItemsChecked(statementId: string, itemIds: string[], checked: boolean) {
+  return request<{ atualizados: number }>(`/cards/statements/${statementId}/items-check`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ itemIds, checked })
+  });
+}
+
+export function addStatementAdjustment(
+  statementId: string,
+  payload: { tipo: "ESTORNO" | "COBRANCA_ESTORNADA"; description: string; valor: string; cardFinalId: string | null; adjustmentDate: string | null }
+) {
+  return request<CreditCardStatementAdjustment>(`/cards/statements/${statementId}/adjustments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+
+export function updateStatementAdjustmentCard(statementId: string, adjustmentId: string, cardFinalId: string | null) {
+  return request<{ ok: boolean; cardFinalId: string | null }>(`/cards/statements/${statementId}/adjustments/${adjustmentId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cardFinalId })
+  });
+}
+
+export function deleteStatementAdjustment(statementId: string, adjustmentId: string) {
+  return request<{ ok: boolean }>(`/cards/statements/${statementId}/adjustments/${adjustmentId}`, { method: "DELETE" });
+}
+
+export function setStatementExtractTotal(statementId: string, valor: string | null) {
+  return request<{ ok: boolean; statedTotalAmount: number | null }>(`/cards/statements/${statementId}/extract-total`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ valor })
+  });
+}
+
+export function setStatementFinalTotal(statementId: string, cardFinalId: string, statedAmount: string | null) {
+  return request<{ ok: boolean; statedAmount: number | null }>(`/cards/statements/${statementId}/final-totals/${cardFinalId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ statedAmount })
   });
 }
 
@@ -2906,9 +3284,11 @@ export function closeCardStatement(id: string) {
   });
 }
 
-export function reopenCardStatement(id: string) {
+export function reopenCardStatement(id: string, justificativa: string) {
   return request<CreditCardStatementDetail>(`/cards/statements/${id}/reopen`, {
-    method: "POST"
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ justificativa })
   });
 }
 
@@ -2926,6 +3306,14 @@ export function downloadCardStatementPdf(id: string) {
 
 export function reallocateCardStatementItem(itemId: string, payload: { targetStatementId: string; reason: string }) {
   return request<{ item: CreditCardStatementItem; reason: string }>(`/cards/statements/items/${itemId}/reallocate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+
+export function shiftPurchaseInstallments(purchaseId: string, payload: { meses: number; reason: string }) {
+  return request<{ movidas: number; meses: number }>(`/cards/purchases/${purchaseId}/shift-installments`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
@@ -3010,6 +3398,19 @@ export type DashboardSummaryKpi = {
   deltaPercent: number | null;
 };
 
+export type DashboardChannelRevenue = {
+  canal: string;
+  grossAmount: number;
+  netAmount: number;
+  sharePercent: number | null;
+  count: number;
+  ultimoDia: string | null;
+  diaFuturo: string | null;
+  /** Só no mês corrente; null em mês passado. */
+  situacao: "EM_DIA" | "ATRASADO" | "SEM_DADOS" | null;
+  diasDesdeUltimo: number | null;
+};
+
 export type DashboardSummaryData = {
   year: number;
   month: number;
@@ -3019,7 +3420,12 @@ export type DashboardSummaryData = {
     serviceAmount: number;
     tickets: number;
     peopleServed: number;
+    /** Mesas e pessoas só do canal Salão — base dos dois tickets médios. */
+    salonTickets?: number;
+    salonPeopleServed?: number;
     count: number;
+    /** Opcional: um backend anterior a este campo não o manda. */
+    byChannel?: DashboardChannelRevenue[];
     ticketAverage: number;
     ticketAveragePerTable: number;
     ticketAveragePerPerson: number;
@@ -3069,6 +3475,16 @@ export type DashboardSummaryData = {
     value: number;
     marginPercent: number | null;
   };
+  // Opcional: um backend anterior a este campo não o manda.
+  fullResult?: {
+    purchases: number;
+    smallExpenses: number;
+    payroll: number;
+    taxes: number;
+    occupancy: number;
+    value: number;
+    marginPercent: number | null;
+  };
 };
 
 export function getDashboardSummary(year: number, month: number) {
@@ -3076,18 +3492,31 @@ export function getDashboardSummary(year: number, month: number) {
 }
 
 export async function login(email: string, password: string, options?: { force?: boolean }) {
-  const result = await request<{ token: string; user: AppUser }>("/auth/login", {
+  const result = await request<{ token: string; user: AppUser; inactivityTimeoutMinutes?: number }>("/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password, force: options?.force ?? false })
   });
   localStorage.removeItem(SESSION_TOKEN_KEY);
   sessionStorage.setItem(SESSION_TOKEN_KEY, result.token);
-  return result;
+  return { ...result, user: { ...result.user, inactivityTimeoutMinutes: result.inactivityTimeoutMinutes } };
 }
 
-export async function logout() {
+// Chave do localStorage onde as abas que compartilham o mesmo token (aba duplicada) registram
+// a última atividade, para que uma aba esquecida não derrube a sessão da aba em uso.
+export function sessionActivityKey() {
+  const token = sessionStorage.getItem(SESSION_TOKEN_KEY);
+  return token ? `pateo_last_activity:${token.slice(-16)}` : null;
+}
+
+export async function logout(reason?: "inactivity") {
   const token = sessionToken();
+  // Limpa antes da rede: se o usuário logar de novo enquanto o POST ainda está pendente,
+  // o fim deste logout não pode apagar o token novo.
+  const activityKey = sessionActivityKey();
+  localStorage.removeItem(SESSION_TOKEN_KEY);
+  sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  if (activityKey) localStorage.removeItem(activityKey);
   if (token) {
     const urls = [
       `${API_BASE_URL}/auth/logout`,
@@ -3097,7 +3526,8 @@ export async function logout() {
       try {
         const resp = await fetchWithTimeout(url, {
           method: "POST",
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ reason })
         });
         if (resp.ok) break;
       } catch {
@@ -3105,8 +3535,6 @@ export async function logout() {
       }
     }
   }
-  localStorage.removeItem(SESSION_TOKEN_KEY);
-  sessionStorage.removeItem(SESSION_TOKEN_KEY);
 }
 
 export function killUserSession(userId: string) {
@@ -3125,6 +3553,18 @@ export type UserSessionInfo = {
   expiresAt: string;
   lastActivityAt: string | null;
 };
+
+export type LoginHistoryEvent = {
+  id: string;
+  action: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  createdAt: string;
+};
+
+export function getLoginHistory(userId: string) {
+  return request<LoginHistoryEvent[]>(`/auth/login-history/${userId}`);
+}
 
 export function getActiveSessions() {
   return request<UserSessionInfo[]>("/auth/sessions");
@@ -3148,12 +3588,16 @@ export function getMenuPermissions() {
   }>("/users/menu-permissions");
 }
 
-export function saveUser(payload: { name: string; email: string; password: string; role: UserRole }) {
+export function saveUser(payload: { name: string; email: string; password: string; role: UserRole; copyFromUserId?: string }) {
   return request<AppUser>("/users", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
+}
+
+export function unlockUser(id: string) {
+  return request<{ id: string }>(`/users/${id}/unlock`, { method: "POST" });
 }
 
 export function setUserStatus(id: string, isActive: boolean) {
@@ -3223,6 +3667,32 @@ export function cancelPurchase(id: string, reason: string) {
 export function restorePurchase(id: string) {
   return request<{ id: string; status: string }>(`/purchases/${id}/restore`, {
     method: "PATCH"
+  });
+}
+
+export type PedidoDaNota = { orderId: string; orderCode: string; orderStatus: string; productName: string; unit: string | null; quantity: number };
+
+export function getPedidosEmAbertoParaNota(filters: { supplierId: string; produtos: Array<{ productId: string; unit: string }>; purchaseId?: string | null }) {
+  // idDoProduto~UN: a unidade em que a nota traz o produto, para o servidor marcar o que não dá para comparar.
+  const query = toQueryString({ supplierId: filters.supplierId, produtos: filters.produtos.map((p) => `${p.productId}~${p.unit}`).join(","), purchaseId: filters.purchaseId ?? undefined });
+  return request<{ items: ItemEmAberto[] }>(`/purchases/pedidos-em-aberto${query}`);
+}
+
+export type NotaDoPedido = { purchaseId: string; purchaseNumber: string | null; invoiceNumber: string | null; purchaseDate: string; cancelada: boolean; productName: string; unit: string | null; quantity: number };
+
+export function getNotasDoPedido(orderId: string) {
+  return request<{ items: NotaDoPedido[] }>(`/purchase-orders/${orderId}/notas`);
+}
+
+export function getPedidosDaCompra(purchaseId: string) {
+  return request<{ items: PedidoDaNota[] }>(`/purchases/${purchaseId}/pedidos`);
+}
+
+export function salvarPedidosDaCompra(purchaseId: string, links: Array<{ purchaseOrderItemId: string; quantity: number }>) {
+  return request<{ items: PedidoDaNota[]; pedidosAtualizados: Array<{ code: string; de: string; para: string; promovidoSemEnvio: boolean }> }>(`/purchases/${purchaseId}/pedidos`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ links })
   });
 }
 
@@ -3375,6 +3845,18 @@ export function reopenStockCountSession(id: string, reason: string) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason })
   });
+}
+
+export function archiveStockCountSession(id: string, reason?: string) {
+  return request<StockCountSession>(`/inventory/count-sessions/${id}/archive`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason })
+  });
+}
+
+export function unarchiveStockCountSession(id: string) {
+  return request<StockCountSession>(`/inventory/count-sessions/${id}/unarchive`, { method: "PATCH" });
 }
 
 export function cancelStockCountSession(id: string, reason: string) {
@@ -3959,6 +4441,15 @@ export function closeDailyRevenue(date: string) {
   });
 }
 
+/** Grava o evento inteiro (um lançamento por dia e público) numa transação: entra tudo ou nada. */
+export function saveRevenueEventGroup(entries: Array<Record<string, unknown>>) {
+  return request<{ ids: string[] }>("/monthly/revenue/event-group", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ entries })
+  });
+}
+
 export function cancelRevenueEntry(id: string, reason: string) {
   return request<{ id: string; status: string }>(`/monthly/revenue/${id}`, {
     method: "DELETE",
@@ -4113,6 +4604,8 @@ export type MonthlyClosureJustification = {
   blockKey: string;
   reason: string;
   justifiedByUserId: string;
+  /** Nome de quem registrou; nulo se o usuário não existe mais. */
+  justifiedByName?: string | null;
   justifiedAt: string;
 };
 
@@ -4122,6 +4615,20 @@ export type MonthlyClosureRequiredSupplier = {
   group: string;
   frequency: "MONTHLY" | "QUARTERLY" | "ANNUAL";
   appliesThisMonth: boolean;
+  present: boolean;
+  total: number;
+  purchaseCount: number;
+  /** Lançamentos obrigatórios do fornecedor (ex.: condomínio do mês + parcela do acordo). */
+  requirements: MonthlyClosureRequirement[];
+  /** Há exigência ativa: o fornecedor é cobrado por lançamento, não por "qualquer compra". */
+  usaExigencias: boolean;
+};
+
+export type MonthlyClosureRequirement = {
+  id: string;
+  label: string;
+  productName: string;
+  quitada: boolean;
   present: boolean;
   total: number;
   purchaseCount: number;
@@ -4160,12 +4667,15 @@ export type MonthlyClosureState = {
   status: "OPEN" | "CLOSED";
   closedAt: string | null;
   closedByUserId: string | null;
+  closedByName?: string | null;
   reopenReason: string | null;
   revenue: {
     salon: { grossAmount: number; netAmount: number; daysCount: number; entryCount: number };
     ifood: { grossAmount: number; count: number };
     noventaNove: { grossAmount: number; count: number };
     outrosDelivery: { grossAmount: number; count: number; plataformas: string[] };
+    /** Eventos/empreitada lançados em Faturamento (não passam pelo Agile); lançamento obrigatório no fechamento. */
+    eventos: { lancamentos: number; valor: number };
     /** Total do mes, lido do razao. Nunca some as parcelas acima — elas saem dele. */
     total: { grossAmount: number; netAmount: number };
   };
@@ -4176,6 +4686,11 @@ export type MonthlyClosureState = {
   };
   requiredSuppliers: MonthlyClosureRequiredSupplier[];
   taxes: MonthlyClosureTax[];
+  /** Cartões ativos e a fatura da competência de cada um (conferência obrigatória). */
+  cards: {
+    cartoes: Array<{ id: string; name: string; last4Digits: string }>;
+    faturas: Array<{ creditCardId: string; status: string; itensComDivergencia: number }>;
+  };
   finalInventory: MonthlyClosureFinalInventory;
   cmvAttribution: { total: number; breakdown: MonthlyClosureCmvContribution[] };
   justifications: MonthlyClosureJustification[];
@@ -4185,6 +4700,38 @@ export type MonthlyClosureState = {
     canLock: boolean;
   };
 };
+
+export type EventoDoHistorico = {
+  id: string;
+  /** Instante (ISO) em que aconteceu. */
+  em: string;
+  acao: "JUSTIFICOU" | "REMOVEU_JUSTIFICATIVA" | "TRAVOU" | "REABRIU";
+  porNome: string | null;
+  blockKey: string | null;
+  texto: string | null;
+};
+
+export type MesDoHistorico = {
+  ano: number;
+  mes: number;
+  travado: boolean;
+  travadoEm: string | null;
+  travadoPor: string | null;
+  reabertoEm: string | null;
+  reabertoPor: string | null;
+  motivoDaReabertura: string | null;
+  justificativas: number;
+  faturamentoBruto: number;
+  cmvAtribuido: number | null;
+};
+
+export function getMonthlyClosureHistory(year: number, month: number) {
+  return request<EventoDoHistorico[]>(`/monthly-closure/${year}/${month}/history`);
+}
+
+export function getMonthlyClosureOverview(limit = 12) {
+  return request<MesDoHistorico[]>(`/monthly-closure/overview?limit=${limit}`);
+}
 
 export function getMonthlyClosure(year: number, month: number) {
   return request<MonthlyClosureState>(`/monthly-closure/${year}/${month}`);
@@ -4313,6 +4860,50 @@ export function setUnitStatus(id: string, isActive: boolean) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ isActive })
   });
+}
+
+export type SupplierClosingRequirement = {
+  id: string;
+  label: string;
+  productId: string;
+  productName: string;
+  /** Quando o acordo foi quitado; nulo = ainda cobrado todo mês. */
+  settledAt: string | null;
+};
+
+export function getSupplierClosingRequirements(supplierId: string) {
+  return request<SupplierClosingRequirement[]>(`/suppliers/${encodeURIComponent(supplierId)}/closing-requirements`);
+}
+
+export function createSupplierClosingRequirement(supplierId: string, payload: { label: string; productId: string }) {
+  return request<SupplierClosingRequirement>(`/suppliers/${encodeURIComponent(supplierId)}/closing-requirements`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+
+export function updateSupplierClosingRequirement(
+  supplierId: string, requirementId: string, payload: { label?: string; productId?: string }
+) {
+  return request<SupplierClosingRequirement>(
+    `/suppliers/${encodeURIComponent(supplierId)}/closing-requirements/${encodeURIComponent(requirementId)}`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }
+  );
+}
+
+export function deleteSupplierClosingRequirement(supplierId: string, requirementId: string) {
+  return request<{ ok: boolean }>(
+    `/suppliers/${encodeURIComponent(supplierId)}/closing-requirements/${encodeURIComponent(requirementId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export function settleSupplierClosingRequirement(supplierId: string, requirementId: string, settled: boolean) {
+  return request<SupplierClosingRequirement>(
+    `/suppliers/${encodeURIComponent(supplierId)}/closing-requirements/${encodeURIComponent(requirementId)}/settle`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settled }) }
+  );
 }
 
 export function getExpenseTypes(search?: string) {
@@ -4728,7 +5319,7 @@ export type PlateFormat = "std" | "tent" | "sauce";
 export type PlateTheme = "wine" | "gold" | "white";
 export type PlateListKind = "BUFFET" | "COFFEE_BREAK" | "EVENTO";
 
-export type BuffetPlateItem = { id: string; namePt: string; nameEn: string; category: string; isActive: boolean };
+export type BuffetPlateItem = { id: string; namePt: string; nameEn: string; category: string; isActive: boolean; dishId?: string | null };
 export type BuffetPlateItemInput = { namePt: string; nameEn: string; category: string; isActive?: boolean };
 /** format: formato só deste prato (ex.: molho numa lista de plaquinhas); sem valor, vale o da lista. */
 export type BuffetPlateListEntry = { itemId: string; qty: number; format?: PlateFormat | null };
@@ -4849,6 +5440,95 @@ export function deleteBuffetPlatePrint(id: string) {
 
 export function getBuffetUsage(kind: PlateListKind, days: 7 | 30 | 90) {
   return request<BuffetUsageReport>(`/buffet-plates/usage${toQueryString({ kind, days: String(days) })}`);
+}
+
+// ── Pesagem do buffet ──
+export type BuffetPot = { id: string; code: string; name: string | null; tareG: number; isActive: boolean };
+export type BuffetPotInput = { name: string; tareG: number; isActive?: boolean };
+export type WeighingPhase = "PRODUCAO" | "SOBRA";
+export type BuffetWeighing = {
+  id: string; servedOn: string; kind: PlateListKind; itemId: string; itemName: string; potId: string; potCode: string;
+  phase: WeighingPhase; grossG: number; tareG: number; netG: number; notes: string | null; createdAt: string;
+};
+export type BuffetWeighingInput = { servedOn: string; kind: PlateListKind; itemId: string; potId: string; phase: WeighingPhase; grossG: number };
+export type BuffetDayItemSummary = { itemId: string; producedG: number; leftoverG: number; consumedG: number | null; inconsistent: boolean };
+export type BuffetDaySummary = { items: BuffetDayItemSummary[]; producedG: number; leftoverG: number; consumedG: number };
+export type BuffetCostState = "SEM_FICHA" | "PENDENTE" | "INCOMPLETA" | "SEM_PESO" | "OK";
+export type BuffetDishCost = { state: BuffetCostState; dishId: string | null; dishName: string | null; costPerKg: number | null; reason: string | null };
+export type BuffetItemValue = { itemId: string; producedCost: number | null; leftoverCost: number | null; consumedCost: number | null };
+export type BuffetDayValue = { items: BuffetItemValue[]; producedCost: number; leftoverCost: number; consumedCost: number; itemsWithCost: number; itemsTotal: number };
+export type BuffetWeighingDay = {
+  date: string; kind: PlateListKind; rows: BuffetWeighing[]; summary: BuffetDaySummary;
+  costs: Record<string, BuffetDishCost>;
+  /** Falso quando o usuário não tem a permissão de custos: não vem nenhum valor em R$. */
+  costVisible: boolean;
+  value: BuffetDayValue | null;
+};
+export type BuffetDishHit = { id: string; name: string; unit: string; pending: boolean; production: boolean };
+
+export function getBuffetPots(all = false) {
+  return request<BuffetPot[]>(`/buffet-plates/pots${toQueryString({ all: all ? "1" : undefined })}`);
+}
+
+export function saveBuffetPot(payload: BuffetPotInput | Partial<BuffetPotInput>, id?: string) {
+  return request<BuffetPot>(id ? `/buffet-plates/pots/${id}` : "/buffet-plates/pots", {
+    method: id ? "PUT" : "POST", headers: JSON_HEADERS, body: JSON.stringify(payload),
+  });
+}
+
+export function getBuffetWeighings(date: string, kind: PlateListKind) {
+  return request<BuffetWeighingDay>(`/buffet-plates/weighings${toQueryString({ date, kind })}`);
+}
+
+export type BuffetAnalysisSignal = "SOBRA_ALTA" | "PODE_FALTAR" | "POUCOS_DIAS";
+export type BuffetAnalysisDay = {
+  date: string; people: number | null; revenue: number | null; producedG: number; leftoverG: number; consumedG: number;
+  itemsProduced: number; itemsWithLeftover: number; producedCost: number | null; leftoverCost: number | null; consumedCost: number | null;
+  itemsWithCost: number; gPerPerson: number | null; costPerPerson: number | null; revenuePerPerson: number | null; marginPerPerson: number | null;
+};
+export type BuffetAnalysisItem = {
+  itemId: string; name: string; category: string | null; days: number; daysWithLeftover: number; daysForPerPerson: number; producedG: number; leftoverG: number; consumedG: number;
+  leftoverPct: number | null; gPerPerson: number | null; costPerKg: number | null; leftoverCost: number | null; consumedCost: number | null;
+  costPerPerson: number | null; signals: BuffetAnalysisSignal[];
+};
+export type BuffetAnalysisSummary = {
+  days: number; daysWithPeople: number; daysWithFullCost: number; people: number; producedG: number; leftoverG: number; consumedG: number; leftoverPct: number | null;
+  producedCost: number | null; leftoverCost: number | null; consumedCost: number | null; revenue: number | null;
+  costPerPerson: number | null; revenuePerPerson: number | null; marginPerPerson: number | null; gPerPerson: number | null;
+};
+export type BuffetAnalysis = {
+  from: string; to: string; kind: PlateListKind; costVisible: boolean;
+  days: BuffetAnalysisDay[]; items: BuffetAnalysisItem[]; summary: BuffetAnalysisSummary;
+  /** Pratos do dia pesado mais recente: o cardápio atual, ponto de partida do planejamento. */
+  lastDayItemIds: string[];
+};
+
+export function getBuffetAnalysis(from: string, to: string, kind: PlateListKind) {
+  return request<BuffetAnalysis>(`/buffet-plates/analysis${toQueryString({ from, to, kind })}`);
+}
+
+export function getBuffetItemCosts(ids: string[]) {
+  return request<Record<string, BuffetDishCost>>(`/buffet-plates/item-costs${toQueryString({ ids: ids.join(",") })}`);
+}
+
+export function searchBuffetDishes(q: string) {
+  return request<BuffetDishHit[]>(`/buffet-plates/dish-search${toQueryString({ q })}`);
+}
+
+export function linkBuffetPlateDish(itemId: string, dishId: string | null) {
+  return request<{ id: string; dishId: string | null }>(`/buffet-plates/items/${itemId}/dish`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ dishId }) });
+}
+
+export function createPendingBuffetDish(itemId: string) {
+  return request<{ dishId: string; reused: boolean }>(`/buffet-plates/items/${itemId}/dish/pending`, { method: "POST", headers: JSON_HEADERS, body: "{}" });
+}
+
+export function createBuffetWeighing(payload: BuffetWeighingInput) {
+  return request<BuffetWeighing>("/buffet-plates/weighings", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(payload) });
+}
+
+export function deleteBuffetWeighing(id: string) {
+  return request<{ ok: boolean }>(`/buffet-plates/weighings/${id}`, { method: "DELETE" });
 }
 
 // ──────────────────────────────────────────────
@@ -5374,6 +6054,15 @@ export type TaxPayment = {
   tradeName: string | null;
   documentType: string;
   description: string | null;
+  /** Número do documento (DAS/DARF) ou identificador (FGTS). */
+  documentNumber: string | null;
+  /** FGTS Digital: quantidade de trabalhadores informada na guia. */
+  workersCount?: number | null;
+  /** FGTS de rescisão: o funcionário desligado a que a guia se refere. */
+  employeeId?: string | null;
+  employeeName?: string | null;
+  /** Quantas linhas tem a composição da guia (a lista traz só a contagem; as linhas vêm no detalhe). */
+  itemsCount?: number;
   competenceDate: string | null;
   dueDate: string;
   amount: string;
@@ -5391,9 +6080,53 @@ export type TaxPayment = {
   updatedAt: string;
 };
 
+// Linha da discriminação da guia (a "Composição do Documento de Arrecadação").
+export type TaxPaymentItem = {
+  id: string;
+  position: number;
+  code: string | null;
+  description: string;
+  principal: string;
+  fine: string;
+  interest: string;
+};
+
+// Catálogo de códigos do tipo de guia: o código digitado traz a denominação.
+export type TaxCode = { code: string; description: string };
+
+export function getTaxCodes(tipo: string) {
+  return request<TaxCode[]>(`/tax-payments/codigos?${new URLSearchParams({ tipo })}`);
+}
+
+/** Corrige a denominação de um código do catálogo (vale para as próximas guias). */
+export function updateTaxCode(documentType: string, code: string, description: string) {
+  return request<TaxCode>("/tax-payments/codigos", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ documentType, code, description }),
+  });
+}
+
+export type TaxPaymentItemInput = {
+  code: string | null;
+  description: string;
+  principal: number;
+  fine: number;
+  interest: number;
+};
+
 export type TaxPaymentDetail = TaxPayment & {
   company: { id: string; tradeName: string; legalName: string; cnpj: string } | null;
   dreCategory: { id: string; name: string; dreGroup: string } | null;
+  items: TaxPaymentItem[];
+};
+
+// Com `items`, o valor da guia é a soma das linhas (o servidor ignora `amount`).
+export type TaxPaymentPayload = Omit<Partial<TaxPayment>, "id" | "createdAt" | "updatedAt" | "dreCategoryName" | "amount"> & {
+  amount?: string;
+  items?: TaxPaymentItemInput[];
+  /** Identificador do modal de lançamento (UUID): reenviar o mesmo lançamento não cria a guia duas vezes. */
+  clientId?: string;
 };
 
 export type TaxPaymentSummary = {
@@ -5423,9 +6156,39 @@ export type TaxPaymentFilters = {
   paymentEnd?: string;
   search?: string;
   dreCategoryId?: string;
+  /** "true": só as guias sem competência (ficam fora do DRE). */
+  withoutCompetence?: string;
+  /** "true": não traz guia cancelada (a grade de cobertura também não conta). */
+  excludeCanceled?: string;
   page?: number;
   pageSize?: number;
 };
+
+// Painel da tela de Impostos (global, não segue os filtros da lista).
+export type TaxPanorama = {
+  hoje: string;
+  situacoes: { todas: number; vencidas: number; aVencer: number; pagas: number; canceladas: number };
+  aPagar: {
+    vencido: { qtd: number; valor: number };
+    ate7: { qtd: number; valor: number };
+    ate30: { qtd: number; valor: number };
+    depois: { qtd: number; valor: number };
+  };
+  meses: string[];
+  cobertura: Array<{ mes: string; grupo: string; categoriaId?: string | null; qtd: number; pagas: number; vencidas: number; valor: number }>;
+  semCompetencia: number;
+  /** Guias por empresa, mês e categoria (empresaId null = guia sem empresa identificada). */
+  coberturaPorEmpresa?: Array<{ mes: string; grupo: string; empresaId: string | null; empresa: string | null; qtd: number }>;
+};
+
+/** Tipos que existem de fato nas guias (inclui os do legado importado), do mais usado ao menos usado. */
+export function getTaxPaymentTypes() {
+  return request<Array<{ documentType: string; qtd: number }>>("/tax-payments/tipos");
+}
+
+export function getTaxPanorama() {
+  return request<TaxPanorama>("/tax-payments/panorama");
+}
 
 export type TaxImportPreviewRow = {
   cnpj: string | null;
@@ -5447,7 +6210,6 @@ export type TaxImportPreviewRow = {
 
 export type TaxImportPreview = {
   importFileId: string;
-  filePath: string;
   totalRows: number;
   validRows: number;
   invalidRows: number;
@@ -5484,7 +6246,7 @@ export function getTaxPayment(id: string) {
   return request<TaxPaymentDetail>(`/tax-payments/${id}`);
 }
 
-export function createTaxPayment(payload: Omit<Partial<TaxPayment>, "id" | "createdAt" | "updatedAt" | "dreCategoryName" | "attachmentCount">) {
+export function createTaxPayment(payload: TaxPaymentPayload) {
   return request<TaxPayment>("/tax-payments", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5492,7 +6254,7 @@ export function createTaxPayment(payload: Omit<Partial<TaxPayment>, "id" | "crea
   });
 }
 
-export function updateTaxPayment(id: string, payload: Partial<TaxPayment>) {
+export function updateTaxPayment(id: string, payload: TaxPaymentPayload) {
   return request<TaxPayment>(`/tax-payments/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -5504,6 +6266,8 @@ export function deleteTaxPayment(id: string) {
   return request<{ ok: boolean }>(`/tax-payments/${id}`, { method: "DELETE" });
 }
 
+const UPLOAD_PLANILHA_TIMEOUT_MS = 120_000;
+
 export async function previewTaxImportXlsx(file: File): Promise<TaxImportPreview> {
   const formData = new FormData();
   formData.append("file", file);
@@ -5513,7 +6277,22 @@ export async function previewTaxImportXlsx(file: File): Promise<TaxImportPreview
   const candidates = [`${API_BASE_URL}/tax-payments/import-xlsx/preview`];
   if (API_BASE_URL.startsWith("/")) candidates.push(`${BACKEND_TARGET_URL}/tax-payments/import-xlsx/preview`);
   for (const url of candidates) {
-    const resp = await fetch(url, { method: "POST", headers, body: formData });
+    let resp: Response;
+    try {
+      // Planilha grande no Render frio pode demorar: tem prazo (antes ficava pendurada sem aviso).
+      resp = await fetchWithTimeout(url, { method: "POST", headers, body: formData }, UPLOAD_PLANILHA_TIMEOUT_MS);
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") throw new Error("A leitura da planilha demorou demais. Tente de novo.");
+      throw e;
+    }
+    // Sessão encerrada: mesmo tratamento das outras chamadas (guarda o rascunho de quem tem tela aberta e volta ao login).
+    if (resp.status === 401) {
+      window.dispatchEvent(new Event(EVENTO_SESSAO_EXPIRADA));
+      localStorage.removeItem(SESSION_TOKEN_KEY);
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+      window.location.reload();
+      throw new ApiError("Sessão encerrada. Faça login novamente.", 401);
+    }
     if (resp.ok) return resp.json() as Promise<TaxImportPreview>;
     const body = await resp.json().catch(() => null) as Record<string, unknown> | null;
     throw new ApiError(body?.message as string ?? `Erro ${resp.status}`, resp.status, body ?? undefined);
@@ -5521,10 +6300,10 @@ export async function previewTaxImportXlsx(file: File): Promise<TaxImportPreview
   throw new Error("Backend não encontrado.");
 }
 
-export function confirmTaxImport(filePath: string, skipDuplicates = true) {
+export function confirmTaxImport(importFileId: string, skipDuplicates = true) {
   return request<{ importBatchId: string; imported: number; skipped: number; total: number }>(
     "/tax-payments/import-xlsx/confirm",
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filePath, skipDuplicates }) }
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ importFileId, skipDuplicates }) }
   );
 }
 
@@ -6107,6 +6886,7 @@ export type IfoodSettlementRow = {
   netAmount: number;
   paidAt: string | null;
   status: string;
+  storeLabel?: string;
 };
 
 export type IfoodPeriodSummary = {
@@ -6252,6 +7032,8 @@ export type PainelDonoInsights = {
     avgNet: number;
     avgOrders: number;
   }>;
+  /** `mensal`: dado do consolidado do portal — sem média por dia da semana nem projeção. */
+  granularidade: "diaria" | "mensal";
   ticketByStore: Array<{
     storeId: string;
     storeLabel: string;
@@ -6336,6 +7118,7 @@ export type NoventaNoveSettlementRow = {
   netAmount: number;
   paidAt: string | null;
   status: string;
+  storeLabel?: string;
 };
 
 export type NoventaNovePeriodSummary = {
@@ -6467,6 +7250,17 @@ export type KeetaTotais = {
   netPercent: number;
 };
 
+export type KeetaRepasse = {
+  id: string;
+  description: string;
+  expectedDate: string;
+  receivedDate: string | null;
+  grossAmount: number;
+  fees: number;
+  netAmount: number;
+  status: string;
+};
+
 export type KeetaPeriodSummary = {
   period: { year: number; month: number };
   totals: KeetaTotais;
@@ -6478,6 +7272,10 @@ export type KeetaPeriodSummary = {
     deltaGross: Variacao;
     deltaNet: Variacao;
     deltaOrders: Variacao;
+  };
+  settlements: {
+    items: KeetaRepasse[];
+    totals: { received: number; pending: number; total: number; count: number };
   };
   semDados: boolean;
 };
@@ -6586,6 +7384,8 @@ export type ReceivableView = {
   fees: number;
   netAmount: number;
   paidAmount: number | null;
+  /** Quanto ainda falta receber (0 se recebida ou cancelada). */
+  remainingAmount: number;
   paymentMethod: string | null;
   bankAccountId: string | null;
   installmentNumber: number | null;
@@ -6593,19 +7393,68 @@ export type ReceivableView = {
   parentReceivableId: string | null;
   status: ReceivableStatus;
   notes: string | null;
+  cancelledAt: string | null;
+  cancellationReason: string | null;
   daysUntilExpected: number;
   isLate: boolean;
   createdAt: string;
 };
 
+export type ReceivableReceiptView = {
+  id: string;
+  receivedDate: string;
+  amount: number;
+  paymentMethod: string | null;
+  bankAccountId: string | null;
+  notes: string | null;
+  createdByUserId: string | null;
+  createdAt: string | null;
+  reversedAt: string | null;
+  reversalReason: string | null;
+  legacy: boolean;
+};
+
+export type ReceivableDetail = ReceivableView & { receipts: ReceivableReceiptView[] };
+
+export type ReceivableSummary = {
+  today: string;
+  overdue: { count: number; amount: number };
+  dueToday: { count: number; amount: number };
+  next7: { count: number; amount: number };
+  next30: { count: number; amount: number };
+  pending: { count: number; amount: number };
+  receivedThisMonth: { count: number; amount: number };
+};
+
+export function getReceivableSummary() {
+  return request<ReceivableSummary>("/receivables/summary");
+}
+
+export function getReceivableDetail(id: string) {
+  return request<ReceivableDetail>(`/receivables/${id}`);
+}
+
+export function reverseReceivableReceipt(id: string, receiptId: string, reason: string) {
+  return request<ReceivableView>(`/receivables/${id}/receipts/${receiptId}/reverse`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason })
+  });
+}
+
 export function getReceivables(filters: {
-  status?: ReceivableStatus;
+  status?: ReceivableStatus | "PENDING";
   sourceType?: ReceivableSourceType;
   companyId?: string;
   startDate?: string;
   endDate?: string;
+  dateField?: "expected" | "received";
+  search?: string;
+  /** Até 1000; o servidor usa 500 quando omitido. */
+  limit?: number;
 } = {}) {
-  return request<ReceivableView[]>(`/receivables${toQueryString(filters)}`);
+  const { limit, ...resto } = filters;
+  return request<ReceivableView[]>(`/receivables${toQueryString({ ...resto, limit: limit === undefined ? undefined : String(limit) })}`);
 }
 
 export function createReceivable(payload: {
@@ -6639,6 +7488,8 @@ export function markReceivableReceived(id: string, payload: {
   paymentMethod?: string | null;
   bankAccountId?: string | null;
   notes?: string | null;
+  /** Obrigatório só quando o valor passa do saldo a receber. */
+  differenceReason?: string | null;
 }) {
   return request<ReceivableView>(`/receivables/${id}/receive`, {
     method: "POST",
@@ -6647,7 +7498,7 @@ export function markReceivableReceived(id: string, payload: {
   });
 }
 
-export function cancelReceivable(id: string, reason?: string) {
+export function cancelReceivable(id: string, reason: string) {
   return request<ReceivableView>(`/receivables/${id}/cancel`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -6739,7 +7590,7 @@ export type WhatsAppRecipient = {
 };
 
 export type WhatsAppStatus = {
-  status: "starting" | "waiting_qr" | "connecting" | "open" | "closed" | "logged_out";
+  status: "starting" | "waiting_qr" | "connecting" | "open" | "closed" | "logged_out" | "suspended";
   sessionName: string;
   hasQr: boolean;
   lastError: string | null;
@@ -6931,8 +7782,12 @@ export type Employee = {
   modality: EmployeeModality;
   scheduleRegime: WorkScheduleRegime;
   includeInSchedule: boolean;
+  registraPonto?: boolean;
+  recebeDecimoTerceiro?: boolean;
   admissionDate: string | null;
   admissaoCarteira?: string | null;
+  /** Recomeço da contagem do 13º (rescisão formal e a pessoa seguiu sem registro). Vazio = conta pelo início do trabalho. */
+  decimoTerceiroInicio?: string | null;
   /** Entra na gorjeta em. Vazio = em teste (ou fora da gorjeta). */
   inicioGorjeta?: string | null;
   vtType: VtType;
@@ -7006,9 +7861,13 @@ export type EmployeePayload = {
   modality?: EmployeeModality;
   scheduleRegime?: WorkScheduleRegime;
   includeInSchedule?: boolean;
+  registraPonto?: boolean;
+  recebeDecimoTerceiro?: boolean;
   admissionDate?: string;
   /** Registro em carteira (do extrato); null limpa, ausente preserva. */
   admissaoCarteira?: string | null;
+  /** Recomeço da contagem do 13º (AAAA-MM-DD); null limpa, ausente preserva. */
+  decimoTerceiroInicio?: string | null;
   /** Entra na gorjeta em (AAAA-MM-DD); null = em teste/fora; ausente preserva. */
   inicioGorjeta?: string | null;
   vtType?: VtType;
@@ -7024,7 +7883,7 @@ export type EmployeePayload = {
   motivoAlteracao?: string;
 } & Partial<EmployeeFichaCampos>;
 
-export type CampoHistoricoCadastro = "baseSalary" | "salarioCombinado" | "tetoIrGorjeta" | "modality" | "companyId" | "position" | "recebeAdiantamento" | "pagamentoQuinzenal" | "inicioGorjeta";
+export type CampoHistoricoCadastro = "baseSalary" | "salarioCombinado" | "tetoIrGorjeta" | "modality" | "companyId" | "position" | "recebeAdiantamento" | "pagamentoQuinzenal" | "inicioGorjeta" | "scheduleRegime" | "shiftStart" | "shiftEnd";
 
 /** Uma alteração do cadastro. Sem permissão de ver Funcionários, salário vem com oculto=true e sem valores. */
 export type EmployeeHistoricoLinha = {
@@ -7113,6 +7972,8 @@ export type ScheduleEmployee = {
   shiftStart: string | null;
   shiftEnd: string | null;
   scheduleRegime: WorkScheduleRegime;
+  /** Regime vigente no 1º dia do mês exibido (histórico do cadastro). Ausente (backend antigo) = scheduleRegime. */
+  regimeNoMes?: WorkScheduleRegime;
   admissionDate: string | null;
   terminationDate: string | null;
   /** false = desligado; ainda aparece na escala dos meses ate o desligamento. */
@@ -7121,11 +7982,14 @@ export type ScheduleEmployee = {
   holidayCompBalance: number;
   /** A parte do saldo lancada a mao (o resto vem da escala). */
   holidayCompManual?: number;
+  /** De onde vem o saldo: feriados trabalhados (desde o corte) e folgas de feriado tiradas, AAAA-MM-DD. */
+  folgaFeriado?: { trabalhados: string[]; tiradas: string[] };
   /** "Entra na escala" desligado: sem turno, só falta/atestado/férias/folga. */
   somenteOcorrencias?: boolean;
 };
 export type ScheduleEntry = { employeeId: string; day: number; type: ScheduleDayType };
-export type ScheduleVacationDay = { employeeId: string; day: number };
+/** FOLHA: férias lançadas na folha; PROGRAMACAO: combinadas em RH > Férias (ainda sem lançamento na folha). */
+export type ScheduleVacationDay = { employeeId: string; day: number; origem?: "FOLHA" | "PROGRAMACAO" };
 export type EventSize = "PEQUENO" | "MEDIO" | "GRANDE";
 export type ScheduleDateEvent = { day: number; size: EventSize };
 /** Marcações dos 10 dias antes e depois do mês — para validar a virada. */
@@ -7143,22 +8007,24 @@ export type ScheduleData = {
   /** Domingos das 10 semanas anteriores, com o status ja resolvido. */
   sundayHistory: Array<{ employeeId: string; date: string; status: "FOLGA" | "TRABALHOU" | "SEM_ESCALA" }>;
   regraDomingo: { mulher: number; geral: number };
+  /** Resumo das marcas do mês ao abrir: devolvido ao salvar, para não apagar o que outra pessoa (ou o Ponto) lançou no meio. */
+  version?: string;
 };
 
 export function getSchedule(year: number, month: number) {
   return request<ScheduleData>(`/schedule?year=${year}&month=${month}`);
 }
 
-export function saveScheduleBulk(year: number, month: number, entries: ScheduleEntry[], dateEvents: ScheduleDateEvent[]) {
-  return request<{ ok: boolean; year: number; month: number; count: number; events: number }>("/schedule/bulk", {
+export function saveScheduleBulk(year: number, month: number, entries: ScheduleEntry[], dateEvents: ScheduleDateEvent[], version?: string) {
+  return request<{ ok: boolean; year: number; month: number; count: number; events: number; version?: string }>("/schedule/bulk", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ year, month, entries, dateEvents })
+    body: JSON.stringify({ year, month, entries, dateEvents, version })
   });
 }
 
 // ─── Folha de Pagamento ─────────────────────────────────────────────────────────
-export type PayrollItemType = "ADIANTAMENTO" | "SALARIO" | "VALE_TRANSPORTE" | "RESCISAO" | "FERIAS";
+export type PayrollItemType = "ADIANTAMENTO" | "SALARIO" | "VALE_TRANSPORTE" | "RESCISAO" | "FERIAS" | "DECIMO_TERCEIRO";
 export type PayrollItemStatus = "PENDING" | "PAID" | "OVERDUE" | "CANCELED";
 
 export type PayrollSettings = {
@@ -7250,10 +8116,11 @@ export function savePayrollSettings(payload: Partial<PayrollSettings>) {
 
 // ─── Folha da Gorjeta (Comissão) — Fase A ────────────────────────────────────
 export type TipParticipantKind = "FIXO" | "PONTOS";
-export type TipValeType = "REFEICAO" | "VALE_CONSUMO" | "RETIRADA_CAIXA" | "ADIANTAMENTO" | "OUTRO" | "CREDITO";
+/** COBRANCA_ERRADA: parcela de cobrança errada, gerada pela apuração (não se lança à mão). */
+export type TipValeType = "REFEICAO" | "VALE_CONSUMO" | "RETIRADA_CAIXA" | "ADIANTAMENTO" | "OUTRO" | "CREDITO" | "COBRANCA_ERRADA";
 
 export type TipComputedVale = { id: string; type: TipValeType; amount: number; date: string | null; notes: string | null };
-export type TipOrigem = "ESCALA" | "MANUAL";
+export type TipOrigem = "ESCALA" | "MANUAL" | "PONTO";
 export type TipTipoCalculo = "MES" | "RESCISAO" | "RESCISAO_QUITADA" | "FORA_DO_PERIODO";
 
 export type TipRegrasPessoa = {
@@ -7285,6 +8152,8 @@ export type TipComputedParticipant = {
   kind: TipParticipantKind;
   basePoints: number;
   pointsAdjustment: number;
+  /** Pontos descontados pelas ocorrências do ciclo (Pessoas → Ocorrências). */
+  pontosOcorrencias: number;
   fixedAmount: number | null;
   /** O que está na Escala agora, mesmo quando o valor foi digitado. */
   escala?: { faltas: number; atestados: number; ferias: number; afastamento?: number };
@@ -7361,9 +8230,14 @@ export type TipComputedParticipant = {
   pixKey: string | null;
   horaExtra: string | null;
   adicionalNoturno: string | null;
+  /** O que o Ponto fechado traz (h:mm) quando nada foi digitado; ausente/null = sem Ponto fechado. */
+  horaExtraPonto?: string | null;
+  adicionalNoturnoPonto?: string | null;
   justificada: boolean;
   vales: TipComputedVale[];
 };
+
+export type DestinoSobra = "FUNDO" | "LIVRE" | "REDISTRIBUIR";
 
 export type TipComputation = {
   year: number;
@@ -7377,11 +8251,27 @@ export type TipComputation = {
   status: "OPEN" | "CLOSED" | null;
   periodStart: string;
   periodEnd: string;
+  /** Divisor do salário-hora do período (220, 210 ou 200: EC 141/2026). Ausente (backend antigo) = 220. */
+  divisorHoras?: number;
+  /** Regra da hora extra/noturno e do DSR do mês do salário, em texto (dez/2026 tem duas). Ausente (backend antigo) = textos fixos. */
+  regraHoraExtra?: string;
+  regraDsr?: string;
   grossPool: number;
   servicoFaturamento: number;
   ajusteServico: number;
   ajusteServicoMotivo: string | null;
   deductionPercent: number;
+  /** Quebra retida além da retenção (% do serviço e valor). */
+  quebraPercent?: number;
+  quebraValor?: number;
+  /** Destino dos pontos não distribuídos. */
+  destinoSobra?: DestinoSobra;
+  /** O destino que vale de fato (REDISTRIBUIR sem pontos para dividir age como LIVRE). */
+  destinoEfetivo?: DestinoSobra;
+  /** Teto da parcela de cobrança errada: % da gorjeta da pessoa no período. */
+  tetoCobrancaPct?: number;
+  /** Parte do saldo que entra no fundo de reserva ao fechar. */
+  saldoAoFundo?: number;
   netPool: number;
   fixedTotal: number;
   rescisoes: { valor: number; pontos: number };
@@ -7424,7 +8314,20 @@ export type TipComputation = {
   check: { expectedNetPool: number; sumRateios: number; ok: boolean; diff: number };
   pendencias: string[];
   warnings: string[];
+  /** Os mesmos textos, com as pessoas citadas (ausente em respostas antigas). */
+  situacao?: TipItemSituacao[];
+  /** O mês anterior fechado, para comparar; null/ausente quando não há fechamento vigente. */
+  anterior?: TipMesAnterior | null;
 };
+
+export type TipAnteriorDaPessoa = {
+  gorjeta: number; pontosBase: number; pontosApurados: number; diasComputados: number; diasReferencia: number; funcao: string | null; tipo: string | null; tipoCalculo: string | null;
+};
+export type TipMesAnterior = {
+  year: number; month: number; label: string; valorPonto: number | null; porPessoa: Record<string, TipAnteriorDaPessoa>;
+};
+
+export type TipItemSituacao = { gravidade: "PENDENCIA" | "AVISO"; texto: string; employeeIds: string[] };
 
 export type TipPeriod = {
   id: string;
@@ -7475,6 +8378,9 @@ export type TipPeriodPayload = {
   proporcionalEntrada?: boolean;
   sobraRescisaoParaSaldo?: boolean;
   reservaPontos?: number;
+  quebraPct?: number;
+  tetoCobrancaPct?: number;
+  destinoSobra?: DestinoSobra;
   ajusteServico?: number;
   ajusteServicoMotivo?: string | null;
 };
@@ -7691,9 +8597,13 @@ export function addTipVale(participantId: string, payload: { type: TipValeType; 
 export type TipValeLancado = {
   id: string; participantId: string; employeeId: string; nome: string; apelido?: string | null;
   type: TipValeType; amount: number; date: string | null; notes: string | null;
-  lancadoEm: string; lancadoPor: string | null; alteradoEm: string | null;
+  /** null: parcela de cobrança calculada, ainda não gravada. */
+  lancadoEm: string | null; lancadoPor: string | null; alteradoEm: string | null;
   canceladoEm: string | null; canceladoPor: string | null; motivoCancelamento: string | null;
   doFundo: boolean;
+  /** Parcela de cobrança errada; automatico = calculada (período aberto), ainda não gravada. */
+  cobrancaId?: string | null;
+  automatico?: boolean;
   /** Número impresso no recibo (VALE-AAAA-NNNNN). */
   codigo: string | null;
   reciboImpressoEm: string | null;
@@ -7709,6 +8619,35 @@ export type TipValesPeriodo = {
     gorjeta: number; descontos: number; creditos: number; liquida: number; pagoNaRescisao: boolean }>;
 };
 export type TipValeRelatorio = TipValeLancado & { periodo: string; competencia: string };
+
+export type TipCobrancaStatus = "ABERTA" | "QUITADA" | "CANCELADA";
+export type TipCobranca = {
+  id: string; employeeId: string; nome: string;
+  ocorrenciaEm: string; referencia: string | null; descricao: string;
+  valorTotal: number; jaDescontado: number; perdoado: number; saldo: number; status: TipCobrancaStatus;
+  parcelas: Array<{ valor: number; periodo: string; competencia: string }>;
+  lancadoEm: string; lancadoPor: string | null;
+  canceladoEm: string | null; canceladoPor: string | null; motivoCancelamento: string | null;
+};
+export type TipCobrancaPayload = { employeeId?: string; ocorrenciaEm: string; referencia: string | null; descricao: string; valorTotal: number };
+export function getTipCobrancas(status?: TipCobrancaStatus) {
+  return request<{ cobrancas: TipCobranca[] }>(`/payroll/tip/cobrancas${status ? `?status=${status}` : ""}`);
+}
+export function criarTipCobranca(payload: TipCobrancaPayload) {
+  return request<{ id: string }>("/payroll/tip/cobrancas", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+export function editarTipCobranca(id: string, payload: TipCobrancaPayload) {
+  return request<{ ok: boolean }>(`/payroll/tip/cobrancas/${id}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+export function cancelarTipCobranca(id: string, motivo: string) {
+  return request<{ ok: boolean; jaDescontado: number }>(`/payroll/tip/cobrancas/${id}/cancelar`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motivo }),
+  });
+}
 
 export function getTipVales(year: number, month: number) {
   return request<TipValesPeriodo>(`/payroll/tip/periods/${year}/${month}/vales`);
@@ -7774,7 +8713,7 @@ export type ReciboPagamentoMes = ReciboPessoa & {
 };
 /** Recibo da 1ª quinzena (dia 15) ou do adiantamento (dia 20) de quem não tem registro. */
 export type ReciboPagoAntes = ReciboPessoa & {
-  tipo: "QUINZENA" | "ADIANTAMENTO";
+  tipo: "QUINZENA" | "ADIANTAMENTO" | "DECIMO_TERCEIRO";
   id: string;
   competencia: string; referencia: string;
   linhas: ReciboLinha[];
@@ -7879,7 +8818,33 @@ export function getTipClosing(id: string) {
 // elegiveis = quantos funcionarios tem participaGorjeta no cadastro. Serve para a
 // tela distinguir "ja estao todos" de "nao ha ninguem marcado".
 export function syncTipParticipants(periodId: string) {
-  return request<{ added: number; elegiveis: number; atualizados: number; removidos?: number; computation: TipComputation }>(`/payroll/tip/periods/${periodId}/sync`, { method: "POST" });
+  return request<{ added: number; elegiveis: number; atualizados: number; removidos?: number; desligadosLimpos?: string[]; computation: TipComputation }>(`/payroll/tip/periods/${periodId}/sync`, { method: "POST" });
+}
+
+export type TipDiferencaCadastro = {
+  employeeId: string; nome: string;
+  tipo: "INCLUIR" | "PASSA_A_PARTICIPAR" | "PONTOS" | "FUNCAO" | "SAI_DO_RATEIO" | "SAI_DO_PERIODO";
+  detalhe: string;
+};
+export type TipForaDoRateio = { employeeId: string; nome: string; motivo: string; soSalario: boolean };
+export type TipPreviaCadastro = {
+  diferencas: TipDiferencaCadastro[];
+  foraDoRateio: TipForaDoRateio[];
+  /** Desligados cujo ciclo da saída já fechou e que ainda estão com "Participa" marcado. */
+  desligadosComParticipaMarcado: number;
+  desligadosParaLimpar?: Array<{ employeeId: string; nome: string; saida: string }>;
+};
+
+// Só leitura: o que "Atualizar do cadastro" faria no período aberto e quem está fora do rateio.
+export function getTipSyncPreview(periodId: string) {
+  return request<TipPreviaCadastro>(`/payroll/tip/periods/${periodId}/sync-preview`);
+}
+
+// Tira "Participa da gorjeta" de quem saiu e já fechou o ciclo da saída (grava histórico).
+export function limparTipDesligados(periodId: string, employeeIds: string[]) {
+  return request<{ limpos: number; nomes: string[] }>(`/payroll/tip/periods/${periodId}/limpar-desligados`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ employeeIds }),
+  });
 }
 
 export type ExtratoPreviewItem = {
@@ -7887,7 +8852,7 @@ export type ExtratoPreviewItem = {
   matched: boolean; employeeId: string | null; employeeName: string | null; isActive: boolean | null;
 };
 /** Folha do mês ou adiantamento do dia 20: o mesmo "Extrato Mensal" da contabilidade. */
-export type CalculoExtrato = "MENSAL" | "ADIANTAMENTO";
+export type CalculoExtrato = "MENSAL" | "ADIANTAMENTO" | "DECIMO_TERCEIRO";
 export type PrevisaoImportacaoRh = {
   novos: number; atualizar: number; zerados: number; desligados: number; excluidosAMao: number; jaPagos: number; comOutroRotulo: number;
 };
@@ -8000,11 +8965,12 @@ export function getPayroll(year: number, month: number) {
   return request<PayrollList>(`/payroll?year=${year}&month=${month}`);
 }
 
-export function previewPayroll(year: number, month: number) {
+/** ajudaProporcional: a ajuda de custo sai proporcional aos dias de férias (padrão: cheia). */
+export function previewPayroll(year: number, month: number, opcoes: { ajudaProporcional?: boolean } = {}) {
   return request<PayrollPreview>("/payroll/preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ year, month })
+    body: JSON.stringify({ year, month, ...(opcoes.ajudaProporcional ? { ajudaProporcional: true } : {}) })
   });
 }
 
@@ -8017,11 +8983,11 @@ export type PayrollKind = "ALL" | "VT" | "VT_Q1" | "VT_Q2" | "FOLHA" | "ADIANTAM
 // Valor ajustado à mão na prévia, quando o cálculo não bate com a realidade.
 export type PayrollOverride = { employeeId: string; type: PayrollItemType; periodLabel: string; amount: number };
 
-export function generatePayroll(year: number, month: number, kind: PayrollKind = "ALL", overrides: PayrollOverride[] = []) {
+export function generatePayroll(year: number, month: number, kind: PayrollKind = "ALL", overrides: PayrollOverride[] = [], opcoes: { ajudaProporcional?: boolean } = {}) {
   return request<{ year: number; month: number; kind: PayrollKind; created: number; atualizados?: number; skipped: number; ajustados: number; avisos?: string[] }>("/payroll/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ year, month, kind, overrides })
+    body: JSON.stringify({ year, month, kind, overrides, ...(opcoes.ajudaProporcional ? { ajudaProporcional: true } : {}) })
   });
 }
 
@@ -8247,22 +9213,69 @@ export type NivelFerias = "ok" | "atencao" | "perigo";
 export type ProgramacaoFerias = {
   id: string; aquisitivoInicio: string; gozoInicio: string | null; gozoFim: string | null;
   dias: number; diasAbono: number; status: "PROGRAMADA" | "GOZADA"; observacao: string | null; passouDaData: boolean;
+  /** Quando a pessoa foi avisada por escrito das datas; vazio = ainda não avisada. */
+  avisadoEm?: string | null;
+  /** O título de pagamento já lançado para estas férias (recibo da contabilidade ou lançamento manual). */
+  pagamento?: { id: string; valor: number; vencimento: string; pago: boolean; /** Tem salário combinado vigente no mês do gozo (ou o título já recebeu o complemento): dá para complementar. */ combinado?: boolean } | null;
+};
+/** O que o colaborador pediu para um período aquisitivo; a empresa decide pela programação. */
+export type SolicitacaoFerias = {
+  id: string; inicio: string; fim: string; dias: number; diasAbono: number; observacao: string | null;
+  /** ISO de quando o pedido foi registrado. */
+  registradaEm: string;
 };
 export type PeriodoFerias = {
   aquisitivoInicio: string; aquisitivoFim: string; limiteInicioGozo: string; fimConcessivo: string;
   diasDireito: number; diasGozados: number; diasProgramados: number; diasAbono: number; diasPendentes: number;
   situacao: SituacaoFerias; nivel: NivelFerias; diasParaLimite: number | null; diasParaCompletar: number | null;
   foraDoPrazo: boolean; doHistorico: boolean; programacoes: ProgramacaoFerias[];
+  /** O pedido do colaborador para este período, se houver. */
+  solicitacao?: SolicitacaoFerias | null;
 };
 export type PessoaFerias = {
-  employeeId: string; nome: string; empresa: string | null; admissao: string | null; nivel: NivelFerias; periodos: PeriodoFerias[];
+  employeeId: string; nome: string;
+  /** Nome e sobrenome do cadastro, sem apelido (as folhas por empresa usam este). */
+  nomeCompleto?: string;
+  empresa: string | null; setor: string | null;
+  /** Dias da semana (0 = domingo) de repouso, lidos das folgas da escala; domingo quando a escala não mostra um padrão. */
+  repousoSemanal: number[]; repousoPelaEscala: boolean;
+  admissao: string | null; nivel: NivelFerias; periodos: PeriodoFerias[];
 };
 export type ListaFerias = {
   hoje: string;
   pessoas: PessoaFerias[];
   semDataDeAdmissao: Array<{ employeeId: string; nome: string }>;
   resumo: { vencidas: number; aVencer: number };
+  /** "AAAA-MM-DD" → nome do feriado (São Paulo), do ano passado até o limite de datas aceitas. */
+  feriados: Record<string, string>;
 };
+/** O que o aviso e recibo de férias da contabilidade trouxe, já casado com o cadastro e com a programação. */
+export type ReciboFeriasPrevia = {
+  employeeId: string; nome: string; nomeNoRecibo: string | null; arquivo: string; hash: string;
+  aquisitivoInicio: string | null; aquisitivoFim: string | null; gozoInicio: string; gozoFim: string; dias: number;
+  vencimento: string; proventos: number | null; descontos: number | null; liquido: number;
+  programacaoId: string | null; avisos: string[];
+};
+/** Lê o recibo (PDF em base64); com aplicar=true lança o título de férias no Contas a Pagar. Mais de uma pessoa com o nome: 409 com `candidatos`. */
+export function importarReciboFerias(fileBase64: string, fileName: string, aplicar: boolean, employeeId?: string) {
+  return request<{ previa: ReciboFeriasPrevia; aplicado: boolean; id?: string }>("/payroll/ferias/recibo", json("POST", { fileBase64, fileName, aplicar, employeeId }));
+}
+
+/** Um dos 12 meses da média da gorjeta integral; "INFORMADA" = valor digitado à mão, "AUSENTE" = sem apuração (fora da média). */
+export type MesDaGorjetaFerias = { chave: string; valor: number | null; origem: "APURACAO" | "INFORMADA" | "AUSENTE"; apuracaoErp?: number | null };
+/** Prévia do complemento do salário combinado sobre o título de férias (POST /payroll/ferias/combinado). */
+export type PreviaFeriasCombinado = {
+  payrollItemId: string; employeeId: string; nome: string;
+  combinado: number | null; mediaGorjeta: number; mesesContados: number; mesesAusentes: string[]; meses: MesDaGorjetaFerias[];
+  remuneracao: number; liquidoRecibo: number; complemento: number; valorAntes: number; valorDepois: number;
+  formula: string | null; avisos: string[];
+};
+export type ResultadoFeriasCombinado = { aplicado: boolean; previa: PreviaFeriasCombinado; motivo?: string };
+/** Sem `aplicar` devolve só a prévia; com `aplicar: true` grava o complemento no título em aberto. `gorjetasInformadas`: { "AAAA-MM": valor }. */
+export function complementarFeriasCombinado(payrollItemId: string, aplicar: boolean, gorjetasInformadas?: Record<string, number | null>) {
+  return request<ResultadoFeriasCombinado>("/payroll/ferias/combinado", json("POST", { payrollItemId, aplicar, gorjetasInformadas }));
+}
+
 export type PedidoFerias = {
   aquisitivoInicio: string; gozoInicio: string; dias: number; diasAbono: number; observacao?: string; status?: "PROGRAMADA" | "GOZADA";
 };
@@ -8273,12 +9286,28 @@ export function getFerias() {
 export function programarFerias(employeeId: string, pedido: PedidoFerias) {
   return request<{ id: string }>("/payroll/ferias", json("POST", { employeeId, ...pedido }));
 }
+/** Férias divididas em 2 ou 3 partes, gravadas juntas (ou nenhuma, se alguma parte for recusada). */
+export function programarFeriasParceladas(employeeId: string, aquisitivoInicio: string, dados: { partes: Array<{ gozoInicio: string; dias: number }>; diasAbono: number; observacao?: string }) {
+  return request<{ ids: string[] }>("/payroll/ferias/parcelado", json("POST", { employeeId, aquisitivoInicio, ...dados }));
+}
 /** Quita o saldo de um período como "já gozado", sem datas (férias tiradas antes da tela ou já na contabilidade). */
 export function marcarFeriasGozadas(employeeId: string, aquisitivoInicio: string) {
   return request<{ id: string }>("/payroll/ferias", json("POST", { employeeId, aquisitivoInicio, semDatas: true }));
 }
 export function atualizarFerias(id: string, mudanca: Partial<Omit<PedidoFerias, "aquisitivoInicio">>) {
   return request<{ id: string }>(`/payroll/ferias/${encodeURIComponent(id)}`, json("PATCH", mudanca));
+}
+export type PedidoDoColaborador = { employeeId: string; aquisitivoInicio: string; inicio: string; dias: number; diasAbono: number; observacao?: string };
+/** Registra (ou troca) o pedido do colaborador para um período; a empresa decide depois, pela programação. */
+export function salvarSolicitacaoFerias(pedido: PedidoDoColaborador) {
+  return request<{ id: string }>("/payroll/ferias/solicitacao", json("PUT", pedido));
+}
+export function removerSolicitacaoFerias(id: string) {
+  return request<{ ok: boolean }>(`/payroll/ferias/solicitacao/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+/** Registra (ou desfaz) que a pessoa foi avisada por escrito das datas das férias. */
+export function marcarFeriasAvisado(id: string, avisado: boolean) {
+  return request<{ id: string; avisadoEm: string | null }>(`/payroll/ferias/${encodeURIComponent(id)}/avisado`, json("POST", { avisado }));
 }
 export function cancelarFerias(id: string) {
   return request<{ ok: boolean }>(`/payroll/ferias/${encodeURIComponent(id)}`, { method: "DELETE" });
@@ -9070,6 +10099,62 @@ export function pedirAtualizacaoEmLote() {
   return request<FichaLoteResultado>("/employee-forms/lote", { method: "POST" });
 }
 
+// ── Importar ficha de registro (PDF da contabilidade) ──
+
+export type FichaTipoItem = "PREENCHE" | "DIVERGE" | "SALARIO" | "CARGO" | "EMPRESA" | "LISTAS";
+export type FichaItemImportacao = {
+  id: string;
+  tipo: FichaTipoItem;
+  rotulo: string;
+  atual: string | null;
+  ficha: string | null;
+  detalhes: string[];
+  /** Já vem marcado: preencher campo vazio (e as listas, na primeira importação). */
+  padrao: boolean;
+  /** Por que o item não pode ser gravado; vazio = pode. */
+  bloqueio: string | null;
+};
+export type FichaSituacaoPessoa = "COM_ITENS" | "EM_DIA" | "SEM_CADASTRO" | "CPF_DUPLICADO" | "NOME_DIFERENTE";
+export type FichaPessoaPrevista = {
+  chave: string;
+  employeeId: string | null;
+  nome: string;
+  registro: string;
+  situacao: FichaSituacaoPessoa;
+  cadastro: { nome: string; cargo: string | null; empresa: string | null } | null;
+  itens: FichaItemImportacao[];
+  /** Erros evidentes da ficha (a corrigir com a contabilidade): nunca viram item. */
+  suspeitos: string[];
+  observacoes: string[];
+};
+export type FichaPrevia = { desde: string | null; pessoas: FichaPessoaPrevista[] };
+export type FichaResultadoPessoa = {
+  employeeId: string;
+  nome: string;
+  aplicados: string[];
+  ignorados: Array<{ id: string; motivo: string }>;
+};
+
+function fichaFormData(file: File, desde: string | null) {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (desde) formData.append("desde", desde);
+  return formData;
+}
+
+/** Lê o PDF e mostra o que cada ficha propõe para o cadastro. Não grava nada. */
+export function previaFichaRegistro(file: File, desde: string | null) {
+  return request<FichaPrevia>("/employees/ficha-registro/previa", { method: "POST", body: fichaFormData(file, desde) }, IMPORT_REQUEST_TIMEOUT_MS);
+}
+
+/** Grava só os itens marcados (ids por funcionário); o servidor refaz a conta na hora de gravar. */
+export function aplicarFichaRegistro(file: File, selecoes: Record<string, string[]>, desde: string | null, motivo: string | null) {
+  const formData = fichaFormData(file, desde);
+  formData.append("selecoes", JSON.stringify(selecoes));
+  if (motivo) formData.append("motivo", motivo);
+  return request<{ resultados: FichaResultadoPessoa[] }>("/employees/ficha-registro/aplicar", { method: "POST", body: formData }, IMPORT_REQUEST_TIMEOUT_MS);
+}
+
 // ── Painel de eventos ──
 
 export type EventOrigin = "CENTRO_CONVENCOES" | "TEATRO" | "GRUPO";
@@ -9103,6 +10188,7 @@ export type AgendaEvent = {
   posicao: EventPosition;
   editionId: string;
   editionTitle: string;
+  coalitionId?: string | null;
   dia: number;
   totalDias: number;
   startTime: string | null;
@@ -9140,7 +10226,11 @@ export type EventSeriesSummary = {
   mediaAlmocos: number | null;
 };
 
+export type EventPartner = { editionId: string; seriesId: string; seriesName: string; title: string };
+
 export type EventEditionDetail = {
+  /** Eventos feitos junto com esta edição (coligação marcada à mão). */
+  coligados: EventPartner[];
   id: string;
   title: string;
   startDate: string;
@@ -9150,20 +10240,44 @@ export type EventEditionDetail = {
   contact: string | null;
   source: string;
   notes: string | null;
-  days: Array<{
-    date: string;
-    dia: number;
-    totalDias: number;
-    startTime: string | null;
-    endTime: string | null;
-    realizado: DayRealized | null;
-    outrosEventos: Array<{ seriesId: string; seriesName: string; dia: number; totalDias: number }>;
-    notes: string | null;
-    serviceMode: ServiceMode | null;
-    buffetPrice: number | null;
-    buffetCobrado: BuffetCharged | null;
-    modalidadePdv: ServiceMode | null;
-  }>;
+  days: EventDayDetail[];
+};
+
+export type EventDayDetail = {
+  date: string;
+  dia: number;
+  totalDias: number;
+  startTime: string | null;
+  endTime: string | null;
+  realizado: DayRealized | null;
+  outrosEventos: Array<{ seriesId: string; seriesName: string; dia: number; totalDias: number }>;
+  notes: string | null;
+  serviceMode: ServiceMode | null;
+  buffetPrice: number | null;
+  buffetCobrado: BuffetCharged | null;
+  modalidadePdv: ServiceMode | null;
+};
+
+export type EventShiftTotal = { pessoas: number | null; mediaPorDia: number | null; valor: number | null; ticket: number | null; parcial: boolean };
+
+/** Uma vez que o evento aconteceu, com o movimento do restaurante nos dias dele. */
+export type EventSearchResult = {
+  editionId: string;
+  seriesId: string;
+  seriesName: string;
+  origin: EventOrigin;
+  title: string;
+  startDate: string;
+  endDate: string;
+  totalDias: number;
+  announcedAudience: number | null;
+  notes: string | null;
+  coligados: EventPartner[];
+  diasComMovimento: number;
+  almoco: EventShiftTotal;
+  jantar: EventShiftTotal;
+  juntos: Array<{ seriesId: string; editionId: string; seriesName: string; diasJuntos: number; totalDias: number | null }>;
+  days: EventDayDetail[];
 };
 
 export type EventSeriesDetail = {
@@ -9189,6 +10303,19 @@ export type EventEditionInput = {
   notes?: string | null;
 };
 
+export type EventSeriesMatch = {
+  id: string;
+  name: string;
+  origin: EventOrigin;
+  exato: boolean;
+  ultima?: { title: string; startDate: string; floor: string | null; contact: string | null } | null;
+};
+
+/** Evento já lançado que toca um período (e os coligados dele). */
+export type EventOnPeriod = { editionId: string; seriesId: string; seriesName: string; title: string; coalitionId: string | null; dates: string[] };
+
+export type EventLaunchInput = { events: Array<EventEditionInput & { junto: boolean }>; joinWith: string[] };
+
 export function getEventsAgenda(year: number, month: number) {
   return request<{ dias: AgendaDay[]; limites: EventSettings }>(`/events/agenda?year=${year}&month=${month}`);
 }
@@ -9205,8 +10332,16 @@ export function getEventSeries(id: string) {
   return request<EventSeriesDetail>(`/events/series/${id}`);
 }
 
+export function searchEvents(q: string, year?: number) {
+  return request<{ total: number; resultados: EventSearchResult[] }>(`/events/search${toQueryString({ q, year: year ? String(year) : "" })}`);
+}
+
+export function setEventCoalition(editionId: string, editionIds: string[]) {
+  return request<{ ok: boolean }>(`/events/editions/${editionId}/coalition`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ editionIds }) });
+}
+
 export function matchEventSeries(name: string) {
-  return request<Array<{ id: string; name: string; origin: EventOrigin; exato: boolean }>>(`/events/series-match${toQueryString({ name })}`);
+  return request<EventSeriesMatch[]>(`/events/series-match${toQueryString({ name })}`);
 }
 
 export function saveEventSeries(id: string, input: Pick<EventSeriesDetail, "name" | "origin" | "area" | "organizer" | "notes">) {
@@ -9217,8 +10352,16 @@ export function mergeEventSeries(id: string, intoId: string) {
   return request<{ ok: boolean; id: string }>(`/events/series/${id}/merge`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ intoId }) });
 }
 
-export function createEventEdition(input: EventEditionInput) {
-  return request<{ id: string; seriesId: string }>("/events/editions", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(input) });
+export function getEventsOnPeriod(from: string, to: string) {
+  return request<EventOnPeriod[]>(`/events/overlap${toQueryString({ from, to })}`);
+}
+
+export function launchEvents(input: EventLaunchInput) {
+  return request<{ editions: Array<{ id: string; seriesId: string }> }>("/events/launch", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(input) });
+}
+
+export function saveEventEdition(id: string, input: Pick<EventEditionDetail, "title" | "announcedAudience" | "floor" | "contact" | "notes">) {
+  return request<{ ok: boolean }>(`/events/editions/${id}`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(input) });
 }
 
 export function deleteEventEdition(id: string) {
@@ -9233,12 +10376,12 @@ export function saveEventSettings(input: EventSettings) {
   return request<EventSettings>("/events/settings", { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(input) });
 }
 
-// ── Reembolsos a funcionário ──────────────────────────────────────────────────
+// ── Reembolsos (a quem pagou do próprio bolso: funcionário, sócio, terceiro) ──────────────────────────────────────────────────
 
 export type ReimbursementStatus = "OPEN" | "CLOSED" | "PAID" | "CANCELLED";
 
 /** id = fornecedor da pessoa, ou "emp:<id do funcionário>" quando o fornecedor ainda não existe. */
-export type ReimbursementPayee = { id: string; name: string };
+export type ReimbursementPayee = { id: string; name: string; group?: "FUNCIONARIO" | "FORNECEDOR" };
 
 export type ReimbursementSummary = {
   id: string;
@@ -9498,4 +10641,1151 @@ export function uploadWastePhoto(id: string, foto: Blob) {
 
 export function getWastePhoto(id: string) {
   return fetchBlob(`/waste/${id}/photo`);
+}
+
+export type CoberturaOrigem = { origem: string; dias: number; ultimoDia: string };
+
+export type CoberturaCanal = {
+  canal: "Salão" | "99Food" | "iFood" | "Keeta";
+  situacao: "EM_DIA" | "ATRASADO" | "SEM_DADOS";
+  ultimoDia: string | null;
+  diasDesdeUltimo: number | null;
+  diasNoPeriodo: number;
+  diasComDado: number;
+  diasSemLancamento: string[];
+  /** Lançamentos com data depois de hoje: ficam fora da cobertura. */
+  lancamentosFuturos?: string[];
+  origens: CoberturaOrigem[];
+};
+
+export type SaudeDoAgente = {
+  estado: "aguardando" | "ok" | "erro" | "atrasado" | "critico";
+  alertas: Array<{ nivel: "info" | "alerta" | "critico"; mensagem: string }>;
+  horasSemOk: number | null;
+  ultimoOkEm: string | null;
+};
+
+export type CoberturaFaturamento = {
+  period: { year: number; month: number; from: string; to: string };
+  today: string;
+  channels: CoberturaCanal[];
+  /** Ausente em backend antigo. */
+  agenteKeeta?: SaudeDoAgente;
+};
+
+export function getRevenueCoverage(params: { year: number; month: number }) {
+  const query = new URLSearchParams({ year: String(params.year), month: String(params.month) });
+  return request<CoberturaFaturamento>(`/monthly/revenue/coverage?${query.toString()}`);
+}
+
+export type KeetaDiaImportacao = {
+  date: string;
+  orders: number;
+  grossAmount: number;
+  netAmount: number;
+  platformFees: number;
+};
+
+export type KeetaAcaoDoDia = "CRIAR" | "ALTERAR" | "IGUAL" | "CONFLITO";
+
+export type KeetaPrevisaoImportacao = {
+  arquivo: string;
+  erros: string[];
+  avisos: string[];
+  plano: Array<{ dia: KeetaDiaImportacao; acao: KeetaAcaoDoDia; existenteId: string | null }>;
+  mesesTravados: string[];
+  totais: { criar: number; alterar: number; igual: number; conflito: number; travado: number };
+};
+
+export type KeetaResultadoImportacao = KeetaPrevisaoImportacao & { gravados: number };
+
+function keetaFormData(file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return formData;
+}
+
+export function previewKeetaImport(file: File) {
+  return request<KeetaPrevisaoImportacao>("/integrations/delivery/keeta/import/preview", {
+    method: "POST",
+    body: keetaFormData(file)
+  });
+}
+
+export function confirmKeetaImport(file: File) {
+  return request<KeetaResultadoImportacao>("/integrations/delivery/keeta/import/confirm", {
+    method: "POST",
+    body: keetaFormData(file)
+  });
+}
+
+// ── Importação do iFood (Relatório de Conciliação do portal) ──
+
+export type IfoodAcaoDaLinha = "CRIAR" | "ALTERAR" | "IGUAL" | "CONFLITO";
+
+export type IfoodLojaImportacao = {
+  lojaId: string;
+  lojaIdCurto: string;
+  competencia: string;
+  pedidos: number;
+  vendas: number;
+  taxas: number;
+  promocaoLoja: number;
+  servicos: number;
+  ajustes: number;
+  saldoAnterior: number;
+  bruto: number;
+  liquido: number;
+  liquidoComSaldo: number;
+  repasses: Array<{ inicio: string; fim: string; previsao: string; valor: number }>;
+};
+
+export type IfoodPrevisaoImportacao = {
+  arquivo: string;
+  erros: string[];
+  /** Informativos. */
+  avisos: string[];
+  /** Números que podem estar errados: a gravação exige a confirmação explícita deles. */
+  alertas: string[];
+  plano: Array<{
+    loja: IfoodLojaImportacao;
+    id: string;
+    acao: IfoodAcaoDaLinha;
+    existenteId: string | null;
+    nomeDaLoja: string | null;
+    repassesNovos: number;
+    anterior: { pedidos: number; bruto: number; liquido: number } | null;
+  }>;
+  mesesTravados: string[];
+  totais: { criar: number; alterar: number; igual: number; conflito: number; travado: number; semLoja: number };
+};
+
+export type IfoodResultadoImportacao = IfoodPrevisaoImportacao & { gravados: number; repassesGravados: number; gravadas: string[] };
+
+export function previewIfoodImport(file: File) {
+  return request<IfoodPrevisaoImportacao>("/integrations/delivery/ifood/import/preview", {
+    method: "POST",
+    body: keetaFormData(file)
+  }, IMPORT_REQUEST_TIMEOUT_MS);
+}
+
+export function confirmIfoodImport(file: File, confirmouAlertas: boolean) {
+  const formData = keetaFormData(file);
+  formData.append("confirmouAlertas", confirmouAlertas ? "true" : "false");
+  return request<IfoodResultadoImportacao>("/integrations/delivery/ifood/import/confirm", {
+    method: "POST",
+    body: formData
+  }, IMPORT_REQUEST_TIMEOUT_MS);
+}
+
+// ── Coleta de óleo ──
+
+/** A situação do PIX vem do título no Contas a Receber, onde a baixa é feita. */
+export type OilCollectionStatus = "PENDING" | "PARTIAL" | "RECEIVED" | "CANCELLED";
+
+export type OilCollection = {
+  id: string;
+  collectionDate: string;
+  collectorName: string;
+  certificateNumber: string | null;
+  volumeLiters: number;
+  amount: number;
+  status: OilCollectionStatus;
+  receivableId: string | null;
+  receivedAt: string | null;
+  /** Quanto já foi baixado no título. */
+  paidAmount: number;
+  notes: string | null;
+  cancellationReason: string | null;
+};
+
+export type OilCollectionSummary = {
+  collections: number;
+  liters: number;
+  amount: number;
+  pricePerLiter: number | null;
+  pendingCount: number;
+  pendingAmount: number;
+  receivedCount: number;
+  receivedAmount: number;
+  lastCollectionDate: string | null;
+  months: Array<{ month: string; collections: number; liters: number; amount: number }>;
+};
+
+export type OilCollectionList = {
+  year: number;
+  minYear: number;
+  summary: OilCollectionSummary;
+  items: OilCollection[];
+  /** PIX ainda não conferido, de todos os anos. */
+  openPix: { count: number; amount: number };
+};
+
+export type OilCollectionInput = {
+  collectionDate: string;
+  collectorName: string;
+  certificateNumber: string;
+  volumeLiters: string;
+  amount: string;
+  notes: string;
+};
+
+const OIL_JSON = { "Content-Type": "application/json" };
+
+export function getOilCollections(year: number) {
+  return request<OilCollectionList>(`/oil-collections?year=${year}`);
+}
+
+export function createOilCollection(payload: OilCollectionInput) {
+  return request<OilCollection>("/oil-collections", { method: "POST", headers: OIL_JSON, body: JSON.stringify(payload) });
+}
+
+export function updateOilCollection(id: string, payload: OilCollectionInput) {
+  return request<OilCollection>(`/oil-collections/${id}`, { method: "PATCH", headers: OIL_JSON, body: JSON.stringify(payload) });
+}
+
+export function cancelOilCollection(id: string, reason: string) {
+  return request<OilCollection>(`/oil-collections/${id}/cancel`, { method: "POST", headers: OIL_JSON, body: JSON.stringify({ reason }) });
+}
+
+// ── Parcelamentos em lote ────────────────────────────────────────────────────
+export type InstallmentPlanSummary = {
+  total: number;
+  pagas: number;
+  abertas: number;
+  atrasadas: number;
+  canceladas: number;
+  valorPago: number;
+  saldoAberto: number;
+  proximoVencimento: string | null;
+  quitado: boolean;
+};
+
+export type InstallmentPlanListItem = {
+  id: string;
+  /** Despesa já lançada nos meses de origem: vale no Contas a Pagar e no caixa, mas não no DRE. */
+  excludeFromDre: boolean;
+  description: string;
+  supplierName: string;
+  status: "ACTIVE" | "RENEGOTIATED" | "CANCELLED";
+  totalAmount: number;
+  installmentCount: number;
+  createdAt: string;
+  resumo: InstallmentPlanSummary;
+};
+
+export type InstallmentPlanInstallment = {
+  purchaseId: string;
+  installmentId: string | null;
+  numero: number | null;
+  amount: number;
+  paidAmount: number | null;
+  dueDate: string | null;
+  paidDate: string | null;
+  situacao: "PAGA" | "ABERTA" | "CANCELADA";
+};
+
+export type InstallmentPlanDetail = Omit<InstallmentPlanListItem, "supplierName" | "createdAt"> & {
+  supplierId: string;
+  supplierName: string;
+  companyId: string;
+  productId: string;
+  renegotiatedFromId: string | null;
+  notes: string | null;
+  parcelas: InstallmentPlanInstallment[];
+};
+
+export type InstallmentPlanParcelaInput = { valor: number; vencimento: string };
+
+export type InstallmentPlanInput = {
+  supplierId: string;
+  companyId: string;
+  productId: string;
+  description: string;
+  total: number;
+  quantidade: number;
+  primeiroVencimento?: string;
+  parcelas?: InstallmentPlanParcelaInput[];
+  paymentMethodId?: string | null;
+  notes?: string | null;
+  foraDoDre?: boolean;
+};
+
+const PLAN_JSON = { "Content-Type": "application/json" };
+
+export function getInstallmentPlans() {
+  return request<InstallmentPlanListItem[]>("/installment-plans");
+}
+
+export function getInstallmentPlan(id: string) {
+  return request<InstallmentPlanDetail>(`/installment-plans/${id}`);
+}
+
+export function createInstallmentPlan(payload: InstallmentPlanInput) {
+  return request<InstallmentPlanDetail>("/installment-plans", { method: "POST", headers: PLAN_JSON, body: JSON.stringify(payload) });
+}
+
+export function renegotiateInstallmentPlan(id: string, payload: { quantidade: number; primeiroVencimento?: string; parcelas?: InstallmentPlanParcelaInput[]; total?: number; motivo: string }) {
+  return request<{ planId: string; saldoAnterior: number; parcelasCanceladas: number; plano: InstallmentPlanDetail }>(`/installment-plans/${id}/renegociar`, { method: "POST", headers: PLAN_JSON, body: JSON.stringify(payload) });
+}
+
+export function cancelInstallmentPlan(id: string, motivo: string) {
+  return request<{ parcelasCanceladas: number; parcelasPagasMantidas: number; plano: InstallmentPlanDetail }>(`/installment-plans/${id}/cancelar`, { method: "POST", headers: PLAN_JSON, body: JSON.stringify({ motivo }) });
+}
+
+// ─── Ponto (apuração de horas pela CLT) ───────────────────────────────────────
+export type ResumoPonto = {
+  faltas: number;
+  noturnoMin: number;
+  extraDescansoMin: number;
+  /** Feriado trabalhado que entrou no banco como folga compensatória (só em mês aberto). */
+  creditoFeriadoMin: number;
+  atrasoMin: number;
+  abatidoMin: number;
+  extraAPagarMin: number;
+  saldoBancoFinalMin: number;
+  devendo: boolean;
+  diasComAviso: number;
+  /** Dias com batida pendente ou contradição com a escala: nada foi lançado neles até corrigir. */
+  diasPendentes: number;
+};
+export type PessoaPonto = {
+  employeeId: string;
+  nome: string;
+  status: "ABERTO" | "FECHADO";
+  semJornada: boolean;
+  /** Escala montada, mas sem nenhuma batida no mês: papel ainda não lançado. */
+  semLancamento: boolean;
+  /** Há escala montada para a pessoa no mês: dia sem marca vale como dia trabalhado. */
+  mesMontado: boolean;
+  /** Turno usado na conta (ex.: "09:00–18:00") e de onde veio. */
+  turno: string | null;
+  turnoFonte: "escala" | "contrato";
+  saldoInicialMin: number;
+  saldoAnteriorConfirmado: boolean;
+  debitoFolgaMin: number;
+  resumo: ResumoPonto;
+  avisosDia: Array<{ data: string; avisos: string[] }>;
+};
+export type DiaPontoLancado = { date: string; origem: "PAPEL" | "RELOGIO"; marcacoes: string[]; editadoManual: boolean; notes?: string | null; abonoMin?: number; abonoMotivo?: string | null };
+/** Tipo do dia na escala (TURNO, FOLGA, FOLGA_BANCO_HORAS, FERIAS…), para a grade do papel. */
+export type EscalaDoDia = { date: string; tipo: string };
+export type ResultadoImportacaoAfd = {
+  pessoas: number;
+  diasGravados: number;
+  diasIguais: number;
+  conflitos: number;
+  mesesFechados: number;
+  cpfsSemCadastro: number;
+  /** Dias que o papel também recusaria: futuros, fora do vínculo ou em folga do banco. */
+  diasIgnorados: number;
+  /** Primeiro e último dia lidos do arquivo (AAAA-MM-DD). */
+  de: string | null;
+  ate: string | null;
+  avisos: string[];
+};
+export type DivergenciaCartaoPonto = { nome: string; data: string; escala: string | null; rhid: string };
+export type ResultadoCartaoPonto = {
+  gravado: boolean;
+  pessoas: number;
+  diasLidos: number;
+  de: string | null;
+  ate: string | null;
+  batidas: { gravar: number; iguais: number; conflitos: number };
+  escala: { iguais: number; divergentes: number };
+  mesesFechados: number;
+  cpfsSemCadastro: string[];
+  desconhecidos: string[];
+  avisos: string[];
+  divergencias: DivergenciaCartaoPonto[];
+};
+/** Sem confirmar devolve só a prévia; com confirmar: true grava as batidas. A Escala nunca é alterada: só aponta divergências. */
+export function importarCartaoPonto(texto: string, confirmar: boolean) {
+  return request<ResultadoCartaoPonto>("/payroll/ponto/importar-cartao", json("POST", { texto, confirmar }), 120_000);
+}
+export function getPontoMes(year: number, month: number, signal?: AbortSignal) {
+  return request<{ year: number; month: number; pessoas: PessoaPonto[] }>(`/payroll/ponto/mes?year=${year}&month=${month}`, { signal });
+}
+export type SituacaoControle = "CONFERE" | "DIVERGE" | "CONFERIR" | "AGUARDANDO_EXTRATO" | "AGUARDANDO_LISTA" | "PONTO_ABERTO" | "SEM_HORAS";
+type HorasControle = { extraMin: number; noturnoMin: number };
+export type LinhaControleHoras = {
+  employeeId: string;
+  nome: string;
+  clt: boolean;
+  situacao: SituacaoControle;
+  motivos: string[];
+  ponto: (HorasControle & { fechado: boolean }) | null;
+  lista: (HorasControle & { fechada: boolean }) | null;
+  extrato: HorasControle | null;
+  aguardaExtrato: boolean;
+  banco: { saldoMin: number; mes: string; creditoMaisAntigo: { mes: string; minutos: number; vence: string } | null } | null;
+};
+export type ControleHorasExtras = { year: number; month: number; haExtratoDoMes: boolean; semVinculo: string[]; pessoas: LinhaControleHoras[] };
+export function getControleHorasExtras(year: number, month: number, signal?: AbortSignal) {
+  return request<ControleHorasExtras>(`/payroll/ponto/horas-extras?year=${year}&month=${month}`, { signal }, 60_000);
+}
+export function getPontoDias(employeeId: string, year: number, month: number, signal?: AbortSignal) {
+  return request<{ dias: DiaPontoLancado[]; escala: EscalaDoDia[]; turno: string | null; jornadaMin: number | null; jornadaPorDia?: Record<string, number | null>; mesMontado: boolean }>(`/payroll/ponto/dias?employeeId=${encodeURIComponent(employeeId)}&year=${year}&month=${month}`, { signal });
+}
+export function salvarPontoDia(employeeId: string, date: string, marcacoes: string[], notes?: string) {
+  return request<{ employeeId: string; date: string; marcacoes: string[] }>("/payroll/ponto/dia", json("PUT", { employeeId, date, marcacoes, notes }));
+}
+/** Abona horas de um dia com batidas (atestado de horas, médico do trabalho…). 0 minutos remove o abono. */
+export function abonarPontoDia(employeeId: string, date: string, abonoMin: number, abonoMotivo: string | null, notes?: string) {
+  return request<{ employeeId: string; date: string; abonoMin: number; abonoMotivo: string | null }>("/payroll/ponto/abono", json("PUT", { employeeId, date, abonoMin, abonoMotivo, notes }));
+}
+export function importarAfdPonto(texto: string) {
+  return request<ResultadoImportacaoAfd>("/payroll/ponto/importar-afd", json("POST", { texto }), 120_000);
+}
+/** Sem `confirmarAvisos`, o servidor recusa (409, codigo CONFIRMAR_AVISOS) se ainda há dias para conferir. */
+export function fecharPontoMes(year: number, month: number, confirmarAvisos = false) {
+  return request<{ fechados: number; comAviso: number }>("/payroll/ponto/fechar", json("POST", { year, month, confirmarAvisos }));
+}
+/** O motivo (pelo menos 5 letras) fica na auditoria junto com o fechamento que está sendo desfeito. */
+export function reabrirPontoMes(year: number, month: number, motivo: string) {
+  return request<{ reabertos: number }>("/payroll/ponto/reabrir", json("POST", { year, month, motivo }));
+}
+/** Marca (ativo) ou desfaz uma folga tirada contra o banco de horas; a jornada do dia sai do saldo. */
+export function folgaBancoPonto(employeeId: string, date: string, ativo: boolean) {
+  return request<{ employeeId: string; date: string; ativo: boolean }>("/payroll/ponto/folga-banco", json("PUT", { employeeId, date, ativo }));
+}
+export type FaltasParaEscala = { faltas: number; pessoas: Array<{ employeeId: string; nome: string; dias: string[] }>; gravadas: boolean };
+/** Dia trabalhado sem batida vira FALTA na Escala (que a gorjeta, o VT e a folha leem). `simular` só mostra o que mudaria. */
+export function faltasParaEscalaPonto(year: number, month: number, simular: boolean) {
+  return request<FaltasParaEscala>("/payroll/ponto/faltas-para-escala", json("POST", { year, month, simular }));
+}
+
+// 13º dos sem registro: prévia (por pessoa) e geração por parcela. A 2ª é o acerto (13º completo − 1ª paga).
+export type Decimo13Calculo = {
+  ano: number; avos: number; avosParcela1: number; desde: string; salario: number;
+  mediaParcela1: number; mediaFinal: number; parcela1: number; total: number; parcela2: number;
+  vencimento1: string; vencimento2: string; memoria: string;
+};
+export type Decimo13Parcela = {
+  existe: boolean; paga: boolean; lancado: number | null; devido: number | null; gerar: boolean;
+  /** Só a diferença do combinado: ainda não há título do extrato do 13º para somar. */
+  aguardaExtrato?: boolean;
+  /** Só a diferença do combinado: já faz parte do título do extrato (não entra de novo no total). */
+  somadaAoExtrato?: boolean;
+  /** Título do extrato pago com valor diferente do líquido: conferir antes de lançar a diferença à parte. */
+  conferir?: boolean;
+};
+export type Decimo13Linha = {
+  employeeId: string; nome: string; setor: string | null; calculo: Decimo13Calculo | null; motivoSemCalculo: string | null;
+  p1: Decimo13Parcela;
+  p2: Decimo13Parcela & { excesso: number };
+  // Só com a 2ª paga: o que falta pagar (+) ou foi pago a mais (−) pelo cálculo de hoje.
+  acerto: number | null;
+  // Registrado depois do início real: só o período sem registro entra (até semRegistroAte).
+  preRegistro: boolean; semRegistroAte: string | null; registroEm: string | null;
+  // Variáveis do mês informadas à mão (substituem a apuração só no cálculo do 13º).
+  informadas?: Decimo13VariavelInformada[];
+  // Meses do período da pessoa em que falta a variável para a média (a tela lista e deixa informar o valor).
+  mesesFaltando?: Decimo13MesFaltando[];
+  // COMBINADO: só a diferença entre o salário combinado e o registrado de quem é CLT (o registrado vem do extrato).
+  origem?: "SEM_REGISTRO" | "COMBINADO";
+  /** A 1ª parcela vai SOMADA ao título do extrato (combinado, ou período sem registro de quem foi registrado depois). */
+  somaNoExtrato?: boolean;
+  complementoDescricao?: string | null;
+  /** Com soma no extrato: a 1ª parcela ainda vai ser somada a um título em aberto (ao lançar). */
+  viaExtrato?: boolean;
+};
+export type Decimo13MesFaltando = { mes: number; motivo: "SEM_APURACAO" | "SEM_LANCAMENTO" | "EM_ANDAMENTO" };
+export type Decimo13VariavelInformada = { mes: number; valor: number; motivo: string; /** Dentro do período de 13º da pessoa (fora dele, não entra na média). Ausente = conta. */ conta?: boolean };
+export function informarVariavelDecimo13(body: { year: number; employeeId: string; mes: number; valor: number; motivo: string }) {
+  return request<{ ok: true }>("/payroll/decimo-terceiro/variavel", json("PUT", body));
+}
+export function removerVariavelDecimo13(year: number, employeeId: string, mes: number) {
+  return request<{ ok: true }>(`/payroll/decimo-terceiro/variavel?year=${year}&employeeId=${encodeURIComponent(employeeId)}&mes=${mes}`, { method: "DELETE" });
+}
+// CLT: o valor vem do extrato da contabilidade; parcela nula = ainda aguardando o extrato.
+export type Decimo13ParcelaClt = { valor: number; pago: boolean };
+export type Decimo13LinhaClt = { employeeId: string; nome: string; setor: string | null; parcela1: Decimo13ParcelaClt | null; parcela2: Decimo13ParcelaClt | null };
+export type Decimo13Previa = { ano: number; linhas: Decimo13Linha[]; novembroFechado: boolean; avisos: string[]; clt: Decimo13LinhaClt[]; somasOrfas?: number };
+export function getDecimoTerceiro(year: number) {
+  return request<Decimo13Previa>(`/payroll/decimo-terceiro?year=${year}`);
+}
+/** Lista de pagamento do 13º (como a do adiantamento): para conferir e levar ao banco. */
+export type ListaDecimo13 = {
+  parcela: 1 | 2; ano: number; linhas: LinhaPagamentoMeio[]; total: number; avisos: string[];
+  /** Nomes de quem tem valor a somar ao título do extrato (salário combinado ou período sem registro) e aguarda o extrato do 13º: a lista ainda não está completa. */
+  aguardandoExtrato?: string[];
+  aLancar: { pessoas: number; total: number }; lancado: { pessoas: number; total: number }; pago: { pessoas: number; total: number };
+};
+export function getListaDecimo13(year: number, parcela: 1 | 2) {
+  return request<ListaDecimo13>(`/payroll/decimo-terceiro/lista?year=${year}&parcela=${parcela}`);
+}
+export function gerarDecimoTerceiro(year: number, parcela: 1 | 2) {
+  return request<{ ano: number; parcela: 1 | 2; criadas: number; atualizadas: number; restauradas: number; semCalculo: number; somadas?: number; avisos: string[] }>("/payroll/decimo-terceiro/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ year, parcela })
+  });
+}
+
+// ── Planejamento > Comparativo ano × ano do Salão ───────────────────────────
+export type PlanejamentoTurnos = { almoco: number | null; jantar: number | null; total: number | null };
+export type PlanejamentoFonte = "ERP" | "HISTORICO";
+export type PlanejamentoLado = { vendas: PlanejamentoTurnos; clientes: PlanejamentoTurnos; ticket: PlanejamentoTurnos; servico: number | null; fonte: PlanejamentoFonte | null; parcial: boolean };
+export type PlanejamentoMes = {
+  mes: number;
+  emAndamento: boolean;
+  comparavel: boolean;
+  incompleto: boolean;
+  base: PlanejamentoLado;
+  comparado: PlanejamentoLado;
+  variacao: { vendas: PlanejamentoTurnos; clientes: PlanejamentoTurnos; ticket: PlanejamentoTurnos };
+};
+export type PlanejamentoAcumulado = {
+  base: { vendas: PlanejamentoTurnos; clientes: PlanejamentoTurnos; ticket: PlanejamentoTurnos; servico: number };
+  comparado: { vendas: PlanejamentoTurnos; clientes: PlanejamentoTurnos; ticket: PlanejamentoTurnos; servico: number };
+  variacao: { vendas: PlanejamentoTurnos; clientes: PlanejamentoTurnos; ticket: PlanejamentoTurnos };
+  mesesComparados: number[];
+};
+export type PlanejamentoComparativo = {
+  anoBase: number;
+  anoComparado: number;
+  hoje: string;
+  meses: PlanejamentoMes[];
+  acumulado: PlanejamentoAcumulado;
+};
+
+export function getPlanejamentoComparativo(anoBase: number, anoComparado: number) {
+  return request<PlanejamentoComparativo>(`/planning/comparativo?anoBase=${anoBase}&anoComparado=${anoComparado}`);
+}
+
+// Comentários explicativos: presos ao ano comparado + mês (null = ano inteiro) + métrica + turno.
+export type PlanejamentoComentarioMetrica = "VENDAS" | "CLIENTES" | "TICKET";
+export type PlanejamentoComentarioTurno = "TOTAL" | "ALMOCO" | "JANTAR";
+export type PlanejamentoComentario = {
+  id: string;
+  anoBase: number;
+  anoComparado: number;
+  mes: number | null;
+  metrica: PlanejamentoComentarioMetrica;
+  turno: PlanejamentoComentarioTurno;
+  texto: string;
+  naImpressao: boolean;
+  autorId: string;
+  autorNome: string;
+  criadoEm: string;
+  editadoEm: string | null;
+  atualizadoEm: string;
+  /** Número do ponto quando o comentário foi escrito (variação como fração); tudo nulo se o ponto não tinha número. */
+  epoca: PlanejamentoNumeroDaEpoca;
+  podeEditar: boolean;
+  /** Já considera o prazo: o autor apaga só nas primeiras 24 horas; depois, só quem administra o Planejamento. */
+  podeApagar: boolean;
+};
+export type PlanejamentoNumeroDaEpoca = { valorBase: number | null; valorComparado: number | null; variacao: number | null };
+/** Comentário na lixeira (só quem administra o Planejamento vê). */
+export type PlanejamentoComentarioApagado = PlanejamentoComentario & { apagadoEm: string; apagadoPorNome: string };
+export type PlanejamentoListaDeComentarios = { comentarios: PlanejamentoComentario[]; podeModerar: boolean };
+export type PlanejamentoNovoComentario = {
+  anoBase: number;
+  anoComparado: number;
+  mes: number | null;
+  metrica: PlanejamentoComentarioMetrica;
+  turno: PlanejamentoComentarioTurno;
+  texto: string;
+  naImpressao: boolean;
+};
+
+/** Os comentários do ano comparado e se quem pede modera (vê a lixeira e apaga os alheios). */
+export function listarComentariosDoComparativo(anoComparado: number, anoBase?: number) {
+  const consulta = `anoComparado=${anoComparado}${anoBase === undefined ? "" : `&anoBase=${anoBase}`}`;
+  return request<PlanejamentoListaDeComentarios>(`/planning/comentarios?${consulta}`);
+}
+
+export function criarComentario(novo: PlanejamentoNovoComentario) {
+  return request<PlanejamentoComentario>("/planning/comentarios", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(novo)
+  });
+}
+
+export function editarComentario(id: string, alteracao: { texto?: string; naImpressao?: boolean; atualizadoEm: string }) {
+  return request<PlanejamentoComentario>(`/planning/comentarios/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(alteracao)
+  });
+}
+
+/** Manda para a lixeira: quem apagou desfaz em até 10 minutos; quem administra restaura a qualquer tempo. */
+export function apagarComentario(id: string) {
+  return request<{ ok: true; apagadoEm: string }>(`/planning/comentarios/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function restaurarComentario(id: string) {
+  return request<PlanejamentoComentario>(`/planning/comentarios/${encodeURIComponent(id)}/restaurar`, { method: "POST" });
+}
+
+export async function listarLixeiraDeComentarios(anoComparado: number) {
+  const resposta = await request<{ comentarios: PlanejamentoComentarioApagado[] }>(`/planning/comentarios/lixeira?anoComparado=${anoComparado}`);
+  return resposta.comentarios;
+}
+
+// ── Planejamento > Cenários de projeção do Salão ────────────────────────────
+// Percentuais trafegam como fração (0,05 = 5%).
+export type PlanejamentoPremissasDoMes = {
+  mes: number;
+  clientesAlmoco: number;
+  clientesJantar: number;
+  ticketAlmoco: number;
+  ticketJantar: number;
+  cmv: number | null;
+};
+export type PlanejamentoMotivoSemBase = "SEM_DADO" | "EM_ANDAMENTO" | "MES_PARCIAL" | "CLIENTES_INCOMPLETOS" | "TURNO_SEM_CLIENTES";
+export type PlanejamentoTurnosCheios = { almoco: number; jantar: number; total: number };
+export type PlanejamentoGrandezasProjetadas = { clientes: PlanejamentoTurnosCheios; ticket: PlanejamentoTurnosCheios; vendas: PlanejamentoTurnosCheios };
+export type PlanejamentoMesProjetado = {
+  mes: number;
+  motivoSemBase: PlanejamentoMotivoSemBase | null;
+  base: PlanejamentoGrandezasProjetadas | null;
+  projetado: PlanejamentoGrandezasProjetadas | null;
+  cmvPercentual: number | null;
+  cmvValor: number | null;
+  margemBruta: number | null;
+};
+export type PlanejamentoTotalProjetado = {
+  meses: number[];
+  base: PlanejamentoGrandezasProjetadas;
+  projetado: PlanejamentoGrandezasProjetadas;
+  variacaoVendas: number | null;
+  variacaoClientes: number | null;
+  variacaoTicket: number | null;
+  cmvValor: number | null;
+  cmvPercentual: number | null;
+  margemBruta: number | null;
+};
+export type PlanejamentoProjecao = { anoBase: number; meses: PlanejamentoMesProjetado[]; total: PlanejamentoTotalProjetado };
+export type PlanejamentoCenarioResumo = { id: string; ano: number; anoBase: number; nome: string; atualizadoEm: string };
+export type PlanejamentoGrupoDeGasto = "OCUPACAO" | "TARIFAS_PUBLICAS" | "FOLHA" | "TRIBUTOS" | "DIVIDA" | "CONTRATOS" | "SEGUROS" | "TARIFAS_BANCARIAS" | "OUTROS";
+export type PlanejamentoModoDoGasto = "FIXO" | "PERCENTUAL";
+/** 12 valores (jan a dez): R$ no modo FIXO; fração das vendas (0,05 = 5%) no PERCENTUAL. */
+export type PlanejamentoLinhaDeGasto = { grupo: PlanejamentoGrupoDeGasto; nome: string; modo: PlanejamentoModoDoGasto; valores: number[]; /** Fração paga no mês do gasto (caixa); o resto sai no mês seguinte. */ pagoNoMes: number };
+export type PlanejamentoGastosPorGrupo = Partial<Record<PlanejamentoGrupoDeGasto, number>>;
+export type PlanejamentoMesDeResultado = {
+  mes: number;
+  gastosPorGrupo: PlanejamentoGastosPorGrupo;
+  abatimentoDoServico: number;
+  gastosTotal: number;
+  lucro: number | null;
+  equilibrioVendas: number | null;
+  equilibrioClientes: number | null;
+};
+export type PlanejamentoResultado = {
+  meses: (PlanejamentoMesDeResultado | null)[];
+  total: { gastosPorGrupo: PlanejamentoGastosPorGrupo; abatimentoDoServico: number; gastosTotal: number; lucro: number | null };
+};
+export type PlanejamentoFormaDeRecebimento = "DINHEIRO" | "PIX" | "DEBITO" | "CREDITO" | "VOUCHER";
+export type PlanejamentoFormaDePagamento = { forma: PlanejamentoFormaDeRecebimento; mix: number; prazoDias: number; taxa: number };
+export type PlanejamentoCaixaPremissas = {
+  saldoInicial: number;
+  formas: PlanejamentoFormaDePagamento[];
+  comprasPrazoDias: number;
+  /** Do ano anterior, a cair em jan/fev/mar: entradas e saídas em R$. */
+  herdado: { entradas: number[]; saidas: number[] };
+};
+export type PlanejamentoMesDeCaixa = {
+  mes: number;
+  entradas: number;
+  saidasCompras: number;
+  saidasGastos: number;
+  saidas: number;
+  resultado: number;
+  saldo: number | null;
+  diferencaParaCompetencia: number | null;
+};
+export type PlanejamentoCaixa = {
+  meses: (PlanejamentoMesDeCaixa | null)[];
+  mesesCalculados: number[];
+  total: {
+    entradas: number | null;
+    saidas: number | null;
+    resultado: number | null;
+    saldoFinal: number | null;
+    menorSaldo: { mes: number; valor: number } | null;
+    necessidadeDeCapital: number | null;
+  };
+};
+export type PlanejamentoPrevia = { projecao: PlanejamentoProjecao; resultado: PlanejamentoResultado; caixa: PlanejamentoCaixa };
+export type PlanejamentoCenario = PlanejamentoCenarioResumo & {
+  premissas: PlanejamentoPremissasDoMes[];
+  gastos: PlanejamentoLinhaDeGasto[];
+  servicoPercentual: number | null;
+  caixaPremissas: PlanejamentoCaixaPremissas;
+  projecao: PlanejamentoProjecao;
+  resultado: PlanejamentoResultado;
+  caixa: PlanejamentoCaixa;
+  /** Dados gravados fora do formato que foram trocados pelo padrão na leitura: conferir antes de salvar. */
+  avisos?: string[];
+};
+
+export function listPlanejamentoCenarios() {
+  return request<PlanejamentoCenarioResumo[]>("/planning/cenarios");
+}
+export function getPlanejamentoCenario(id: string) {
+  return request<PlanejamentoCenario>(`/planning/cenarios/${encodeURIComponent(id)}`);
+}
+export function previaPlanejamentoProjecao(payload: { anoBase: number; premissas: PlanejamentoPremissasDoMes[]; gastos: PlanejamentoLinhaDeGasto[]; servicoPercentual: number | null; caixa?: PlanejamentoCaixaPremissas }) {
+  return request<PlanejamentoPrevia>("/planning/projecao", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(payload) });
+}
+export function createPlanejamentoCenario(payload: { ano: number; anoBase: number; nome: string; premissas?: PlanejamentoPremissasDoMes[]; gastos?: PlanejamentoLinhaDeGasto[]; servicoPercentual?: number | null; caixa?: PlanejamentoCaixaPremissas }) {
+  return request<PlanejamentoCenario>("/planning/cenarios", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(payload) });
+}
+export function updatePlanejamentoCenario(id: string, payload: { nome: string; anoBase: number; premissas: PlanejamentoPremissasDoMes[]; gastos: PlanejamentoLinhaDeGasto[]; servicoPercentual: number | null; caixa?: PlanejamentoCaixaPremissas; atualizadoEm: string }) {
+  return request<PlanejamentoCenario>(`/planning/cenarios/${encodeURIComponent(id)}`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(payload) });
+}
+export function deletePlanejamentoCenario(id: string) {
+  return request<{ ok: boolean }>(`/planning/cenarios/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export type PlanejamentoRealizadoDoGrupo = {
+  grupo: PlanejamentoGrupoDeGasto;
+  origemNoDre: boolean;
+  /** R$ do mês; null nos meses ainda não encerrados. */
+  valoresPorMes: (number | null)[];
+  media: number | null;
+  mesesConsiderados: number[];
+  mesesSemLancamento: number[];
+  percentualDaReceita: number | null;
+};
+export type PlanejamentoRealizado = { ano: number; mesesEncerrados: number[]; grupos: PlanejamentoRealizadoDoGrupo[] };
+
+export function getPlanejamentoRealizado(ano: number, ignorarSemLancamento: boolean) {
+  return request<PlanejamentoRealizado>(`/planning/realizado?ano=${ano}&ignorarSemLancamento=${ignorarSemLancamento}`);
+}
+
+export type PlanejamentoPagoNoMesRealizado = {
+  grupo: PlanejamentoGrupoDeGasto;
+  pagoNoMes: number | null;
+  mesSeguinte: number | null;
+  depois: number | null;
+  base: number;
+};
+export type PlanejamentoRealizadoDeCaixa = {
+  ano: number;
+  mesesParaPrazo: number[];
+  mix: { formas: Record<PlanejamentoFormaDeRecebimento, number>; base: number } | null;
+  comprasPrazoDias: number | null;
+  comprasCobertura: number | null;
+  pagoNoMes: PlanejamentoPagoNoMesRealizado[];
+  herdado: { entradas: number[]; saidas: number[] };
+  avisos: string[];
+};
+
+export function getPlanejamentoRealizadoDeCaixa(ano: number, anoCenario: number) {
+  return request<PlanejamentoRealizadoDeCaixa>(`/planning/realizado-caixa?ano=${ano}&anoCenario=${anoCenario}`);
+}
+
+// ─── Brindes aos colaboradores (RH → Brindes) ────────────────────────────────────
+export type CampanhaBrinde = { id: string; nome: string; ano: number; observacao: string | null; entregues: number };
+export type ListaCampanhasBrinde = { hoje: string; ativos: number; campanhas: CampanhaBrinde[] };
+export type EntregaBrinde = { id: string; entregueEm: string; observacao: string | null; registradoPor: string | null };
+const JSON_HEADERS_BRINDE = { "Content-Type": "application/json" };
+export type PessoaBrinde = {
+  employeeId: string; nome: string; nomeCompleto: string; empresa: string | null; setor: string | null; cargo: string | null;
+  ativo: boolean; saidaEm: string | null; entrega: EntregaBrinde | null;
+};
+export type ResumoBrinde = { ativos: number; entregues: number; faltam: number; entreguesDeInativos: number };
+export type DetalheBrinde = {
+  hoje: string;
+  campanha: { id: string; nome: string; ano: number; observacao: string | null };
+  resumo: ResumoBrinde;
+  pessoas: PessoaBrinde[];
+};
+
+export function getCampanhasBrinde() {
+  return request<ListaCampanhasBrinde>("/payroll/brindes");
+}
+export function criarCampanhaBrinde(payload: { nome: string; ano: number; observacao?: string }) {
+  return request<{ id: string }>("/payroll/brindes", { method: "POST", headers: JSON_HEADERS_BRINDE, body: JSON.stringify(payload) });
+}
+export function getDetalheBrinde(id: string) {
+  return request<DetalheBrinde>(`/payroll/brindes/${id}`);
+}
+export function marcarEntregaBrinde(id: string, employeeId: string, payload: { entregueEm?: string; observacao?: string | null } = {}) {
+  return request<{ id: string }>(`/payroll/brindes/${id}/entregas/${employeeId}`, { method: "PUT", headers: JSON_HEADERS_BRINDE, body: JSON.stringify(payload) });
+}
+export function desfazerEntregaBrinde(id: string, employeeId: string) {
+  return request<{ ok: boolean }>(`/payroll/brindes/${id}/entregas/${employeeId}`, { method: "DELETE" });
+}
+export function marcarEntregasBrindeEmLote(id: string, payload: { employeeIds: string[]; entregueEm?: string }) {
+  return request<{ marcados: number; jaMarcadosOuInativos: number }>(`/payroll/brindes/${id}/entregas/lote`, { method: "POST", headers: JSON_HEADERS_BRINDE, body: JSON.stringify(payload) });
+}
+
+// ─── Ocorrências de funcionários (Pessoas → Ocorrências) ─────────────────────────
+export type TipoOcorrencia = { id: string; nome: string; pontos: number; ativo: boolean };
+export type FuncionarioOcorrencia = { id: string; nome: string; apelido: string | null; ativo: boolean; saidaEm: string | null; participaGorjeta: boolean };
+export type Ocorrencia = {
+  id: string; employeeId: string; tipoId: string; tipoNome: string; pontosDoTipo: number; data: string; pontos: number;
+  descricao: string; motivoPontos: string | null; lancadoPor: string | null; lancadoEm: string;
+  alteradoPor: string | null; alteradoEm: string | null;
+  canceladoEm: string | null; canceladoPor: string | null; motivoCancelamento: string | null;
+};
+export type SituacaoCicloOcorrencia = "ABERTO" | "FECHADO" | "SEM_APURACAO";
+export type CicloOcorrencias = {
+  hoje: string;
+  competencia: { ano: number; mes: number };
+  ciclo: { inicio: string; fim: string; situacao: SituacaoCicloOcorrencia };
+  tipos: TipoOcorrencia[];
+  funcionarios: FuncionarioOcorrencia[];
+  ocorrencias: Ocorrencia[];
+  /** Ocorrências em R$: cobranças erradas com data no ciclo (ausente em backend antigo). */
+  cobrancas?: TipCobranca[];
+  resumo: Array<{ employeeId: string; quantidade: number; pontos: number }>;
+};
+export type DadosCobrancaOcorrencia = {
+  data: string; descricao: string; referencia: string | null; valorTotal: number;
+  divisao: Array<{ employeeId: string; valor: number }>;
+};
+export type DadosOcorrencia = {
+  employeeId: string; tipoId: string; data: string; descricao: string; pontos?: number | null; motivoPontos?: string | null;
+};
+const JSON_HEADERS_OCORRENCIA = { "Content-Type": "application/json" };
+
+export function getCicloOcorrencias(ano: number, mes: number) {
+  return request<CicloOcorrencias>(`/payroll/ocorrencias?ano=${ano}&mes=${mes}`);
+}
+export function criarOcorrencia(payload: DadosOcorrencia) {
+  return request<{ id: string }>("/payroll/ocorrencias", { method: "POST", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });
+}
+export function corrigirOcorrencia(id: string, payload: DadosOcorrencia) {
+  return request<{ id: string }>(`/payroll/ocorrencias/${id}`, { method: "PUT", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });
+}
+export function cancelarOcorrencia(id: string, motivo: string) {
+  return request<{ id: string }>(`/payroll/ocorrencias/${id}`, { method: "DELETE", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify({ motivo }) });
+}
+export function criarCobrancaOcorrencia(payload: DadosCobrancaOcorrencia) {
+  return request<{ ids: string[] }>("/payroll/ocorrencias/cobrancas", { method: "POST", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });
+}
+export function criarTipoOcorrencia(payload: { nome: string; pontos: number }) {
+  return request<{ id: string }>("/payroll/ocorrencias/tipos", { method: "POST", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });
+}
+export function salvarTipoOcorrencia(id: string, payload: { nome: string; pontos: number; ativo: boolean }) {
+  return request<{ id: string }>(`/payroll/ocorrencias/tipos/${id}`, { method: "PUT", headers: JSON_HEADERS_OCORRENCIA, body: JSON.stringify(payload) });
+}
+
+// ─── Metas de CMV % (CMV → Metas de CMV) ─────────────────────────────────────────
+export type StatusMetaCmv = "VERDE" | "AMARELO" | "VERMELHO" | "SEM_DADOS";
+/** Divisões do CMV da loja. */
+export type DivisaoCmv = "COZINHA" | "BUFFET" | "PIZZARIA" | "BAR" | "DELIVERY";
+export type MetaCmv = {
+  id: string; escopo: "GERAL" | "SETOR" | "DIVISAO"; divisao: DivisaoCmv | null; divisaoNome: string | null;
+  alvoPercentual: number; alertaPercentual: number; vigenciaInicio: string; vigenciaFim: string | null; observacao: string | null;
+};
+export type ListaMetasCmv = { divisoes: Array<{ id: DivisaoCmv; nome: string }>; metas: MetaCmv[] };
+export type ProjecaoMetaCmv = {
+  faturamentoProjetado: number | null; comprasComprometidas: number; percentualProjetado: number | null;
+  tetoDeCompras: number | null; margemParaComprar: number | null;
+};
+export type BaseRealizadoMetaCmv = "CMV_REAL" | "COMPRAS";
+export type LinhaPainelMetaCmv = {
+  escopo: "GERAL" | "DIVISAO"; divisao: DivisaoCmv | null; nome: string;
+  /** Faturamento líquido da linha: o da loja na geral, o da divisão nas divisões. */
+  faturamento: number;
+  meta: { id: string; alvoPercentual: number; alertaPercentual: number } | null;
+  compras: number; pedidosAbertos: number; base: BaseRealizadoMetaCmv; comprasSobreFaturamento: number | null;
+  realizadoPercentual: number | null; status: StatusMetaCmv; projecao: ProjecaoMetaCmv | null;
+};
+export type HistoricoMetaCmv = {
+  mes: string; faturamento: number; compras: number; base: BaseRealizadoMetaCmv; comprasSobreFaturamento: number | null;
+  realizadoPercentual: number | null; alvoPercentual: number | null;
+  /** Alerta da meta do mês (backend anterior não manda). */
+  alertaPercentual?: number | null;
+  status: StatusMetaCmv;
+  /** Notas de compra de CMV lançadas no mês (backend anterior não manda). */
+  notas?: number;
+};
+/** Meses com bem menos notas que o normal: compras faltando no ERP, CMV sai baixo. */
+export type PoucasNotasMetaCmv = { mediana: number; meses: Array<{ mes: string; notas: number }>; semBase?: boolean };
+/** Vários meses de uma vez: o mês a mês (mesma conta do histórico) e o período somado, ponderado pelo faturamento. */
+export type PeriodoMetasCmv = {
+  de: string; ate: string; hoje: string; incluiMesCorrente: boolean;
+  meses: HistoricoMetaCmv[];
+  consolidado: {
+    faturamento: number; compras: number; comprasSobreFaturamento: number | null;
+    realizadoPercentual: number | null; custoConsiderado: number;
+    meta: { alvoPercentual: number; alertaPercentual: number } | null;
+    status: StatusMetaCmv;
+    placar: { verde: number; amarelo: number; vermelho: number; semMeta: number };
+    meses: { total: number; cmvReal: number; compras: number };
+    /** R$ além da meta somando os meses com meta (negativo = abaixo); backend anterior não manda. */
+    desvioEmReais?: number | null;
+    poucasNotas?: PoucasNotasMetaCmv;
+  };
+};
+/** Para decisão: divisões no período, o que mais cresceu nas compras e os comparativos. */
+export type DivisaoNoPeriodoMetaCmv = {
+  divisao: DivisaoCmv; nome: string; faturamento: number; compras: number; realizadoPercentual: number | null;
+  meta: { alvoPercentual: number; alertaPercentual: number } | null; status: StatusMetaCmv; desvioEmReais: number | null; mesesSemMeta: number;
+  /** Custo de meses sem faturamento da divisão: fora do percentual. */
+  comprasSemFaturamento?: number;
+};
+export type AltaMetaCmv = { id: string | null; nome: string; compras: number; comprasAnterior: number; aumento: number };
+export type ResumoComparadoMetaCmv = {
+  de: string; ate: string; faturamento: number; compras: number; realizadoPercentual: number | null; comprasSobreFaturamento: number | null;
+  meta: { alvoPercentual: number; alertaPercentual: number } | null; status: StatusMetaCmv; poucasNotas: PoucasNotasMetaCmv; mesesSemFaturamento: number;
+};
+export type AnalisePeriodoMetasCmv = {
+  de: string; ate: string; incluiMesCorrente: boolean;
+  divisoes: DivisaoNoPeriodoMetaCmv[]; comprasSemDivisao: number;
+  altas: { comparacao: { de: string; ate: string; ateODia: string }; categoria: AltaMetaCmv[]; fornecedor: AltaMetaCmv[]; produto: AltaMetaCmv[] };
+  comparativos: { anterior: ResumoComparadoMetaCmv; anoAnterior: ResumoComparadoMetaCmv };
+  /** Preço ou quantidade (backend anterior não manda). */
+  precoOuQuantidade?: PrecoOuQuantidadeMetaCmv;
+};
+export type ItemComparadoMetaCmv = {
+  produtoId: string; nome: string; unidade: string;
+  precoAnterior: number; precoAtual: number; variacaoPreco: number;
+  quantidadeAnterior: number; quantidadeAtual: number;
+  efeitoPreco: number; efeitoQuantidade: number;
+};
+export type PrecoOuQuantidadeMetaCmv = {
+  comprasAtual: number; comprasAnterior: number; variacao: number;
+  efeitoPreco: number; efeitoQuantidade: number;
+  novos: { valor: number; itens: number }; sairam: { valor: number; itens: number };
+  semSeparacao: { variacao: number; itens: Array<{ produtoId: string; nome: string; valorAtual: number; valorAnterior: number; motivo: string }> };
+  cobertura: number | null;
+  maisSubiram: ItemComparadoMetaCmv[]; maisCairam: ItemComparadoMetaCmv[]; maisCompraram: ItemComparadoMetaCmv[];
+};
+export function getAnalisePeriodoMetasCmv(de: string, ate: string) {
+  return request<AnalisePeriodoMetasCmv>(`/monthly/cmv-real/metas/periodo/analise?de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}`);
+}
+export function getPeriodoMetasCmv(de: string, ate: string) {
+  return request<PeriodoMetasCmv>(`/monthly/cmv-real/metas/periodo?de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}`);
+}
+export type PainelMetasCmv = {
+  mes: string; hoje: string; ateODia: string; mesCorrente: boolean; faturamento: number;
+  cmvRealCiclo: { percentual: number; periodo: string; status: string } | null;
+  linhas: LinhaPainelMetaCmv[]; historico: HistoricoMetaCmv[];
+  /** Quais pedidos entram nos "pedidos em andamento" (backend anterior não manda). */
+  pedidos?: DetalhePedidosMetaCmv;
+  /** O que ficou fora das divisões no mês (backend anterior não manda). */
+  divisoes?: {
+    comprasSemDivisao: number; pedidosSemDivisao: number; produtosSemDivisao: number;
+    faturamentoNaoDividido: number; fatiaDelivery: number | null;
+  };
+};
+export type PedidoNaContaMetaCmv = { id: string; codigo: string; status: string; referencia: string; totalCmv: number; faltaCmv: number };
+export type DetalhePedidosMetaCmv = { contados: PedidoNaContaMetaCmv[]; parados: PedidoNaContaMetaCmv[]; rascunhos: PedidoNaContaMetaCmv[] };
+export type SalvarMetaCmv = {
+  escopo: "GERAL" | "DIVISAO"; divisao: DivisaoCmv | null; alvoPercentual: number; alertaPercentual: number; inicio: string; observacao?: string | null;
+};
+const JSON_HEADERS_METAS_CMV = { "Content-Type": "application/json" };
+
+export function getPainelMetasCmv(mes: string) {
+  return request<PainelMetasCmv>(`/monthly/cmv-real/metas/painel?mes=${encodeURIComponent(mes)}`);
+}
+/** Visões da tela de Metas no estilo do Dashboard: ritmo do mês contra o teto e distribuição das compras de CMV. */
+export type DiaRitmoMetaCmv = { dia: number; faturamento: number; compras: number };
+export type LinhaRankingMetaCmv = { id: string | null; nome: string; compras: number; comprasAnterior: number };
+export type RankingMetaCmv = { linhas: LinhaRankingMetaCmv[]; outros: { quantidade: number; compras: number; comprasAnterior: number }; total: number; totalAnterior: number };
+export type DimensaoRankingMetaCmv = "categoria" | "subcategoria" | "fornecedor" | "produto";
+export type VisoesMetaCmv = {
+  mes: string; mesAnterior: string; ateODia: string; mesCorrente: boolean; diasNoMes: number; diasNoMesAnterior: number;
+  comparacaoAteODia: number;
+  meta: { alvoPercentual: number; alertaPercentual: number } | null;
+  faturamento: number; faturamentoAnterior: number;
+  ritmo: { atual: DiaRitmoMetaCmv[]; anterior: DiaRitmoMetaCmv[] };
+  distribuicao: Record<DimensaoRankingMetaCmv, RankingMetaCmv>;
+};
+export function getVisoesMetasCmv(mes: string) {
+  return request<VisoesMetaCmv>(`/monthly/cmv-real/metas/visoes?mes=${encodeURIComponent(mes)}`);
+}
+export function getMetasCmv() {
+  return request<ListaMetasCmv>("/monthly/cmv-real/metas");
+}
+export function salvarMetaCmv(payload: SalvarMetaCmv) {
+  return request<{ id: string }>("/monthly/cmv-real/metas", { method: "POST", headers: JSON_HEADERS_METAS_CMV, body: JSON.stringify(payload) });
+}
+/** Aviso no pedido de compra: o pedido cabe na meta geral de CMV do mês corrente? (só para quem vê o CMV Real) */
+export type TotaisPedidoMetaCmv = { total: number; totalCmv: number; itensSemPreco: number };
+export type ImpactoPedidoMetaCmv =
+  | { situacao: "SEM_DECISAO"; status: string }
+  | { situacao: "SEM_META"; pedido: TotaisPedidoMetaCmv }
+  | {
+      situacao: "AVALIADO"; mes: string; ateODia: string;
+      meta: { alvoPercentual: number; alertaPercentual: number };
+      pedido: TotaisPedidoMetaCmv;
+      antes: ProjecaoMetaCmv; depois: ProjecaoMetaCmv;
+      statusAntes: StatusMetaCmv; statusDepois: StatusMetaCmv;
+    };
+export function getImpactoPedidoMetaCmv(orderId: string) {
+  return request<ImpactoPedidoMetaCmv>(`/monthly/cmv-real/metas/impacto-pedido/${encodeURIComponent(orderId)}`);
+}
+/** Regras de rateio do custo entre as divisões (produto > subcategoria > categoria > categoria do DRE). */
+export type NivelRegraDivisao = "PRODUTO" | "SUBCATEGORIA" | "CATEGORIA" | "CATEGORIA_DRE";
+export type CotasDivisao = Record<DivisaoCmv, number>;
+export type RegraDivisaoCmv = { id: string; nivel: NivelRegraDivisao; referenciaId: string; nome: string; cotas: CotasDivisao };
+export type ProdutoDivisaoCmv = {
+  productId: string; nome: string; compras: number;
+  /** O que falta receber de pedidos em andamento. */
+  emPedido: number;
+  categoriaDre: { id: string; nome: string } | null;
+  categoria: { id: string; nome: string } | null;
+  subcategoria: { id: string; nome: string } | null;
+  regra: { nivel: NivelRegraDivisao; cotas: CotasDivisao } | null;
+};
+/** "desde": aaaa-mm-dd — os produtos listados são os comprados a partir dessa data. */
+export type CadastroDivisoesCmv = { desde: string; produtos: ProdutoDivisaoCmv[]; regras: RegraDivisaoCmv[] };
+export function getDivisoesCmv(mes: string) {
+  return request<CadastroDivisoesCmv>(`/monthly/cmv-real/metas/divisoes?mes=${encodeURIComponent(mes)}`);
+}
+export function salvarRegraDivisaoCmv(payload: { nivel: NivelRegraDivisao; referenciaId: string; cotas: CotasDivisao }) {
+  return request<{ id: string }>("/monthly/cmv-real/metas/divisoes/regras", { method: "POST", headers: JSON_HEADERS_METAS_CMV, body: JSON.stringify(payload) });
+}
+export function removerRegraDivisaoCmv(id: string) {
+  return request<{ ok: boolean }>(`/monthly/cmv-real/metas/divisoes/regras/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+export function removerMetaCmv(id: string) {
+  return request<{ ok: boolean }>(`/monthly/cmv-real/metas/${id}`, { method: "DELETE" });
+}
+
+// ── Radar de insumos e simulador de troca (Fichas Técnicas) ──
+export type SituacaoDoPreco = "SUBIU" | "CAIU" | "ESTAVEL";
+
+export type LinhaDoRadar = {
+  productId: string;
+  name: string;
+  category: string | null;
+  unit: string | null;
+  precoRecente: number;
+  precoBase: number;
+  variacao: number;
+  situacao: SituacaoDoPreco;
+  gastoRecente: number;
+  impacto: number;
+  comprasBase: number;
+  comprasRecentes: number;
+  ultimaCompra: string;
+};
+
+export type PeriodoDoRadar = { recente: { de: string; ate: string }; base: { de: string; ate: string } };
+
+/** Custo que a ficha usa: o médio do estoque ou o de referência (chave CUSTO_FICHA_FONTE). */
+export type FonteDoCustoDaFicha = "ESTOQUE" | "REFERENCIA";
+
+export type ProdutoDaTroca = { id: string; name: string; unit: string | null; averageCost: number | null };
+
+export type SugestaoDeTroca = { produto: ProdutoDaTroca; nota: string; economia: number | null };
+
+export type EfeitoDaTroca = {
+  dishId: string; name: string; menu: string; custoAntes: number; custoDepois: number; diferenca: number;
+  /** Porções vendidas no salão nos últimos 30 dias; null sem venda ligada à ficha (delivery, buffet). */
+  porcoesNoMes: number | null;
+  /** diferenca × porcoesNoMes: negativo é economia. null sem volume. */
+  efeitoNoMes: number | null;
+};
+
+export type VolumeDaTroca = {
+  hoje: string; de: string; ate: string; dias: number;
+  efeitoNoMes: number; fichasComVolume: number; fichasSemVolume: number;
+};
+
+export type LadoDaTroca = { id: string; name: string; unit: string | null; custo: number | null };
+
+export type SimulacaoDeTroca = {
+  de: LadoDaTroca;
+  para: LadoDaTroca;
+  fator: number;
+  fonteDoCusto: FonteDoCustoDaFicha;
+  /** Pratos ativos com o insumo na ficha (antes de separar por cardápio e de tirar os que não dá para calcular). */
+  fichasQueUsam: number;
+  fichas: EfeitoDaTroca[];
+  volume: VolumeDaTroca;
+  ignoradas: Array<{ dishId: string; name: string; motivo: string }>;
+};
+
+export type ClasseDoInsumo = "VILAO" | "HEROI" | "CARO_ESTAVEL" | "NEUTRO";
+
+export type InsumoVilao = {
+  productId: string;
+  name: string;
+  /** Custo mensal do insumo nos pratos vendidos (custo por porção × porções vendidas). */
+  gastoNoMes: number;
+  fichas: number;
+  maiorPeso: { dishId: string; name: string; pct: number };
+  situacao: SituacaoDoPreco | null;
+  variacao: number | null;
+  /** O que a variação de preço custou (+) ou poupou (−) nos pratos no mês; null sem histórico de preço. */
+  efeitoNoMes: number | null;
+  classe: ClasseDoInsumo;
+};
+
+export type PratoVilao = {
+  dishId: string;
+  name: string;
+  precoVenda: number;
+  custoPorPorcao: number;
+  cmvPct: number;
+  porcoesNoMes: number;
+  receitaNoMes: number;
+  custoNoMes: number;
+  margemNoMes: number;
+  /** Custo do mês acima (+) ou abaixo (−) do que o prato custaria com o CMV médio do salão. */
+  acimaDaMediaNoMes: number;
+  cmvAntesPct: number | null;
+  deltaCmvPontos: number | null;
+  efeitoDaAltaNoMes: number | null;
+  principalCausa: { productId: string; name: string; porPorcao: number } | null;
+};
+
+export type CoberturaDosViloes = {
+  fichasDoSalao: number;
+  analisadas: number;
+  semVenda: number;
+  semPreco: number;
+  custoIncompleto: number;
+  insumosSemHistorico: number;
+  gastoTotalNoMes: number;
+};
+
+export type CanalDosViloes = "salao" | "delivery";
+
+/** Só no delivery: o quanto dos pedidos da 99 já tem itens e o que não virou prato. */
+export type ResumoDoDelivery = {
+  pedidosNoPeriodo: number;
+  pedidosComItens: number;
+  unidadesVendidas: number;
+  unidadesSemPrato: number;
+  unidadesSemFicha: number;
+  /** Unidades em que o pedido não trouxe o preço e valeu o do cardápio. */
+  unidadesComPrecoDoCardapio: number;
+  itensSemPrato: Array<{ name: string; quantity: number }>;
+  /** Líquido ÷ preço de tabela da 99; null sem pedido com preço de tabela. */
+  razaoLiquida: number | null;
+};
+
+export type DadosDosViloes = {
+  canal?: CanalDosViloes;
+  delivery?: ResumoDoDelivery;
+  hoje: string;
+  periodoDoVolume: { de: string; ate: string; dias: number };
+  periodoDoRadar: PeriodoDoRadar;
+  insumos: InsumoVilao[];
+  pratos: PratoVilao[];
+  cmvMedioPct: number | null;
+  cobertura: CoberturaDosViloes;
+};
+
+export function getViloes(canal: CanalDosViloes = "salao") {
+  return request<DadosDosViloes>(`/dishes/insumos/viloes${canal === "delivery" ? "?canal=delivery" : ""}`);
+}
+
+export function getRadarDeInsumos() {
+  return request<{ hoje: string; periodo: PeriodoDoRadar; linhas: LinhaDoRadar[] }>("/dishes/insumos/radar");
+}
+
+export function getSugestoesDeTroca(productId: string) {
+  return request<{ original: ProdutoDaTroca; fonteDoCusto: FonteDoCustoDaFicha; sugestoes: SugestaoDeTroca[] }>(
+    `/dishes/insumos/${encodeURIComponent(productId)}/sugestoes`
+  );
+}
+
+export function getSimulacaoDeTroca(de: string, para: string, fator: number) {
+  return request<SimulacaoDeTroca>(`/dishes/insumos/simulacao${toQueryString({ de, para, fator: String(fator) })}`);
 }

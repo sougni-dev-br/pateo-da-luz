@@ -15,7 +15,8 @@ vi.mock("../../../api/client", async (importOriginal) => ({
 import { type ListaFerias, type PeriodoFerias, atualizarFerias, cancelarFerias, getFerias, marcarFeriasGozadas, programarFerias } from "../../../api/client";
 import { Ferias } from "../Ferias";
 
-const render = (ui: ReactElement, rota = "/rh/ferias") => renderRaw(<MemoryRouter initialEntries={[rota]}>{ui}</MemoryRouter>);
+// Os testes da lista abrem na visão "lista"; a linha do tempo (visão padrão) tem os seus.
+const render = (ui: ReactElement, rota = "/rh/ferias") => renderRaw(<MemoryRouter initialEntries={[rota.includes("?") ? `${rota}&visao=lista` : `${rota}?visao=lista`]}>{ui}</MemoryRouter>);
 
 const periodo = (o: Partial<PeriodoFerias> = {}): PeriodoFerias => ({
   aquisitivoInicio: "2025-03-01", aquisitivoFim: "2026-02-28", limiteInicioGozo: "2027-01-30", fimConcessivo: "2027-02-28",
@@ -24,8 +25,8 @@ const periodo = (o: Partial<PeriodoFerias> = {}): PeriodoFerias => ({
   foraDoPrazo: false, doHistorico: false, programacoes: [], ...o,
 });
 const lista = (periodos: PeriodoFerias[], resumo = { vencidas: 0, aVencer: 0 }): ListaFerias => ({
-  hoje: "2026-10-15", semDataDeAdmissao: [], resumo,
-  pessoas: [{ employeeId: "e1", nome: "Ana Souza", empresa: "Pateo", admissao: "2025-03-01", nivel: "ok", periodos }],
+  hoje: "2026-10-15", semDataDeAdmissao: [], resumo, feriados: {},
+  pessoas: [{ employeeId: "e1", nome: "Ana Souza", empresa: "Pateo", setor: null, repousoSemanal: [0], repousoPelaEscala: false, admissao: "2025-03-01", nivel: "ok", periodos }],
 });
 
 beforeEach(() => {
@@ -37,10 +38,21 @@ describe("Ferias", () => {
   test("mostra o limite, o prazo e avisa quando há férias vencidas", async () => {
     vi.mocked(getFerias).mockResolvedValue(lista([periodo({ situacao: "VENCIDA", nivel: "perigo", diasParaLimite: -12 })], { vencidas: 1, aVencer: 0 }));
     render(<Ferias />);
-    expect(await screen.findByText("30/01/2027")).toBeInTheDocument();
-    expect(screen.getByText("venceu há 12 dias")).toBeInTheDocument();
+    expect((await screen.findAllByText("30/01/2027")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("venceu há 12 dias").length).toBeGreaterThan(0);
     expect(screen.getByText("Vencida")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Em atraso" })).getByText("venceu há 12 dias")).toBeInTheDocument();
     expect(screen.getByText(/1 período vencido ou programado fora do prazo/)).toBeInTheDocument();
+  });
+
+  test("o topo separa o atraso de quem já pode ter as férias programadas, e Escolher datas abre o formulário", async () => {
+    vi.mocked(getFerias).mockResolvedValue(lista([periodo()]));
+    render(<Ferias />);
+    const pode = await screen.findByRole("region", { name: "Pode programar agora" });
+    expect(within(pode).getByText("começar até 30/01/2027")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Em atraso" })).getByText("Ninguém com prazo vencido.")).toBeInTheDocument();
+    fireEvent.click(within(pode).getByRole("button", { name: /Escolher datas das férias de/ }));
+    expect(await screen.findByRole("form", { name: /Programar férias de/ })).toBeInTheDocument();
   });
 
   test("programa as férias pelo formulário e recarrega a lista", async () => {
@@ -97,6 +109,7 @@ describe("Ferias", () => {
     const programada = { id: "f1", aquisitivoInicio: "2025-03-01", gozoInicio: "2026-10-01", gozoFim: "2026-10-30", dias: 30, diasAbono: 0, status: "PROGRAMADA" as const, observacao: null, passouDaData: true };
     vi.mocked(getFerias).mockResolvedValue(lista([periodo({ situacao: "PROGRAMADA", diasPendentes: 0, diasProgramados: 30, diasParaLimite: null, programacoes: [programada] })]));
     render(<Ferias />);
+    fireEvent.click(await screen.findByRole("button", { name: /Mais detalhes/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Programadas/ }));
     fireEvent.click(await screen.findByRole("button", { name: /^Confirmar que gozou/ }));
     await waitFor(() => expect(atualizarFerias).toHaveBeenCalledWith("f1", { status: "GOZADA" }));
@@ -117,6 +130,7 @@ describe("Ferias", () => {
     vi.mocked(getFerias).mockResolvedValue(lista([periodo({ situacao: "PROGRAMADA", diasPendentes: 0, diasProgramados: 30, diasParaLimite: null, programacoes: [programada] })]));
     render(<Ferias />, "/rh/ferias?filtro=PROGRAMADAS");
     expect(await screen.findByText("01/12/2026 a 30/12/2026 · 30 dias")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /Mais detalhes/ }));
     fireEvent.click(screen.getByRole("button", { name: /A programar/ }));
     expect(await screen.findByText("Nada neste filtro")).toBeInTheDocument();
   });
@@ -200,7 +214,7 @@ describe("Ferias", () => {
   });
 
   test("sem ninguém para listar mostra o estado vazio", async () => {
-    vi.mocked(getFerias).mockResolvedValue({ hoje: "2026-10-15", pessoas: [], semDataDeAdmissao: [{ employeeId: "x", nome: "Sem Data" }], resumo: { vencidas: 0, aVencer: 0 } });
+    vi.mocked(getFerias).mockResolvedValue({ hoje: "2026-10-15", pessoas: [], semDataDeAdmissao: [{ employeeId: "x", nome: "Sem Data" }], resumo: { vencidas: 0, aVencer: 0 }, feriados: {} });
     render(<Ferias />);
     expect(await screen.findByText("Nenhum período de férias")).toBeInTheDocument();
     expect(screen.getByText(/Sem Data/)).toBeInTheDocument();

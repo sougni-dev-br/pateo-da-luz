@@ -25,7 +25,11 @@ import {
   saveMonthlyCmv,
   undoInventorySnapshot
 } from "./monthly.service.js";
+import { getRevenueCoverage } from "./revenue-coverage.service.js";
+import { normalizeEventGroup } from "./revenue-event-group.js";
+import { createEventGroup } from "./revenue-event-group.service.js";
 import { confirmRevenueImport, previewRevenueImport, undoRevenueImportBatch } from "./revenue-import.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 const upload = multer({ dest: "uploads/" });
 const uploadMemory = multer({ storage: multer.memoryStorage() });
@@ -68,7 +72,7 @@ monthlyRouter.post("/inventory/preview", upload.single("file"), async (request, 
   try {
     response.json(await previewInventorySnapshot(request.file.path, request.file.originalname, text(request.body.sheetName)));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao processar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao processar inventario.") });
   }
 });
 
@@ -94,7 +98,7 @@ monthlyRouter.post("/inventory/confirm", async (request, response) => {
       userAgent: String(request.headers["user-agent"] ?? "")
     }));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao confirmar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao confirmar inventario.") });
   }
 });
 
@@ -113,7 +117,7 @@ monthlyRouter.get("/inventory/:id", async (request, response) => {
   try {
     response.json(await getInventorySnapshot(request.params.id));
   } catch (error) {
-    response.status(404).json({ message: error instanceof Error ? error.message : "Inventario nao encontrado." });
+    response.status(404).json({ message: safeErrorMessage(error, "Inventario nao encontrado.") });
   }
 });
 
@@ -128,7 +132,7 @@ monthlyRouter.delete("/inventory/:id", async (request, response) => {
       userAgent: String(request.headers["user-agent"] ?? "")
     }));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao desfazer inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao desfazer inventario.") });
   }
 });
 
@@ -161,7 +165,7 @@ monthlyRouter.post("/revenue/import/preview", uploadMemory.single("file"), async
     );
   } catch (error) {
     response.status(400).json({
-      message: error instanceof Error ? error.message : "Erro ao processar faturamento."
+      message: safeErrorMessage(error, "Erro ao processar faturamento.")
     });
   }
 });
@@ -211,7 +215,7 @@ monthlyRouter.post("/revenue/import/confirm", async (request, response) => {
     );
   } catch (error) {
     response.status(400).json({
-      message: error instanceof Error ? error.message : "Erro ao confirmar importacao de faturamento."
+      message: safeErrorMessage(error, "Erro ao confirmar importacao de faturamento.")
     });
   }
 });
@@ -235,7 +239,7 @@ monthlyRouter.delete("/revenue/import/:importBatchId", async (request, response)
     }));
   } catch (error) {
     response.status(400).json({
-      message: error instanceof Error ? error.message : "Erro ao desfazer importacao de faturamento."
+      message: safeErrorMessage(error, "Erro ao desfazer importacao de faturamento.")
     });
   }
 });
@@ -391,6 +395,20 @@ monthlyRouter.get("/revenue", async (request, response) => {
   });
 });
 
+// Antes de "/revenue/:id", senão "coverage" seria lido como um id.
+monthlyRouter.get("/revenue/coverage", async (request, response) => {
+  const user = await requireRole(request, response, ["ADMIN", "GESTAO_COMPLETA", "VISUALIZACAO"]);
+  if (!user) return;
+  const hoje = new Date();
+  const year = numberParam(request.query.year, hoje.getFullYear());
+  const month = numberParam(request.query.month, hoje.getMonth() + 1);
+  if (!Number.isInteger(year) || year < 2024 || year > 2100 || !Number.isInteger(month) || month < 1 || month > 12) {
+    response.status(400).json({ message: "Competência inválida" });
+    return;
+  }
+  response.json(await getRevenueCoverage({ year, month }));
+});
+
 monthlyRouter.get("/revenue/:id", async (request, response) => {
   const user = await requireRole(request, response, ["ADMIN", "GESTAO_COMPLETA", "VISUALIZACAO"]);
   if (!user) return;
@@ -504,7 +522,29 @@ monthlyRouter.post("/revenue", async (request, response) => {
     });
     response.status(201).json({ id });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao salvar faturamento." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao salvar faturamento.") });
+  }
+});
+
+// Lançamento de evento por dia/público: o grupo inteiro entra ou nada entra (uma transação).
+monthlyRouter.post("/revenue/event-group", async (request, response) => {
+  const user = await requireRole(request, response, ["ADMIN", "GESTAO_COMPLETA"]);
+  if (!user) return;
+  try {
+    const rows = normalizeEventGroup(request.body);
+    const ids = await createEventGroup(rows, user.id);
+    await auditLog({
+      userId: user.id,
+      action: "CREATE_REVENUE_EVENT_GROUP",
+      entity: "RevenueEntry",
+      entityId: ids[0],
+      newValue: { ids, rows: rows.map((row) => ({ date: row.dateKey, description: row.description, grossAmount: row.grossAmount, tickets: row.tickets })) },
+      ipAddress: requestIp(request),
+      userAgent: String(request.headers["user-agent"] ?? "")
+    });
+    response.status(201).json({ ids });
+  } catch (error) {
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao salvar o evento.") });
   }
 });
 
@@ -655,7 +695,7 @@ monthlyRouter.put("/revenue/:id", async (request, response) => {
     await auditLog({ userId: user.id, action: "UPDATE_REVENUE_ENTRY", entity: "RevenueEntry", entityId: request.params.id, previousValue: previous, newValue: request.body, ipAddress: requestIp(request), userAgent: String(request.headers["user-agent"] ?? "") });
     response.json({ id: request.params.id });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao atualizar faturamento." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao atualizar faturamento.") });
   }
 });
 
@@ -683,7 +723,7 @@ monthlyRouter.delete("/revenue/:id", async (request, response) => {
     await auditLog({ userId: user.id, action: "CANCEL_REVENUE_ENTRY", entity: "RevenueEntry", entityId: request.params.id, previousValue: previous, newValue: { reason }, ipAddress: requestIp(request), userAgent: String(request.headers["user-agent"] ?? "") });
     response.json({ id: request.params.id, status: "CANCELLED" });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao cancelar faturamento." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao cancelar faturamento.") });
   }
 });
 
@@ -708,7 +748,7 @@ monthlyRouter.post("/cmv/calculate", async (request, response) => {
   try {
     response.json(await saveMonthlyCmv(numberParam(request.body.year), numberParam(request.body.month), user.id, user.role));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao calcular CMV." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao calcular CMV.") });
   }
 });
 
@@ -735,7 +775,7 @@ monthlyRouter.post("/cmv/close", async (request, response) => {
     });
     response.json(resultado);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao fechar competencia." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao fechar competencia.") });
   }
 });
 
@@ -760,6 +800,6 @@ monthlyRouter.post("/cmv/reopen", async (request, response) => {
     });
     response.json(resultado);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao reabrir competencia." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao reabrir competencia.") });
   }
 });

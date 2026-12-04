@@ -6,13 +6,17 @@ import crypto from "node:crypto";
 import { PDFParse } from "pdf-parse";
 import { prisma } from "../../config/database.js";
 import { FOLHA_CATEGORY } from "./payroll.service.js";
+import { lerMediaValor13, type MediaValorExtrato } from "./decimo-terceiro-gorjeta-combinado.js";
+import { ROTULO_13_EXTRATO_PARCELA_1 } from "./decimo-terceiro-sr.js";
+import { sincronizarCombinadoDoDecimo } from "./decimo-terceiro.service.js";
 import { assertPeriodWritableForDate } from "../cmv-real/cmv-real.service.js";
 import { lerDetalhesExtrato } from "./rh-extract-detalhes.js";
 import { avisosDoExtrato, guardarExtrato, preencherAdmissaoCarteira } from "./rh-extract-store.service.js";
 import { aposSaida, duplicadosDe, ehComplemento, excluidoAMao } from "./folha-duplicidade.js";
-import { avisoGorjetaPendente, gorjetasDaCompetencia, mapaCombinados } from "./salario-combinado.service.js";
+import { avisoFeriasDoCombinado, avisoGorjetaPendente, feriasNoMes, gorjetasDaCompetencia, mapaCombinados } from "./salario-combinado.service.js";
 import { type GorjetaDaApuracao, gorjetaDaPessoa, salarioDaFolha } from "./salario-combinado-folha.js";
 import { nomeProprio } from "../../shared/utils/nome-proprio.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export type ExtratoFuncionario = {
   nome: string;
@@ -24,11 +28,24 @@ export type ExtratoFuncionario = {
   adiantamento: number | null;
   // "Trabalhando", "Demitido", "Afastado"… como vem no extrato.
   situacao: string | null;
+  // Só no extrato do 13º: a rubrica "MEDIA VALOR 13o ADIANTADO" (a gorjeta declarada entra aqui). null = a pessoa não tem.
+  mediaValor13?: MediaValorExtrato | null;
 };
 
-// O mesmo "Extrato Mensal" da contabilidade sai em dois cálculos: a folha do mês
-// (líquido já sem o adiantamento) e o adiantamento do dia 20 ("Cálculo: Adiantamento").
-export type CalculoExtrato = "MENSAL" | "ADIANTAMENTO";
+// O mesmo "Extrato Mensal" da contabilidade sai em três cálculos: a folha do mês
+// (líquido já sem o adiantamento), o adiantamento do dia 20 ("Cálculo: Adiantamento") e a
+// 1ª parcela do 13º ("Cálculo: 13o Adiantamento"). A 2ª parcela do 13º ainda não é lida.
+export type CalculoExtrato = "MENSAL" | "ADIANTAMENTO" | "DECIMO_TERCEIRO";
+
+// Qual cálculo o extrato é. "13o Adiantamento" NÃO pode cair em MENSAL: viraria o salário do
+// mês. Qualquer outro "Cálculo: 13..." (2ª parcela) é recusado até haver um exemplo para ler.
+export function calculoDoTexto(txt: string): CalculoExtrato {
+  if (/C[áa]lculo:[ \t]*13/i.test(txt)) {
+    if (/C[áa]lculo:[ \t]*13[ \t]*[oº°]?[ \t]*Adiantamento/i.test(txt)) return "DECIMO_TERCEIRO";
+    throw new Error("Extrato de 13º que não é o adiantamento (1ª parcela): este tipo ainda não é lido pelo sistema, nada foi importado.");
+  }
+  return /C[áa]lculo:[ \t]*Adiantamento/i.test(txt) ? "ADIANTAMENTO" : "MENSAL";
+}
 
 export type ExtratoParsed = {
   calculo: CalculoExtrato;
@@ -66,11 +83,11 @@ export function lerTextoExtrato(txt: string): ExtratoParsed {
   const comp = txt.match(/EXTRATO MENSAL\s*\n?\s*(\d{2})\/(\d{4})/) ?? txt.match(/(\d{2})\/(\d{4})/);
   const competenceMonth = comp ? Number(comp[1]) : 0;
   const competenceYear = comp ? Number(comp[2]) : 0;
-  const calculo: CalculoExtrato = /C[áa]lculo:\s*Adiantamento/i.test(txt) ? "ADIANTAMENTO" : "MENSAL";
+  const calculo = calculoDoTexto(txt);
 
   // Cada funcionário vai de "<matrícula> <NOME> Empr.:" até o próximo "NF:".
   const funcionarios: ExtratoFuncionario[] = [];
-  const blockRe = /(\d+)\s+([A-ZÀ-Ú][A-ZÀ-Ú'’.\s]+?)\s*Empr\.:([\s\S]*?)NF:/g;
+  const blockRe = /(\d+)\s+([A-ZÀ-Ú][A-ZÀ-Ú'’.\s]+?)Empr\.:([\s\S]*?)NF:/g;
   let m: RegExpExecArray | null;
   while ((m = blockRe.exec(txt))) {
     const nome = m[2].replace(/\s+/g, " ").trim();
@@ -86,7 +103,8 @@ export function lerTextoExtrato(txt: string): ExtratoParsed {
       null;
     // Na folha do mês é o desconto (DESC.ADIANT.SALARIAL); no extrato do adiantamento é o
     // provento (980 ADIANTAMENTO SALARIAL), sem o troco do arredondamento.
-    const adiant = calculo === "ADIANTAMENTO"
+    const adiant = calculo === "DECIMO_TERCEIRO" ? null
+      : calculo === "ADIANTAMENTO"
       ? body.match(/ADIANTAMENTO SALARIAL\s+P\s+(\d{1,3}(?:\.\d{3})*,\d{2})/)?.[1] ?? null
       : body.match(/DESC\.ADIANT\.SALARIAL\s+(\d{1,3}(?:\.\d{3})*,\d{2})/)?.[1] ?? null;
     const situacao = body.match(/(Trabalhando|Demitid[oa]|Afastad[oa]|F[ée]rias)\s+CPF:/)?.[1] ?? null;
@@ -98,6 +116,7 @@ export function lerTextoExtrato(txt: string): ExtratoParsed {
       gorjeta: gor ? brToNumber(gor) : null,
       adiantamento: adiant ? brToNumber(adiant) : null,
       situacao,
+      ...(calculo === "DECIMO_TERCEIRO" ? { mediaValor13: lerMediaValor13(body) } : {}),
     });
   }
 
@@ -178,15 +197,20 @@ const ddmmEmSaoPaulo = (d: Date) =>
   new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" }).format(d);
 
 export function avisoExcluidoAMao(nome: string, calculo: CalculoExtrato, mmaaaa: string, deletedAt: Date): string {
-  const tipo = calculo === "ADIANTAMENTO" ? "Adiantamento" : "Salário";
+  const tipo = calculo === "ADIANTAMENTO" ? "Adiantamento" : calculo === "DECIMO_TERCEIRO" ? "13º" : "Salário";
   return `Lançamento de ${nome} (${tipo} ${mmaaaa}) foi excluído à mão em ${ddmmEmSaoPaulo(deletedAt)} e não foi recriado; se precisar, restaure pela Folha.`;
 }
 
 function chaveDoExtrato(calculo: CalculoExtrato, mmaaaa: string) {
+  if (calculo === "DECIMO_TERCEIRO") return { type: "DECIMO_TERCEIRO" as const, periodLabel: ROTULO_13_EXTRATO_PARCELA_1 };
   return calculo === "ADIANTAMENTO"
     ? { type: "ADIANTAMENTO" as const, periodLabel: `Adiantamento ${mmaaaa}` }
     : { type: "SALARIO" as const, periodLabel: `Extrato ${mmaaaa}` };
 }
+
+// Como o tipo aparece nos avisos da importação.
+const nomeDoLancamento = (calculo: CalculoExtrato) =>
+  calculo === "DECIMO_TERCEIRO" ? "13º (1ª parcela)" : calculo === "ADIANTAMENTO" ? "adiantamento" : "salário";
 
 // Quantas pessoas do extrato já têm o lançamento dele no Contas a Pagar. Reimportar
 // atualiza esses (o upsert casa pela chave), não duplica — a tela precisa dizer isso.
@@ -258,7 +282,7 @@ export async function preverImportacao(
       && i.deletedAt == null && mesmoValor(Number(i.amount), p.liquido));
     if (ativo || vaiConverter) { r.atualizar += 1; continue; }
     if (ehZero(p.liquido)) { r.zerados += 1; continue; }
-    if (await outroDoMesmoPagamento({ employeeId: p.employeeId, competenceYear, competenceMonth, ...chave })) { r.comOutroRotulo += 1; continue; }
+    if (chave.type !== "DECIMO_TERCEIRO" && await outroDoMesmoPagamento({ employeeId: p.employeeId, competenceYear, competenceMonth, ...chave })) { r.comOutroRotulo += 1; continue; }
     r.novos += 1;
   }
   return r;
@@ -378,8 +402,13 @@ export async function importExtrato(opts: {
 
   const settings = await prisma.payrollSettings.findUnique({ where: { id: "singleton" } });
   const adiantamento = parsed.calculo === "ADIANTAMENTO";
+  const decimo = parsed.calculo === "DECIMO_TERCEIRO";
+  const nomeLanc = nomeDoLancamento(parsed.calculo);
   let dueDate: Date;
-  if (adiantamento) {
+  if (decimo) {
+    // 1ª parcela do 13º vence no último dia da competência (30/11).
+    dueDate = new Date(Date.UTC(competenceYear, competenceMonth, 0));
+  } else if (adiantamento) {
     // Adiantamento vence no próprio mês da competência, no dia do adiantamento (20).
     const dia = opts.dueDay ?? settings?.advanceDueDay ?? 20;
     dueDate = new Date(Date.UTC(competenceYear, competenceMonth - 1, Math.min(dia, 28)));
@@ -397,11 +426,16 @@ export async function importExtrato(opts: {
   const saidaDe = new Map(allEmp.map((e) => [e.id, e.terminationDate ?? null]));
   const mmaaaa = `${String(competenceMonth).padStart(2, "0")}/${competenceYear}`;
   const { type: tipo, periodLabel } = chaveDoExtrato(parsed.calculo, mmaaaa);
-  const details = (f: ExtratoFuncionario) => ({ calculo: parsed.calculo, liquido: f.liquido, gorjeta: f.gorjeta, adiantamento: f.adiantamento, empresa: parsed.empresa });
+  const details = (f: ExtratoFuncionario) => ({
+    calculo: parsed.calculo, liquido: f.liquido, gorjeta: f.gorjeta, adiantamento: f.adiantamento, empresa: parsed.empresa,
+    ...(decimo ? { decimoTerceiro: true, parcela: 1 } : {}),
+  });
 
   // Salário combinado vigente na competência (folha do mês): o SALARIO vai pelo valor integral.
-  const combinados = adiantamento ? new Map<string, number>() : await mapaCombinados(competenceYear, competenceMonth,
+  const combinados = adiantamento || decimo ? new Map<string, number>() : await mapaCombinados(competenceYear, competenceMonth,
     parsed.funcionarios.map((f) => (f.cpfNorm ? byCpf.get(f.cpfNorm) : undefined)).filter((x): x is string => Boolean(x)));
+  // Dias de férias no mês de quem tem combinado: saem do combinado do mês (pagos no título FERIAS).
+  const feriasDoMes = combinados.size > 0 ? await feriasNoMes(competenceYear, competenceMonth, [...combinados.keys()]) : new Map<string, { dias: number; diasNoMes: number }>();
   const avisosDaImportacao: string[] = [];
   // Gorjeta da competência: só calculada se alguém tiver combinado, e uma vez.
   let gorjetas: Map<string, GorjetaDaApuracao> | null | undefined;
@@ -409,7 +443,7 @@ export async function importExtrato(opts: {
     if (gorjetas === undefined) {
       try { gorjetas = await gorjetasDaCompetencia(competenceYear, competenceMonth); } catch (err) {
         gorjetas = null;
-        avisosDaImportacao.push(`Não foi possível calcular a gorjeta de ${mmaaaa} para os salários combinados: ${(err as Error).message}`);
+        avisosDaImportacao.push(`Não foi possível calcular a gorjeta de ${mmaaaa} para os salários combinados: ${safeErrorMessage(err, "Erro desconhecido.")}`);
       }
     }
     return gorjetaDaPessoa(gorjetas, employeeId);
@@ -418,9 +452,10 @@ export async function importExtrato(opts: {
   const lancamento = async (f: ExtratoFuncionario, empId: string) => {
     const combinado = combinados.get(empId);
     if (combinado == null) return { valor: f.liquido, detalhes: details(f) };
-    const calc = salarioDaFolha({ liquidoExtrato: f.liquido, adiantamento: f.adiantamento, combinado, gorjeta: await gorjetaDe(empId) });
+    const calc = salarioDaFolha({ liquidoExtrato: f.liquido, adiantamento: f.adiantamento, combinado, gorjeta: await gorjetaDe(empId), ferias: feriasDoMes.get(empId) ?? null });
     if (calc.pendenteGorjeta) avisosDaImportacao.push(avisoGorjetaPendente(f.nome));
     if (calc.aviso) avisosDaImportacao.push(`Salário combinado de ${f.nome}: ${calc.aviso}.`);
+    if (calc.detalhes.diasDeFerias) avisosDaImportacao.push(avisoFeriasDoCombinado(f.nome, calc.detalhes.diasDeFerias));
     return { valor: calc.valor, detalhes: { ...details(f), ...calc.detalhes } };
   };
 
@@ -440,7 +475,8 @@ export async function importExtrato(opts: {
       const { firstName, lastName, nomeCompleto } = splitName(f.nome);
       const cpfValue = f.cpf || `SEMCPF-${crypto.randomUUID().slice(0, 8)}`;
       const emp = await prisma.employee.create({
-        data: { id: crypto.randomUUID(), firstName, lastName, nomeCompleto, cpf: cpfValue, companyId, createdById: opts.userId },
+        // Sem isto valeria o @default(SEIS_POR_UM) do banco; a 6×1 acaba em 16/12/2026 (EC 141/2026).
+        data: { id: crypto.randomUUID(), firstName, lastName, nomeCompleto, cpf: cpfValue, companyId, scheduleRegime: "CINCO_POR_DOIS", createdById: opts.userId },
       });
       empId = emp.id;
       funcionariosCadastrados += 1;
@@ -451,7 +487,7 @@ export async function importExtrato(opts: {
     if (aposSaida({ employeeId: empId, type: tipo, competenceYear, competenceMonth }, saida)) {
       titulosPulados += 1;
       desligados += 1;
-      avisosDaImportacao.push(`${f.nome} saiu em ${ddmmaaaa(saida!)}: ${tipo === "ADIANTAMENTO" ? "adiantamento" : "salário"} de ${mmaaaa} não lançado (competência depois da saída).`);
+      avisosDaImportacao.push(`${f.nome} saiu em ${ddmmaaaa(saida!)}: ${nomeLanc} de ${mmaaaa} não lançado (competência depois da saída).`);
       continue;
     }
     if (adiantamento) await converterAdiantamentoGravadoComoSalario(empId, competenceYear, competenceMonth, mmaaaa, periodLabel, f.liquido, opts.userId);
@@ -459,7 +495,7 @@ export async function importExtrato(opts: {
     // foi adiantado no dia 20. Sem lançamento de adiantamento no mês, cria um a partir dele
     // (valor bruto: antes do IRRF retido e sem o troco). O extrato do adiantamento, se vier
     // depois, cai na mesma chave e acerta para o valor pago.
-    if (!adiantamento && (f.adiantamento ?? 0) > 0 && await lancarAdiantamentoDaFolha({
+    if (parsed.calculo === "MENSAL" && (f.adiantamento ?? 0) > 0 && await lancarAdiantamentoDaFolha({
       employeeId: empId, competenceYear, competenceMonth, mmaaaa, valor: f.adiantamento!,
       diaAdiantamento: settings?.advanceDueDay ?? 20, dreCategoryId, empresa: parsed.empresa, userId: opts.userId,
     })) adiantamentosDaFolha += 1;
@@ -480,7 +516,7 @@ export async function importExtrato(opts: {
     if (ativo && existente!.paymentDate != null) {
       titulosPulados += 1;
       jaPagos += 1;
-      avisosDaImportacao.push(`${f.nome}: ${tipo === "ADIANTAMENTO" ? "adiantamento" : "salário"} de ${mmaaaa} já pago: não atualizado (extrato traz ${brl(f.liquido)}).`);
+      avisosDaImportacao.push(`${f.nome}: ${nomeLanc} de ${mmaaaa} já pago: não atualizado (extrato traz ${brl(f.liquido)}).`);
       continue;
     }
     // Líquido zero não vira lançamento novo (nem restaura um excluído): fica só no
@@ -493,15 +529,27 @@ export async function importExtrato(opts: {
     }
     // Ia criar (ou restaurar) o lançamento do extrato, mas o mesmo pagamento já existe com
     // outro rótulo: não cria o segundo. Avisa com os dois valores para conferir à mão.
-    const jaLancado = ativo ? null : await outroDoMesmoPagamento(chaveUnica);
+    // O 13º do extrato convive com o 13º do período sem registro (outro rótulo, de propósito).
+    const jaLancado = ativo || chaveUnica.type === "DECIMO_TERCEIRO" ? null : await outroDoMesmoPagamento({ ...chaveUnica, type: chaveUnica.type });
     if (jaLancado) {
       titulosPulados += 1;
       comOutroRotulo += 1;
       avisosDaImportacao.push(
-        `${f.nome}: ${tipo === "ADIANTAMENTO" ? "adiantamento" : "salário"} de ${mmaaaa} já está na Folha como "${jaLancado.periodLabel}" ` +
+        `${f.nome}: ${nomeLanc} de ${mmaaaa} já está na Folha como "${jaLancado.periodLabel}" ` +
         `(${brl(jaLancado.amount)}, ${jaLancado.paymentDate ? "pago" : "em aberto"}); o extrato (${brl(f.liquido)}) não criou outro. Confira o valor à mão.`,
       );
       continue;
+    }
+    if (decimo) {
+      const semRegistro = await prisma.payrollItem.findMany({
+        where: { employeeId: empId, type: "DECIMO_TERCEIRO", competenceYear, deletedAt: null, NOT: { periodLabel: chaveUnica.periodLabel } },
+        select: { details: true },
+      });
+      // A diferença do salário combinado é 13º de outra parte do salário (o extrato cobre só o registrado): não é duplicidade.
+      if (semRegistro.some((i) => (i.details as { preRegistro?: unknown; combinado?: unknown } | null)?.preRegistro !== true
+        && (i.details as { combinado?: unknown } | null)?.combinado !== true)) {
+        avisosDaImportacao.push(`${f.nome}: já tem 13º lançado como sem registro (ano inteiro) e também está neste extrato da contabilidade. Confira para não pagar duas vezes.`);
+      }
     }
     const { valor, detalhes } = await lancamento(f, empId);
     if (existente) {
@@ -531,6 +579,18 @@ export async function importExtrato(opts: {
     );
   }
   const titulosGerados = titulosAtualizados + titulosNovos;
+  // 13º: quem tem salário combinado recebe a diferença SOMADA ao título do extrato (um título só).
+  if (decimo) {
+    try {
+      const soma = await sincronizarCombinadoDoDecimo(competenceYear, opts.userId);
+      for (const a of soma.alterados) {
+        avisosDaImportacao.push(`${a.nome}: valor a mais (salário combinado ou período sem registro) somado ao 13º (de ${brl(a.antes)} para ${brl(a.depois)}).`);
+      }
+      avisosDaImportacao.push(...soma.avisos);
+    } catch (err) {
+      avisosDaImportacao.push(`Não foi possível somar o valor a mais (salário combinado ou período sem registro) ao 13º: ${safeErrorMessage(err, "Erro desconhecido.")}. Gere a 1ª parcela na tela do 13º para somar.`);
+    }
+  }
 
   const totalLiquido = Math.round(parsed.funcionarios.reduce((a, f) => a + f.liquido, 0) * 100) / 100;
   // O PDF, o texto e o holerite de cada pessoa vão para o banco (o disco do servidor é efêmero).

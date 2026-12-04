@@ -9,6 +9,7 @@ import { excludeAggregatorsWhere } from "./purchase-aggregators.js";
 import { lotesParaPayables, lotesParaPayablesPdf } from "../payroll/folha-lote-payables.js";
 import { extrasParaPayables, extrasParaPayablesPdf } from "../payroll/extras-payables.js";
 import { LIMITE_POR_ORIGEM } from "./payables-limite.js";
+import { decidirParcelasNaEdicao, EdicaoComParcelaPagaError, MENSAGEM_PARCELA_PAGA, type DecisaoParcelas } from "./parcelas-pagas-na-edicao.js";
 import {
   formatPaymentMethodWithInstallments,
   getPaymentMethodBaseName,
@@ -21,11 +22,15 @@ import { composicaoParaTela } from "../payroll/salario-combinado-folha.js";
 import { assertPeriodWritableForDate } from "../cmv-real/cmv-real.service.js";
 import { gravarConversaoDoItemDeCompra, recordPurchaseInventoryEntry } from "../inventory/inventory.routes.js";
 import { detectarEmbalagem, normalizarUnidade } from "../../shared/unidades/conversao.js";
-import { fatorSugeridoPeloPreco, linhasSuspeitas, pareceEmbalagem, precoDeReferencia, precoNormal, validarEmbalagem } from "./revisao-embalagem.js";
-import { removeCardStatementItemsForPurchase, syncCardStatementItemForPurchase, syncCardStatementItemsForPurchase } from "../cards/cards.service.js";
+import { fatorSugeridoPeloPreco, linhasSuspeitas, pareceEmbalagem, precoDeReferencia, precoNaContagem, precoNormal, validarEmbalagem } from "./revisao-embalagem.js";
+import { faturasTravadasDaCompra, mensagemDeFaturaTravada } from "./fatura-travada.js";
+import { DeslocamentoDeFaturaError, guardarSnapshotDasLinhas, reconstruirLinhasDaCompra, removeCardStatementItemsForPurchase, syncCardStatementItemForPurchase, syncCardStatementItemsForPurchase } from "../cards/cards.service.js";
 import { addPurchaseToCycle, findOrCreateOpenCycle, updatePurchaseInCycle } from "../suppliers/supplier-billing-cycle.service.js";
-import { REIMBURSEMENT_PAYMENT_TYPE, REIMBURSEMENT_SOURCE, ReimbursementError, ehCategoriaFuncionario } from "../reimbursements/reimbursement-rules.js";
+import { REIMBURSEMENT_PAYMENT_TYPE, REIMBURSEMENT_SOURCE, ReimbursementError } from "../reimbursements/reimbursement-rules.js";
 import { fornecedorDoFuncionario, reabrirReembolsoDoAgregador, retirarCompraCancelada, sincronizarCompraNoReembolso, validarQuemPagou } from "../reimbursements/reimbursement.service.js";
+import { vinculoPedidoRouter } from "./purchase-vinculo-pedido.routes.js";
+import { recalcularPedidosDaCompra } from "../purchase-orders/vinculo-nota.service.js";
+import { mensagemCompraDeParcelamento, parcelamentoDaCompra } from "../parcelamentos/compra-de-parcelamento.js";
 import { OFFICIAL_SMALL_EXPENSE_NORMALIZED_TYPES } from "../master-data/small-expense-type-options.js";
 import {
   buildReferenceLabel,
@@ -33,6 +38,7 @@ import {
   findPurchaseReferenceMatches,
   normalizePurchaseReference
 } from "./purchase-duplicate-utils.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const purchaseRouter = Router();
 
@@ -389,6 +395,8 @@ purchaseRouter.get("/", async (request, response) => {
     // somam. Os dois sao veiculo de pagamento: o lugar deles e Contas a Pagar e
     // a tela do proprio ciclo/fatura.
     ...excludeAggregatorsWhere,
+    // Canceladas saem na consulta: filtrar depois do corte fazia elas ocuparem vagas.
+    ...(showCancelled ? {} : { status: { not: "CANCELLED" } }),
     ...(year ? { competenceYear: year } : {}),
     ...(month ? { competenceMonth: month } : {}),
     ...((startDate || endDate)
@@ -421,12 +429,17 @@ purchaseRouter.get("/", async (request, response) => {
       : {})
   };
 
-  const purchases = await prisma.purchase.findMany({
+  // Sem paginação: a tela soma os cartões de resumo sobre a lista inteira do período.
+  // O limite é só de segurança (+1 para saber se estourou) e é avisado por cabeçalho.
+  const fetched = await prisma.purchase.findMany({
     where,
     include: { supplier: true, items: { include: { product: true } }, installments: true },
     orderBy: { purchaseDate: "desc" },
-    take: 100
+    take: LIMITE_POR_ORIGEM + 1
   });
+  const truncado = fetched.length > LIMITE_POR_ORIGEM;
+  const purchases = truncado ? fetched.slice(0, LIMITE_POR_ORIGEM) : fetched;
+  if (truncado) response.setHeader("X-Purchases-Truncado", "1");
 
   const statusRows = purchases.length
     ? await prisma.$queryRaw<Array<{ id: string; status: string; cancelledAt: Date | null; cancellationReason: string | null; purchaseNumber: string | null; workflowStatus: string | null; cycleStatus: string | null }>>`
@@ -436,7 +449,7 @@ purchaseRouter.get("/", async (request, response) => {
            JOIN "SupplierBillingCycle" sbc ON sbc."id" = sbi."cycleId"
            WHERE sbi."purchaseId" = p."id" LIMIT 1) AS "cycleStatus"
         FROM "Purchase" p
-        WHERE p."id" IN (${Prisma.join(purchases.map((purchase) => purchase.id))})
+        WHERE p."id" = ANY(${purchases.map((purchase) => purchase.id)}::text[])
       `
     : [];
   const statusById = new Map(statusRows.map((row) => [row.id, row]));
@@ -468,7 +481,7 @@ purchaseRouter.get("/", async (request, response) => {
       "conversionFactorUsed"::text AS "conversionFactorUsed",
       "conversionMissing"
     FROM "PurchaseItem"
-    WHERE "id" IN (${Prisma.join(itemIds)})
+    WHERE "id" = ANY(${itemIds}::text[])
   `;
   const conversionByItemId = new Map(conversionFields.map((item) => [item.id, item]));
 
@@ -507,7 +520,9 @@ purchaseRouter.get("/payables", async (request, response) => {
   const paymentMethodId = request.query.paymentMethodId ? String(request.query.paymentMethodId) : null;
   const status = request.query.status ? String(request.query.status).toUpperCase() : null;
   const noDueDate = request.query.noDueDate === "true";
-  // "all" | "purchases" | "taxes"
+  // Funcionário: folha, diárias e lotes têm pessoa, não fornecedor.
+  const employeeId = request.query.employeeId ? String(request.query.employeeId) : null;
+  // "all" | "purchases" | "taxes" | "payroll" (folha, diárias e lotes da folha)
   const origin = String(request.query.origin ?? "all");
   const computedStatus = payableStatusSql(startToday);
 
@@ -533,9 +548,11 @@ purchaseRouter.get("/payables", async (request, response) => {
     endDate = customRange.endDate;
   }
 
-  const includePurchases = origin !== "taxes";
+  // Só a folha: tipo "Folha" ou um funcionário escolhido (compras e impostos não têm funcionário).
+  const soFolha = origin === "payroll" || employeeId !== null;
+  const includePurchases = origin !== "taxes" && !soFolha;
   // TaxPayments don't have supplier/paymentMethod — skip when those filters are active
-  const includeTaxes = origin !== "purchases" && !supplierId && !paymentMethodId;
+  const includeTaxes = origin !== "purchases" && !soFolha && !supplierId && !paymentMethodId;
 
   // ── Purchase installments ──────────────────────────────────────────────────
   const purchaseRows = includePurchases
@@ -565,6 +582,10 @@ purchaseRouter.get("/payables", async (request, response) => {
           -- Empresa em que o título foi lançado (a baixa em lote pode pagar por ela).
           p."companyId",
           p."rawRow"->>'notes' AS "notes",
+          -- Parcela de um parcelamento em lote: a tela mostra "Parcelamento 2/12".
+          ip."description" AS "planDescription",
+          p."planInstallmentNumber" AS "planInstallmentNumber",
+          ip."installmentCount" AS "planInstallmentCount",
           NULL::text AS "taxDocumentType",
           NULL::text AS "taxDescription",
           NULL::text AS "taxCompanyName",
@@ -574,6 +595,7 @@ purchaseRouter.get("/payables", async (request, response) => {
         FROM "PaymentInstallment" pi
         JOIN "Purchase" p ON p."id" = pi."purchaseId"
         JOIN "Supplier" s ON s."id" = p."supplierId"
+        LEFT JOIN "InstallmentPlan" ip ON ip."id" = p."installmentPlanId"
         LEFT JOIN "PaymentMethod" pm ON pm."id" = pi."paymentMethodId"
         LEFT JOIN "PaymentMethod" ppm ON ppm."id" = pi."paidPaymentMethodId"
         WHERE ${supplierId ? Prisma.sql`s."id" = ${supplierId}` : Prisma.sql`true`}
@@ -598,6 +620,7 @@ purchaseRouter.get("/payables", async (request, response) => {
   // ── Tax payments ───────────────────────────────────────────────────────────
   const taxStatusExpr = Prisma.sql`
     CASE
+      WHEN tp."status" = 'CANCELED' THEN 'CANCELLED'
       WHEN tp."paymentDate" IS NOT NULL THEN 'PAID'
       WHEN tp."dueDate" IS NOT NULL AND tp."dueDate" < ${startToday} THEN 'OVERDUE'
       ELSE 'OPEN'
@@ -606,11 +629,11 @@ purchaseRouter.get("/payables", async (request, response) => {
   const taxStatusFilter = !status
     ? Prisma.sql`true`
     : status === "OPEN"
-      ? Prisma.sql`tp."paymentDate" IS NULL AND (tp."dueDate" IS NULL OR tp."dueDate" >= ${startToday})`
+      ? Prisma.sql`tp."status" <> 'CANCELED' AND tp."paymentDate" IS NULL AND (tp."dueDate" IS NULL OR tp."dueDate" >= ${startToday})`
       : status === "PAID" || status === "PAID_LATE"
-        ? Prisma.sql`tp."paymentDate" IS NOT NULL`
+        ? Prisma.sql`tp."status" <> 'CANCELED' AND tp."paymentDate" IS NOT NULL`
         : status === "OVERDUE"
-          ? Prisma.sql`tp."paymentDate" IS NULL AND tp."dueDate" IS NOT NULL AND tp."dueDate" < ${startToday}`
+          ? Prisma.sql`tp."status" <> 'CANCELED' AND tp."paymentDate" IS NULL AND tp."dueDate" IS NOT NULL AND tp."dueDate" < ${startToday}`
           : status === "CANCELLED"
             ? Prisma.sql`tp."status" = 'CANCELED'`
             : Prisma.sql`false`;
@@ -644,6 +667,7 @@ purchaseRouter.get("/payables", async (request, response) => {
           tp."description" AS "taxDescription",
           COALESCE(tp."tradeName", tp."legalName", tp."cnpj") AS "taxCompanyName",
           tp."cnpj" AS "taxCnpj",
+          tp."documentNumber" AS "taxDocumentNumber",
           tp."competenceDate" AS "taxCompetenceDate",
           dc."name" AS "taxDreCategoryName"
         FROM "TaxPayment" tp
@@ -732,6 +756,7 @@ purchaseRouter.get("/payables", async (request, response) => {
           -- de RH, não é título a pagar.
           AND COALESCE((pit."details"->>'quitadaNoTermo')::boolean, false) = false
           AND COALESCE((pit."details"->>'quitadaSemValor')::boolean, false) = false
+          AND ${employeeId ? Prisma.sql`pit."employeeId" = ${employeeId}` : Prisma.sql`true`}
           AND ${noDueDate ? Prisma.sql`pit."dueDate" IS NULL` : Prisma.sql`true`}
           AND ${!noDueDate && startDate ? Prisma.sql`pit."dueDate" >= ${startDate}` : Prisma.sql`true`}
           AND ${!noDueDate && endDate ? Prisma.sql`pit."dueDate" < ${endDate}` : Prisma.sql`true`}
@@ -752,12 +777,12 @@ purchaseRouter.get("/payables", async (request, response) => {
 
   // Pagamentos de extras (diárias): mesma regra de inclusão da folha.
   const extraRows = includePayroll
-    ? await extrasParaPayables({ startToday, status, startDate, endDate, noDueDate })
+    ? await extrasParaPayables({ startToday, status, startDate, endDate, noDueDate, employeeId })
     : ([] as Array<Record<string, unknown>>);
 
   // Títulos do lote de pagamento da folha (um por empresa): mesma regra de inclusão da folha.
   const loteRows = includePayroll
-    ? await lotesParaPayables({ startToday, status, startDate, endDate, noDueDate })
+    ? await lotesParaPayables({ startToday, status, startDate, endDate, noDueDate, employeeId })
     : ([] as Array<Record<string, unknown>>);
 
   const allRows: Array<Record<string, unknown>> = [...purchaseMapped, ...taxRows, ...await comComposicaoDoSalario(payrollRows, user), ...extraRows, ...loteRows];
@@ -773,6 +798,31 @@ purchaseRouter.get("/payables", async (request, response) => {
   const truncado = [purchaseMapped, taxRows, payrollRows, extraRows, loteRows].some((l) => l.length >= LIMITE_POR_ORIGEM);
   if (truncado) response.setHeader("X-Payables-Truncado", "1");
   response.json(allRows);
+});
+
+// Funcionários com lançamento de folha ou diária: as opções do filtro "Funcionário" da tela.
+// Quem tem título na folha não é fornecedor, então não aparece no filtro de fornecedor.
+purchaseRouter.get("/payables/pessoas", async (request, response) => {
+  const user = await requireRole(request, response, ["ADMIN", "GESTAO_COMPLETA", "VISUALIZACAO"]);
+  if (!user) return;
+
+  const pessoas = await prisma.$queryRaw<Array<{ id: string; nome: string }>>`
+    SELECT e."id", CONCAT(e."firstName", ' ', e."lastName") AS "nome"
+    FROM "Employee" e
+    WHERE e."deletedAt" IS NULL
+      AND (
+        EXISTS (
+          SELECT 1 FROM "PayrollItem" pit
+          WHERE pit."employeeId" = e."id" AND pit."deletedAt" IS NULL AND pit."status" != 'CANCELED'
+        )
+        OR EXISTS (
+          SELECT 1 FROM "ExtraPayment" ep
+          WHERE ep."employeeId" = e."id" AND ep."status" != 'CANCELED'
+        )
+      )
+    ORDER BY e."firstName", e."lastName"
+  `;
+  response.json(pessoas);
 });
 
 purchaseRouter.get("/reports/supplier-position.pdf", async (request, response) => {
@@ -941,6 +991,7 @@ purchaseRouter.get("/payables/report.pdf", async (request, response) => {
   // diferente do que a tela mostra.
   const taxStatusExpr = Prisma.sql`
     CASE
+      WHEN tp."status" = 'CANCELED' THEN 'CANCELLED'
       WHEN tp."paymentDate" IS NOT NULL THEN 'PAID'
       WHEN tp."dueDate" IS NOT NULL AND tp."dueDate" < ${startToday} THEN 'OVERDUE'
       ELSE 'OPEN'
@@ -949,11 +1000,11 @@ purchaseRouter.get("/payables/report.pdf", async (request, response) => {
   const taxStatusFilter = !status
     ? Prisma.sql`true`
     : status === "OPEN"
-      ? Prisma.sql`tp."paymentDate" IS NULL AND (tp."dueDate" IS NULL OR tp."dueDate" >= ${startToday})`
+      ? Prisma.sql`tp."status" <> 'CANCELED' AND tp."paymentDate" IS NULL AND (tp."dueDate" IS NULL OR tp."dueDate" >= ${startToday})`
       : status === "PAID" || status === "PAID_LATE"
-        ? Prisma.sql`tp."paymentDate" IS NOT NULL`
+        ? Prisma.sql`tp."status" <> 'CANCELED' AND tp."paymentDate" IS NOT NULL`
         : status === "OVERDUE"
-          ? Prisma.sql`tp."paymentDate" IS NULL AND tp."dueDate" IS NOT NULL AND tp."dueDate" < ${startToday}`
+          ? Prisma.sql`tp."status" <> 'CANCELED' AND tp."paymentDate" IS NULL AND tp."dueDate" IS NOT NULL AND tp."dueDate" < ${startToday}`
           : status === "CANCELLED"
             ? Prisma.sql`tp."status" = 'CANCELED'`
             : Prisma.sql`false`;
@@ -1186,7 +1237,7 @@ purchaseRouter.patch("/payables/:id/pay", async (request, response) => {
   try {
     await assertPeriodWritableForDate(paidDate, "Baixa de conta a pagar");
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return;
   }
 
@@ -1309,7 +1360,7 @@ purchaseRouter.patch("/payables/:id/reverse", async (request, response) => {
     try {
       await assertPeriodWritableForDate(new Date(String(previous.paidDate)), "Estorno de conta a pagar");
     } catch (error) {
-      response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+      response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
       return;
     }
   }
@@ -1409,18 +1460,18 @@ purchaseRouter.get("/reimbursement-payees", async (request, response) => {
     FROM "Employee" e
     WHERE e."isActive" AND e."deletedAt" IS NULL
   `;
-  const fornecedores = await prisma.$queryRaw<Array<{ id: string; name: string; mainCategory: string | null }>>`
-    SELECT "id", "name", "mainCategory" FROM "Supplier"
-    WHERE "isActive" = true AND "mainCategory" IS NOT NULL
+  // Qualquer fornecedor ativo pode receber reembolso (socio, prestador, terceiro...).
+  const fornecedores = await prisma.$queryRaw<Array<{ id: string; name: string }>>`
+    SELECT "id", "name" FROM "Supplier" WHERE "isActive" = true
   `;
   const jaListados = new Set(funcionarios.map((f) => f.supplierId).filter(Boolean));
   const lista = [
     ...funcionarios
       .filter((f) => f.supplierId || podeCriar)
-      .map((f) => ({ id: f.supplierId ?? `emp:${f.employeeId}`, name: f.name })),
+      .map((f) => ({ id: f.supplierId ?? `emp:${f.employeeId}`, name: f.name, group: "FUNCIONARIO" as const })),
     ...fornecedores
-      .filter((f) => ehCategoriaFuncionario(f.mainCategory) && !jaListados.has(f.id))
-      .map(({ id, name }) => ({ id, name }))
+      .filter((f) => !jaListados.has(f.id))
+      .map(({ id, name }) => ({ id, name, group: "FORNECEDOR" as const }))
   ].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   response.json(lista);
 });
@@ -1455,6 +1506,9 @@ purchaseRouter.get("/duplicate-check", async (request, response) => {
     cancelledPurchase: result.cancelledDuplicate ? duplicatePurchaseResponse(result.cancelledDuplicate) : null
   });
 });
+
+// Antes de "/:id": "pedidos-em-aberto" nao pode ser lido como id de compra.
+purchaseRouter.use(vinculoPedidoRouter);
 
 purchaseRouter.get("/:id", async (request, response) => {
   const user = await requireRole(request, response, ["ADMIN", "GESTAO_COMPLETA", "VISUALIZACAO"]);
@@ -1914,7 +1968,8 @@ purchaseRouter.post("/", async (request, response) => {
           totalAmount,
           numberOfInstallments,
           categoryName: firstItem?.rawCategory ?? null,
-          notes: paymentMethodName ?? null
+          notes: paymentMethodName ?? null,
+          cardFinalId: request.body.creditCardFinalId ? String(request.body.creditCardFinalId) : null
         });
       } else if (isSmallExpense) {
         await syncCardStatementItemForPurchase(tx, {
@@ -1993,7 +2048,7 @@ purchaseRouter.post("/", async (request, response) => {
       return;
     }
 
-    const message = error instanceof Error ? error.message : "Erro inesperado ao salvar compra.";
+    const message = safeErrorMessage(error, "Erro inesperado ao salvar compra.");
     await auditLog({
       userId: user.id,
       action: "MANUAL_PURCHASE_NOT_SAVED",
@@ -2047,7 +2102,17 @@ purchaseRouter.get("/embalagens/revisao", async (request, response) => {
       porProduto.set(linha.productId, lista);
     }
     const produtos = [...porProduto.values()].flatMap((lista) => {
-      const comPreco = lista.map((l) => ({ ...l, id: l.itemId, precoUnitario: Number(l.precoUnitario ?? 0), revisada: l.revisada }));
+      const doProduto = conversoes
+        .filter((c) => c.productId === lista[0].productId)
+        .map((c) => ({ fromUnit: c.fromUnit, toUnit: c.toUnit, factor: Number(c.factor) }));
+      // Preco por unidade de CONTAGEM: 50 L viram 1 BARRIL antes de comparar com o barril de R$ 675.
+      const comPreco = lista.map((l) => {
+        const na = precoNaContagem({
+          total: Number(l.total), quantidade: Number(l.quantidade), unidadeDaNota: l.unidade,
+          unidadeDeContagem: l.unidadeDeContagem, precoGravado: l.precoUnitario == null ? null : Number(l.precoUnitario), conversoes: doProduto
+        });
+        return { ...l, id: l.itemId, precoUnitario: na.precoUnitario, quantidadeNaContagem: na.quantidadeNaContagem, converteSozinho: na.converteSozinho, revisada: l.revisada };
+      });
       const suspeitas = linhasSuspeitas(comPreco);
       if (!suspeitas.length) return [];
       const referencia = precoDeReferencia(comPreco);
@@ -2063,7 +2128,7 @@ purchaseRouter.get("/embalagens/revisao", async (request, response) => {
         sugestaoDoNome: detectarEmbalagem(primeiro.produto).slice(0, 2),
         // Valor que a confusao colocaria a mais no estoque: o que a linha
         // suspeita pagou, menos o que valeria pelo preco de referencia.
-        excesso: suspeitas.reduce((soma, l) => soma + Number(l.total) - Number(l.quantidade) * (referencia ?? 0), 0),
+        excesso: suspeitas.reduce((soma, l) => soma + Number(l.total) - l.quantidadeNaContagem * (referencia ?? 0), 0),
         linhas: comPreco
           .sort((a, b) => b.data.getTime() - a.data.getTime())
           .map((l) => ({
@@ -2078,14 +2143,14 @@ purchaseRouter.get("/embalagens/revisao", async (request, response) => {
             precoUnitario: l.precoUnitario,
             fator: l.fator == null ? null : Number(l.fator),
             revisada: l.revisada,
-            suspeita: !l.revisada && pareceEmbalagem(l.precoUnitario, referencia),
-            fatorSugerido: pareceEmbalagem(l.precoUnitario, referencia) ? fatorSugeridoPeloPreco(l.precoUnitario, referencia) : null
+            suspeita: !l.revisada && !l.converteSozinho && pareceEmbalagem(l.precoUnitario, referencia),
+            fatorSugerido: !l.converteSozinho && pareceEmbalagem(l.precoUnitario, referencia) ? fatorSugeridoPeloPreco(l.precoUnitario, referencia) : null
           }))
       }];
     }).sort((a, b) => b.excesso - a.excesso);
     response.json({ produtos });
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Erro ao montar a revisao de embalagens." });
+    response.status(500).json({ message: safeErrorMessage(error, "Erro ao montar a revisao de embalagens.") });
   }
 });
 
@@ -2123,7 +2188,7 @@ purchaseRouter.get("/embalagens/precos-normais", async (request, response) => {
     ]));
     response.json({ precos });
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Erro ao buscar precos de referencia." });
+    response.status(500).json({ message: safeErrorMessage(error, "Erro ao buscar precos de referencia.") });
   }
 });
 
@@ -2202,7 +2267,7 @@ purchaseRouter.post("/embalagens/aplicar", async (request, response) => {
     }
     response.json({ aplicados: resultado });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro ao aplicar a embalagem.";
+    const message = safeErrorMessage(error, "Erro ao aplicar a embalagem.");
     await auditLog({
       userId: user.id, action: "REVIEW_PURCHASE_ITEM_PACKAGING_FAILED", entity: "PurchaseItem", entityId: null,
       newValue: { message, itens: pedidos.slice(0, 50) } as Prisma.InputJsonValue
@@ -2223,6 +2288,19 @@ purchaseRouter.put("/:id", async (request, response) => {
   const previousRecord = previous as Record<string, unknown> & { items: Array<Record<string, unknown>> };
   if (previousRecord.status === "CANCELLED") {
     response.status(400).json({ message: "Compra cancelada nao pode ser editada." });
+    return;
+  }
+
+  // Editar apaga e recria as parcelas nas faturas. Em fatura fechada ou paga o titulo do Contas a
+  // pagar nao acompanha: recusado, a fatura precisa ser reaberta (com justificativa) antes.
+  const recusaEdicao = mensagemDeFaturaTravada(await faturasTravadasDaCompra(request.params.id), "editar");
+  if (recusaEdicao) {
+    response.status(409).json({ message: recusaEdicao });
+    return;
+  }
+  const doParcelamento = await parcelamentoDaCompra(request.params.id);
+  if (doParcelamento) {
+    response.status(409).json({ message: mensagemCompraDeParcelamento(doParcelamento, "editar") });
     return;
   }
 
@@ -2473,12 +2551,28 @@ purchaseRouter.put("/:id", async (request, response) => {
     return;
   }
 
+  // Decidida dentro da transacao, com as parcelas travadas: uma baixa que entrasse entre
+  // a leitura e o delete seria apagada do mesmo jeito.
+  let decisaoParcelas: DecisaoParcelas = "RECRIAR";
+  const cobrancaSemParcelaPropria = isCycleSupplier || isNormalCreditCard || isReimbursement || Boolean(isSmallExpense && creditCardId);
+
   const previousItems = Array.isArray(previousRecord.items) ? previousRecord.items : [];
   // A edicao recria os itens; a conversao para a unidade de contagem e
   // recalculada depois da transacao (antes ela sumia e a nota editada voltava
   // a quantidade bruta).
   const itensRecriados: Array<{ id: string; productId: string; quantity: number; unit: string | null; totalPrice: number }> = [];
   await prisma.$transaction(async (tx) => {
+    const parcelasAtuais = await tx.$queryRaw<Array<{ dueDate: Date | null; amount: string; status: string; paidDate: Date | null }>>`
+      SELECT "dueDate", "amount"::text AS "amount", "status", "paidDate"
+      FROM "PaymentInstallment"
+      WHERE "purchaseId" = ${request.params.id}
+      FOR UPDATE
+    `;
+    decisaoParcelas = decidirParcelasNaEdicao(parcelasAtuais, installments);
+    if (decisaoParcelas === "BLOQUEAR" || (decisaoParcelas === "MANTER" && cobrancaSemParcelaPropria)) {
+      throw new EdicaoComParcelaPagaError();
+    }
+
     await tx.purchase.update({
       where: { id: request.params.id },
       data: {
@@ -2509,8 +2603,12 @@ purchaseRouter.put("/:id", async (request, response) => {
     });
 
     await tx.purchaseItem.deleteMany({ where: { purchaseId: request.params.id } });
-    await tx.paymentInstallment.deleteMany({ where: { purchaseId: request.params.id } });
-    await removeCardStatementItemsForPurchase(request.params.id, tx);
+    // Parcela paga so e preservada (nao apagada) quando a edicao nao mexe na cobranca.
+    if (decisaoParcelas === "RECRIAR") {
+      await tx.paymentInstallment.deleteMany({ where: { purchaseId: request.params.id } });
+    }
+    // A linha antiga some aqui; o cartao (fisico/virtual) dela precisa chegar ao sync abaixo.
+    const linhaRemovida = await removeCardStatementItemsForPurchase(request.params.id, tx);
 
     for (const item of validItems) {
       const created = await tx.purchaseItem.create({
@@ -2541,7 +2639,16 @@ purchaseRouter.put("/:id", async (request, response) => {
       });
     }
 
-    if (installments.length && !isCycleSupplier) {
+    // MANTER nao recria a parcela: a forma de pagamento planejada acompanha a compra
+    // (a forma efetivamente paga fica em paidPaymentMethod*, intacta).
+    if (decisaoParcelas === "MANTER" && paymentMethodId) {
+      await tx.paymentInstallment.updateMany({
+        where: { purchaseId: request.params.id, status: { not: "CANCELLED" } },
+        data: { paymentMethodId, paymentMethodName: basePaymentMethodName }
+      });
+    }
+
+    if (decisaoParcelas === "RECRIAR" && installments.length && !isCycleSupplier) {
       await tx.paymentInstallment.createMany({
         data: installments.map((installment) => ({
           purchaseId: request.params.id,
@@ -2621,7 +2728,9 @@ purchaseRouter.put("/:id", async (request, response) => {
           totalAmount,
           numberOfInstallments,
           categoryName: firstItem?.rawCategory ?? null,
-          notes: paymentMethodName ?? null
+          notes: paymentMethodName ?? null,
+          cardFinalId: request.body.creditCardFinalId ? String(request.body.creditCardFinalId) : linhaRemovida.cardFinalId,
+          recusarDeslocamento: true
         });
       } else if (isSmallExpense) {
         await syncCardStatementItemForPurchase(tx, {
@@ -2631,6 +2740,7 @@ purchaseRouter.put("/:id", async (request, response) => {
           description: firstItem?.rawProductName || invoiceNumber || asNullableText(previousRecord.purchaseNumber) || "Pequeno gasto no cartao",
           supplierName,
           value: totalAmount,
+          cardFinalId: linhaRemovida.cardFinalId,
           categoryName: firstItem?.rawCategory ?? null,
           smallExpenseTypeId,
           responsibleName: effectiveSmallExpenseResponsible,
@@ -2692,6 +2802,14 @@ purchaseRouter.put("/:id", async (request, response) => {
 
   response.json(await getPurchaseDetail(request.params.id));
   } catch (error) {
+    if (error instanceof EdicaoComParcelaPagaError) {
+      response.status(409).json({ message: MENSAGEM_PARCELA_PAGA });
+      return;
+    }
+    if (error instanceof DeslocamentoDeFaturaError) {
+      response.status(409).json({ message: error.message });
+      return;
+    }
     if (error instanceof ReimbursementError) {
       response.status(error.status).json({ message: error.message });
       return;
@@ -2722,7 +2840,7 @@ purchaseRouter.put("/:id", async (request, response) => {
       return;
     }
 
-    const message = error instanceof Error ? error.message : "Erro inesperado ao atualizar compra.";
+    const message = safeErrorMessage(error, "Erro inesperado ao atualizar compra.");
     await auditLog({
       userId: user.id,
       action: "MANUAL_PURCHASE_NOT_SAVED",
@@ -2797,6 +2915,11 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
     response.status(404).json({ message: "Compra nao encontrada." });
     return;
   }
+  const doParcelamento = await parcelamentoDaCompra(request.params.id);
+  if (doParcelamento) {
+    response.status(409).json({ message: mensagemCompraDeParcelamento(doParcelamento, "cancelar") });
+    return;
+  }
   const cancellationCompetenceDate = previous.receivedAt
     ? parseDate(previous.receivedAt)
     : parseDate(previous.purchaseDate);
@@ -2807,23 +2930,9 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
   // Cancelar apaga as linhas da compra nas faturas. Em fatura fechada ou paga o
   // titulo nao acompanha, e como ele nao entra no DRE, o dinheiro sairia do caixa
   // sem despesa nenhuma. Recusado: a fatura precisa ser reaberta antes.
-  const faturasFechadas = await prisma.$queryRaw<Array<{ status: string; competenceYear: number; competenceMonth: number; cardName: string }>>`
-    SELECT DISTINCT s."status"::text AS "status", s."competenceYear", s."competenceMonth", c."name" AS "cardName"
-    FROM "CreditCardStatementItem" si
-    JOIN "CreditCardStatement" s ON s."id" = si."statementId"
-    JOIN "CreditCard" c ON c."id" = s."creditCardId"
-    WHERE si."purchaseId" = ${request.params.id}
-      AND s."status" IN ('CLOSED', 'PAID')
-  `;
-  if (faturasFechadas.length > 0) {
-    const rotulo = (f: (typeof faturasFechadas)[number]) =>
-      `${String(f.competenceMonth).padStart(2, "0")}/${f.competenceYear} do ${f.cardName}`;
-    const pagas = faturasFechadas.filter((f) => f.status === "PAID");
-    response.status(409).json({
-      message: pagas.length > 0
-        ? `A compra esta na fatura ${pagas.map(rotulo).join(", ")}, ja paga: o dinheiro saiu e a compra nao pode ser cancelada. Se o cartao estornou o valor, o estorno entra na fatura em que aparecer.`
-        : `A compra esta na fatura ${faturasFechadas.map(rotulo).join(", ")}, ja fechada. Reabra a fatura antes de cancelar a compra, e feche de novo depois.`
-    });
+  const recusaDeFatura = mensagemDeFaturaTravada(await faturasTravadasDaCompra(request.params.id), "cancelar");
+  if (recusaDeFatura) {
+    response.status(409).json({ message: recusaDeFatura });
     return;
   }
 
@@ -2963,7 +3072,11 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
   }
 
   await adjustStockForPurchase(request.params.id, -1);
-  await removeCardStatementItemsForPurchase(request.params.id);
+  // As linhas vao sumir da fatura: guarda antes quantas parcelas eram e em qual cartao, para a restauracao.
+  await prisma.$transaction(async (tx) => {
+    await guardarSnapshotDasLinhas(tx, request.params.id);
+    await removeCardStatementItemsForPurchase(request.params.id, tx);
+  });
 
   // Parcela paga sobrevive ao cancelamento de proposito (ver comentario acima),
   // mas isso deixa um buraco silencioso: o dinheiro saiu do banco e a despesa
@@ -2992,6 +3105,10 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
     ipAddress: requestIp(request),
     userAgent: String(request.headers["user-agent"] ?? "")
   });
+  // A nota cancelada deixa de contar como recebido nos pedidos; falha aqui nao desfaz o cancelamento.
+  await recalcularPedidosDaCompra(request.params.id).catch((error: unknown) => {
+    console.error("[pedido-vinculo] recalculo apos %s falhou", "cancelar", error);
+  });
   response.json({ id: request.params.id, status: "CANCELLED", installmentsCancelled, installmentsPaidKept, paidAmountKept, cyclesReopened, reimbursementsReopened, warning });
 });
 
@@ -3004,6 +3121,11 @@ purchaseRouter.patch("/:id/restore", async (request, response) => {
   `;
   if (!previous) {
     response.status(404).json({ message: "Compra nao encontrada." });
+    return;
+  }
+  const doParcelamento = await parcelamentoDaCompra(request.params.id);
+  if (doParcelamento) {
+    response.status(409).json({ message: mensagemCompraDeParcelamento(doParcelamento, "restaurar") });
     return;
   }
   // O titulo de um reembolso cancelado nao revive: o reembolso ja voltou a aberto
@@ -3073,9 +3195,11 @@ purchaseRouter.patch("/:id/restore", async (request, response) => {
     supplierName: string;
     invoiceNumber: string | null;
     purchaseNumber: string | null;
+    rawRow: unknown;
   }>>`
     SELECT p."id", p."purchaseDate", p."creditCardId", p."smallExpenseMoneyOrigin", p."smallExpenseResponsibleName",
-           p."smallExpenseNotes", p."smallExpenseTypeId", p."totalAmount", s."name" AS "supplierName", p."invoiceNumber", p."purchaseNumber"
+           p."smallExpenseNotes", p."smallExpenseTypeId", p."totalAmount", s."name" AS "supplierName", p."invoiceNumber", p."purchaseNumber",
+           p."rawRow"
     FROM "Purchase" p
     JOIN "Supplier" s ON s."id" = p."supplierId"
     WHERE p."id" = ${request.params.id}
@@ -3083,17 +3207,7 @@ purchaseRouter.patch("/:id/restore", async (request, response) => {
   `;
   if (restored?.creditCardId) {
     await prisma.$transaction(async (tx) => {
-      await syncCardStatementItemForPurchase(tx, {
-        purchaseId: restored.id,
-        cardId: restored.creditCardId,
-        purchaseDate: restored.purchaseDate,
-        description: restored.invoiceNumber || restored.purchaseNumber || "Pequeno gasto no cartao",
-        supplierName: restored.supplierName,
-        value: Number(restored.totalAmount),
-        smallExpenseTypeId: restored.smallExpenseTypeId,
-        responsibleName: restored.smallExpenseResponsibleName,
-        notes: restored.smallExpenseNotes
-      });
+      await reconstruirLinhasDaCompra(tx, restored);
     });
   }
   await auditLog({
@@ -3105,6 +3219,10 @@ purchaseRouter.patch("/:id/restore", async (request, response) => {
     newValue: { status: "ACTIVE", installmentsReopened },
     ipAddress: requestIp(request),
     userAgent: String(request.headers["user-agent"] ?? "")
+  });
+  // A nota cancelada deixa de contar como recebido nos pedidos; falha aqui nao desfaz o cancelamento.
+  await recalcularPedidosDaCompra(request.params.id).catch((error: unknown) => {
+    console.error("[pedido-vinculo] recalculo apos %s falhou", "restaurar", error);
   });
   response.json({ id: request.params.id, status: "ACTIVE", installmentsReopened });
 });

@@ -265,10 +265,13 @@ export function agruparPorVencimento(rows: Payable[], hoje: string): GrupoDeTitu
     });
 }
 
-export type Selo = { rotulo: string; tom: "imposto" | "folha" | "extra" | "fatura" | "legado" | "ciclo" };
+export type Selo = { rotulo: string; dica?: string; tom: "imposto" | "folha" | "extra" | "fatura" | "legado" | "ciclo" | "parcelamento" };
 
 /** Selo do tipo de título; título comum de compra não leva selo. */
 export function seloDoTitulo(p: Payable): Selo | null {
+  if (p.planDescription && p.planInstallmentNumber && p.planInstallmentCount) {
+    return { rotulo: `Parcelamento ${p.planInstallmentNumber}/${p.planInstallmentCount}`, tom: "parcelamento", dica: p.planDescription };
+  }
   switch (p.sourceType) {
     case "TAX_PAYMENT": return { rotulo: "Imposto", tom: "imposto" };
     case "PAYROLL": return { rotulo: p.taxDocumentType ? `Folha · ${p.taxDocumentType}` : "Folha", tom: "folha" };
@@ -293,7 +296,8 @@ export function detalhesDoTitulo(p: Payable): string[] {
     return [
       p.taxCompanyName ?? "",
       p.taxDescription ?? "",
-      p.taxCompetenceDate ? `Comp. ${competencia(p.taxCompetenceDate)}` : ""
+      p.taxCompetenceDate ? `Comp. ${competencia(p.taxCompetenceDate)}` : "",
+      p.taxDocumentNumber ? `Doc. ${p.taxDocumentNumber}` : ""
     ].filter(Boolean);
   }
   if (isPayroll(p) || isExtra(p) || isFolhaLote(p)) {
@@ -320,16 +324,52 @@ export type FiltrosPagar = {
   filter: string;
   supplierId: string;
   paymentMethodId: string;
+  /** Funcionário da folha (e das diárias): folha não tem fornecedor, então tem filtro próprio. */
+  employeeId: string;
   status: string;
   sourceType: string;
+  /** "all" | "purchases" | "taxes" | "payroll" (folha, diárias e lotes da folha). */
   origin: string;
   noDueDate: boolean;
 };
 
 /** Quantos filtros do painel recolhível estão ativos (o atalho "Sem vencimento" conta junto). */
 export function contarFiltrosAtivos(f: FiltrosPagar, atalhoAtivo: string | null): number {
-  const campos = [f.supplierId, f.paymentMethodId, f.status, f.sourceType, f.origin !== "all" ? f.origin : ""];
+  const campos = [f.supplierId, f.paymentMethodId, f.employeeId, f.status, f.sourceType, f.origin !== "all" ? f.origin : ""];
   return campos.filter(Boolean).length + (atalhoAtivo === "noduedate" ? 1 : 0);
+}
+
+/**
+ * Filtros que se excluem: compras têm fornecedor e forma de pagamento; a folha tem funcionário.
+ * Quem acabou de mudar vence — o outro lado é limpo em vez de a lista ficar vazia sem explicação.
+ */
+export function ajustarFiltros(antes: FiltrosPagar, depois: FiltrosPagar): FiltrosPagar {
+  const escolheuFuncionario = Boolean(depois.employeeId) && depois.employeeId !== antes.employeeId;
+  if (escolheuFuncionario) {
+    const soCompraOuImposto = depois.origin === "purchases" || depois.origin === "taxes";
+    // O sub-tipo vale só no cliente: o de compras esvaziaria a lista de folha.
+    const subtipoDeFolha = /^(PAYROLL|FOLHA_LOTE|EXTRA)/.test(depois.sourceType);
+    return {
+      ...depois, supplierId: "", paymentMethodId: "", origin: soCompraOuImposto ? "all" : depois.origin,
+      sourceType: subtipoDeFolha ? depois.sourceType : "",
+    };
+  }
+  const escolheuDeCompra = (Boolean(depois.supplierId) && depois.supplierId !== antes.supplierId)
+    || (Boolean(depois.paymentMethodId) && depois.paymentMethodId !== antes.paymentMethodId);
+  if (escolheuDeCompra) return { ...depois, employeeId: "", origin: depois.origin === "payroll" ? "all" : depois.origin };
+  const escolheuTipoDeCompra = depois.origin !== antes.origin && (depois.origin === "purchases" || depois.origin === "taxes");
+  if (escolheuTipoDeCompra) return { ...depois, employeeId: "" };
+  return depois;
+}
+
+/**
+ * Fornecedor e forma de pagamento só existem em compras: com um deles a lista não traz folha,
+ * diárias nem impostos. Avisa para o título não "sumir" sem explicação.
+ */
+export function avisoFolhaOculta(f: FiltrosPagar): string | null {
+  const escondeOutrasFontes = Boolean(f.supplierId || f.paymentMethodId);
+  if (!escondeOutrasFontes || f.origin === "purchases" || f.origin === "taxes") return null;
+  return "Com fornecedor ou forma de pagamento a lista não traz folha, diárias nem impostos. Para ver salários, use o filtro Funcionário ou o tipo Folha e extras.";
 }
 
 export const OPCOES_PERIODO = [
@@ -411,4 +451,77 @@ export function avisoDataDoLote(titulos: Payable[], dataUnica: string, usarVenci
   return n === 1
     ? "1 título venceu há mais de uma semana — confira a data real do pagamento."
     : `${n} títulos venceram há mais de uma semana — confira a data real do pagamento.`;
+}
+
+/** Soma `dias` a uma chave YYYY-MM-DD, sem fuso. */
+function somarDiasChave(chave: string, dias: number): string {
+  const [y, m, d] = chave.split("-").map(Number);
+  const data = new Date(Date.UTC(y, m - 1, d + dias));
+  return data.toISOString().slice(0, 10);
+}
+
+export type DiaAgenda = { chave: string; total: number; qtd: number; fora: boolean };
+
+/**
+ * O que vence em cada um dos próximos `dias` dias (hoje incluso), só do que está em aberto e já carregado.
+ * `fora` marca o dia que o período da tela não cobre: ali o zero não quer dizer "nada vence".
+ */
+export function agendaDosProximosDias(rows: Payable[], hoje: string, dias: number, inicioCarregado: string, fimCarregado: string): DiaAgenda[] {
+  return Array.from({ length: dias }, (_, i) => {
+    const chave = somarDiasChave(hoje, i);
+    const doDia = rows.filter((p) => estaEmAberto(p) && dateKey(p.dueDate) === chave);
+    return { chave, total: somarValores(doDia), qtd: doDia.length, fora: chave < inicioCarregado || chave > fimCarregado };
+  });
+}
+
+export type FatiaAPagar = { chave: "vencido" | "ate7" | "ate30" | "depois"; rotulo: string; valor: number; pct: number };
+
+/** Quebra o total a pagar (vencido + em aberto) por urgência, para a barra do resumo. */
+export function composicaoAPagar(t: { overdue: number; open: number; next7: number; next30: number }): { total: number; fatias: FatiaAPagar[] } {
+  const total = Number((t.overdue + t.open).toFixed(2));
+  const ate7 = Math.min(t.next7, t.open);
+  const ate30 = Math.min(Math.max(0, t.next30 - t.next7), t.open - ate7);
+  const depois = Math.max(0, t.open - ate7 - ate30);
+  const base: Array<[FatiaAPagar["chave"], string, number]> = [
+    ["vencido", "Vencido", t.overdue],
+    ["ate7", "Até 7 dias", ate7],
+    ["ate30", "8 a 30 dias", ate30],
+    ["depois", "Depois ou sem data", depois]
+  ];
+  return {
+    total,
+    fatias: base.map(([chave, rotulo, valor]) => ({
+      chave, rotulo, valor: Number(valor.toFixed(2)), pct: total > 0 ? Math.round((valor / total) * 100) : 0
+    }))
+  };
+}
+
+// Filtros que vêm no link (ex.: "Pagar" na tela de Impostos): busca por texto, intervalo de vencimento e aba.
+export type FiltroDaUrl = {
+  /** Id do título a abrir (a guia de imposto, vinda da tela de Impostos). */
+  titulo: string | null;
+  /** Abrir direto a janela de baixa do título. */
+  abrirBaixa: boolean;
+  /** De onde veio o link, para oferecer o caminho de volta. */
+  origem: "impostos" | null;
+  busca: string;
+  aba: "open" | "paid" | "all" | null;
+  periodo: { startDate: string; endDate: string } | null;
+};
+
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
+
+export function filtroDaUrl(search: string): FiltroDaUrl {
+  const p = new URLSearchParams(search);
+  const de = p.get("de") ?? "";
+  const ate = p.get("ate") ?? "";
+  const aba = p.get("aba");
+  return {
+    titulo: (p.get("titulo") ?? "").slice(0, 60) || null,
+    abrirBaixa: p.get("abrir") === "baixa",
+    origem: p.get("origem") === "impostos" ? "impostos" : null,
+    busca: (p.get("busca") ?? "").slice(0, 80),
+    aba: aba === "todos" ? "all" : aba === "pagos" ? "paid" : aba === "abertos" ? "open" : null,
+    periodo: DIA.test(de) && DIA.test(ate) && de <= ate ? { startDate: de, endDate: ate } : null,
+  };
 }

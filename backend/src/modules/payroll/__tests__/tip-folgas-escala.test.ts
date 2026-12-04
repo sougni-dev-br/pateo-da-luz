@@ -7,7 +7,10 @@ vi.mock("../../../config/database.js", () => ({
   prisma: {
     // Sem histórico do cadastro: vale o valor atual.
     employeeHistorico: { findMany: vi.fn(async () => []) },
-    tipPeriod: { findUnique: vi.fn() },
+    tipPeriod: { findUnique: vi.fn() , findMany: vi.fn(async () => []) },
+    ocorrencia: { groupBy: vi.fn(async () => []) },
+    // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
+    tipCobrancaErrada: { findMany: vi.fn(async () => []) },
     employeeScheduleDay: { groupBy: vi.fn(), findMany: vi.fn() },
     revenueEntry: { aggregate: vi.fn() },
     payrollItem: { findMany: vi.fn() },
@@ -129,3 +132,6 @@ describe("folgas da escala na apuração", () => {
     expect(comp.fechamento).toEqual({ id: "f1", code: "GOR-2026-0009/v1", version: 1, closedAt: "2026-09-26T00:00:00.000Z", closedByName: "Eli" });
   });
 });
+
+// O Ponto fechado não entra nestes cenários: sem Ponto fechado, valem a Escala e o que foi digitado.
+vi.mock("../ponto-apuracao.js", () => ({ carregarPontoDaApuracao: async () => ({ faltas: () => null, horas: () => null }) }));

@@ -7,7 +7,10 @@ vi.mock("../../../config/database.js", () => ({
   prisma: {
     // Sem histórico do cadastro: vale o valor atual.
     employeeHistorico: { findMany: vi.fn(async () => []) },
-    tipPeriod: { findUnique: vi.fn() },
+    tipPeriod: { findUnique: vi.fn() , findMany: vi.fn(async () => []) },
+    ocorrencia: { groupBy: vi.fn(async () => []) },
+    // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
+    tipCobrancaErrada: { findMany: vi.fn(async () => []) },
     employeeScheduleDay: { groupBy: vi.fn(), findMany: vi.fn() },
     revenueEntry: { aggregate: vi.fn() },
     payrollItem: { findMany: vi.fn() },
@@ -123,3 +126,6 @@ describe("total de adiantamentos com quem foi pago na rescisão", () => {
     expect(comp.totals.adiantamentos).toBe(0);
   });
 });
+
+// O Ponto fechado não entra nestes cenários: sem Ponto fechado, valem a Escala e o que foi digitado.
+vi.mock("../ponto-apuracao.js", () => ({ carregarPontoDaApuracao: async () => ({ faltas: () => null, horas: () => null }) }));

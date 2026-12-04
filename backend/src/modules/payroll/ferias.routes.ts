@@ -3,10 +3,15 @@ import { Router } from "express";
 import { prisma } from "../../config/database.js";
 import { auditLog, getSessionUser, requestIp } from "../security/security-utils.js";
 import { hojeEmSaoPaulo } from "./extras-comum.js";
+import { feriasCombinadoRouter } from "./ferias-combinado.routes.js";
+import { foiSomadoAFerias } from "./ferias-combinado.js";
+import { mapaCombinados } from "./salario-combinado.service.js";
+import { feriasReciboRouter } from "./ferias-recibo.routes.js";
 import {
   DIAS_ABONO, diaValido, periodosDeFerias, piorNivel, somarDias, somarMeses,
-  type HistoricoFerias, type NivelAlerta, type PeriodoFerias, type Programacao, type ProgramacaoNoPeriodo,
+  type HistoricoFerias, type NivelAlerta, type PeriodoFerias, type Programacao, type ProgramacaoNoPeriodo, type Solicitacao,
 } from "./ferias-calc.js";
+import { INICIO_5X2, SEMANAS_DE_ESCALA_LIDAS, feriadosEntre, motivoInicioVedado, repousoDaPessoa } from "./ferias-vedados.js";
 
 // ─── Programação de férias ──────────────────────────────────────────────────────
 //
@@ -17,6 +22,10 @@ import {
 // conseguem, juntos, passar de 30 dias no mesmo período.
 
 export const feriasRouter = Router();
+// Aviso e recibo de férias da contabilidade → título no Contas a Pagar.
+feriasRouter.use("/recibo", feriasReciboRouter);
+// Diferença do salário combinado + gorjeta integral somada ao título de férias em aberto.
+feriasRouter.use("/combinado", feriasCombinadoRouter);
 
 const MIN_DIAS_GOZO = 5;
 const MAX_PARTES = 3;
@@ -39,25 +48,42 @@ const nomeDe = (e: { firstName: string; lastName: string; displayName: string | 
 export type PessoaFerias = {
   employeeId: string;
   nome: string;
+  /** Nome e sobrenome do cadastro (sem apelido): é o que vai nas folhas para a contabilidade. */
+  nomeCompleto: string;
   empresa: string | null;
+  setor: string | null;
+  /** Dias da semana (0 = domingo) de repouso, pelas folgas da escala; domingo quando a escala não mostra um padrão. */
+  repousoSemanal: number[];
+  repousoPelaEscala: boolean;
   admissao: string | null;
   nivel: NivelAlerta;
   periodos: PeriodoFerias[];
 };
 
+// Folgas das últimas semanas, para descobrir o dia de repouso de cada pessoa.
+const desde = (hoje: string) => paraData(somarDias(hoje, -7 * SEMANAS_DE_ESCALA_LIDAS));
+const selectPessoa = (hoje: string, comEscala = true) => ({
+  ...SELECT_PESSOA,
+  ...(comEscala ? { scheduleDays: { where: { type: "FOLGA" as const, date: { gte: desde(hoje), lte: paraData(hoje) } }, select: { date: true } } } : {}),
+});
+
 const SELECT_PESSOA = {
-  id: true, firstName: true, lastName: true, displayName: true, admissionDate: true, admissaoCarteira: true,
+  id: true, firstName: true, lastName: true, displayName: true, sector: true, scheduleRegime: true, admissionDate: true, admissaoCarteira: true,
   company: { select: { tradeName: true } },
   feriasProgramadas: { orderBy: { gozoInicio: "asc" as const } },
+  feriasSolicitadas: true,
   feriasRegistradas: { select: { aquisitivoInicio: true, gozoInicio: true, gozoFim: true, abonoInicio: true, abonoFim: true } },
 } as const;
 
 type LinhaPessoa = {
-  id: string; firstName: string; lastName: string; displayName: string | null;
+  id: string; firstName: string; lastName: string; displayName: string | null; sector?: string | null;
   admissionDate: Date | null; admissaoCarteira: Date | null;
+  scheduleRegime?: string;
+  scheduleDays?: Array<{ date: Date }>;
   company: { tradeName: string | null } | null;
-  feriasProgramadas: Array<{ id: string; aquisitivoInicio: Date; gozoInicio: Date | null; dias: number; diasAbono: number; status: string; observacao: string | null }>;
+  feriasProgramadas: Array<{ id: string; aquisitivoInicio: Date; gozoInicio: Date | null; dias: number; diasAbono: number; status: string; observacao: string | null; avisadoEm?: Date | null }>;
   feriasRegistradas: Array<{ aquisitivoInicio: Date; gozoInicio: Date | null; gozoFim: Date | null; abonoInicio: Date | null; abonoFim: Date | null }>;
+  feriasSolicitadas?: Array<{ id: string; aquisitivoInicio: Date; inicio: Date; dias: number; diasAbono: number; observacao: string | null; createdAt: Date }>;
 };
 
 export function montarPessoa(e: LinhaPessoa, hoje: string): PessoaFerias {
@@ -70,23 +96,36 @@ export function montarPessoa(e: LinhaPessoa, hoje: string): PessoaFerias {
     diasAbono: p.diasAbono,
     status: p.status === ST_GOZADA ? ST_GOZADA : ST_PROGRAMADA,
     observacao: p.observacao,
+    avisadoEm: p.avisadoEm ? p.avisadoEm.toISOString() : null,
   }));
   const historico: HistoricoFerias[] = e.feriasRegistradas.map((h) => ({
     aquisitivoInicio: isoDia(h.aquisitivoInicio) as string,
     gozoInicio: isoDia(h.gozoInicio), gozoFim: isoDia(h.gozoFim),
     abonoInicio: isoDia(h.abonoInicio), abonoFim: isoDia(h.abonoFim),
   }));
-  const periodos = base ? periodosDeFerias({ admissao: base, hoje, programacoes, historico }) : [];
+  const solicitacoes: Solicitacao[] = (e.feriasSolicitadas ?? []).map((x) => ({
+    id: x.id, aquisitivoInicio: isoDia(x.aquisitivoInicio) as string, inicio: isoDia(x.inicio) as string,
+    dias: x.dias, diasAbono: x.diasAbono, observacao: x.observacao, registradaEm: x.createdAt.toISOString(),
+  }));
+  const periodos = base ? periodosDeFerias({ admissao: base, hoje, programacoes, historico, solicitacoes }) : [];
+  // Dois repousos por semana no 5×2 e, a partir do fim da 6×1, para todos, mesmo com o cadastro atrasado.
+  const doisRepousos = e.scheduleRegime === "CINCO_POR_DOIS" || hoje >= INICIO_5X2;
+  const repouso = repousoDaPessoa((e.scheduleDays ?? []).map((d) => isoDia(d.date) as string), doisRepousos);
   return {
-    employeeId: e.id, nome: nomeDe(e), empresa: e.company?.tradeName ?? null,
+    employeeId: e.id, nome: nomeDe(e), nomeCompleto: `${e.firstName} ${e.lastName}`.trim(), empresa: e.company?.tradeName ?? null, setor: e.sector?.trim() || null,
+    repousoSemanal: repouso.repousos, repousoPelaEscala: repouso.inferido,
     admissao: base, nivel: piorNivel(periodos), periodos,
   };
 }
 
 const PESSOAS_ATIVAS_CLT = { deletedAt: null, isActive: true, terminationDate: null, modality: "CLT" as const };
 
-export async function carregarFerias(hoje = hojeEmSaoPaulo()): Promise<PessoaFerias[]> {
-  const linhas = await prisma.employee.findMany({ where: PESSOAS_ATIVAS_CLT, select: SELECT_PESSOA, orderBy: { firstName: "asc" } });
+/**
+ * `comEscala: false` pula a leitura das folgas (só serve para o dia de repouso): quem só conta alertas,
+ * como o Dashboard, não precisa dela.
+ */
+export async function carregarFerias(hoje = hojeEmSaoPaulo(), { comEscala = true } = {}): Promise<PessoaFerias[]> {
+  const linhas = await prisma.employee.findMany({ where: PESSOAS_ATIVAS_CLT, select: selectPessoa(hoje, comEscala), orderBy: { firstName: "asc" } });
   return linhas.map((e) => montarPessoa(e, hoje));
 }
 
@@ -98,12 +137,52 @@ export function contarAlertas(pessoas: PessoaFerias[]) {
   return { vencidas, aVencer };
 }
 
+/** Dias de antecedência com que o sistema avisa que um período aquisitivo está para ser concluído. */
+export const JANELA_DIREITO_CHEGANDO_DIAS = 90;
+
+/** Períodos ainda em aquisição que se completam (e dão direito a férias) dentro da janela. */
+export function contarDireitoChegando(pessoas: PessoaFerias[], janela = JANELA_DIREITO_CHEGANDO_DIAS): number {
+  // Quem já deixou todos os dias com data (pré-programados) não precisa ser lembrado de que o direito está chegando.
+  return pessoas.flatMap((p) => p.periodos).filter((p) => p.situacao === "EM_AQUISICAO" && p.diasPendentes > 0 && p.diasParaCompletar !== null && p.diasParaCompletar <= janela).length;
+}
+
+/** Cada programação com o título de pagamento já lançado (mesma pessoa e mesmo início de gozo), para a tela mostrar o valor e o vencimento. */
+async function comPagamentos(pessoas: PessoaFerias[]): Promise<PessoaFerias[]> {
+  const ids = pessoas.filter((p) => p.periodos.some((x) => x.programacoes.length > 0)).map((p) => p.employeeId);
+  if (ids.length === 0) return pessoas;
+  const itens = await prisma.payrollItem.findMany({
+    where: { type: "FERIAS", deletedAt: null, status: { not: "CANCELED" }, employeeId: { in: ids }, periodStart: { not: null } },
+    select: { id: true, employeeId: true, periodStart: true, amount: true, dueDate: true, paymentDate: true, details: true },
+  });
+  // `combinado`: a pessoa tem salário combinado vigente no mês do gozo (ou o título já recebeu o complemento), então a tela pode oferecer o complemento.
+  const porMes = new Map<string, string[]>();
+  for (const i of itens.filter((x) => x.paymentDate === null && x.periodStart)) {
+    const mes = isoDia(i.periodStart)!.slice(0, 7);
+    porMes.set(mes, [...(porMes.get(mes) ?? []), i.employeeId]);
+  }
+  const vigentes = new Map<string, Map<string, number>>();
+  for (const [mes, quem] of porMes) vigentes.set(mes, await mapaCombinados(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), quem));
+  const porChave = new Map(itens.map((i) => [`${i.employeeId}|${isoDia(i.periodStart)}`, {
+    id: i.id, valor: Number(i.amount), vencimento: isoDia(i.dueDate) as string, pago: i.paymentDate !== null,
+    combinado: i.paymentDate === null && (foiSomadoAFerias(i.details) || vigentes.get(isoDia(i.periodStart)!.slice(0, 7))?.has(i.employeeId) === true),
+  }]));
+  return pessoas.map((p) => ({
+    ...p,
+    periodos: p.periodos.map((per) => ({
+      ...per,
+      programacoes: per.programacoes.map((g) => ({ ...g, pagamento: g.gozoInicio ? porChave.get(`${p.employeeId}|${g.gozoInicio}`) ?? null : null })),
+    })),
+  }));
+}
+
 // ─── GET /payroll/ferias ────────────────────────────────────────────────────────
 feriasRouter.get("/", async (_request, response) => {
   const hoje = hojeEmSaoPaulo();
-  const pessoas = await carregarFerias(hoje);
+  const pessoas = await comPagamentos(await carregarFerias(hoje));
   const semData = pessoas.filter((p) => !p.admissao).map((p) => ({ employeeId: p.employeeId, nome: p.nome }));
-  response.json({ hoje, pessoas: pessoas.filter((p) => p.admissao), semDataDeAdmissao: semData, resumo: contarAlertas(pessoas) });
+  // Feriados do ano passado até o limite de datas aceitas: a tela marca e evita os dias vedados.
+  const feriados = feriadosEntre(somarMeses(hoje, -12), somarMeses(hoje, 12 * (ANOS_A_FRENTE + 1)));
+  response.json({ hoje, pessoas: pessoas.filter((p) => p.admissao), semDataDeAdmissao: semData, resumo: contarAlertas(pessoas), feriados });
 });
 
 // ─── entrada e trava ────────────────────────────────────────────────────────────
@@ -129,7 +208,7 @@ const comTrava = <T>(employeeId: string, fn: (tx: Cliente) => Promise<T>): Promi
   }, { timeout: 10_000 });
 
 async function pessoaDe(db: Cliente, employeeId: string, hoje: string): Promise<PessoaFerias> {
-  const e = await db.employee.findFirst({ where: { id: employeeId, ...PESSOAS_ATIVAS_CLT }, select: SELECT_PESSOA });
+  const e = await db.employee.findFirst({ where: { id: employeeId, ...PESSOAS_ATIVAS_CLT }, select: selectPessoa(hoje) });
   if (!e) throw new Recusa(404, "Funcionário CLT ativo não encontrado.");
   const pessoa = montarPessoa(e, hoje);
   if (!pessoa.admissao) throw new Recusa(400, "Funcionário sem data de admissão: cadastre antes de programar férias.");
@@ -153,6 +232,7 @@ function pedidoDe(b: Record<string, unknown>): Pedido {
 // que a contabilidade já tem). Fica gravado como GOZADA, sem data de início.
 function pedidoJaGozado(b: Record<string, unknown>, periodo: PeriodoFerias | undefined): Pedido {
   if (!diaValido(b.aquisitivoInicio) || !periodo) throw new Recusa(400, "Período aquisitivo inválido.");
+  if (periodo.situacao === "EM_AQUISICAO") throw new Recusa(400, "Esse período aquisitivo ainda não terminou: não há o que dar como gozado.");
   if (periodo.diasPendentes <= 0) throw new Recusa(400, "Esse período não tem dias a quitar.");
   return { aquisitivoInicio: b.aquisitivoInicio, gozoInicio: null, dias: periodo.diasPendentes, diasAbono: 0, status: ST_GOZADA, observacao: "Marcado como já gozado, sem datas." };
 }
@@ -173,6 +253,14 @@ function validarDatas(pedido: Pedido, periodo: PeriodoFerias, hoje: string) {
   if (pedido.gozoInicio <= periodo.aquisitivoFim) throw new Recusa(400, "O gozo começa depois do fim do período aquisitivo.");
   if (pedido.gozoInicio > somarMeses(hoje, 12 * ANOS_A_FRENTE)) throw new Recusa(400, `A data de início não pode passar de ${ANOS_A_FRENTE} anos à frente.`);
   if (pedido.status === ST_GOZADA && pedido.gozoInicio > hoje) throw new Recusa(400, "Férias que ainda não começaram não podem ser marcadas como gozadas.");
+}
+
+/** O início não pode cair em dia vedado. Só vale para o que está sendo combinado (férias já gozadas são histórico). */
+function validarDiaDeInicio(pedido: Pedido, repousos: number[], atual?: { gozoInicio?: Date | null }) {
+  if (!pedido.gozoInicio || pedido.status !== ST_PROGRAMADA) return;
+  if (atual && isoDia(atual.gozoInicio ?? null) === pedido.gozoInicio) return; // não mudou a data: editar a observação não pode travar
+  const motivo = motivoInicioVedado(pedido.gozoInicio, feriadosEntre(somarDias(pedido.gozoInicio, -3), somarDias(pedido.gozoInicio, 3)), repousos);
+  if (motivo) throw new Recusa(400, `As férias não podem começar em ${dataBr(pedido.gozoInicio)}: ${motivo} (CLT, art. 134, § 3º). Escolha outro dia.`);
 }
 
 function validarDias(pedido: Pedido, periodo: PeriodoFerias, excetoId?: string) {
@@ -198,11 +286,11 @@ function validarDias(pedido: Pedido, periodo: PeriodoFerias, excetoId?: string) 
   }
 }
 
-function validarContraPeriodo(pedido: Pedido, periodo: PeriodoFerias | undefined, hoje: string, atual?: { id: string }) {
+function validarContraPeriodo(pedido: Pedido, periodo: PeriodoFerias | undefined, hoje: string, repousos: number[], atual?: { id: string; gozoInicio?: Date | null }) {
   if (!periodo) throw new Recusa(400, "Período aquisitivo inválido para este funcionário.");
-  if (periodo.situacao === "EM_AQUISICAO") throw new Recusa(400, "Esse período aquisitivo ainda não terminou: as férias só podem ser tiradas depois.");
   if (!atual && periodo.doHistorico) throw new Recusa(400, "Esse período já consta como gozado na ficha de registro da contabilidade.");
   validarDatas(pedido, periodo, hoje);
+  validarDiaDeInicio(pedido, repousos, atual);
   validarDias(pedido, periodo, atual?.id);
 }
 
@@ -225,7 +313,7 @@ feriasRouter.post("/", async (request, response) => {
       const pessoa = await pessoaDe(tx, employeeId, hoje);
       const periodo = pessoa.periodos.find((p) => p.aquisitivoInicio === b.aquisitivoInicio);
       const pedido = b.semDatas === true ? pedidoJaGozado(b, periodo) : pedidoDe(b);
-      validarContraPeriodo(pedido, periodo, hoje);
+      validarContraPeriodo(pedido, periodo, hoje, pessoa.repousoSemanal);
       const choque = sobreposto(pedido, pessoa);
       if (choque) throw new Recusa(400, `Essas datas batem com outras férias dessa pessoa (${dataBr(choque.gozoInicio)} a ${dataBr(choque.gozoFim)}).`);
       const criada = await tx.feriasProgramacao.create({
@@ -243,6 +331,77 @@ feriasRouter.post("/", async (request, response) => {
       ...auditoria(request),
     });
     return response.status(201).json({ id: criada.id });
+  } catch (err) {
+    return responderRecusa(err, response);
+  }
+});
+
+// ─── POST /payroll/ferias/parcelado — férias divididas em 2 ou 3 partes, gravadas juntas ─────
+// Cada parte é validada contra as anteriores (saldo, mínimo de 5 dias, uma parte de 14, sobreposição),
+// como se fossem lançadas uma a uma; se qualquer uma recusar, nada é gravado. O abono (se houver) fica na 1ª parte.
+feriasRouter.post("/parcelado", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  const b = (request.body ?? {}) as Record<string, unknown>;
+  try {
+    const employeeId = idDe(b.employeeId);
+    if (!diaValido(b.aquisitivoInicio)) throw new Recusa(400, "Período aquisitivo inválido.");
+    const partes = Array.isArray(b.partes) ? (b.partes as Array<Record<string, unknown>>) : [];
+    if (partes.length < 2 || partes.length > MAX_PARTES) throw new Recusa(400, `Informe de 2 a ${MAX_PARTES} partes.`);
+    const hoje = hojeEmSaoPaulo();
+    const criadas = await comTrava(employeeId, async (tx) => {
+      const pessoa = await pessoaDe(tx, employeeId, hoje);
+      let periodo = pessoa.periodos.find((p) => p.aquisitivoInicio === b.aquisitivoInicio);
+      let visao = pessoa;
+      const pedidos: Pedido[] = [];
+      for (const [i, parte] of partes.entries()) {
+        let pedido: Pedido;
+        try {
+          pedido = pedidoDe({
+            aquisitivoInicio: b.aquisitivoInicio, gozoInicio: parte?.gozoInicio, dias: parte?.dias,
+            diasAbono: i === 0 ? b.diasAbono : 0, status: ST_PROGRAMADA, observacao: b.observacao,
+          });
+          validarContraPeriodo(pedido, periodo, hoje, pessoa.repousoSemanal);
+          const choque = sobreposto(pedido, visao);
+          if (choque) throw new Recusa(400, `essas datas batem com outras férias dessa pessoa (${dataBr(choque.gozoInicio)} a ${dataBr(choque.gozoFim)}).`);
+        } catch (err) {
+          // A tela precisa saber qual parte foi recusada.
+          throw err instanceof Recusa ? new Recusa(err.status, `Parte ${i + 1}: ${err.message}`) : err;
+        }
+        pedidos.push(pedido);
+        // A próxima parte enxerga esta como já programada.
+        const nova: ProgramacaoNoPeriodo = {
+          id: `parte-${i}`, aquisitivoInicio: pedido.aquisitivoInicio, gozoInicio: pedido.gozoInicio, dias: pedido.dias, diasAbono: pedido.diasAbono,
+          status: ST_PROGRAMADA, observacao: pedido.observacao, gozoFim: pedido.gozoInicio ? somarDias(pedido.gozoInicio, pedido.dias - 1) : null, passouDaData: false,
+        };
+        const atualizado = { ...(periodo as PeriodoFerias), diasPendentes: (periodo as PeriodoFerias).diasPendentes - pedido.dias - pedido.diasAbono,
+          diasAbono: (periodo as PeriodoFerias).diasAbono + pedido.diasAbono, programacoes: [...(periodo as PeriodoFerias).programacoes, nova] };
+        periodo = atualizado;
+        visao = { ...visao, periodos: visao.periodos.map((p) => (p.aquisitivoInicio === atualizado.aquisitivoInicio ? atualizado : p)) };
+      }
+      // Parcelar é dividir o período todo: sobrar saldo que depois não fecha (por exemplo, sem uma parte de 14 dias) prenderia os dias.
+      const sobra = (periodo as PeriodoFerias).diasPendentes;
+      if (sobra !== 0) throw new Recusa(400, `As partes precisam fechar o saldo do período: ainda ${sobra > 0 ? `restam ${sobra} ${plural(sobra, "dia", "dias")}` : "passou do saldo"}. Use "Programar o resto" para lançar aos poucos.`);
+      const ids: string[] = [];
+      for (const pedido of pedidos) {
+        const criada = await tx.feriasProgramacao.create({
+          data: {
+            employeeId, aquisitivoInicio: paraData(pedido.aquisitivoInicio), gozoInicio: pedido.gozoInicio ? paraData(pedido.gozoInicio) : null,
+            dias: pedido.dias, diasAbono: pedido.diasAbono, status: pedido.status, observacao: pedido.observacao, createdById: user.id,
+          },
+        });
+        ids.push(criada.id);
+      }
+      return { ids, pedidos };
+    });
+    for (const [i, pedido] of criadas.pedidos.entries()) {
+      await auditLog({
+        userId: user.id, action: "SCHEDULE_VACATION", entity: "FeriasProgramacao", entityId: criadas.ids[i],
+        newValue: { employeeId, ...pedido, parte: i + 1, de: criadas.pedidos.length, gozoFim: pedido.gozoInicio ? somarDias(pedido.gozoInicio, pedido.dias - 1) : null },
+        ...auditoria(request),
+      });
+    }
+    return response.status(201).json({ ids: criadas.ids });
   } catch (err) {
     return responderRecusa(err, response);
   }
@@ -270,11 +429,15 @@ feriasRouter.patch("/:id", async (request, response) => {
         status: b.status ?? atual.status,
         observacao: b.observacao === undefined ? atual.observacao : b.observacao,
       });
-      validarContraPeriodo(pedido, pessoa.periodos.find((p) => p.aquisitivoInicio === pedido.aquisitivoInicio), hoje, atual);
+      validarContraPeriodo(pedido, pessoa.periodos.find((p) => p.aquisitivoInicio === pedido.aquisitivoInicio), hoje, pessoa.repousoSemanal, atual);
       if (sobreposto(pedido, pessoa, atual.id)) throw new Recusa(400, "Essas datas batem com outras férias dessa pessoa.");
       await tx.feriasProgramacao.update({
         where: { id: atual.id },
-        data: { gozoInicio: paraData(pedido.gozoInicio as string), dias: pedido.dias, diasAbono: pedido.diasAbono, status: pedido.status, observacao: pedido.observacao },
+        data: {
+          gozoInicio: paraData(pedido.gozoInicio as string), dias: pedido.dias, diasAbono: pedido.diasAbono, status: pedido.status, observacao: pedido.observacao,
+          // Datas novas pedem aviso novo: o de antes valia para outras datas.
+          ...(isoDia(atual.gozoInicio) !== pedido.gozoInicio || atual.dias !== pedido.dias ? { avisadoEm: null, avisadoPorId: null } : {}),
+        },
       });
       return { atual, pedido };
     });
@@ -284,6 +447,92 @@ feriasRouter.patch("/:id", async (request, response) => {
       newValue: pedido, ...auditoria(request),
     });
     return response.json({ id: atual.id });
+  } catch (err) {
+    return responderRecusa(err, response);
+  }
+});
+
+// ─── PUT /payroll/ferias/solicitacao — registrar (ou trocar) o pedido do colaborador ──────────
+// O pedido não passa pelas regras de dia vedado nem de colegas: ele é só o que a pessoa pediu. A empresa decide
+// na programação, e é lá que o dia vedado, o prazo e a cobertura valem.
+feriasRouter.put("/solicitacao", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  const b = (request.body ?? {}) as Record<string, unknown>;
+  try {
+    const employeeId = idDe(b.employeeId);
+    const hoje = hojeEmSaoPaulo();
+    const { salva, anterior } = await comTrava(employeeId, async (tx) => {
+      const pessoa = await pessoaDe(tx, employeeId, hoje);
+      if (!diaValido(b.aquisitivoInicio)) throw new Recusa(400, "Período aquisitivo inválido.");
+      const periodo = pessoa.periodos.find((p) => p.aquisitivoInicio === b.aquisitivoInicio);
+      if (!periodo) throw new Recusa(400, "Período aquisitivo inválido para este funcionário.");
+      if (!diaValido(b.inicio)) throw new Recusa(400, "Informe a data de início pedida.");
+      const dias = inteiro(b.dias, "Dias pedidos", 1, 30);
+      const diasAbono = b.diasAbono === undefined || b.diasAbono === null || b.diasAbono === "" ? 0 : inteiro(b.diasAbono, "Dias de abono", 0, DIAS_ABONO);
+      if (dias + diasAbono > 30) throw new Recusa(400, "O pedido (dias de férias mais abono) passa de 30 dias.");
+      if (b.inicio <= periodo.aquisitivoFim) throw new Recusa(400, "O pedido começa depois do fim do período aquisitivo.");
+      if (b.inicio > somarMeses(hoje, 12 * ANOS_A_FRENTE)) throw new Recusa(400, `A data pedida não pode passar de ${ANOS_A_FRENTE} anos à frente.`);
+      const observacao = typeof b.observacao === "string" && b.observacao.trim() ? b.observacao.trim().slice(0, 300) : null;
+      const chave = { employeeId_aquisitivoInicio: { employeeId, aquisitivoInicio: paraData(b.aquisitivoInicio) } };
+      const anterior = await tx.feriasSolicitacao.findUnique({ where: chave });
+      const dados = { inicio: paraData(b.inicio), dias, diasAbono, observacao };
+      const salva = await tx.feriasSolicitacao.upsert({
+        where: chave, update: dados,
+        create: { employeeId, aquisitivoInicio: paraData(b.aquisitivoInicio), ...dados, createdById: user.id },
+      });
+      return { salva, anterior };
+    });
+    await auditLog({
+      userId: user.id, action: anterior ? "UPDATE_VACATION_REQUEST" : "REGISTER_VACATION_REQUEST", entity: "FeriasSolicitacao", entityId: salva.id,
+      previousValue: anterior ? { inicio: isoDia(anterior.inicio), dias: anterior.dias, diasAbono: anterior.diasAbono, observacao: anterior.observacao } : undefined,
+      newValue: { employeeId, aquisitivoInicio: b.aquisitivoInicio, inicio: b.inicio, dias: salva.dias, diasAbono: salva.diasAbono, observacao: salva.observacao },
+      ...auditoria(request),
+    });
+    return response.status(anterior ? 200 : 201).json({ id: salva.id });
+  } catch (err) {
+    return responderRecusa(err, response);
+  }
+});
+
+// ─── DELETE /payroll/ferias/solicitacao/:id — retirar o pedido ───────────────────────────────
+feriasRouter.delete("/solicitacao/:id", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  const atual = await prisma.feriasSolicitacao.findUnique({ where: { id: request.params.id } });
+  if (!atual) return response.status(404).json({ message: "Pedido não encontrado." });
+  await prisma.feriasSolicitacao.delete({ where: { id: atual.id } });
+  await auditLog({
+    userId: user.id, action: "CANCEL_VACATION_REQUEST", entity: "FeriasSolicitacao", entityId: atual.id,
+    previousValue: { employeeId: atual.employeeId, inicio: isoDia(atual.inicio), dias: atual.dias, diasAbono: atual.diasAbono, observacao: atual.observacao },
+    ...auditoria(request),
+  });
+  return response.json({ ok: true });
+});
+
+// ─── POST /payroll/ferias/:id/avisado — marcar (ou desmarcar) que a pessoa foi avisada ──────
+feriasRouter.post("/:id/avisado", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
+  const b = (request.body ?? {}) as Record<string, unknown>;
+  if (typeof b.avisado !== "boolean") return response.status(400).json({ message: "Informe se a pessoa foi avisada (avisado: true ou false)." });
+  try {
+    const previa = await prisma.feriasProgramacao.findUnique({ where: { id: request.params.id }, select: { employeeId: true } });
+    if (!previa) throw new Recusa(404, "Programação não encontrada.");
+    const { atual, avisadoEm } = await comTrava(previa.employeeId, async (tx) => {
+      const atual = await tx.feriasProgramacao.findUnique({ where: { id: request.params.id } });
+      if (!atual) throw new Recusa(404, "Programação não encontrada.");
+      if (atual.status !== ST_PROGRAMADA || !atual.gozoInicio) throw new Recusa(400, "Só dá para registrar o aviso de férias programadas, com data.");
+      // Marcar de novo não troca a data nem quem marcou; desmarcar limpa os dois.
+      const avisadoEm = b.avisado ? atual.avisadoEm ?? new Date() : null;
+      await tx.feriasProgramacao.update({ where: { id: atual.id }, data: { avisadoEm, avisadoPorId: b.avisado ? atual.avisadoPorId ?? user.id : null } });
+      return { atual, avisadoEm };
+    });
+    await auditLog({
+      userId: user.id, action: b.avisado ? "NOTIFY_VACATION" : "UNDO_NOTIFY_VACATION", entity: "FeriasProgramacao", entityId: atual.id,
+      newValue: { employeeId: atual.employeeId, gozoInicio: isoDia(atual.gozoInicio), avisado: b.avisado }, ...auditoria(request),
+    });
+    return response.json({ id: atual.id, avisadoEm: avisadoEm ? avisadoEm.toISOString() : null });
   } catch (err) {
     return responderRecusa(err, response);
   }

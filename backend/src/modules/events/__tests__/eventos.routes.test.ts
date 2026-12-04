@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import type { Request } from "express";
 import express from "express";
 import request from "supertest";
@@ -8,15 +9,19 @@ vi.mock("../../../config/database.js", () => {
   const prisma: Record<string, unknown> = {
     operationDay: { findUnique: vi.fn(), upsert: vi.fn() },
     eventSeries: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
-    eventEdition: { create: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    eventEdition: { create: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
     eventEditionDay: { update: vi.fn() },
     eventSettings: { findUnique: vi.fn(), upsert: vi.fn() },
-    $transaction: vi.fn(async (ops: unknown[]) => ops),
+    $transaction: vi.fn(async (ops: unknown) => (typeof ops === "function" ? (ops as (tx: unknown) => unknown)(prisma) : ops)),
   };
   return { prisma };
 });
 vi.mock("../../security/security-utils.js", () => ({
   getSessionUser: vi.fn(), auditLog: vi.fn(), requestIp: vi.fn(() => "127.0.0.1"),
+}));
+vi.mock("../../security/menu-permissions.js", async (original) => ({
+  ...(await original<typeof import("../../security/menu-permissions.js")>()),
+  userHasPermission: vi.fn(async () => true),
 }));
 vi.mock("../eventos.service.js", () => ({
   agendaDoMes: vi.fn(async () => ({ dias: [], limites: {} })),
@@ -25,12 +30,13 @@ vi.mock("../eventos.service.js", () => ({
   limites: vi.fn(async () => ({ smallMaxLunch: 80, largeMinLunch: 150, lunchCapacity: null })),
   fichaDaSerie: vi.fn(),
   listaDeSeries: vi.fn(async () => []),
+  pesquisarEventos: vi.fn(async () => ({ total: 0, resultados: [] })),
 }));
 
 import { prisma } from "../../../config/database.js";
 import { getSessionUser } from "../../security/security-utils.js";
-import { resolvePermissionContext } from "../../security/menu-permissions.js";
-import { eventosPorData, historicoParaPrevisao } from "../eventos.service.js";
+import { resolvePermissionContext, userHasPermission } from "../../security/menu-permissions.js";
+import { eventosPorData, historicoParaPrevisao, pesquisarEventos } from "../eventos.service.js";
 import { eventsRouter } from "../eventos.routes.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -54,6 +60,25 @@ beforeEach(() => {
     { date: "2025-10-09", lunch: 180, eventos: [feira] },
     { date: "2025-11-05", lunch: 170, eventos: [{ ...feira, seriesId: "s2" }] },
   ] as never);
+});
+
+describe("pesquisa", () => {
+  test("manda o termo sem espaços nas pontas e o ano como número", async () => {
+    const r = await request(app).get("/events/search").query({ q: "  feira ", year: "2025" });
+    expect(r.status).toBe(200);
+    expect(pesquisarEventos).toHaveBeenCalledWith(db, { termo: "feira", ano: 2025 });
+  });
+
+  test("só o ano também pesquisa", async () => {
+    await request(app).get("/events/search").query({ year: "2025" });
+    expect(pesquisarEventos).toHaveBeenCalledWith(db, { termo: "", ano: 2025 });
+  });
+
+  test.each([{}, { q: "f" }, { q: "feira", year: "abc" }, { q: "x".repeat(101) }, { q: ["a", "b"] }])("recusa pesquisa inválida %j", async (query) => {
+    const r = await request(app).get("/events/search").query(query);
+    expect(r.status).toBe(400);
+    expect(pesquisarEventos).not.toHaveBeenCalled();
+  });
 });
 
 describe("decisão do dia", () => {
@@ -125,6 +150,84 @@ describe("edições", () => {
   });
 });
 
+const novo = (title: string, junto = false, extra: object = {}) => ({ title, startDate: "2026-11-10", endDate: "2026-11-11", junto, ...extra });
+const lancada = (id: string, coalitionId: string | null, datas = ["2026-11-11"]) => ({ id, title: `Evento ${id}`, coalitionId, days: datas.map((d) => ({ date: new Date(`${d}T00:00:00Z`) })) });
+
+describe("lançar vários de uma vez", () => {
+  beforeEach(() => {
+    db.eventSeries.findFirst.mockResolvedValue(null);
+    db.eventSeries.create.mockImplementation(async ({ data }: { data: { name: string } }) => ({ id: `s-${data.name}` }));
+    db.eventEdition.create.mockImplementation(async ({ data }: { data: { title: string } }) => ({ id: `e-${data.title}`, ...data }));
+    db.eventEdition.findMany.mockResolvedValue([]);
+  });
+  const gravadas = () => db.eventEdition.create.mock.calls.map((c: [{ data: { coalitionId: string | null } }]) => c[0].data);
+
+  test("coligação nova: os marcados saem com a mesma ligação, o separado fica de fora", async () => {
+    const r = await request(app).post("/events/launch").send({ events: [novo("Feira Alfa", true), novo("Mostra Beta", true), novo("Fórum Gama")] });
+    expect(r.status).toBe(201);
+    const [a, b, c] = gravadas();
+    expect(a.coalitionId).toBeTruthy();
+    expect(b.coalitionId).toBe(a.coalitionId);
+    expect(c.coalitionId).toBeNull();
+    expect(db.eventEdition.updateMany).not.toHaveBeenCalled();
+  });
+
+  test("juntar a quem já é coligação traz o grupo inteiro e mantém a ligação dele", async () => {
+    db.eventEdition.findMany.mockResolvedValueOnce([lancada("a", "col")]).mockResolvedValueOnce([lancada("b", "col")]);
+    const r = await request(app).post("/events/launch").send({ events: [novo("Feira Alfa", true)], joinWith: ["a"] });
+    expect(r.status).toBe(201);
+    expect(gravadas()[0].coalitionId).toBe("col");
+    expect(db.eventEdition.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["a", "b"] } }, data: { coalitionId: "col" } });
+  });
+
+  test("um evento só marcado não é coligação, e nada é gravado", async () => {
+    const r = await request(app).post("/events/launch").send({ events: [novo("Feira Alfa", true), novo("Mostra Beta")] });
+    expect(r.status).toBe(400);
+    expect(db.eventEdition.create).not.toHaveBeenCalled();
+  });
+
+  test("coligação sem dia em comum é recusada", async () => {
+    const r = await request(app).post("/events/launch").send({ events: [novo("Feira Alfa", true), novo("Mostra Beta", true, { startDate: "2026-11-20", endDate: "2026-11-20" })] });
+    expect(r.status).toBe(400);
+    expect(r.body.message).toContain("Mostra Beta");
+  });
+
+  test("marcar um já lançado sem dizer qual novo vai junto é recusado", async () => {
+    db.eventEdition.findMany.mockResolvedValueOnce([lancada("a", null)]);
+    const r = await request(app).post("/events/launch").send({ events: [novo("Feira Alfa")], joinWith: ["a"] });
+    expect(r.status).toBe(400);
+  });
+
+  test("juntar com evento já lançado pede permissão de editar", async () => {
+    vi.mocked(userHasPermission).mockResolvedValueOnce(false);
+    const r = await request(app).post("/events/launch").send({ events: [novo("Feira Alfa", true)], joinWith: ["a"] });
+    expect(r.status).toBe(403);
+    expect(db.eventEdition.create).not.toHaveBeenCalled();
+  });
+
+  test("data errada num dos eventos recusa o lançamento todo", async () => {
+    const r = await request(app).post("/events/launch").send({ events: [novo("Feira Alfa"), novo("Mostra Beta", false, { endDate: "2026-11-01" })] });
+    expect(r.status).toBe(400);
+    expect(db.eventEdition.create).not.toHaveBeenCalled();
+  });
+
+  test("série nova criada por outra pessoa no mesmo instante: tenta de novo e usa a dela", async () => {
+    const conflito = new Prisma.PrismaClientKnownRequestError("x", { code: "P2002", clientVersion: "5", meta: { target: ["nameKey"] } });
+    db.eventSeries.create.mockRejectedValueOnce(conflito);
+    db.eventSeries.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "s-outra" });
+    const r = await request(app).post("/events/launch").send({ events: [novo("Feira Alfa")] });
+    expect(r.status).toBe(201);
+    expect(r.body.editions[0].seriesId).toBe("s-outra");
+  });
+
+  test("período: devolve quem cai nas datas e recusa intervalo enorme", async () => {
+    db.eventEdition.findMany.mockResolvedValueOnce([{ id: "a", seriesId: "s1", title: "Feira de Exemplo", coalitionId: null, series: { name: "Feira de Exemplo" }, days: [{ date: new Date("2026-11-10T00:00:00Z") }] }]);
+    const r = await request(app).get("/events/overlap?from=2026-11-10&to=2026-11-12");
+    expect(r.body).toEqual([{ editionId: "a", seriesId: "s1", seriesName: "Feira de Exemplo", title: "Feira de Exemplo", coalitionId: null, dates: ["2026-11-10"] }]);
+    expect((await request(app).get("/events/overlap?from=2026-01-01&to=2026-12-31")).status).toBe(400);
+  });
+});
+
 describe("sugestão de evento conhecido", () => {
   test("acha pelo nome e não sugere evento só porque tem 'Brasil' ou 'Congresso' no nome", async () => {
     db.eventSeries.findMany.mockResolvedValue([
@@ -133,7 +236,7 @@ describe("sugestão de evento conhecido", () => {
       { id: "s3", name: "Congresso Fictício", nameKey: "CONGRESSO FICTICIO", aliasKeys: ["CONGRESSO FICTICIOS"], origin: "CENTRO_CONVENCOES" },
     ]);
     const r = await request(app).get("/events/series-match").query({ name: "12ª Feira de Exemplo Brasil 2027" });
-    expect(r.body).toEqual([{ id: "s1", name: "Feira de Exemplo Brasil", origin: "CENTRO_CONVENCOES", exato: true }]);
+    expect(r.body).toEqual([{ id: "s1", name: "Feira de Exemplo Brasil", origin: "CENTRO_CONVENCOES", exato: true, ultima: null }]);
     const porApelido = await request(app).get("/events/series-match").query({ name: "Congresso Fictícios" });
     expect(porApelido.body[0]).toMatchObject({ id: "s3", exato: true });
   });

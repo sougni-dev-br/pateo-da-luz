@@ -9,10 +9,25 @@ const periodo = (o: Partial<PeriodoFerias> = {}): PeriodoFerias => ({
   foraDoPrazo: false, doHistorico: false, programacoes: [], ...o,
 });
 const pessoa = (nome: string, empresa: string | null, periodos: PeriodoFerias[]): PessoaFerias =>
-  ({ employeeId: nome, nome, empresa, admissao: "2025-03-01", nivel: "ok", periodos });
-const lista = (pessoas: PessoaFerias[]): ListaFerias => ({ hoje: "2026-10-15", pessoas, semDataDeAdmissao: [], resumo: { vencidas: 0, aVencer: 0 } });
+  ({ employeeId: nome, nome, empresa, setor: null, repousoSemanal: [0], repousoPelaEscala: false, admissao: "2025-03-01", nivel: "ok", periodos });
+const lista = (pessoas: PessoaFerias[]): ListaFerias => ({ hoje: "2026-10-15", pessoas, semDataDeAdmissao: [], resumo: { vencidas: 0, aVencer: 0 }, feriados: {} });
 const prog = (o: Partial<ProgramacaoFerias> = {}): ProgramacaoFerias => ({
   id: "g1", aquisitivoInicio: "2025-03-01", gozoInicio: "2026-12-01", gozoFim: "2026-12-30", dias: 30, diasAbono: 0, status: "PROGRAMADA", observacao: null, passouDaData: false, ...o,
+});
+
+describe("nome nas folhas por empresa", () => {
+  const comApelido = (): PessoaFerias => ({ ...pessoa("Jodeni", "Pateo", [periodo({ programacoes: [prog()] })]), nomeCompleto: "Joana Dias" });
+
+  test("a folha de conversa e a da contabilidade levam o nome completo, não o apelido", () => {
+    const l = lista([comApelido()]);
+    expect(folhasDeConversa(l)[0].linhas[0].nome).toBe("Joana Dias");
+    expect(folhasParaContabilidade(l)[0].linhas[0].nome).toBe("Joana Dias");
+  });
+
+  test("sem nome completo (dado antigo), cai no nome da tela", () => {
+    const sem = pessoa("Jodeni", "Pateo", [periodo({ programacoes: [prog()] })]);
+    expect(folhasParaContabilidade(lista([sem]))[0].linhas[0].nome).toBe("Jodeni");
+  });
 });
 
 describe("folhasDeConversa", () => {
@@ -28,6 +43,13 @@ describe("folhasDeConversa", () => {
     expect(folhas.map((f) => f.empresa)).toEqual(["Frei Caneca", "Pateo da Luz"]);
     expect(folhas[0].linhas.map((l) => l.nome)).toEqual(["Flavia", "Bia"]);
     expect(folhas[0].linhas[0]).toMatchObject({ urgente: true, limite: "01/09/2026", prazo: "venceu há 44 dias", diasAProgramar: 30, periodo: "01/03/2025 a 28/02/2026" });
+  });
+
+  test("para a contabilidade: férias de período em aquisição saem marcadas como pré-programadas", () => {
+    const [folha] = folhasParaContabilidade(lista([
+      pessoa("Gil", "Pateo", [periodo({ aquisitivoInicio: "2026-02-01", aquisitivoFim: "2027-01-31", situacao: "EM_AQUISICAO", diasPendentes: 0, programacoes: [prog({ aquisitivoInicio: "2026-02-01", gozoInicio: "2027-06-01", dias: 30 })] })]),
+    ]));
+    expect(folha.linhas[0].observacao).toBe("Pré-programada: o direito só nasce em 01/02/2027");
   });
 
   test("quem tem parte programada entra pelo que falta e mostra o que já foi combinado", () => {

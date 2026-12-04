@@ -11,13 +11,14 @@ import { AvisoReciboImpresso, useImprimirRecibos } from "./ImprimirRecibos";
 import "./gorjeta.css";
 import { type ColunaOpcional, SeletorColunas, useColunas } from "./colunas";
 import { BarraFiltro, opcoesDe, useFiltro } from "./filtro";
+import { rotuloDoSaldoNaTela } from "./saldoPequeno";
 import { NomePessoa, textoPessoa } from "./NomePessoa";
 import { type Extratores, ThOrdenavel, aplicarOrdem, useOrdenacao } from "./ordenacao";
 import {
-  type LocalRow, type RowPatch, NOTA_ADIANTAMENTO_OCULTO, NOTA_DSR_OCULTO, NOTA_HORA_EXTRA_OCULTA, NOTA_QUINZENA_OCULTA, REGRA_DSR, REGRA_HORA_EXTRA,
-  REGRA_QUINZENA, adiantamentoOculto, estimarAdicionais, fmtDate, fmtHoras, inputStyle, money, mostraDsr, mostraQuinzena, mutedStyle, numInputStyle,
+  type LocalRow, type RowPatch, NOTA_ADIANTAMENTO_OCULTO, NOTA_DSR_OCULTO, NOTA_HORA_EXTRA_OCULTA, NOTA_QUINZENA_OCULTA, REGRA_DSR, regraHoraExtra,
+  REGRA_QUINZENA, adiantamentoOculto, divisorOuPadrao, estimarAdicionais, fmtDate, fmtHoras, inputStyle, money, mostraDsr, mostraQuinzena, mutedStyle, numInputStyle,
   ordenar, panelStyle,
-  parseHoras, pts, quinzenaOculta, valorHoraExtraTotal,
+  parseHoras, pts, quinzenaOculta, valorHoraExtraTotal, dicaDoPonto, horaExtraDe, horasDaLinha, noturnoDe,
 } from "./gorjetaUtils";
 
 const EXTRATORES: Extratores<TipComputedParticipant> = {
@@ -25,8 +26,8 @@ const EXTRATORES: Extratores<TipComputedParticipant> = {
   empresa: (p) => p.companyName,
   gorjeta: (p) => p.rateioAmount,
   lancar: (p) => gorjetaEnviada(p),
-  horaExtra: (p) => parseHoras(p.horaExtra),
-  noturno: (p) => parseHoras(p.adicionalNoturno),
+  horaExtra: (p) => parseHoras(horaExtraDe(p)),
+  noturno: (p) => parseHoras(noturnoDe(p)),
   faltas: (p) => p.faltas,
   atestados: (p) => p.atestados,
   afastamento: (p) => p.afastamento ?? 0,
@@ -195,7 +196,7 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
     ...EXTRATORES,
     estimativa: (p) => {
       const r = rowPorFuncionario.get(p.employeeId);
-      return r ? estimarAdicionais(p.baseSalary, parseHoras(r.horaExtra), parseHoras(r.adicionalNoturno))?.total ?? null : null;
+      return r ? estimarAdicionais(p.baseSalary, parseHoras(horasDaLinha(r.horaExtra, p.horaExtraPonto)), parseHoras(horasDaLinha(r.adicionalNoturno, p.adicionalNoturnoPonto)), comp.divisorHoras)?.total ?? null : null;
     },
     justificada: (p) => (rowPorFuncionario.get(p.employeeId)?.justificada ? "Sim" : "Não"),
   };
@@ -234,7 +235,8 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
   // Hora extra e noturno (sem registro): o total não leva quem foi pago na rescisão (recebe lá).
   const heOculta = semRegistro.some((p) => valorHoraExtraTotal(p) == null);
   const totalValorHe = semRegistroFilt.filter((p) => !p.pagoNaRescisao).reduce((a, p) => a + (valorHoraExtraTotal(p) ?? 0), 0);
-  const horasDe = (campo: "horaExtra" | "adicionalNoturno") => somaHoras(semRegistroFilt.map((p) => rowPorFuncionario.get(p.employeeId)?.[campo]));
+  const horasDe = (campo: "horaExtra" | "adicionalNoturno") =>
+    somaHoras(semRegistroFilt.map((p) => horasDaLinha(rowPorFuncionario.get(p.employeeId)?.[campo] ?? "", campo === "horaExtra" ? p.horaExtraPonto : p.adicionalNoturnoPonto) ?? undefined));
   const tituloValorHe = (p: TipComputedParticipant) => [
     `HE ${money(p.valorHoraExtra)} · noturno ${money(p.valorAdicionalNoturno)}`,
     p.pagoNaRescisao ? "Paga na rescisão (não entra no A pagar da lista)" : null,
@@ -342,7 +344,7 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
             {registradosOrd.map((p) => {
               const r = rowPorFuncionario.get(p.employeeId);
               if (!r) return null;
-              const est = estimarAdicionais(p.baseSalary, parseHoras(r.horaExtra), parseHoras(r.adicionalNoturno));
+              const est = estimarAdicionais(p.baseSalary, parseHoras(horasDaLinha(r.horaExtra, p.horaExtraPonto)), parseHoras(horasDaLinha(r.adicionalNoturno, p.adicionalNoturnoPonto)), comp.divisorHoras);
               return (
                 <Table.Row key={p.employeeId}>
                   <Table.Td>
@@ -363,14 +365,14 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
 )}
 {vc("horaExtra") && (
                   <Table.Td>
-                    <input style={{ ...numInputStyle, width: 70 }} value={r.horaExtra} disabled={readonly} placeholder="0:00" aria-label="Hora extra"
+                    <input style={{ ...numInputStyle, width: 70 }} value={r.horaExtra} disabled={readonly} placeholder={p.horaExtraPonto ?? "0:00"} title={dicaDoPonto(p.horaExtraPonto, r.horaExtra)} aria-label="Hora extra"
                       onChange={(e) => onRow(p.employeeId, { horaExtra: e.target.value })}
                       onBlur={(e) => normalizarHoras(p.employeeId, "horaExtra", e.target.value)} />
                   </Table.Td>
 )}
 {vc("noturno") && (
                   <Table.Td>
-                    <input style={{ ...numInputStyle, width: 70 }} value={r.adicionalNoturno} disabled={readonly} placeholder="0:00" aria-label="Adicional noturno"
+                    <input style={{ ...numInputStyle, width: 70 }} value={r.adicionalNoturno} disabled={readonly} placeholder={p.adicionalNoturnoPonto ?? "0:00"} title={dicaDoPonto(p.adicionalNoturnoPonto, r.adicionalNoturno)} aria-label="Adicional noturno"
                       onChange={(e) => onRow(p.employeeId, { adicionalNoturno: e.target.value })}
                       onBlur={(e) => normalizarHoras(p.employeeId, "adicionalNoturno", e.target.value)} />
                   </Table.Td>
@@ -418,7 +420,7 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
           </Table.Body>
         </Table>
         <span style={mutedStyle}>
-          Horas em h:mm (também aceita "7,5"). A estimativa é interna: hora = salário ÷ 220, HE 50%, noturno 20% sobre a hora de 52,5 min.
+          Horas em h:mm (também aceita "7,5"). A estimativa é interna: hora = salário ÷ {divisorOuPadrao(comp.divisorHoras)}, HE 50%, noturno 20% sobre a hora de 52,5 min.
         </span>
       </div>
 
@@ -499,10 +501,10 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
                   <ThOrdenavel {...thP("noturno")} title="Horas noturnas do período, em h:mm">Ad. noturno</ThOrdenavel>
 )}
 {vp("valorHe") && (
-                  <ThOrdenavel {...thP("valorHe")} title={`${REGRA_HORA_EXTRA} Já soma no A pagar.`}>Valor HE/noturno</ThOrdenavel>
+                  <ThOrdenavel {...thP("valorHe")} title={`${comp.regraHoraExtra ?? regraHoraExtra(comp.divisorHoras)} Já soma no A pagar.`}>Valor HE/noturno</ThOrdenavel>
 )}
 {vd && (
-                  <ThOrdenavel {...thP("dsr")} title={`${REGRA_DSR} Já soma no A pagar.`}>DSR</ThOrdenavel>
+                  <ThOrdenavel {...thP("dsr")} title={`${comp.regraDsr ?? REGRA_DSR} Já soma no A pagar.`}>DSR</ThOrdenavel>
 )}
 {vp("aPagar") && (
                   <ThOrdenavel {...thP("aPagar")}>A pagar</ThOrdenavel>
@@ -554,14 +556,14 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
 )}
 {vp("horaExtra") && (
                       <Table.Td>
-                        <input style={{ ...numInputStyle, width: 70 }} value={r.horaExtra} disabled={readonly} placeholder="0:00" aria-label="Hora extra"
+                        <input style={{ ...numInputStyle, width: 70 }} value={r.horaExtra} disabled={readonly} placeholder={p.horaExtraPonto ?? "0:00"} title={dicaDoPonto(p.horaExtraPonto, r.horaExtra)} aria-label="Hora extra"
                           onChange={(e) => onRow(p.employeeId, { horaExtra: e.target.value })}
                           onBlur={(e) => normalizarHoras(p.employeeId, "horaExtra", e.target.value)} />
                       </Table.Td>
 )}
 {vp("noturno") && (
                       <Table.Td>
-                        <input style={{ ...numInputStyle, width: 70 }} value={r.adicionalNoturno} disabled={readonly} placeholder="0:00" aria-label="Adicional noturno"
+                        <input style={{ ...numInputStyle, width: 70 }} value={r.adicionalNoturno} disabled={readonly} placeholder={p.adicionalNoturnoPonto ?? "0:00"} title={dicaDoPonto(p.adicionalNoturnoPonto, r.adicionalNoturno)} aria-label="Adicional noturno"
                           onChange={(e) => onRow(p.employeeId, { adicionalNoturno: e.target.value })}
                           onBlur={(e) => normalizarHoras(p.employeeId, "adicionalNoturno", e.target.value)} />
                       </Table.Td>
@@ -574,7 +576,7 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
 {vd && (
                       <Table.Td className={p.pagoNaRescisao ? "valor-ja-pago" : undefined}>
                         <CelulaValorHoraExtra valor={p.valorDsr === undefined ? 0 : p.valorDsr} oculto={ocultoDsr}
-                          titulo={p.pagoNaRescisao ? "Paga na rescisão (não entra no A pagar da lista)" : REGRA_DSR} />
+                          titulo={p.pagoNaRescisao ? "Paga na rescisão (não entra no A pagar da lista)" : comp.regraDsr ?? REGRA_DSR} />
                       </Table.Td>
 )}
 {vp("aPagar") && (
@@ -628,9 +630,9 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
           )}
         {semRegistro.length > 0 && (
           <span style={mutedStyle}>
-            Horas em h:mm (também aceita "7,5"); o valor recalcula ao gravar (automático). {REGRA_HORA_EXTRA} Entra no A pagar.
+            Horas em h:mm (também aceita "7,5"); o valor recalcula ao gravar (automático). {comp.regraHoraExtra ?? regraHoraExtra(comp.divisorHoras)} Entra no A pagar.
             {heOculta && ` Valor oculto (sem permissão): ${NOTA_HORA_EXTRA_OCULTA}`}
-            {comDsr && ` ${REGRA_DSR} Também entra no A pagar.`}
+            {comDsr && ` ${comp.regraDsr ?? REGRA_DSR} Também entra no A pagar.`}
           </span>
         )}
       </div>
@@ -639,8 +641,8 @@ export function AbaPagamento({ comp, rows, readonly, onRow, onError }: Props) {
         <strong>Fundo de reserva da gorjeta</strong>
         <div style={{ display: "flex", gap: 24, flexWrap: "wrap", alignItems: "baseline", fontVariantNumeric: "tabular-nums" }}>
           <span>Reserva deste período ({pts(comp.reservaPontos)} pts): <strong>{money(comp.reservaTotal)}</strong></span>
-          <span>Saldo não distribuído: <strong>{money(Math.max(0, comp.saldo))}</strong></span>
-          <span>Entra no fundo ao fechar: <strong>{money(comp.reservaTotal + Math.max(0, comp.saldo))}</strong></span>
+          <span>{rotuloDoSaldoNaTela(comp)}: <strong>{money(Math.max(0, comp.saldo))}</strong>{(comp.saldoAoFundo ?? Math.max(0, comp.saldo)) === 0 && comp.saldo > 0.005 && <> (fica livre; não vai ao fundo)</>}</span>
+          <span>Entra no fundo ao fechar: <strong>{money(comp.reservaTotal + (comp.saldoAoFundo ?? Math.max(0, comp.saldo)))}</strong></span>
           <span>Saldo atual do fundo: <strong>{money(comp.fundoReservaSaldo)}</strong></span>
         </div>
         <span style={mutedStyle}>Não entra na lista de pagamento nem no envio à contabilidade. Extrato, ajustes e distribuição ficam em Relatórios → Fundo de reserva.</span>

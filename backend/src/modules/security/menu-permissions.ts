@@ -20,6 +20,7 @@ export const menuCatalog = [
   { id: "revenue", label: "Faturamento diario", group: "Financeiro" },
   { id: "faturamento-salao", label: "Faturamento Salao (Agile PDV)", group: "Financeiro" },
   { id: "analise-salao", label: "Analise do Salao (cancelamentos e vendas por pessoa)", group: "Financeiro" },
+  { id: "planning", label: "Planejamento (comparativo e cenários)", group: "Financeiro" },
   { id: "delivery-ifood", label: "Delivery iFood", group: "Financeiro" },
   { id: "delivery-noventa-nove", label: "Delivery 99 Food", group: "Financeiro" },
   { id: "delivery-keeta", label: "Delivery Keeta", group: "Financeiro" },
@@ -51,6 +52,9 @@ export const menuCatalog = [
   // exige criar/editar Funcionarios (checado na rota), porque grava no cadastro.
   { id: "employee-forms", label: "Fichas cadastrais", group: "Pessoas" },
   { id: "schedule", label: "Escala", group: "Pessoas" },
+  // Ocorrências (atraso, uniforme…): descontam pontos da gorjeta do ciclo. Cancelar pede "excluir";
+  // criar e editar os tipos (e os pontos padrão) pede "administrar".
+  { id: "employee-occurrences", label: "Ocorrências", group: "Pessoas" },
   { id: "payroll", label: "Folha de pagamento (inclui Vale-transporte, Adiantamento e Rescisões)", group: "Folha" },
   { id: "payroll-tips", label: "Apuração de gorjeta (inclui Retorno do RH)", group: "Folha" },
   { id: "extras", label: "Extras (diárias)", group: "Folha" },
@@ -63,7 +67,11 @@ export const menuCatalog = [
   { id: "tax-payments", label: "Impostos e Guias", group: "Financeiro" },
   { id: "supplier-cycles", label: "Ciclos de fornecedor", group: "Financeiro" },
   // Compras pagas do bolso de um funcionario: conferir os comprovantes e fechar o titulo da pessoa.
-  { id: "reimbursements", label: "Reembolsos a funcionário", group: "Financeiro" },
+  { id: "reimbursements", label: "Reembolsos", group: "Financeiro" },
+  // Parcelamento em lote de uma dívida com um fornecedor: cada parcela vira uma conta a pagar. Cancelar e renegociar pedem "excluir".
+  { id: "installment-plans", label: "Parcelamentos", group: "Financeiro" },
+  // Coleta de óleo de fritura (Retióleo): certificado de destino final e conferência do PIX. Cancelar pede "excluir".
+  { id: "oil-collections", label: "Coleta de óleo", group: "Operacao" },
   { id: "dre", label: "DRE Gerencial", group: "Financeiro" },
   { id: "dishes", label: "Fichas Técnicas", group: "Cardápio" },
   { id: "buffet-plates", label: "Plaquinhas do buffet", group: "Cardápio" },
@@ -90,7 +98,45 @@ type PermissionRow = {
 export type PermissionRequestContext = {
   menuId: MenuId;
   action: PermissionAction;
+  /** Módulos cujo "ver" também libera esta leitura (listas de apoio de outra tela). */
+  leituraTambemPor?: MenuId[];
 };
+
+// Listas de apoio que outras telas carregam para montar o lançamento. Quem só lança
+// compra ou requisição não precisa ter acesso às telas de cadastro: o "ver" da tela
+// que consome libera a LISTA (GET da raiz, caminho exato). Criar, editar e as
+// sub-rotas seguem pedindo o módulo do cadastro.
+// Falha de 27/11/2026: compra sem formas de pagamento e unidades (Compras, PR #284);
+// requisição sem unidade na linha e sem filtro de setor (Requisições).
+const LISTAS_DE_APOIO: ReadonlyMap<string, MenuId[]> = new Map<string, MenuId[]>([
+  ["/payment-methods", ["purchases"]],
+  ["/master-data/units", ["purchases", "requisitions"]],
+  ["/master-data/small-expense-types", ["purchases"]],
+  ["/master-data/sectors", ["requisitions"]],
+  ["/cards", ["purchases"]]
+]);
+
+function leituraTambemPor(request: Request): MenuId[] | undefined {
+  const method = request.method.toUpperCase();
+  if (method !== "GET" && method !== "HEAD") return undefined;
+  const consumidores = LISTAS_DE_APOIO.get(caminhoDaPermissao(request));
+  return consumidores ? [...consumidores] : undefined;
+}
+
+/** Qual módulo libera a requisição: o dela ou, só na leitura de lista de apoio, um alternativo. */
+export function permissaoQueLibera(
+  permissions: Partial<Record<MenuId, ModulePermission>>,
+  context: PermissionRequestContext
+): { menuId: MenuId; permission: ModulePermission } | null {
+  const propria = permissions[context.menuId];
+  if (hasModulePermission(propria, context.action)) return { menuId: context.menuId, permission: propria as ModulePermission };
+  if (context.action !== "view") return null;
+  for (const menuId of context.leituraTambemPor ?? []) {
+    const alternativa = permissions[menuId];
+    if (hasModulePermission(alternativa, "view")) return { menuId, permission: alternativa as ModulePermission };
+  }
+  return null;
+}
 
 const menuIds = new Set<string>(menuCatalog.map((menu) => menu.id));
 const levelWeight: Record<MenuAccessLevel, number> = { NONE: 0, VIEW: 1, FULL: 2 };
@@ -176,6 +222,8 @@ export function isMenuId(value: string): value is MenuId {
 const MENUS_AUXILIARES: Record<string, MenuId> = {
   rescisoes: "payroll",
   ferias: "payroll",
+  brindes: "payroll",
+  "cmv-metas": "cmv-real",
   "rh-retorno": "payroll-tips",
   // A antiga "Folha e VT" virou três telas (14/10/2026); as duas novas herdam a da Folha.
   "payroll-vt": "payroll",
@@ -399,7 +447,9 @@ export async function replaceRoleMenuPermissions(role: UserRole, permissions: Pa
 // "/EMPLOYEES" caía em "rota não catalogada" e passava SEM checar permissão
 // (achado de 29/09/2026: funcionário, folha e demais módulos abriam para qualquer login).
 function caminhoDaPermissao(request: Request): string {
-  return request.path.toLowerCase().replace(/\/+$/, "") || "/";
+  // Barras duplicadas também colapsam: o Express hoje responde 404 a "//rota", mas se um proxy
+  // ou uma versão futura passar a rotear, o caminho cairia como não catalogado (público).
+  return request.path.toLowerCase().replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
 }
 
 function menuFromRequest(request: Request): MenuId | null {
@@ -411,11 +461,18 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/dashboard")) return "dashboard";
   if (path.startsWith("/supplier-cycles")) return "supplier-cycles";
   if (path.startsWith("/reimbursements")) return "reimbursements";
+  if (path.startsWith("/oil-collections")) return "oil-collections";
+  if (path.startsWith("/planning")) return "planning";
   if (path.startsWith("/suppliers")) return "suppliers";
   if (path.startsWith("/companies")) return "companies";
   if (path.startsWith("/employees")) return "employees";
   if (path.startsWith("/employee-forms")) return "employee-forms";
   if (path.startsWith("/schedule")) return "schedule";
+  // Baixa (so a baixa) de folha, lote da folha e imposto acontece no Contas a Pagar, inclusive em
+  // lote: vale a permissao de quem paga. Sem isto, quem baixava varios titulos misturados recebia
+  // 403 nos de folha/imposto, mesmo com editar no Contas a Pagar. Estorno continua no menu de origem.
+  if (/^\/payroll\/(folha-lotes\/)?[^/]+\/pay$/.test(path) || /^\/tax-payments\/[^/]+\/pay$/.test(path)) return "payables";
+  if (path.startsWith("/payroll/ocorrencias")) return "employee-occurrences";
   // Antes de /payroll: a gorjeta tem modulo proprio no controle de acesso.
   if (path.startsWith("/payroll/tip")) return "payroll-tips";
   if (path.startsWith("/payroll")) return "payroll";
@@ -431,6 +488,7 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/receivables")) return "receivables";
   if (path.startsWith("/ifood-expenses")) return "ifood-expenses";
   if (path.startsWith("/purchases")) return "purchases";
+  if (path.startsWith("/installment-plans")) return "installment-plans";
   if (path.startsWith("/cards")) return "cards";
   if (path.startsWith("/imports/suppliers") || path.startsWith("/imports/products") || path.startsWith("/imports/payment-methods") || path.startsWith("/imports/small-expense-types") || path.startsWith("/imports/catalog")) return "catalog-imports";
   if (path.startsWith("/imports") || path.startsWith("/import-conflicts")) return "import";
@@ -458,6 +516,7 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/monthly/cmv-real")) return "cmv-real";
   if (path.startsWith("/monthly/revenue")) return "revenue";
   if (path.startsWith("/integrations/agile/status")) return "faturamento-salao";
+  if (path.startsWith("/integrations/keeta-agente/status")) return "delivery-keeta";
   if (path.startsWith("/integrations/agile/analise")) return "analise-salao";
   // Cadastrar loja e gravar credencial pertencem a tela de Integracoes, cujo modulo
   // no controle de acesso e "integracao-*". Sem estas duas regras aquele interruptor
@@ -520,8 +579,14 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   // Gerar pagamento é aprovar as diárias: quem lança não é, necessariamente, quem aprova.
   if (menuId === "extras" && path === "/extras/payments" && method === "POST") return "approve";
 
+  // Rascunho de requisicao e trabalho de quem lanca: salvar e descartar pedem "criar". "Editar" fica so
+  // para a requisicao registrada, que mexe no estoque (antes as duas eram a mesma permissao).
+  if (menuId === "requisitions" && path.startsWith("/inventory/requisitions/drafts") && method !== "GET" && method !== "HEAD") return "create";
+
   // Conferir comprovante e editar, nao criar. Fechar/reabrir caem na regra geral de "approve" abaixo.
   if (menuId === "reimbursements" && path.endsWith("/check-all")) return "edit";
+  // Renegociar cancela as parcelas abertas: é uma exclusão, como cancelar.
+  if (menuId === "installment-plans" && path.endsWith("/renegociar")) return "delete";
 
   // Concluir a ficha grava no cadastro de funcionários: é aprovar, não "criar um registro".
   if (menuId === "employee-forms" && path.endsWith("/concluir")) return "approve";
@@ -546,6 +611,13 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   // reescreve base de configuracao — administrativo, nao "criar um registro".
   if (path.endsWith("/seed") || path.endsWith("/seed-test-menu") || path.endsWith("/sync-mock-only")) return "admin";
 
+  // Ponto: fechar o mes, reabrir e lancar faltas na escala mexem no que vira pagamento: pedem "aprovar",
+  // mesmo que a rota nova nao use os verbos "close" e "reopen".
+  if (path.startsWith("/payroll/ponto/") && /\/(fechar|reabrir|faltas-para-escala)$/.test(path)) return "approve";
+
+  // Tipos de ocorrência definem quanto cada ocorrência desconta da gorjeta: configuração do módulo.
+  if (menuId === "employee-occurrences" && path.startsWith("/payroll/ocorrencias/tipos") && method !== "GET" && method !== "HEAD") return "admin";
+
   // Travar/fechar um periodo e aprova-lo. "/lock" acompanha "/close" porque o
   // fechamento mensal usa esse verbo para a mesma operacao.
   if (path.endsWith("/close") || path.endsWith("/approve") || path.endsWith("/confirm") || path.endsWith("/lock")) return "approve";
@@ -554,6 +626,24 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   // senao desfazer o fechamento sai mais barato que faze-lo. Contagem de estoque fica de
   // fora — e trabalho colaborativo de turno, nao documento contabil.
   if ((path.endsWith("/reopen") || path.endsWith("/unlock")) && menuId !== "inventory-counting") return "approve";
+
+  // Organizar produtos em lote (e desfazer o lote) altera cadastros existentes: pede editar, nao criar.
+  // Sem isto o POST caia em "criar" e quem so podia cadastrar produto novo mexia no catalogo inteiro.
+  if (menuId === "products" && path.startsWith("/products/bulk-update") && method === "POST") return "edit";
+
+  // Importar a ficha de registro: a prévia só lê (POST por causa do PDF); aplicar altera cadastros existentes.
+  if (menuId === "employees" && path === "/employees/ficha-registro/previa") return "view";
+  if (menuId === "employees" && path === "/employees/ficha-registro/aplicar") return "edit";
+
+  // Planejamento: a prévia da projeção só calcula (POST por causa das premissas); não grava nada.
+  if (menuId === "planning" && path === "/planning/projecao") return "view";
+  // O realizado só serve a quem edita o cenário (a rota ainda exige acesso ao DRE).
+  if (menuId === "planning" && (path === "/planning/realizado" || path === "/planning/realizado-caixa")) return "edit";
+
+  // Comentários do Comparativo: quem edita o Planejamento comenta, edita e apaga o PRÓPRIO comentário (a rota confere o autor).
+  // Por isso DELETE (que só manda para a lixeira) e POST .../restaurar pedem "edit"; apagar o alheio, apagar o próprio depois
+  // de 24 horas, restaurar depois de 10 minutos e ver a lixeira exigem "admin" do módulo, conferido na rota.
+  if (menuId === "planning" && path.startsWith("/planning/comentarios") && method !== "GET" && method !== "HEAD") return "edit";
 
   // Restaurar um registro cancelado desfaz uma exclusao: pede a acao de excluir.
   if (path.endsWith("/restore")) return "delete";
@@ -575,7 +665,9 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
 export async function resolvePermissionContext(request: Request): Promise<PermissionRequestContext | null> {
   const menuId = menuFromRequest(request);
   if (!menuId) return null;
-  return { menuId, action: actionFromRequest(request, menuId) };
+  const action = actionFromRequest(request, menuId);
+  const alternativos = action === "view" ? leituraTambemPor(request) : undefined;
+  return alternativos ? { menuId, action, leituraTambemPor: alternativos } : { menuId, action };
 }
 
 export async function requireMenuAccess(request: Request, response: Response, next: NextFunction) {
@@ -601,8 +693,8 @@ export async function requireMenuAccess(request: Request, response: Response, ne
 
   const sessionUser = user as SessionUser;
   const permissions = await getEffectiveModulePermissions(sessionUser);
-  const modulePermission = permissions[context.menuId];
-  if (!hasModulePermission(modulePermission, context.action)) {
+  const liberou = permissaoQueLibera(permissions, context);
+  if (!liberou) {
     response.status(403).json({
       message: context.action === "view"
         ? "Usuario sem permissao para acessar este modulo."
@@ -619,9 +711,9 @@ export async function requireMenuAccess(request: Request, response: Response, ne
       action: PermissionAction;
     };
   }).menuAccess = {
-    menuId: context.menuId,
-    accessLevel: permissionToAccessLevel(modulePermission),
-    permission: modulePermission,
+    menuId: liberou.menuId,
+    accessLevel: permissionToAccessLevel(liberou.permission),
+    permission: liberou.permission,
     action: context.action
   };
   next();

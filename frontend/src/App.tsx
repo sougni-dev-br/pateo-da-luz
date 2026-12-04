@@ -1,3 +1,4 @@
+import { contarContagensPendentes } from "./lib/contagensPendentes";
 import {
   BadgeDollarSign,
   BarChart3,
@@ -16,9 +17,11 @@ import {
   FileInput,
   FileSignature,
   Palmtree,
+  Gift,
   FileSpreadsheet,
   FileScan,
   HandCoins,
+  Droplets,
   FileUser,
   Layers,
   LogOut,
@@ -29,6 +32,7 @@ import {
   RefreshCw,
   ScrollText,
   Shield,
+  ShieldAlert,
   ShoppingCart,
   Trash2,
   Truck,
@@ -37,8 +41,11 @@ import {
   Warehouse,
   X,
   ChartColumn,
+  TrendingUp,
   Banknote,
-  Bus
+  Bus,
+  Clock3,
+  Target
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -47,6 +54,8 @@ import { AppUser, addMenuFavorite, getMe, getMenuFavorites, getStockCountSession
 import { PageHeader } from "./components/ui";
 import { SessionContext } from "./context/SessionContext";
 import { MockUserBadge } from "./components/MockUserBadge";
+import { Saudacao } from "./design-system/shell/Saudacao";
+import { IdleSessionGuard } from "./components/IdleSessionGuard";
 import {
   Alert,
   AppShell,
@@ -73,6 +82,7 @@ const CatalogImports = lazy(() => import("./pages/CatalogImports").then((module)
 const Cards = lazy(() => import("./pages/Cards").then((module) => ({ default: module.Cards })));
 const Cash = lazy(() => import("./pages/Cash").then((module) => ({ default: module.Cash })));
 const CmvReal = lazy(() => import("./pages/CmvReal").then((module) => ({ default: module.CmvReal })));
+const CmvMetas = lazy(() => import("./pages/CmvMetas").then((module) => ({ default: module.CmvMetas })));
 const Dashboard = lazy(() => import("./pages/Dashboard").then((module) => ({ default: module.Dashboard })));
 const DocIntake = lazy(() => import("./pages/DocIntake").then((module) => ({ default: module.DocIntake })));
 const ImportsHub = lazy(() => import("./pages/ImportsHub").then((module) => ({ default: module.ImportsHub })));
@@ -83,6 +93,7 @@ const MonthlyClosurePanel = lazy(() => import("./pages/MonthlyClosurePanel").the
 const Payables = lazy(() => import("./pages/Payables").then((module) => ({ default: module.Payables })));
 const PaymentMethods = lazy(() => import("./pages/PaymentMethods").then((module) => ({ default: module.PaymentMethods })));
 const Products = lazy(() => import("./pages/Products").then((module) => ({ default: module.Products })));
+const ProductEditor = lazy(() => import("./pages/products/editor/ProductEditor").then((module) => ({ default: module.ProductEditor })));
 const PurchaseOrders = lazy(() => import("./pages/PurchaseOrders").then((module) => ({ default: module.PurchaseOrders })));
 const PurchasePlanning = lazy(() => import("./pages/PurchasePlanning").then((module) => ({ default: module.PurchasePlanning })));
 const Purchases = lazy(() => import("./pages/Purchases").then((module) => ({ default: module.Purchases })));
@@ -100,8 +111,13 @@ const Companies = lazy(() => import("./pages/Companies").then((module) => ({ def
 const Funcionarios = lazy(() => import("./pages/Funcionarios").then((module) => ({ default: module.Funcionarios })));
 const Escala = lazy(() => import("./pages/Escala").then((module) => ({ default: module.Escala })));
 const Folha = lazy(() => import("./pages/Folha").then((module) => ({ default: module.Folha })));
+const Decimo13 = lazy(() => import("./pages/Decimo13").then((module) => ({ default: module.Decimo13 })));
 const FolhaGorjeta = lazy(() => import("./pages/FolhaGorjeta").then((module) => ({ default: module.FolhaGorjeta })));
 const ExtratoRh = lazy(() => import("./pages/ExtratoRh").then((module) => ({ default: module.ExtratoRh })));
+const Ponto = lazy(() => import("./pages/rh/Ponto").then((module) => ({ default: module.Ponto })));
+const ImportarFicha = lazy(() => import("./pages/rh/ImportarFicha").then((module) => ({ default: module.ImportarFicha })));
+const Brindes = lazy(() => import("./pages/rh/Brindes").then((module) => ({ default: module.Brindes })));
+const Ocorrencias = lazy(() => import("./pages/rh/Ocorrencias").then((module) => ({ default: module.Ocorrencias })));
 const Ferias = lazy(() => import("./pages/rh/Ferias").then((module) => ({ default: module.Ferias })));
 const Rescisoes = lazy(() => import("./pages/rh/Rescisoes").then((module) => ({ default: module.Rescisoes })));
 const Extras = lazy(() => import("./pages/Extras").then((module) => ({ default: module.Extras })));
@@ -111,11 +127,15 @@ const ConversoesDeUnidade = lazy(() => import("./pages/ConversoesDeUnidade").the
 const Users = lazy(() => import("./pages/Users").then((module) => ({ default: module.Users })));
 const FichasTecnicas = lazy(() => import("./pages/cardapio/fichas/FichasTecnicas").then((module) => ({ default: module.FichasTecnicas })));
 const PainelEventos = lazy(() => import("./pages/operacao/eventos/PainelEventos").then((module) => ({ default: module.PainelEventos })));
+const RadarInsumos = lazy(() => import("./pages/cardapio/radar/RadarInsumos").then((module) => ({ default: module.RadarInsumos })));
 const Plaquinhas = lazy(() => import("./pages/cardapio/plaquinhas/Plaquinhas").then((module) => ({ default: module.Plaquinhas })));
 const DRE = lazy(() => import("./pages/DRE").then((module) => ({ default: module.DRE })));
 const SupplierCycles = lazy(() => import("./pages/SupplierCycles").then((module) => ({ default: module.SupplierCycles })));
 const Desperdicio = lazy(() => import("./pages/desperdicio/Desperdicio").then((module) => ({ default: module.Desperdicio })));
 const Reimbursements = lazy(() => import("./pages/Reimbursements").then((module) => ({ default: module.Reimbursements })));
+const Parcelamentos = lazy(() => import("./pages/Parcelamentos").then((module) => ({ default: module.Parcelamentos })));
+const ColetaOleo = lazy(() => import("./pages/ColetaOleo").then((module) => ({ default: module.ColetaOleo })));
+const Planejamento = lazy(() => import("./pages/Planejamento").then((module) => ({ default: module.Planejamento })));
 const TaxPayments = lazy(() => import("./pages/TaxPayments").then((module) => ({ default: module.TaxPayments })));
 const Notifications = lazy(() => import("./pages/Notifications").then((module) => ({ default: module.Notifications })));
 // Rota /design-system: dev-only (isLocal). Em prod, o ternario resolve para null
@@ -153,30 +173,36 @@ type SectionDefinition = {
    * tela cuida do cabeçalho (evita duplicacao com a topbar mobile).
    */
   hidePageHeader?: boolean;
+  /** Como hidePageHeader, mas só nestes caminhos (a seção tem outras telas que usam o cabeçalho global). */
+  hidePageHeaderPaths?: readonly string[];
 };
 
 const sections = [
   { id: "dashboard", label: "Dashboard", icon: BarChart3, showInSidebar: true, group: "Visão geral", path: "/", matchers: ["/", "/dashboard"], hidePageHeader: true },
-  { id: "purchases", label: "Compras", icon: ReceiptText, showInSidebar: true, group: "Operação", path: "/compras", matchers: ["/compras", "/compras/nova", "/compras/:id/editar"], description: "Registro e controle de compras do período" },
-  { id: "purchase-orders", label: "Pedidos de compra", icon: ClipboardList, showInSidebar: true, group: "Operação", path: "/compras/pedidos", matchers: ["/compras/pedidos"], description: "Pedidos operacionais gerados a partir da pré-lista do comprador. Ainda não integram contas a pagar." },
+  { id: "purchases", label: "Compras", icon: ReceiptText, showInSidebar: true, group: "Operação", path: "/compras", matchers: ["/compras", "/compras/nova", "/compras/:id/editar"], description: "Registro e controle de compras do período", hidePageHeaderPaths: ["/compras"] },
+  { id: "purchase-orders", label: "Pedidos de compra", icon: ClipboardList, showInSidebar: true, group: "Operação", path: "/compras/pedidos", matchers: ["/compras/pedidos"], description: "Do pedido gerado pela requisição ou pelo planejamento até a entrega: revisão, aprovação, envio ao fornecedor e recebimento." },
   { id: "events", label: "Painel de eventos", icon: CalendarDays, showInSidebar: true, group: "Operação", path: "/operacao/eventos", matchers: ["/operacao/eventos"], description: "Eventos do centro de convenções, do teatro e grupos: histórico de cada um e sugestão de buffet para cada dia" },
+  { id: "oil-collections", label: "Coleta de óleo", icon: Droplets, showInSidebar: true, group: "Operação", path: "/operacao/coleta-oleo", matchers: ["/operacao/coleta-oleo"], description: "Certificados de destino final do óleo de fritura e conferência do PIX da coleta" },
   { id: "payables", label: "Contas a pagar", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/contas-a-pagar", matchers: ["/financeiro/contas-a-pagar"] },
-  { id: "receivables", label: "Contas a receber", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/contas-a-receber", matchers: ["/financeiro/contas-a-receber"], description: "Repasses iFood, eventos e outros recebíveis" },
+  { id: "installment-plans", label: "Parcelamentos", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/parcelamentos", matchers: ["/financeiro/parcelamentos"], description: "Dívidas parceladas com fornecedores: cada parcela vira uma conta a pagar" },
+  { id: "receivables", label: "Contas a receber", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/contas-a-receber", matchers: ["/financeiro/contas-a-receber"], description: "Repasses do iFood, 99 Food e Keeta, eventos, coleta de óleo e outros valores a receber" },
   { id: "ifood-expenses", label: "Despesas iFood", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/despesas-ifood", matchers: ["/financeiro/despesas-ifood"], description: "Comissão, entrega, marketing e taxas mensais iFood" },
-  { id: "revenue", label: "Faturamento", icon: BadgeDollarSign, showInSidebar: true, group: "Financeiro", path: "/financeiro/faturamento", matchers: ["/financeiro/faturamento"] },
+  { id: "revenue", label: "Faturamento", icon: BadgeDollarSign, showInSidebar: true, group: "Financeiro", path: "/financeiro/faturamento", matchers: ["/financeiro/faturamento"], description: "Receita por canal, por dia e por lançamento: salão, delivery e eventos.", hidePageHeader: true },
   { id: "faturamento-salao", label: "Salão (Agile PDV)", icon: BadgeDollarSign, showInSidebar: true, group: "Financeiro", path: "/financeiro/faturamento-salao", matchers: ["/financeiro/faturamento-salao"], description: "Faturamento do salão sincronizado automaticamente pelo agente do PDV", hidePageHeader: true },
   { id: "analise-salao", label: "Análise do Salão", icon: ChartColumn, showInSidebar: true, group: "Financeiro", path: "/financeiro/analise-salao", matchers: ["/financeiro/analise-salao"], description: "Cancelamentos e vendas por funcionário, a partir das vendas do PDV", hidePageHeader: true },
+  { id: "planning", label: "Planejamento", icon: TrendingUp, showInSidebar: true, group: "Financeiro", path: "/financeiro/planejamento", matchers: ["/financeiro/planejamento"], description: "Comparativo ano a ano do Salão: vendas, clientes e ticket médio por turno" },
   { id: "delivery", label: "Delivery", icon: Truck, showInSidebar: true, group: "Financeiro", path: "/financeiro/delivery", matchers: ["/financeiro/delivery", "/financeiro/delivery-ifood"], permissionAnyOf: ["delivery-ifood", "delivery-noventa-nove", "delivery-keeta"], description: "Faturamento delivery iFood + 99 Food + Keeta — taxas, promoções e repasses" },
   { id: "cards", label: "Cartões", icon: CreditCard, showInSidebar: true, group: "Financeiro", path: "/financeiro/cartoes", matchers: ["/financeiro/cartoes"] },
   { id: "cash", label: "Caixa", icon: BadgeDollarSign, showInSidebar: true, group: "Financeiro", path: "/financeiro/caixa", matchers: ["/financeiro/caixa"] },
   { id: "cmv-real", label: "CMV Real", icon: Calculator, showInSidebar: true, group: "CMV", path: "/cmv/real", matchers: ["/cmv/real"] },
+  { id: "cmv-metas", label: "Metas de CMV", icon: Target, showInSidebar: true, group: "CMV", path: "/cmv/metas", matchers: ["/cmv/metas"], permissionId: "cmv-real", description: "Meta de CMV % por mês e por setor: realizado, projeção e quanto ainda dá para comprar", hidePageHeader: true },
   // O matcher precisa cobrir /:yearMonth, senao "Mes anterior" e "Proximo mes"
   // saem da secao: findSectionByPath casa com end:true, o guard nao acha secao
   // nenhuma e redireciona em silencio para o fallback. Na pratica a tela ficava
   // presa no mes corrente.
   { id: "monthly-closing", label: "Fechamento mensal", icon: FileCog, showInSidebar: true, group: "CMV", path: "/cmv/fechamento-mensal", matchers: ["/cmv/fechamento-mensal", "/cmv/fechamento-mensal/:yearMonth"] },
   { id: "inventory", label: "Visão Geral", icon: Warehouse, showInSidebar: true, group: "Estoque", path: "/estoque/visao-geral", matchers: ["/estoque/visao-geral"] },
-  { id: "products", label: "Produtos", icon: Package, showInSidebar: true, group: "Estoque", path: "/estoque/produtos", matchers: ["/estoque/produtos"] },
+  { id: "products", label: "Produtos", icon: Package, showInSidebar: true, group: "Estoque", path: "/estoque/produtos", matchers: ["/estoque/produtos", "/estoque/produtos/novo", "/estoque/produtos/:id/editar"] },
   { id: "inventory-movements", label: "Movimentações", icon: Truck, showInSidebar: true, group: "Estoque", path: "/estoque/movimentacoes", matchers: ["/estoque/movimentacoes"] },
   { id: "inventory-waste", label: "Desperdício", icon: Trash2, showInSidebar: true, group: "Estoque", path: "/estoque/desperdicio", matchers: ["/estoque/desperdicio"], description: "Perdas de insumo por motivo, setor e produto" },
   { id: "inventory-counting", label: "Contagem de Estoque", icon: ClipboardList, showInSidebar: true, group: "Estoque", path: "/estoque/contagens", matchers: ["/estoque/contagens", "/estoque/contagens/:sessionId/lancar"] },
@@ -190,6 +216,7 @@ const sections = [
   // e quem acerta a unidade são as mesmas pessoas, e o servidor mapeia /inventory/requisitions/conversions para ela.
   { id: "inventory-conversions", label: "Conversões", icon: Scale, showInSidebar: true, group: "Estoque", path: "/estoque/conversoes", matchers: ["/estoque/conversoes"], permissionId: "requisitions", description: "Produtos que ainda não têm a conversão de unidade cadastrada: quanto pesa 1 peça, quantas unidades tem 1 caixa" },
   { id: "dishes", label: "Fichas Técnicas", icon: ChefHat, showInSidebar: true, group: "Cardápio", path: "/cardapio/fichas-tecnicas", matchers: ["/cardapio/fichas-tecnicas"] },
+  { id: "radar-insumos", label: "Radar de insumos", icon: TrendingUp, showInSidebar: true, group: "Cardápio", path: "/cardapio/radar-insumos", matchers: ["/cardapio/radar-insumos"], permissionId: "inventory-costs", description: "Quais insumos subiram ou caíram nas compras e quanto muda o custo das fichas se um for trocado por outro" },
   { id: "buffet-plates", label: "Plaquinhas do buffet", icon: Tags, showInSidebar: true, group: "Cardápio", path: "/cardapio/plaquinhas", matchers: ["/cardapio/plaquinhas"], description: "Monte a lista do buffet ou do coffee break e imprima as plaquinhas em português e inglês" },
   { id: "dre", label: "DRE Gerencial", icon: BarChart3, showInSidebar: true, group: "Financeiro", path: "/financeiro/dre", matchers: ["/financeiro/dre"] },
   { id: "tax-payments", label: "Impostos e Guias", icon: ScrollText, showInSidebar: true, group: "Financeiro", path: "/financeiro/impostos", matchers: ["/financeiro/impostos"] },
@@ -201,15 +228,21 @@ const sections = [
   // pessoal separadas no menu, cada uma com a permissão que já tinha. Os endereços antigos
   // (/pessoal/...) ficam nos matchers só até o <Navigate> levar para o novo — sem isso o
   // guard não acharia a seção e mandaria para a primeira tela permitida antes do redirecionamento.
-  { id: "employees", label: "Funcionários", icon: UsersIcon, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.funcionarios, matchers: [ROTAS_RH.funcionarios, "/pessoal", "/pessoal/funcionarios"], description: "Cadastro de funcionários — base para escala, VT e folha de pagamento" },
+  { id: "employees", label: "Funcionários", icon: UsersIcon, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.funcionarios, matchers: [ROTAS_RH.funcionarios, ROTAS_RH.importarFicha, "/pessoal", "/pessoal/funcionarios"], description: "Cadastro de funcionários — base para escala, VT e folha de pagamento" },
   { id: "employee-forms", label: "Fichas cadastrais", icon: FileUser, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.fichas, matchers: [ROTAS_RH.fichas, `${ROTAS_RH.fichas}/:id`], description: "Link para a pessoa preencher a ficha e mandar os documentos pelo celular; conferência, impressão e admissão" },
   { id: "schedule", label: "Escala", icon: CalendarDays, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.escala, matchers: [ROTAS_RH.escala, "/pessoal/escala"], description: "Escala mensal de folgas (6×1 / 5×2) — domingos e feriados destacados; base para o cálculo do VT" },
   // Férias: período e prazo calculados da data de registro; usa a permissão da Folha ("payroll"),
   // a mesma das rotas /payroll/ferias.
   { id: "ferias", label: "Férias", icon: Palmtree, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.ferias, matchers: [ROTAS_RH.ferias], permissionId: "payroll", description: "Programação de férias: período aquisitivo, prazo para gozo, alerta de vencimento e datas decididas" },
+  { id: "brindes", label: "Brindes", icon: Gift, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.brindes, matchers: [ROTAS_RH.brindes], permissionId: "payroll", description: "Brinde de Natal e outras datas: lista dos funcionários ativos e quem já recebeu, com data e PDF para a assinatura de quem retira" },
+  // Ocorrências descontam pontos da gorjeta do ciclo; módulo próprio para o admin liberar a quem registra.
+  { id: "employee-occurrences", label: "Ocorrências", icon: ShieldAlert, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.ocorrencias, matchers: [ROTAS_RH.ocorrencias], description: "Atrasos, uniforme e outras situações da equipe: cada ocorrência desconta pontos da gorjeta do ciclo" },
   // A antiga "Folha e VT" virou três telas; as três usam a permissão da Folha ("payroll"),
   // a mesma de antes: ninguém perde nem ganha acesso com a divisão.
-  { id: "payroll-adiantamento", label: "Adiantamento e 1ª quinzena", icon: Banknote, showInSidebar: true, group: "Folha", path: ROTAS_RH.adiantamento, matchers: [ROTAS_RH.adiantamento], permissionId: "payroll", description: "Quem recebe no dia 15 e no dia 20: o que está no Contas a Pagar, o que falta lançar e a lista para pagar no banco" },
+  { id: "payroll-ponto", label: "Ponto", icon: Clock3, showInSidebar: true, group: "Folha", path: ROTAS_RH.ponto, matchers: [ROTAS_RH.ponto], permissionId: "payroll", description: "Faltas, atrasos, horas extras e adicional noturno do mês pela CLT: importa o relógio, lança o papel e fecha para a folha" },
+  { id: "payroll-quinzena", label: "1ª quinzena (dia 15)", icon: Banknote, showInSidebar: true, group: "Folha", path: ROTAS_RH.quinzena, matchers: [ROTAS_RH.quinzena], permissionId: "payroll", description: "Quem recebe por quinzena no dia 15: o que está no Contas a Pagar, o que falta lançar e a lista para pagar no banco" },
+  { id: "payroll-adiantamento", label: "Adiantamento (dia 20)", icon: Banknote, showInSidebar: true, group: "Folha", path: ROTAS_RH.adiantamento, matchers: [ROTAS_RH.adiantamento], permissionId: "payroll", description: "Quem recebe adiantamento no dia 20: o que está no Contas a Pagar, o que falta lançar e a lista para pagar no banco" },
+  { id: "payroll-13o", label: "13º salário", icon: Banknote, showInSidebar: true, group: "Folha", path: ROTAS_RH.decimoTerceiro, matchers: [ROTAS_RH.decimoTerceiro], permissionId: "payroll", description: "1ª e 2ª parcela do 13º: conferir o cálculo, lançar no Contas a Pagar e pagar" },
   { id: "payroll", label: "Folha de pagamento", icon: WalletCards, showInSidebar: true, group: "Folha", path: ROTAS_RH.folha, matchers: [ROTAS_RH.folha, "/pessoal/folha"], description: "Lançamentos do mês (adiantamento, salário, VT, férias), prévia da folha, férias e afastamento" },
   // O Retorno do RH lê e importa o extrato pelas rotas /payroll/tip/extrato*, que o
   // backend autoriza pelo módulo da Gorjeta — por isso herda "payroll-tips".
@@ -327,8 +360,8 @@ export function App() {
   );
   // Modulo que o usuario tentou abrir sem permissao — usado para explicar o redirecionamento.
   const [deniedSectionLabel, setDeniedSectionLabel] = useState<string | null>(null);
-  // Contagens CONCLUIDAS ainda nao convertidas em pedido/inventario — usado no badge
-  // do item "Pedidos de compra" no sidebar. Derivado do endpoint que a Inventory ja consome.
+  // Contagens CONCLUIDAS ainda nao convertidas em inventario — usado no badge
+  // do item "Contagem de Estoque" no sidebar. Derivado do endpoint que a Inventory ja consome.
   const [pendingCountSessionCount, setPendingCountSessionCount] = useState(0);
   const contentRef = useRef<HTMLElement | null>(null);
 
@@ -350,7 +383,7 @@ export function App() {
   // Ignorado enquanto o foco esta num campo de texto, onde Ctrl+B pode ser negrito.
   useEffect(() => {
     function aoTeclar(evento: KeyboardEvent) {
-      if (evento.key.toLowerCase() !== "b" || !(evento.ctrlKey || evento.metaKey) || evento.altKey) return;
+      if (evento.key?.toLowerCase() !== "b" || !(evento.ctrlKey || evento.metaKey) || evento.altKey) return;
       const alvo = evento.target as HTMLElement | null;
       const editando = alvo?.isContentEditable
         || ["INPUT", "TEXTAREA", "SELECT"].includes(alvo?.tagName ?? "");
@@ -430,8 +463,7 @@ export function App() {
     getStockCountSessions()
       .then((rows) => {
         if (!active) return;
-        const count = rows.filter((s) => s.status === "CONCLUIDA" && !s.generatedInventoryId).length;
-        setPendingCountSessionCount(count);
+        setPendingCountSessionCount(contarContagensPendentes(rows));
       })
       .catch(() => { if (active) setPendingCountSessionCount(0); });
     return () => { active = false; };
@@ -499,7 +531,7 @@ export function App() {
     }))
   }));
   const sidebarBadges: Record<string, number> =
-    pendingCountSessionCount > 0 ? { "purchase-orders": pendingCountSessionCount } : {};
+    pendingCountSessionCount > 0 ? { "inventory-counting": pendingCountSessionCount } : {};
   const mobileDrawerGroups = withFavoritesGroup(sidebarGroups, favorites);
 
   // Topbar: breadcrumb "Pateo da Luz / <grupo atual>". Sem search nem
@@ -677,6 +709,9 @@ export function App() {
     <SessionContext.Provider value={sessionContextValue}>
       <HideValuesProvider>
         <MockUserBadge />
+        {!mockMode && (
+          <IdleSessionGuard timeoutMinutes={user.inactivityTimeoutMinutes} onExpired={() => setUser(null)} />
+        )}
         <AppShell
           ref={contentRef}
           mobileHeader={mobileHeaderNode}
@@ -688,10 +723,13 @@ export function App() {
               breadcrumb={topbarBreadcrumb}
               hideValues={hideSensitiveValues}
               onToggleValues={toggleSensitiveValues}
+              extras={<Saudacao nome={user.name} />}
             />
           )}
         >
-          {!(effectiveSection as SectionDefinition).hidePageHeader && (
+          {effectiveSection.id === "dashboard" && <Saudacao nome={user.name} variante="faixa" />}
+
+          {!(effectiveSection as SectionDefinition).hidePageHeader && !(effectiveSection as SectionDefinition).hidePageHeaderPaths?.includes(location.pathname) && (
             <PageHeader title={activeLabel} description={(effectiveSection as SectionDefinition).description} />
           )}
 
@@ -718,7 +756,7 @@ export function App() {
               <Route path="/compras/:id/editar" element={<Purchases user={user} />} />
               <Route path="/compras/pedidos" element={<PurchaseOrders user={user} />} />
               <Route path="/financeiro/contas-a-pagar" element={<Payables user={user} />} />
-              <Route path="/financeiro/contas-a-receber" element={<Receivables />} />
+              <Route path="/financeiro/contas-a-receber" element={<Receivables user={user} />} />
               <Route path="/financeiro/despesas-ifood" element={<IfoodExpenses />} />
               <Route path="/financeiro/cartoes" element={<Cards user={user} />} />
               <Route
@@ -729,10 +767,6 @@ export function App() {
                     onOpenCash={(entryId) => {
                       setCashEntryId(entryId ?? null);
                       handleNavigate("cash");
-                    }}
-                    onOpenImports={(tab) => {
-                      setImportsTab(tab);
-                      handleNavigate("import");
                     }}
                   />
                 )}
@@ -757,6 +791,7 @@ export function App() {
                 )}
               />
               <Route path="/cmv/real" element={<CmvReal user={user} />} />
+              <Route path="/cmv/metas" element={<CmvMetas />} />
               <Route path="/cmv/fechamento-mensal" element={<MonthlyClosurePanel user={user} />} />
               <Route path="/cmv/fechamento-mensal/:yearMonth" element={<MonthlyClosurePanel user={user} />} />
               <Route path="/cmv/fechamento-mensal-legado" element={<MonthlyClosing user={user} />} />
@@ -772,22 +807,34 @@ export function App() {
               <Route path="/estoque/conversoes" element={<ConversoesDeUnidade />} />
               <Route path="/estoque/desperdicio" element={<Desperdicio />} />
               <Route path="/cardapio/fichas-tecnicas" element={<FichasTecnicas />} />
+              <Route path="/cardapio/radar-insumos" element={<RadarInsumos />} />
               <Route path="/cardapio/plaquinhas" element={<Plaquinhas />} />
               <Route path="/operacao/eventos" element={<PainelEventos />} />
               <Route path="/financeiro/dre" element={<DRE />} />
               <Route path="/financeiro/impostos" element={<TaxPayments user={user} />} />
               <Route path="/financeiro/ciclos-fornecedor" element={<SupplierCycles />} />
               <Route path="/financeiro/reembolsos" element={<Reimbursements />} />
+              <Route path="/financeiro/parcelamentos" element={<Parcelamentos />} />
+              <Route path="/operacao/coleta-oleo" element={<ColetaOleo />} />
+              <Route path="/financeiro/planejamento" element={<Planejamento />} />
               <Route path="/estoque/produtos" element={<Products />} />
-              <Route path="/cadastros/fornecedores" element={<Suppliers onOpenPurchases={() => handleNavigate("purchases")} />} />
+              <Route path="/estoque/produtos/novo" element={<ProductEditor />} />
+              <Route path="/estoque/produtos/:id/editar" element={<ProductEditor />} />
+              <Route path="/cadastros/fornecedores" element={<Suppliers />} />
               <Route path="/cadastros/empresas" element={<Companies />} />
               <Route path={ROTAS_RH.funcionarios} element={<Funcionarios />} />
+              <Route path={ROTAS_RH.importarFicha} element={<ImportarFicha />} />
               <Route path={ROTAS_RH.escala} element={<Escala />} />
               <Route path={ROTAS_RH.gorjeta} element={<FolhaGorjeta />} />
               <Route path={ROTAS_RH.ferias} element={<Ferias />} />
+              <Route path={ROTAS_RH.brindes} element={<Brindes />} />
+              <Route path={ROTAS_RH.ocorrencias} element={<Ocorrencias />} />
+              <Route path={ROTAS_RH.ponto} element={<Ponto />} />
               <Route path={ROTAS_RH.rescisoes} element={<Rescisoes />} />
               <Route path={ROTAS_RH.folha} element={<Folha key="lancamentos" secao="lancamentos" />} />
               <Route path={ROTAS_RH.vt} element={<Folha key="vt" secao="vt" />} />
+              <Route path={ROTAS_RH.quinzena} element={<Folha key="quinzena" secao="quinzena" />} />
+              <Route path={ROTAS_RH.decimoTerceiro} element={<Decimo13 />} />
               <Route path={ROTAS_RH.adiantamento} element={<Folha key="adiantamento" secao="adiantamento" />} />
               <Route path={ROTAS_RH.retorno} element={<ExtratoRh />} />
               <Route path={ROTAS_RH.extras} element={<Extras />} />

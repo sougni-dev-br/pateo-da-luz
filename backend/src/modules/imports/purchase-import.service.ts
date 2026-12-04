@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { recalcularPedidos } from "../purchase-orders/vinculo-nota.service.js";
 import path from "node:path";
 import { Prisma } from "@prisma/client";
 import type { ExpenseType, PaymentRegime } from "@prisma/client";
@@ -29,6 +30,7 @@ import {
 import { recordPurchaseInventoryEntry } from "../inventory/inventory.routes.js";
 import { auditLog } from "../security/security-utils.js";
 import { addPurchaseToCycle, findOrCreateOpenCycle } from "../suppliers/supplier-billing-cycle.service.js";
+import { ehCategoriaLegada, ehNomeDeCategoriaLegada, estruturaDeProdutoNovo } from "../products/product-defaults.js";
 
 const requiredPurchaseFields = [
   "purchaseDate",
@@ -400,6 +402,8 @@ async function findOrCreateCategory(
     counters.categoriesReused += 1;
     return existing;
   }
+  // Vocabulário antigo (INSUMOS, DESPESAS): se a categoria não existe, a nota não a recria.
+  if (ehNomeDeCategoriaLegada(name)) return null;
 
   counters.categoriesCreated += 1;
   return tx.category.create({ data: { name, mainGroup: "Compras" } });
@@ -474,6 +478,9 @@ async function findOrCreateProduct(
   }
 
   counters.productsCreated += 1;
+  // Produto novo nasce dentro da estrutura: natureza, DRE usual e estoque vêm da categoria.
+  const estrutura = await estruturaDeProdutoNovo(tx, { descricao: row.productDescription, categoryId });
+  const padrao = estrutura.padrao;
   return tx.product.create({
     data: {
       externalCode: row.productCode,
@@ -481,8 +488,12 @@ async function findOrCreateProduct(
       normalizedName,
       unit: row.unit,
       unitMeasureId,
-      categoryId,
-      subcategoryId,
+      categoryId: estrutura.categoryId ?? undefined,
+      // A subcategoria da nota pertencia à categoria dela: se o produto caiu em outra (ou em nenhuma), não vale.
+      subcategoryId: estrutura.categoryId === (categoryId ?? null) ? subcategoryId : undefined,
+      nature: padrao.nature,
+      dreCategoryId: padrao.dreCategoryId,
+      ...(padrao.controlsStock === null ? {} : { controlsStock: padrao.controlsStock }),
       aliases: {
         create: {
           alias: row.productDescription,
@@ -1097,12 +1108,10 @@ export async function confirmPurchaseImport(
 
       for (const entry of group.rows) {
         const category = await findOrCreateCategory(tx, entry.row.categoryName, counters);
-        const subcategory = await findOrCreateSubcategory(
-          tx,
-          entry.row.subcategoryName,
-          category?.id,
-          counters
-        );
+        // Categoria legada (INSUMOS/DESPESAS ou já desativada) não ganha subcategoria nova.
+        const subcategory = ehCategoriaLegada(category)
+          ? null
+          : await findOrCreateSubcategory(tx, entry.row.subcategoryName, category?.id, counters);
         const unitMeasure = await findOrCreateUnitMeasure(tx, entry.row.unit, counters);
         const product = await findOrCreateProduct(
           tx,
@@ -1330,6 +1339,13 @@ export async function deleteImportBatch(importBatchId: string, options?: { userI
   });
 
   await prisma.$transaction(async (tx) => {
+    // Nota ligada a pedido de compra: desfaz o vínculo e devolve ao pedido o que ela tinha coberto.
+    const pedidosLigados = await tx.purchaseOrderItemLink.findMany({
+      where: { purchaseId: { in: purchaseIds } },
+      select: { purchaseOrderItem: { select: { purchaseOrderId: true } } }
+    });
+    await tx.purchaseOrderItemLink.deleteMany({ where: { purchaseId: { in: purchaseIds } } });
+    await recalcularPedidos(tx, pedidosLigados.map((l) => l.purchaseOrderItem.purchaseOrderId));
     await tx.paymentInstallment.deleteMany({ where: { purchaseId: { in: purchaseIds } } });
     await tx.purchaseItem.deleteMany({ where: { purchaseId: { in: purchaseIds } } });
     await tx.purchase.deleteMany({ where: { id: { in: purchaseIds } } });

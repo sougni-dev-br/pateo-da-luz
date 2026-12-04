@@ -18,7 +18,7 @@ export type LinhaRecibo = { codigo: number; descricao: string; referencia: strin
 
 // Códigos fixos dos itens (só para leitura do recibo; não são os da contabilidade).
 export const CODIGO = {
-  DIAS: 1, QUINZENA: 10, ADIANTAMENTO: 20, HORA_EXTRA: 201, NOTURNO: 202, GORJETA: 203, DSR: 250, CREDITO: 300,
+  DIAS: 1, QUINZENA: 10, ADIANTAMENTO: 20, DECIMO_TERCEIRO: 30, HORA_EXTRA: 201, NOTURNO: 202, GORJETA: 203, DSR: 250, CREDITO: 300,
   DESC_ADIANTAMENTO: 981, DESC_QUINZENA: 982, COMPL_ADIANTAMENTO: 983, COMPL_QUINZENA: 984, VALE: 990, AJUSTE: 999,
 } as const;
 
@@ -57,7 +57,7 @@ export type ReciboPagamentoMes = CabecalhoDaPessoa & {
 };
 
 export type ReciboPagoAntes = CabecalhoDaPessoa & {
-  tipo: "QUINZENA" | "ADIANTAMENTO";
+  tipo: "QUINZENA" | "ADIANTAMENTO" | "DECIMO_TERCEIRO";
   id: string;
   competencia: string; referencia: string;
   linhas: LinhaRecibo[];
@@ -251,7 +251,35 @@ export function baseDoPagoAntes(details: unknown, valor: number): string | null 
   return `${percent.toLocaleString("pt-BR")}%`;
 }
 
+// 13º dos sem registro: título DECIMO_TERCEIRO com details.parcela (1 ou 2) e avos.
+const parcelaDoDecimo = (details: unknown): 1 | 2 | null => {
+  const d = details as Record<string, unknown> | null;
+  const n = Number(d?.parcela);
+  return d?.decimoTerceiro === true && (n === 1 || n === 2) ? n : null;
+};
+
+function reciboDecimoTerceiro(t: TituloPagoAntes, pessoa: PessoaDoRecibo, parcela: 1 | 2): ReciboPagoAntes {
+  const valor = valorDoTitulo(t);
+  const avos = Number((t.details as Record<string, unknown> | null)?.avos);
+  const linhas: LinhaRecibo[] = [{
+    codigo: CODIGO.DECIMO_TERCEIRO, descricao: `13º SALÁRIO - ${parcela}ª PARCELA`,
+    referencia: Number.isFinite(avos) && avos > 0 ? `${avos}/12` : null, valor: round2(t.amount),
+  }];
+  const diferenca = round2(valor - t.amount);
+  if (diferente(valor, t.amount)) {
+    linhas.push({ codigo: CODIGO.AJUSTE, descricao: diferenca < 0 ? "DIFERENÇA A PAGAR" : "PAGO A MAIOR", referencia: null, valor: diferenca });
+  }
+  return {
+    tipo: "DECIMO_TERCEIRO", id: t.id, ...cabecalho(t.employeeId, pessoa, baseDe(t.details) ?? pessoa.valorMensal ?? null),
+    competencia: competenciaTexto(t.competenceYear, t.competenceMonth),
+    referencia: `${parcela}ª parcela do 13º salário de ${t.competenceYear}`,
+    linhas, total: valor, dataPagamento: diaIso(t.paymentDate),
+  };
+}
+
 export function reciboPagoAntes(t: TituloPagoAntes, pessoa: PessoaDoRecibo): ReciboPagoAntes {
+  const parcela = parcelaDoDecimo(t.details);
+  if (parcela) return reciboDecimoTerceiro(t, pessoa, parcela);
   const quinzena = ehPrimeiraQuinzena(t.details);
   const competencia = competenciaTexto(t.competenceYear, t.competenceMonth);
   const valor = valorDoTitulo(t);

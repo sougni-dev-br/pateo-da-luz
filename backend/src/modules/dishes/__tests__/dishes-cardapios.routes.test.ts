@@ -456,8 +456,16 @@ describe("busca de ingrediente", () => {
     const where = db.product.findMany.mock.calls[0][0].where;
     expect(where.OR).toEqual([
       { name: { contains: "0105", mode: "insensitive" } },
+      { normalizedName: { contains: "0105" } },
       { externalCode: { contains: "0105", mode: "insensitive" } }
     ]);
+  });
+
+  test("acha o produto sem acento: \"salmao\" procura no nome normalizado", async () => {
+    db.product.findMany.mockResolvedValue([]);
+    await request(app).get("/dishes/products/search?search=Salmão");
+    const where = db.product.findMany.mock.calls[0][0].where;
+    expect(where.OR).toContainEqual({ normalizedName: { contains: "salmao" } });
   });
 });
 

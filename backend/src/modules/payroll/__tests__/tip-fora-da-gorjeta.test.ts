@@ -7,7 +7,10 @@ vi.mock("../../../config/database.js", () => ({
   prisma: {
     employee: { findMany: vi.fn() },
     employeeHistorico: { findMany: vi.fn(async () => []) },
-    tipPeriod: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
+    tipPeriod: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() , findMany: vi.fn(async () => []) },
+    ocorrencia: { groupBy: vi.fn(async () => []) },
+    // Sem cobrança errada em aberto: a apuração consulta a tabela a cada cálculo.
+    tipCobrancaErrada: { findMany: vi.fn(async () => []) },
     tipParticipant: { findMany: vi.fn(), createMany: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
     employeeScheduleDay: { groupBy: vi.fn(), findMany: vi.fn() },
     revenueEntry: { aggregate: vi.fn() },
@@ -296,6 +299,14 @@ describe("syncParticipantsFromCadastro com quem não participa", () => {
     expect(db.tipParticipant.update).toHaveBeenCalledWith({ where: { id: "tp9" }, data: { foraDaGorjeta: true } });
   });
 
+  test("saiu neste ciclo e já está no rateio: limpar o \"Participa\" não o rebaixa para só salário (ciclo reaberto)", async () => {
+    cadastro([{ id: "saiu", participaGorjeta: false, modality: "NAO_CLT", isActive: false, admissionDate: d("2025-01-01"), terminationDate: d("2026-09-10") }]);
+    noPeriodo([{ id: "tp7", employeeId: "saiu", foraDaGorjeta: false }]);
+    await syncParticipantsFromCadastro("per1");
+    expect(db.tipParticipant.update).not.toHaveBeenCalled();
+    expect(db.tipParticipant.deleteMany).not.toHaveBeenCalled();
+  });
+
   test("CLT que deixou de participar continua como estava (regra de antes)", async () => {
     cadastro([{ id: "clt", participaGorjeta: false, modality: "CLT", admissionDate: d("2025-01-01"), terminationDate: null }]);
     noPeriodo([{ id: "tp1", employeeId: "clt", foraDaGorjeta: false }]);
@@ -411,6 +422,15 @@ describe("computeTipCommission com quem está em teste", () => {
     expect(comp.warnings).toContain("Teste Novo está em teste (fora da gorjeta desde a admissão em 23/09). Para incluir, preencha 'Entra na gorjeta em' no cadastro.");
   });
 
+  test("a situação traz os mesmos textos, com a pessoa citada (para ir até a linha)", async () => {
+    periodo("OPEN", [participante(), emTeste()]);
+    const comp = await computeTipCommission(2026, 9, { incluirDadosPessoais: true });
+    const aviso = comp.situacao.find((i) => i.texto.startsWith("Teste Novo está em teste"));
+    expect(aviso).toEqual({ gravidade: "AVISO", texto: expect.any(String), employeeIds: ["e9"] });
+    expect(comp.situacao.filter((i) => i.gravidade === "AVISO").map((i) => i.texto)).toEqual(comp.warnings);
+    expect(comp.situacao.filter((i) => i.gravidade === "PENDENCIA").map((i) => i.texto)).toEqual(comp.pendencias);
+  });
+
   test("entrada depois do ciclo também avisa, com a data", async () => {
     periodo("OPEN", [emTeste({ foraDaGorjeta: true, basePoints: 0 }, { inicioGorjeta: d("2026-09-28") })]);
     const comp = await computeTipCommission(2026, 9);
@@ -434,3 +454,6 @@ describe("computeTipCommission com quem está em teste", () => {
     expect(comp.participants[0]).toMatchObject({ foraDaGorjeta: false, rateioAmount: 400, totalAPagar: 1013.36 });
   });
 });
+
+// O Ponto fechado não entra nestes cenários: sem Ponto fechado, valem a Escala e o que foi digitado.
+vi.mock("../ponto-apuracao.js", () => ({ carregarPontoDaApuracao: async () => ({ faltas: () => null, horas: () => null }) }));

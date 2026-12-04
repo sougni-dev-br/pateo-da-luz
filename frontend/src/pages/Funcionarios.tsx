@@ -1,4 +1,4 @@
-import { Cake, FileText, Pencil, Plus, PowerOff, Printer, RefreshCw, UserCheck, UserMinus, Users, Trash2 } from "lucide-react";
+import { Cake, FileText, FileUp, Pencil, Plus, PowerOff, Printer, RefreshCw, UserCheck, UserMinus, Users, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -15,8 +15,8 @@ import { FichaRegistro } from "../components/pessoal/FichaRegistro";
 import { FichasDoFuncionario } from "../components/pessoal/FichasDoFuncionario";
 import { fichaFormDe, fichaFormVazio, fichaParaSalvar } from "../components/pessoal/fichaRegistroForm";
 import { TIPOS_DESLIGAMENTO, motivoDoDesligamento } from "../components/pessoal/desligamento";
-import { linkRescisao } from "./rh/rotasRh";
-import { motivoObrigatorio, mudouCampoComHistorico, type CamposComHistorico } from "../components/pessoal/historicoCadastroFormato";
+import { ROTAS_RH, linkRescisao } from "./rh/rotasRh";
+import { motivoObrigatorio, mudouCampoComHistorico, vigenciaSugeridaDoRegime, type CamposComHistorico } from "../components/pessoal/historicoCadastroFormato";
 import { type FormaPagamento, OPCOES_FORMA_PAGAMENTO, camposDaForma, camposDaModalidade, dicaFormaPagamento, formaPagamentoDe } from "../components/pessoal/formaPagamento";
 import { useSession } from "../context/SessionContext";
 import {
@@ -113,7 +113,7 @@ const emptyEmployee = {
   bankName: "", bankAgency: "", bankAccount: "", bankAccountDigit: "", bankAccountType: "CONTA_CORRENTE" as EmployeeBankAccountType,
   gender: "NAO_INFORMADO" as EmployeeGender,
   pixKeyType: "", pixKey: "", sector: "", subgroup: "", position: "", baseSalary: "", salarioCombinado: "", salarioCombinadoMotivo: "", tetoIrGorjeta: "", recebeAdiantamento: false, pagamentoQuinzenal: false, shiftStart: "", shiftEnd: "",
-  modality: "CLT" as EmployeeModality, scheduleRegime: "SEIS_POR_UM" as WorkScheduleRegime, includeInSchedule: true, admissionDate: "", admissaoCarteira: "",
+  modality: "CLT" as EmployeeModality, scheduleRegime: "CINCO_POR_DOIS" as WorkScheduleRegime, includeInSchedule: true, registraPonto: true, recebeDecimoTerceiro: true, admissionDate: "", admissaoCarteira: "", decimoTerceiroInicio: "",
   // Entra na gorjeta em: cadastro novo nasce vazio (em teste).
   inicioGorjeta: "",
   vtType: "TRANSPORTE_PUBLICO" as VtType, vtPeriodicity: "QUINZENAL" as VtPeriodicity,
@@ -248,7 +248,7 @@ export function Funcionarios() {
       tetoIrGorjeta: moneyToMasked(e.tetoIrGorjeta ?? null),
       recebeAdiantamento: e.recebeAdiantamento ?? false, pagamentoQuinzenal: e.pagamentoQuinzenal ?? false,
       shiftStart: e.shiftStart ?? "", shiftEnd: e.shiftEnd ?? "",
-      modality: e.modality, scheduleRegime: e.scheduleRegime, includeInSchedule: e.includeInSchedule ?? true, admissionDate: toDateInput(e.admissionDate), admissaoCarteira: toDateInput(e.admissaoCarteira ?? null),
+      modality: e.modality, scheduleRegime: e.scheduleRegime, includeInSchedule: e.includeInSchedule ?? true, registraPonto: e.registraPonto ?? true, recebeDecimoTerceiro: e.recebeDecimoTerceiro ?? true, admissionDate: toDateInput(e.admissionDate), admissaoCarteira: toDateInput(e.admissaoCarteira ?? null), decimoTerceiroInicio: toDateInput(e.decimoTerceiroInicio ?? null),
       inicioGorjeta: toDateInput(e.inicioGorjeta ?? null),
       vtType: e.vtType, vtPeriodicity: e.vtPeriodicity,
       vtFixedAmount: moneyToMasked(e.vtFixedAmount), vtMonthlyFareId: e.vtMonthlyFareId ?? "", notes: e.notes ?? "",
@@ -263,6 +263,8 @@ export function Funcionarios() {
       modality: e.modality, position: e.position ?? "", recebeAdiantamento: e.recebeAdiantamento ?? false,
       pagamentoQuinzenal: e.pagamentoQuinzenal ?? false,
       inicioGorjeta: toDateInput(e.inicioGorjeta ?? null),
+      scheduleRegime: e.scheduleRegime,
+      shiftStart: e.shiftStart ?? "", shiftEnd: e.shiftEnd ?? "",
     });
     setShowForm(true);
     setMotivoCombinadoTocado(false);
@@ -328,8 +330,11 @@ export function Funcionarios() {
         modality: form.modality,
         scheduleRegime: form.scheduleRegime,
         includeInSchedule: form.includeInSchedule,
+        registraPonto: form.registraPonto,
+        recebeDecimoTerceiro: form.recebeDecimoTerceiro,
         admissionDate: form.admissionDate || undefined,
         admissaoCarteira: form.admissaoCarteira || null,
+        decimoTerceiroInicio: form.decimoTerceiroInicio || null,
         inicioGorjeta: form.inicioGorjeta || null,
         vtType: form.vtType,
         vtPeriodicity: form.vtPeriodicity,
@@ -705,13 +710,31 @@ export function Funcionarios() {
                       options={[{ value: "S", label: "Recebe adiantamento salarial" }, { value: "N", label: "Recebe só no pagamento" }]} />
                   </FormField>
                 )}
-                <FormField label="Regime de escala">
-                  <Select value={form.scheduleRegime} onChange={(e) => setForm({ ...form, scheduleRegime: e.target.value as WorkScheduleRegime })} options={toOptions(REGIME_LABELS)} />
+                <FormField label="Regime de escala" hint={form.scheduleRegime === "SEIS_POR_UM" ? "o Pateo está em 5×2 desde 01/12/2026 (EC 141/2026): dois descansos por semana" : undefined}>
+                  <Select value={form.scheduleRegime} options={toOptions(REGIME_LABELS)}
+                    onChange={(e) => {
+                      const regime = e.target.value as WorkScheduleRegime;
+                      // 6×1 → 5×2 antes de 01/12/2026: sugere a data do início da 5×2 no Pateo no "vale a partir de".
+                      const sugerida = vigenciaSugeridaDoRegime(original?.scheduleRegime, regime, hojeLocalIso());
+                      setForm({ ...form, scheduleRegime: regime, ...(sugerida ? { vigenteDesde: sugerida } : {}) });
+                    }} />
                 </FormField>
                 <FormField label="Entra na escala" hint="desligue p/ quem não tem escala (gerência/administrativo) ou p/ tirar um desligado da escala do mês em que saiu">
                   <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 38 }}>
                     <Switch checked={form.includeInSchedule} onChange={(v) => setForm({ ...form, includeInSchedule: v })} label="Entra na escala" />
                     <span style={{ fontSize: 13, color: "var(--muted)" }}>{form.includeInSchedule ? "Sim" : "Não"}</span>
+                  </div>
+                </FormField>
+                <FormField label="Bate ponto" hint="desligue p/ quem não registra ponto (ex.: horário fixo de escritório): some da apuração do RH > Ponto">
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 38 }}>
+                    <Switch checked={form.registraPonto} onChange={(v) => setForm({ ...form, registraPonto: v })} label="Bate ponto" />
+                    <span style={{ fontSize: 13, color: "var(--muted)" }}>{form.registraPonto ? "Sim" : "Não"}</span>
+                  </div>
+                </FormField>
+                <FormField label="Recebe 13º" hint="desligue p/ quem não tem direito ao 13º: some do painel e da geração (Folha > Lançamentos)">
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 38 }}>
+                    <Switch checked={form.recebeDecimoTerceiro} onChange={(v) => setForm({ ...form, recebeDecimoTerceiro: v })} label="Recebe 13º" />
+                    <span style={{ fontSize: 13, color: "var(--muted)" }}>{form.recebeDecimoTerceiro ? "Sim" : "Não"}</span>
                   </div>
                 </FormField>
                 <FormField label="Turno — início">
@@ -726,7 +749,11 @@ export function Funcionarios() {
                 <FormField label="Admissão em carteira" hint="Do extrato da contabilidade; só informativo">
                   <TextField type="date" value={form.admissaoCarteira} onChange={(e) => setForm({ ...form, admissaoCarteira: e.target.value })} />
                 </FormField>
-                <FormField label="Entra na gorjeta em" hint="Vazio = em teste ou fora da gorjeta. Os dias de teste do sem registro são pagos como salário.">
+                <FormField label="Início do 13º" hint="Só quando a contagem recomeça (ex.: rescisão no papel e a pessoa seguiu trabalhando sem registro). Vazio = conta pelo início do trabalho.">
+                  <TextField type="date" value={form.decimoTerceiroInicio} min={form.admissionDate || undefined} aria-label="Início do 13º"
+                    onChange={(e) => setForm({ ...form, decimoTerceiroInicio: e.target.value })} />
+                </FormField>
+                <FormField label="Entra na gorjeta em" hint="Vazio = em teste ou fora da gorjeta. Os dias de teste do sem registro são pagos como salário. Participa, função e pontos ficam em Folha › Apuração de gorjeta › Equipe.">
                   <TextField type="date" value={form.inicioGorjeta} min={form.admissionDate || undefined} aria-label="Entra na gorjeta em"
                     onChange={(e) => setForm({ ...form, inicioGorjeta: e.target.value })} />
                 </FormField>
@@ -734,7 +761,7 @@ export function Funcionarios() {
               {pedeVigencia && (
                 <div className="stack" style={{ gap: 8, marginTop: 12 }}>
                   <Alert tone="info">
-                    Salário, vínculo, cargo, adiantamento ou entrada na gorjeta mudou. Gorjeta, folha e rescisão de meses anteriores continuam com o valor que valia na época; o novo vale a partir da data abaixo.
+                    Salário, vínculo, cargo, adiantamento, entrada na gorjeta, regime de escala ou turno mudou. Gorjeta, folha e rescisão de meses anteriores continuam com o valor que valia na época; o novo vale a partir da data abaixo.
                   </Alert>
                   <FormGrid cols={2}>
                     <FormField label="Vale a partir de" required hint="aumento retroativo: a data em que passou a valer">
@@ -920,6 +947,7 @@ export function Funcionarios() {
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <IconButton icon={<RefreshCw size={16} />} label="Atualizar" onClick={loadEmployees} />
+            {canEdit && <Button variant="secondary" leadingIcon={<FileUp size={14} />} onClick={() => navigate(ROTAS_RH.importarFicha)}>Importar ficha</Button>}
             {canEdit && <Button leadingIcon={<Plus size={14} />} onClick={openNew}>Novo funcionário</Button>}
           </div>
         </div>

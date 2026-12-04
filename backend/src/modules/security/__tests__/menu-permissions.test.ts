@@ -1,6 +1,6 @@
 import type { Request } from "express";
 import { describe, expect, it } from "vitest";
-import { menuDoFavorito, resolvePermissionContext } from "../menu-permissions.js";
+import { menuDoFavorito, permissaoQueLibera, resolvePermissionContext } from "../menu-permissions.js";
 
 const ctx = (method: string, path: string) =>
   resolvePermissionContext({ method, path, body: {}, query: {} } as unknown as Request);
@@ -19,6 +19,20 @@ describe("resolvePermissionContext — caminho normalizado", () => {
     expect(await ctx("PATCH", "/purchases/payables/abc/reverse/")).toEqual({ menuId: "payables", action: "delete" });
   });
 
+  it("organizar produtos em lote e desfazer pedem editar, não criar", async () => {
+    expect(await ctx("POST", "/products/bulk-update")).toEqual({ menuId: "products", action: "edit" });
+    expect(await ctx("POST", "/products/bulk-update/abc/desfazer")).toEqual({ menuId: "products", action: "edit" });
+    expect(await ctx("POST", "/products")).toEqual({ menuId: "products", action: "create" });
+  });
+
+  it("rascunho de requisição pede criar; editar fica só para a requisição registrada", async () => {
+    expect(await ctx("POST", "/inventory/requisitions/drafts")).toEqual({ menuId: "requisitions", action: "create" });
+    expect(await ctx("PUT", "/inventory/requisitions/drafts/abc")).toEqual({ menuId: "requisitions", action: "create" });
+    expect(await ctx("DELETE", "/inventory/requisitions/drafts/abc")).toEqual({ menuId: "requisitions", action: "create" });
+    expect(await ctx("GET", "/inventory/requisitions/drafts")).toEqual({ menuId: "requisitions", action: "view" });
+    expect(await ctx("PUT", "/inventory/requisitions/abc")).toEqual({ menuId: "requisitions", action: "edit" });
+  });
+
   it("caminho normal continua igual", async () => {
     expect(await ctx("GET", "/employees")).toEqual({ menuId: "employees", action: "view" });
     expect(await ctx("POST", "/employees")).toEqual({ menuId: "employees", action: "create" });
@@ -27,6 +41,25 @@ describe("resolvePermissionContext — caminho normalizado", () => {
   it("RH → Rescisões fica sob a Folha (o módulo que lança a rescisão)", async () => {
     expect(await ctx("GET", "/payroll/rescisoes")).toEqual({ menuId: "payroll", action: "view" });
     expect(await ctx("GET", "/payroll/rescisoes/abc")).toEqual({ menuId: "payroll", action: "view" });
+  });
+
+  it("barras duplicadas não escapam do catálogo", async () => {
+    expect(await ctx("POST", "//integrations//delivery/keeta/import/confirm")).toEqual({ menuId: "delivery-keeta", action: "approve" });
+    expect(await ctx("GET", "//monthly///revenue/coverage")).toEqual({ menuId: "revenue", action: "view" });
+  });
+
+  it("importação da Keeta e cobertura do faturamento têm dono no catálogo", async () => {
+    expect(await ctx("POST", "/INTEGRATIONS/Delivery/Keeta/import/confirm/")).toEqual({ menuId: "delivery-keeta", action: "approve" });
+    expect(await ctx("POST", "/integrations/delivery/keeta/import/preview")).toEqual({ menuId: "delivery-keeta", action: "create" });
+    expect(await ctx("GET", "/monthly/REVENUE/coverage")).toEqual({ menuId: "revenue", action: "view" });
+  });
+
+  it("agente da Keeta: o status é do módulo; sync e heartbeat ficam só com o token da máquina", async () => {
+    expect(await ctx("GET", "/integrations/keeta-agente/status")).toEqual({ menuId: "delivery-keeta", action: "view" });
+    expect(await ctx("GET", "/INTEGRATIONS/Keeta-Agente/status/")).toEqual({ menuId: "delivery-keeta", action: "view" });
+    // Sem contexto = o portão por sessão não se aplica; quem protege é o token no próprio roteador.
+    expect(await ctx("POST", "/integrations/keeta-agente/sync")).toBeNull();
+    expect(await ctx("POST", "/integrations/keeta-agente/heartbeat")).toBeNull();
   });
 
   it("rota fora do catálogo continua sem contexto", async () => {
@@ -62,6 +95,15 @@ describe("resolvePermissionContext — extras", () => {
   it("baixa e estorno pedem a permissão do Contas a Pagar", async () => {
     expect(await ctx("PATCH", "/extras/payments/abc/pay")).toEqual({ menuId: "payables", action: "edit" });
     expect(await ctx("PATCH", "/EXTRAS/payments/abc/reverse")).toEqual({ menuId: "payables", action: "delete" });
+  });
+
+  it("baixa de folha, lote da folha e imposto pede o Contas a Pagar; estorno segue no menu de origem", async () => {
+    expect(await ctx("PATCH", "/payroll/abc/pay")).toEqual({ menuId: "payables", action: "edit" });
+    expect(await ctx("PATCH", "/payroll/folha-lotes/abc/pay")).toEqual({ menuId: "payables", action: "edit" });
+    expect(await ctx("PATCH", "/tax-payments/abc/pay")).toEqual({ menuId: "payables", action: "edit" });
+    expect(await ctx("PATCH", "/payroll/abc/reverse")).toEqual({ menuId: "payroll", action: "delete" });
+    expect(await ctx("PATCH", "/tax-payments/abc/reverse")).toEqual({ menuId: "tax-payments", action: "delete" });
+    expect(await ctx("PATCH", "/payroll/abc")).toEqual({ menuId: "payroll", action: "edit" });
   });
 });
 
@@ -131,5 +173,84 @@ describe("resolvePermissionContext — Análise do Salão", () => {
   it("o sync e o heartbeat do agente ficam fora do portão (têm token próprio), sem virar a análise", async () => {
     expect(await ctx("POST", "/integrations/agile/sync")).toBeNull();
     expect(await ctx("POST", "/integrations/agile/heartbeat")).toBeNull();
+  });
+});
+
+// Metas de CMV não têm módulo próprio: herdam o CMV Real (quem vê o CMV vê as metas, e a ação
+// segue o método — gravar pede "create", remover pede "delete").
+describe("resolvePermissionContext — metas de CMV", () => {
+  it("leitura, gravação e remoção caem no módulo CMV Real", async () => {
+    expect(await ctx("GET", "/monthly/cmv-real/metas/painel")).toEqual({ menuId: "cmv-real", action: "view" });
+    expect(await ctx("POST", "/monthly/cmv-real/metas")).toEqual({ menuId: "cmv-real", action: "create" });
+    expect(await ctx("DELETE", "/monthly/cmv-real/metas/abc")).toEqual({ menuId: "cmv-real", action: "delete" });
+  });
+
+  it("o item do menu lateral vale como favorito do CMV Real", () => {
+    expect(menuDoFavorito("cmv-metas")).toBe("cmv-real");
+  });
+});
+
+// Falha de 27/11/2026: quem lança compra sem acesso às telas de cadastro via a compra
+// sem formas de pagamento e sem unidades. A LISTA (só o GET da raiz) também fica
+// liberada para quem vê Compras; criar, editar e as sub-rotas seguem só no cadastro.
+describe("listas de apoio da compra", () => {
+  it("o GET da lista também aceita quem vê Compras", async () => {
+    for (const path of ["/payment-methods", "/master-data/small-expense-types", "/cards"]) {
+      const contexto = await ctx("GET", path);
+      expect(contexto?.action).toBe("view");
+      expect(contexto?.leituraTambemPor).toEqual(["purchases"]);
+    }
+  });
+
+  // A Requisição escolhe a unidade na linha e filtra por setor: o "ver" dela também libera as duas listas.
+  it("unidades e setores também aceitam quem vê Requisições", async () => {
+    expect((await ctx("GET", "/master-data/units"))?.leituraTambemPor).toEqual(["purchases", "requisitions"]);
+    expect((await ctx("GET", "/MASTER-DATA/Units/"))?.leituraTambemPor).toEqual(["purchases", "requisitions"]);
+    expect((await ctx("GET", "/master-data/sectors"))?.leituraTambemPor).toEqual(["requisitions"]);
+    expect(await ctx("POST", "/master-data/sectors")).toEqual({ menuId: "master-data", action: "create" });
+    expect(await ctx("GET", "/master-data/sectors/abc")).toEqual({ menuId: "master-data", action: "view" });
+  });
+
+  it("gravar e sub-rotas continuam só no módulo do cadastro", async () => {
+    expect(await ctx("POST", "/payment-methods")).toEqual({ menuId: "payment-methods", action: "create" });
+    expect(await ctx("PUT", "/master-data/units/abc")).toEqual({ menuId: "master-data", action: "edit" });
+    expect(await ctx("GET", "/cards/abc/statements")).toEqual({ menuId: "cards", action: "view" });
+  });
+});
+
+describe("permissaoQueLibera", () => {
+  const nada = { view: false, create: false, edit: false, delete: false, approve: false, admin: false };
+  const ver = { ...nada, view: true };
+
+  it("usa o módulo do cadastro quando ele já libera", () => {
+    const liberou = permissaoQueLibera({ "payment-methods": ver, purchases: ver } as never, { menuId: "payment-methods", action: "view", leituraTambemPor: ["purchases"] });
+    expect(liberou).toEqual({ menuId: "payment-methods", permission: ver });
+  });
+
+  it("cai para Compras na leitura da lista", () => {
+    const liberou = permissaoQueLibera({ "payment-methods": nada, purchases: ver } as never, { menuId: "payment-methods", action: "view", leituraTambemPor: ["purchases"] });
+    expect(liberou).toEqual({ menuId: "purchases", permission: ver });
+  });
+
+  it("sem nenhum dos dois, nega", () => {
+    expect(permissaoQueLibera({ "payment-methods": nada, purchases: nada } as never, { menuId: "payment-methods", action: "view", leituraTambemPor: ["purchases"] })).toBeNull();
+    expect(permissaoQueLibera({ "payment-methods": nada, purchases: ver } as never, { menuId: "payment-methods", action: "create" })).toBeNull();
+  });
+});
+
+describe("resolvePermissionContext — ocorrências de funcionários", () => {
+  it("usa o módulo próprio, não o da Folha", async () => {
+    expect(await ctx("GET", "/payroll/ocorrencias")).toEqual({ menuId: "employee-occurrences", action: "view" });
+    expect(await ctx("POST", "/payroll/ocorrencias")).toEqual({ menuId: "employee-occurrences", action: "create" });
+    expect(await ctx("PUT", "/payroll/ocorrencias/abc")).toEqual({ menuId: "employee-occurrences", action: "edit" });
+  });
+
+  it("cancelar pede excluir", async () => {
+    expect(await ctx("DELETE", "/payroll/ocorrencias/abc")).toEqual({ menuId: "employee-occurrences", action: "delete" });
+  });
+
+  it("criar e editar tipos pede administrar", async () => {
+    expect(await ctx("POST", "/payroll/ocorrencias/tipos")).toEqual({ menuId: "employee-occurrences", action: "admin" });
+    expect(await ctx("PUT", "/payroll/OCORRENCIAS/tipos/abc")).toEqual({ menuId: "employee-occurrences", action: "admin" });
   });
 });

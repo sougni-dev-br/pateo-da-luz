@@ -5,6 +5,7 @@ import {
   createStore,
   getPeriodSummary,
   getStatus,
+  isSyncInFlight,
   listStores,
   runMockSync,
   runSmartSyncGuarded,
@@ -20,8 +21,11 @@ import {
 import { fetchAuthorizationPageUrl, testNoventaNoveConnection } from "./noventa-nove-http-client.js";
 import { seedTestMenu } from "./noventa-nove-test-menu.service.js";
 import { importarCardapios } from "./noventa-nove-menu.service.js";
+import { ITENS_DESDE_DIAS, contarPendentes, importacaoDeItensEmAndamento, importarItensGuardado } from "./noventa-nove-itens.service.js";
 import { textoSeguro, handleWebhook, type WebhookEnvelope } from "./noventa-nove-webhook.service.js";
 import { getPainelDono } from "./noventa-nove-insights.service.js";
+import { RETRY_INTERATIVO } from "./noventa-nove-retry.js";
+import { safeErrorMessage } from "../../../../shared/http-error.js";
 
 // Router protegido — usado por telas do ERP com sessão de usuário.
 export const noventaNoveDeliveryRouter = Router();
@@ -39,6 +43,31 @@ noventaNoveDeliveryRouter.get("/status", async (request, response) => {
   if (!user) return;
   const status = await getStatus();
   response.json(status);
+});
+
+// Itens dos pedidos (volume por prato): quantos pedidos dos últimos 120 dias ainda faltam e disparo da carga.
+noventaNoveDeliveryRouter.get("/itens/status", async (request, response) => {
+  const user = await requireRole(request, response, [...READ_ROLES]);
+  if (!user) return;
+  const [pendentes, comItens] = await Promise.all([
+    contarPendentes(ITENS_DESDE_DIAS),
+    prisma.noventaNoveSaleItem.count({ where: { orderDate: { gte: new Date(Date.now() - ITENS_DESDE_DIAS * 86_400_000) } } }),
+  ]);
+  response.json({ desdeDias: ITENS_DESDE_DIAS, pedidosPendentes: pendentes, itensImportados: comItens, emAndamento: importacaoDeItensEmAndamento() });
+});
+
+// Dispara a carga em segundo plano (até 10 min) e responde na hora; o andamento sai em /itens/status.
+noventaNoveDeliveryRouter.post("/itens/importar", async (request, response) => {
+  const user = await requireRole(request, response, [...WRITE_ROLES]);
+  if (!user) return;
+  if (importacaoDeItensEmAndamento() || isSyncInFlight()) {
+    response.status(409).json({ message: "Já há uma importação ou sincronização em andamento. Tente de novo quando terminar." });
+    return;
+  }
+  void importarItensGuardado({ orcamentoMs: 10 * 60 * 1000, desdeDias: ITENS_DESDE_DIAS, sincronizando: isSyncInFlight })
+    .then((r) => console.info("[99itens] importação manual:", JSON.stringify(r)))
+    .catch((error: unknown) => console.error("[99itens] falha na importação manual —", error instanceof Error ? error.message : error));
+  response.status(202).json({ message: "Importação iniciada. Acompanhe em /itens/status." });
 });
 
 noventaNoveDeliveryRouter.get("/stores", async (request, response) => {
@@ -72,7 +101,7 @@ noventaNoveDeliveryRouter.put("/stores/:id", async (request, response) => {
     const updated = await updateStore(request.params.id, parsed.data);
     response.json(updated);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Erro ao atualizar loja";
+    const message = safeErrorMessage(error, "Erro ao atualizar loja");
     response.status(400).json({ message });
   }
 });
@@ -87,7 +116,7 @@ noventaNoveDeliveryRouter.post("/stores/sync", async (request, response) => {
     const result = await syncStoresFromPlatform();
     response.json(result);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Falha ao sincronizar lojas com a 99.";
+    const message = safeErrorMessage(error, "Falha ao sincronizar lojas com a 99.");
     response.status(400).json({ message });
   }
 });
@@ -101,7 +130,7 @@ noventaNoveDeliveryRouter.post("/menu/import", async (request, response) => {
     const result = await importarCardapios();
     response.json(result);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Falha ao importar o cardápio da 99.";
+    const message = safeErrorMessage(error, "Falha ao importar o cardápio da 99.");
     response.status(400).json({ message });
   }
 });
@@ -158,7 +187,7 @@ noventaNoveDeliveryRouter.post("/sync", async (request, response) => {
   const now = new Date();
   const year = Number(request.body?.year) || now.getFullYear();
   const month = Number(request.body?.month) || (now.getMonth() + 1);
-  const result = await runSmartSyncGuarded(user.id ?? null, year, month);
+  const result = await runSmartSyncGuarded(user.id ?? null, year, month, RETRY_INTERATIVO);
   response.json(result);
 });
 
@@ -199,7 +228,7 @@ noventaNoveDeliveryRouter.post("/stores/:id/seed-test-menu", async (request, res
       taskId: result.taskId
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Falha ao subir menu de teste.";
+    const message = safeErrorMessage(error, "Falha ao subir menu de teste.");
     response.status(400).json({ message });
   }
 });
@@ -224,14 +253,14 @@ noventaNoveDeliveryRouter.post("/stores/:id/authorization-url", async (request, 
     const url = await fetchAuthorizationPageUrl(store.externalId);
     response.json({ url, appShopId: store.externalId });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Falha ao gerar URL de autorização.";
+    const message = safeErrorMessage(error, "Falha ao gerar URL de autorização.");
     response.status(400).json({ message });
   }
 });
 
 // ---------------------------------------------------------------------------
 // PÚBLICO — chamado pela 99/DiDi. Nenhum requireRole aqui.
-// URL final em produção: https://pateo-backend.onrender.com/public/delivery/noventa-nove/webhook
+// URL final em produção: https://pateo-backend-timb.onrender.com/public/delivery/noventa-nove/webhook
 // Config essa URL no portal developer-food.99app.com como callback do app.
 // ---------------------------------------------------------------------------
 

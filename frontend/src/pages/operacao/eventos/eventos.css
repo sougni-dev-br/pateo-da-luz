@@ -5,6 +5,7 @@
 .evt-sem { color: var(--muted); font-size: var(--fs-sm); }
 
 /* ── Barra do mês ── */
+.evt-agenda { display: flex; flex-direction: column; gap: 14px; }
 .evt-barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .evt-barra-acoes { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .evt-mes { display: flex; align-items: center; gap: 8px; }
@@ -115,6 +116,31 @@
 .evt-linha-clicavel { cursor: pointer; }
 .evt-origem-tag { margin-left: 8px; font-size: var(--fs-2xs); color: var(--info); text-transform: uppercase; letter-spacing: var(--ls-eyebrow); }
 
+/* ── Pesquisa ── */
+.evt-pesquisa { display: flex; gap: 8px; flex-wrap: wrap; }
+.evt-pesquisa .evt-busca { max-width: 520px; }
+.evt-ano { height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--paper); font: inherit; color: inherit; }
+.evt-ano:focus { outline: none; border-color: var(--gold); box-shadow: var(--focus-ring); }
+.evt-resultado { gap: 14px; min-width: 0; }
+.evt-resultado h3 { margin: 2px 0 0; font-size: 1.2rem; color: var(--ink); }
+.evt-resultado-quando { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--ink-soft); }
+.evt-resultado-quando strong { color: var(--ink); }
+.evt-turnos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.evt-turno { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--paper-soft); }
+.evt-turno h4, .evt-turno p { margin: 0; }
+.evt-turno .evt-grande { flex-wrap: wrap; }
+.evt-juntos { display: flex; flex-direction: column; gap: 6px; }
+.evt-juntos ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); }
+.evt-juntos li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.evt-juntos small { color: var(--muted); font-size: var(--fs-xs); }
+.evt-resultado-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.evt-comparativo { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.evt-comparativo > h3 { margin: 6px 0 0; font-size: 1.3rem; color: var(--ink); }
+.evt-comparativo > h3 small { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
+.evt-linha-escolhida { background: var(--gold-tint); }
+.evt-variacao { color: var(--muted); font-size: var(--fs-xs); }
+
 /* ── Ficha do evento ── */
 .evt-ficha { display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
 .evt-ficha > * { align-self: stretch; }
@@ -167,3 +193,22 @@
 .evt-preco-rotulo { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink-soft); }
 .evt-preco-pdv strong { font-size: 1.25rem; color: var(--ink); font-variant-numeric: tabular-nums; }
 .evt-preco-pdv small { color: var(--muted); font-size: var(--fs-xs); }
+
+/* Lançamento de um ou vários eventos */
+.evt-cartao { margin: 0; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: 12px; }
+.evt-cartao-unico { padding: 0; border: 0; }
+.evt-cartao-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.evt-cartao-topo .evt-secao { margin: 0; }
+.evt-marcar { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--fs-sm); cursor: pointer; }
+.evt-marcar input { margin-top: 3px; flex: none; }
+.evt-marcar small { color: var(--muted); font-size: var(--fs-xs); }
+p.evt-marcar { cursor: default; }
+.evt-mais summary { cursor: pointer; font-size: var(--fs-sm); color: var(--muted); padding: 4px 0; }
+.evt-mais .evt-form { padding-top: 10px; }
+.evt-ultima { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: var(--fs-sm); }
+.evt-ultima small { color: var(--muted); }
+.evt-periodo { margin: 0; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: 8px; }
+.evt-periodo legend { padding: 0 6px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.evt-periodo p { margin: 0; }
+.evt-lancar-no-dia { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
+.evt-lancar-no-dia small { color: var(--muted); font-size: var(--fs-xs); }

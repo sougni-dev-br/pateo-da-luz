@@ -166,7 +166,7 @@ describe("GET /payroll/recibos-adiantamento", () => {
     const r = await request(app).get(url);
     expect(r.status).toBe(200);
     const filtro = prismaFalso.payrollItem.findMany.mock.calls[0][0].where;
-    expect(filtro).toMatchObject({ type: "ADIANTAMENTO", competenceYear: 2026, competenceMonth: 9, deletedAt: null, details: { path: ["semRegistro"], equals: true } });
+    expect(filtro).toMatchObject({ type: { in: ["ADIANTAMENTO", "DECIMO_TERCEIRO"] }, competenceYear: 2026, competenceMonth: 9, deletedAt: null, details: { path: ["semRegistro"], equals: true } });
     expect(r.body.recibos.map((x: { tipo: string }) => x.tipo)).toEqual(["ADIANTAMENTO", "QUINZENA"]);
     expect(r.body.recibos[0]).toMatchObject({ referencia: "adiantamento de 09/2026", total: 1040, cpf: "11122233344" });
     expect(r.body.recibos[1].linhas[0]).toMatchObject({ descricao: "1ª QUINZENA", referencia: "50%" });

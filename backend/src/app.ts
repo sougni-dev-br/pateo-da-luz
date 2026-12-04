@@ -10,12 +10,14 @@ import { agileIntegrationRouter } from "./modules/integrations/agile/agile-sync.
 import { ifoodDeliveryRouter } from "./modules/integrations/delivery/ifood/ifood.routes.js";
 import { noventaNoveDeliveryRouter, noventaNovePublicRouter } from "./modules/integrations/delivery/noventa-nove/noventa-nove.routes.js";
 import { keetaDeliveryRouter } from "./modules/integrations/delivery/keeta/keeta.routes.js";
+import { keetaAgenteRouter } from "./modules/integrations/delivery/keeta/keeta-agente.routes.js";
 import { notificationsAdminRouter, notificationsPublicRouter } from "./modules/notifications/notifications.routes.js";
 import { receivableRouter } from "./modules/receivables/receivable.routes.js";
 import { ifoodExpenseRouter } from "./modules/ifood-expenses/ifood-expense.routes.js";
 import { inventoryRouter } from "./modules/inventory/inventory.routes.js";
 import { conversoesPendentesRouter } from "./modules/inventory/conversoes-pendentes.routes.js";
 import { cmvRealRouter } from "./modules/cmv-real/cmv-real.routes.js";
+import { cmvMetasRouter } from "./modules/cmv-metas/cmv-metas.routes.js";
 import { cardsRouter } from "./modules/cards/cards.routes.js";
 import { masterDataRouter } from "./modules/master-data/master-data.routes.js";
 import { dishesRouter } from "./modules/dishes/dishes.routes.js";
@@ -29,17 +31,24 @@ import { paymentMethodRouter } from "./modules/payment-methods/payment-method.ro
 import { productRouter } from "./modules/products/product.routes.js";
 import { purchaseOrderRouter } from "./modules/purchase-orders/purchase-order.routes.js";
 import { purchaseRouter } from "./modules/purchases/purchase.routes.js";
+import { parcelamentoRouter } from "./modules/parcelamentos/parcelamento.routes.js";
 import { supplierRouter } from "./modules/suppliers/supplier.routes.js";
 import { supplierCyclesRouter } from "./modules/suppliers/supplier-cycles.routes.js";
 import { reimbursementsRouter } from "./modules/reimbursements/reimbursement.routes.js";
+import { oilCollectionsRouter } from "./modules/oil-collections/oil-collection.routes.js";
+import { planningRouter } from "./modules/planning/planejamento.routes.js";
 import { taxPaymentRouter } from "./modules/tax-payments/tax-payment.routes.js";
 import { companyRouter } from "./modules/companies/company.routes.js";
 import { employeeRouter } from "./modules/payroll/employee.routes.js";
+import { fichaImportacaoRouter } from "./modules/payroll/ficha-importacao.routes.js";
 import { fichaCadastralRouter } from "./modules/payroll/ficha-cadastral.routes.js";
 import { fichaCadastralPublicoRouter } from "./modules/payroll/ficha-cadastral-publico.routes.js";
 import { scheduleRouter } from "./modules/payroll/schedule.routes.js";
 import { payrollRouter } from "./modules/payroll/payroll.routes.js";
+import { pontoRouter } from "./modules/payroll/ponto.routes.js";
 import { rescisoesRouter } from "./modules/payroll/rescisoes.routes.js";
+import { brindeRouter } from "./modules/payroll/brinde.routes.js";
+import { ocorrenciasRouter } from "./modules/payroll/ocorrencias.routes.js";
 import { feriasRouter } from "./modules/payroll/ferias.routes.js";
 import { vtFareRouter } from "./modules/payroll/vt-fare.routes.js";
 import { extrasRouter } from "./modules/payroll/extras.routes.js";
@@ -78,7 +87,7 @@ app.use(cors({
   },
   credentials: true,
   // Cabeçalhos que a tela lê da resposta (sem isto o navegador os esconde em outra origem).
-  exposedHeaders: ["X-Payables-Truncado"],
+  exposedHeaders: ["X-Payables-Truncado", "X-Purchases-Truncado"],
 }));
 // A ficha cadastral pública é aberta por qualquer um que tenha o link: corpo JSON pequeno (o
 // formulário inteiro tem poucos KB). Vem antes do parser geral, que então pula o corpo já lido.
@@ -92,6 +101,9 @@ app.use("/public/delivery/noventa-nove", express.json({
     (req as express.Request & { rawBody?: string }).rawBody = buf.toString("utf8");
   }
 }));
+// Um cenário de planejamento tem poucos KB (12 meses de premissas e no máximo 40 linhas de gasto): corpo pequeno
+// também aqui, antes do parser geral de 25 MB, que então pula o corpo já lido.
+app.use("/planning", express.json({ limit: "256kb" }));
 // Limite generoso para acomodar o payload do agente Agile PDV
 // (backfill de 6 meses pode ficar em ~10 MB de JSON com vendas + pagamentos + itens).
 // verify() salva o rawBody UTF-8 apenas em rotas que precisam validar
@@ -165,7 +177,11 @@ app.use("/notifications", notificationsAdminRouter);
 app.use("/suppliers", supplierRouter);
 app.use("/supplier-cycles", supplierCyclesRouter);
 app.use("/reimbursements", reimbursementsRouter);
+app.use("/oil-collections", oilCollectionsRouter);
+app.use("/planning", planningRouter);
 app.use("/companies", companyRouter);
+// Antes de "/employees": o prefixo mais específico é resolvido primeiro.
+app.use("/employees/ficha-registro", fichaImportacaoRouter);
 app.use("/employees", employeeRouter);
 app.use("/employee-forms", fichaCadastralRouter);
 app.use("/schedule", scheduleRouter);
@@ -175,6 +191,9 @@ app.use("/payroll/vt-fares", vtFareRouter);
 // Antes de /payroll (e sob ele: o controle de acesso resolve para o módulo da Folha).
 app.use("/payroll/rescisoes", rescisoesRouter);
 app.use("/payroll/ferias", feriasRouter);
+app.use("/payroll/brindes", brindeRouter);
+app.use("/payroll/ocorrencias", ocorrenciasRouter);
+app.use("/payroll/ponto", pontoRouter);
 app.use("/payroll", payrollRouter);
 app.use("/extras/payments", extrasPagamentosRouter);
 app.use("/extras", extrasPainelRouter);
@@ -184,6 +203,7 @@ app.use("/products", productRouter);
 app.use("/payment-methods", paymentMethodRouter);
 app.use("/purchase-orders", purchaseOrderRouter);
 app.use("/purchases", purchaseRouter);
+app.use("/installment-plans", parcelamentoRouter);
 app.use("/cards", cardsRouter);
 app.use("/imports", importRouter);
 app.use("/doc-intake", docIntakeRouter);
@@ -191,6 +211,7 @@ app.use("/import-conflicts", importConflictRouter);
 // Antes de "/inventory": "requisitions/conversions" não pode ser lido como id de requisição.
 app.use("/inventory/requisitions/conversions", conversoesPendentesRouter);
 app.use("/inventory", inventoryRouter);
+app.use("/monthly/cmv-real/metas", cmvMetasRouter);
 app.use("/monthly/cmv-real", cmvRealRouter);
 app.use("/monthly-closure", monthlyClosureRouter);
 app.use("/monthly", monthlyRouter);
@@ -207,6 +228,7 @@ app.use("/integrations/agile", agileIntegrationRouter);
 app.use("/integrations/delivery/ifood", ifoodDeliveryRouter);
 app.use("/integrations/delivery/noventa-nove", noventaNoveDeliveryRouter);
 app.use("/integrations/delivery/keeta", keetaDeliveryRouter);
+app.use("/integrations/keeta-agente", keetaAgenteRouter);
 app.use("/receivables", receivableRouter);
 app.use("/ifood-expenses", ifoodExpenseRouter);
 

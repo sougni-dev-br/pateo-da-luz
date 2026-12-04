@@ -12,6 +12,10 @@ import { DialogoGorjetaReal } from "./GorjetaReal";
 import { BarraFiltro, opcoesDe, useFiltro } from "./filtro";
 import { NomePessoa, textoPessoa } from "./NomePessoa";
 import { type Extratores, ThOrdenavel, aplicarOrdem, useOrdenacao } from "./ordenacao";
+import { explicarPontos, textoDosAjustes } from "./explicacaoPontos";
+import { idLinhaDaPessoa } from "./irParaPessoa";
+import { BotoesConferencia } from "./BotoesConferencia";
+import { compararComAnterior, resumirComparacao } from "./comparacaoMesAnterior";
 import {
   type LocalRow, type RowPatch, fmtDate, money, mutedStyle, numInputStyle, ordenar, panelStyle, pts,
 } from "./gorjetaUtils";
@@ -28,6 +32,8 @@ type Props = {
   onRemove: (p: TipComputedParticipant) => void;
   /** Gorjeta real no lugar da calculada (valor null volta à calculada). */
   onGorjetaReal: (participantId: string, valor: number | null, motivo: string) => Promise<void>;
+  /** Relatório de conferência: o cálculo mais recente (salva a edição pendente antes) e o aviso de erro. */
+  conferencia: { obterCalculo: () => Promise<TipComputation>; onErro: (mensagem: string) => void };
 };
 
 const num: CSSProperties = { fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
@@ -114,8 +120,10 @@ const ANTES_DOS_PONTOS = ["base", "faltas", "atestados", "ferias", "afastamento"
 
 // Digitado diferente do que está na Escala: o número da escala aparece embaixo, para
 // quem confere perceber a diferença sem abrir a Escala.
-export function Ocorrencia({ value, escala, naEscala, manual, disabled, label, onChange, desconta = true }: {
+export function Ocorrencia({ value, escala, naEscala, manual, disabled, label, onChange, desconta = true, doPonto = false }: {
   value: string; escala: number; naEscala?: number; manual: boolean; disabled: boolean; label: string; onChange: (v: string) => void; desconta?: boolean;
+  /** O valor automático (placeholder) vem do Ponto fechado, não só da Escala. */
+  doPonto?: boolean;
 }) {
   const diverge = manual && naEscala != null && Number(value) !== naEscala;
   const campo = (
@@ -124,11 +132,19 @@ export function Ocorrencia({ value, escala, naEscala, manual, disabled, label, o
         textDecoration: desconta ? undefined : "line-through", color: desconta ? undefined : "var(--muted)" }}
       type="number" min="0" max="31" step="1" value={value} disabled={disabled} aria-label={label}
       placeholder={escala ? String(escala) : ""}
-      title={(manual ? "Digitado — apague para voltar a usar a Escala" : "Vazio = usa a Escala") + (desconta ? "" : ". Não desconta para esta pessoa.")}
+      title={(manual ? "Digitado — apague para voltar a usar a Escala" : doPonto ? "Vazio = usa o Ponto fechado (mais as faltas da Escala)" : "Vazio = usa a Escala") + (desconta ? "" : ". Não desconta para esta pessoa.")}
       onChange={(e) => onChange(e.target.value)}
     />
   );
-  if (!diverge) return campo;
+  if (!diverge && !(doPonto && !manual)) return campo;
+  if (!diverge) {
+    return (
+      <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center" }}>
+        {campo}
+        <span style={{ fontSize: 10, color: "var(--muted)", whiteSpace: "nowrap" }} title="Faltas do Ponto fechado, mais as que a Escala já marcava">do Ponto</span>
+      </span>
+    );
+  }
   return (
     <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center" }}>
       {campo}
@@ -188,7 +204,7 @@ function RescisaoLancada({ r, employeeId }: { r: TipComputedParticipant["rescisa
   );
 }
 
-export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales, recibo, onGorjetaReal }: Props) {
+export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales, recibo, onGorjetaReal, conferencia }: Props) {
   const [editandoReal, setEditandoReal] = useState<TipComputedParticipant | null>(null);
   const [regrasDe, setRegrasDe] = useState<string | null>(null);
 
@@ -196,6 +212,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
   // Quem não participa da gorjeta (sem registro só pelo salário) não entra no rateio:
   // fica fora da tabela e das somas, numa seção à parte no fim.
   const participantes = useMemo(() => ordenar(comp.participants).filter((p) => !p.foraDaGorjeta), [comp]);
+  const resumoComparacao = useMemo(() => resumirComparacao(comp, participantes), [comp, participantes]);
   const soSalario = useMemo(() => ordenar(comp.participants).filter((p) => p.foraDaGorjeta), [comp]);
   const { ordem, alternar, definir } = useOrdenacao("apuracao");
   // No celular começa com o essencial (nome, pontos, gorjeta); o resto se liga em "Colunas".
@@ -246,7 +263,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
   // Agrupado: a ordem vale dentro de cada grupo. Sem agrupar: uma lista só, como no Excel.
   const grupos = agrupar ? [
     { chave: "mes", titulo: "No mês", nota: null as string | null, lista: ordenados.filter((p) => p.tipoCalculo === "MES") },
-    { chave: "resc", titulo: "Desligados no período", nota: "Valor do ponto próprio (serviço até a saída, menos a retenção, ÷ 100). "
+    { chave: "resc", titulo: "Desligados no período", nota: "Valor do ponto próprio (serviço até a saída, menos a retenção e a quebra, ÷ 100). "
       + (comp.sobraRescisaoParaSaldo
         ? "O ponto do mês não desconta as rescisões: o que quem saiu deixou de ganhar depois da saída vai para o livre."
         : "O valor e os pontos das rescisões saem antes de dividir o restante entre quem fica."),
@@ -256,14 +273,21 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
   ] : [{ chave: "todos", titulo: "Todos", nota: null as string | null, lista: ordenados }];
   const totalVales = filtrados.reduce((a, p) => a + p.creditos - p.descontos, 0);
 
+  const diasDoCiclo = (() => {
+    const dias = Math.round((Date.parse(comp.periodEnd) - Date.parse(comp.periodStart)) / 86_400_000) + 1;
+    return Number.isFinite(dias) && dias > 0 ? dias : null;
+  })();
+
   function linha(p: TipComputedParticipant) {
     const r = rowPorFuncionario.get(p.employeeId);
     if (!r) return null;
     const fora = p.tipoCalculo === "FORA_DO_PERIODO";
     const set = (patch: Partial<LocalRow>) => onRow(p.employeeId, patch);
+    const explicacao = explicarPontos(p, diasDoCiclo);
+    const comparacao = compararComAnterior(p, comp.pointValue, comp.anterior);
     const saldoVales = p.creditos - p.descontos;
     return (
-      <Table.Row key={p.employeeId} style={fora ? { opacity: 0.55 } : undefined}>
+      <Table.Row key={p.employeeId} id={idLinhaDaPessoa(p.employeeId)} style={fora ? { opacity: 0.55 } : undefined}>
         <Table.Td>
           <NomePessoa nome={p.employeeName} apelido={p.apelido}>
             {p.functionName && <span style={mutedStyle}>{p.functionName}</span>}
@@ -280,7 +304,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
         </Table.Td>
 )}
 {v("faltas") && (
-        <Table.Td align="center" style={inicioBloco}><Ocorrencia label={`Faltas de ${p.employeeName}`} desconta={p.regrasEfetivas.descontaFalta} value={r.faltas} escala={p.faltasOrigem === "ESCALA" ? p.faltas : 0} naEscala={p.escala?.faltas} manual={r.faltas !== ""} disabled={readonly} onChange={(v) => set({ faltas: v })} /></Table.Td>
+        <Table.Td align="center" style={inicioBloco}><Ocorrencia label={`Faltas de ${p.employeeName}`} desconta={p.regrasEfetivas.descontaFalta} value={r.faltas} escala={p.faltasOrigem !== "MANUAL" ? p.faltas : 0} doPonto={p.faltasOrigem === "PONTO"} naEscala={p.escala?.faltas} manual={r.faltas !== ""} disabled={readonly} onChange={(v) => set({ faltas: v })} /></Table.Td>
 )}
 {v("atestados") && (
         <Table.Td align="center"><Ocorrencia label={`Atestados de ${p.employeeName}`} desconta={p.regrasEfetivas.descontaAtestado} value={r.atestados} escala={p.atestadosOrigem === "ESCALA" ? p.atestados : 0} naEscala={p.escala?.atestados} manual={r.atestados !== ""} disabled={readonly} onChange={(v) => set({ atestados: v })} /></Table.Td>
@@ -318,14 +342,19 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
                 aria-label={`Ajuste de pontos de ${p.employeeName}`} placeholder="0" title="Acréscimo (+) ou desconto (−) do mês, sem mudar a base"
                 onChange={(e) => set({ pointsAdjustment: e.target.value })} />
             : "—"}
+          {p.kind === "PONTOS" && p.pontosOcorrencias > 0 && (
+            <div style={{ ...mutedStyle, fontSize: 11, color: "var(--danger)" }} title="Descontado pelas ocorrências do ciclo (Pessoas → Ocorrências)">
+              −{pts(p.pontosOcorrencias)} ocorr.
+            </div>
+          )}
         </Table.Td>
 )}
 {v("pontos") && (
         <Table.Td align="center" style={{ ...num, fontWeight: 700 }}
-          title={p.kind === "PONTOS" ? `${pts(p.basePoints)} × ${p.diasComputados}/${p.diasPrevistos} = ${pts(p.pontosApurados)}${p.pointsAdjustment ? ` ${p.pointsAdjustment > 0 ? "+" : "−"} ${pts(Math.abs(p.pointsAdjustment))}` : ""}` : undefined}>
+          title={p.kind === "PONTOS" ? (explicacao?.longa ?? `${pts(p.basePoints)} pts, mês cheio${textoDosAjustes(p)}`) : undefined}>
           {p.kind === "PONTOS" ? pts(p.points) : "—"}
           {p.kind === "PONTOS" && p.pontosApurados !== p.basePoints && (
-            <div style={{ ...mutedStyle, fontSize: 11, fontWeight: 400 }}>de {pts(p.basePoints)}</div>
+            <div style={{ ...mutedStyle, fontSize: 11, fontWeight: 400 }}>de {pts(p.basePoints)}{explicacao ? ` · ${explicacao.curta}` : ""}</div>
           )}
         </Table.Td>
 )}
@@ -343,6 +372,12 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
                   )}
                 </span>
                 {p.gorjetaReal && <div style={{ ...mutedStyle, fontSize: 11 }}>calculada <Money value={p.gorjetaCalculada} /></div>}
+                {comparacao && (
+                  <details className={`comparacao comparacao-${comparacao.tipo}`}>
+                    <summary aria-label={`${comparacao.rotulo}. Ver o que mudou`}>{comparacao.curta}</summary>
+                    <span className="comparacao-texto">{comparacao.longa}</span>
+                  </details>
+                )}
                 {p.tipoCalculo === "RESCISAO" && <div style={{ ...mutedStyle, fontSize: 11 }}>ponto {money(p.valorPonto)}</div>}
                 {p.tipoCalculo === "RESCISAO_QUITADA" && <div style={{ ...mutedStyle, fontSize: 11 }}>quitada</div>}
               </>}
@@ -402,7 +437,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
             <ThOrdenavel {...th("atestados")} align="center" title="Atestados">Atest.</ThOrdenavel>
 )}
 {v("ferias") && (
-            <ThOrdenavel {...th("ferias")} align="center">Férias</ThOrdenavel>
+            <ThOrdenavel {...th("ferias")} align="center" title="Dias corridos de férias no ciclo. Descontam na proporção dos dias padrão (15 de 31 corridos ≈ metade), como o afastamento.">Férias</ThOrdenavel>
 )}
 {v("afastamento") && (
             <ThOrdenavel {...th("afastamento")} align="center" title="Afastamento não remunerado (dias da Escala no ciclo). Desconta na gorjeta pela regra do período ou da pessoa; o salário desconta sempre">Afast.</ThOrdenavel>
@@ -414,7 +449,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
             <ThOrdenavel {...th("folgas")} align="center" title="Folgas marcadas na Escala no período (F, FF e FBH) — só informação, não entra no cálculo">Folgas</ThOrdenavel>
 )}
 {v("dias") && (
-            <ThOrdenavel {...th("dias")} align="center" title="Dias trabalhados / previstos (26 no mês cheio)">Dias</ThOrdenavel>
+            <ThOrdenavel {...th("dias")} align="center" title={`Dias trabalhados / previstos (${comp.diasPadrao} no mês cheio)`}>Dias</ThOrdenavel>
 )}
 {v("ajuste") && (
             <ThOrdenavel {...th("ajuste")} align="center" style={inicioBloco} title="Acréscimo ou desconto de pontos no mês">Ajuste</ThOrdenavel>
@@ -438,6 +473,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
         <DialogoGorjetaReal participante={editandoReal} onFechar={() => setEditandoReal(null)}
           onSalvar={(valor, motivo) => onGorjetaReal(editandoReal.participantId!, valor, motivo)} />
       )}
+      {resumoComparacao && <p className="comparacao-resumo">{resumoComparacao}</p>}
       <div className="barra-lista">
         <label className="barra-lista-campo">
           <span>Ordenar por</span>
@@ -457,6 +493,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
           </>
         )}
         <SeletorColunas colunas={COLUNAS} ocultas={colunas.ocultas} alternar={colunas.alternar} mostrarTodas={colunas.mostrarTodas} />
+        <BotoesConferencia obterCalculo={conferencia.obterCalculo} onErro={conferencia.onErro} />
         <div className="barra-lista-segmento" role="group" aria-label="Visualização">
           <button type="button" aria-pressed={agrupar} onClick={() => setAgrupar(true)}>Por situação</button>
           <button type="button" aria-pressed={!agrupar} onClick={() => setAgrupar(false)}>Lista única</button>
@@ -505,7 +542,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
       </Table>
       <span style={mutedStyle}>
         Ocorrências em cinza vêm da Escala; digite só para corrigir (em negrito = digitado; "escala: N" embaixo = a Escala tem outro número).
-        Folgas da Escala só aparecem: a folga normal já está nos dias padrão. Pontos finais = base × trabalhados ÷ previstos + ajuste.
+        Folgas da Escala só aparecem: a folga normal já está nos dias padrão. Pontos finais = base × trabalhados ÷ previstos + ajuste − ocorrências (Pessoas → Ocorrências).
         O total distribuído é o mesmo do resumo acima.
       </span>
 
@@ -604,7 +641,7 @@ export function AbaApuracao({ comp, rows, readonly, onRow, onRemove, onVerVales,
                     <Table.Td>
                       <div style={{ fontWeight: 600 }}>{pts(p.points)}</div>
                       {quitada && p.pontosDireito !== p.points && <div style={mutedStyle}>direito {pts(p.pontosDireito)}</div>}
-                      {quitada && p.pontosDevolvidos > 0 && <div className="nota-pontos nota-volta" title="Ficam livres para o responsável distribuir no mês; o que sobrar vai ao fundo de reserva">{pts(p.pontosDevolvidos)} pts livres para distribuir</div>}
+                      {quitada && p.pontosDevolvidos > 0 && <div className="nota-pontos nota-volta" title="Ficam livres para o responsável distribuir no mês; o que sobrar segue o destino da sobra do período">{pts(p.pontosDevolvidos)} pts livres para distribuir</div>}
                       {quitada && p.extraRescisao > 0 && (
                         <div className="nota-pontos nota-extra" title={p.justificativaExtra ?? undefined}>+{pts(p.extraRescisao)} extra automático</div>
                       )}

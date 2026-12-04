@@ -1,7 +1,8 @@
 import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { IconButton } from "../../design-system";
 import { isValidCompetence, MAX_YEAR, MIN_YEAR, type MonthInfo } from "./logic";
+import "./PeriodBar.css";
 
 type Props = {
   competence: string;
@@ -12,23 +13,30 @@ type Props = {
   onStep: (delta: number) => void;
   onToday: () => void;
   onRefresh: () => void;
+  /** Linha pequena acima do mês. Padrão: o do Dashboard. */
+  eyebrow?: string;
+  /** Botões da tela, à direita do seletor (ex.: "Nova meta"). */
+  actions?: ReactNode;
+  /** Para telas que também olham períodos que não são um mês: troca o título e a linha de status. */
+  title?: string;
+  status?: ReactNode;
 };
 
 function timeLabel(date: Date) {
   return date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
 
-export function PeriodBar({ competence, info, loading, updatedAt, onChange, onStep, onToday, onRefresh }: Props) {
+export function PeriodBar({ competence, info, loading, updatedAt, onChange, onStep, onToday, onRefresh, eyebrow = "Dashboard · visão do mês", actions, title, status }: Props) {
   const inputId = useId();
   const progress = info.daysInMonth > 0 ? (info.elapsedDays / info.daysInMonth) * 100 : 0;
 
   return (
     <header className="dash-period">
       <div className="dash-period-titles">
-        <p className="dash-eyebrow">Dashboard · visão do mês</p>
-        <h1 className="dash-period-title">{info.label}</h1>
+        <p className="dash-eyebrow">{eyebrow}</p>
+        <h1 className="dash-period-title">{title ?? info.label}</h1>
         <p className="dash-period-status">
-          {info.isCurrent ? (
+          {status ?? (info.isCurrent ? (
             <>
               <span className="dash-live-dot" aria-hidden />
               Em andamento · dia {info.elapsedDays} de {info.daysInMonth}
@@ -40,7 +48,7 @@ export function PeriodBar({ competence, info, loading, updatedAt, onChange, onSt
             "Mês ainda não começou"
           ) : (
             "Mês encerrado"
-          )}
+          ))}
           {updatedAt && <span className="dash-period-updated">· atualizado às {timeLabel(updatedAt)}</span>}
         </p>
       </div>
@@ -75,6 +83,7 @@ export function PeriodBar({ competence, info, loading, updatedAt, onChange, onSt
           onClick={onRefresh}
           disabled={loading}
         />
+        {actions}
       </div>
     </header>
   );

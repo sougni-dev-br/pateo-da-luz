@@ -5,11 +5,12 @@ import { prisma } from "../../config/database.js";
 import { auditLog, getSessionUser, requestIp } from "../security/security-utils.js";
 import { podeVerDadosPessoais } from "./dados-pessoais.js";
 import { hojeEmSaoPaulo } from "./extras-comum.js";
-import { CAMPOS_SALARIO, ROTULO_CAMPO, alteracoes, faltaMotivoEntradaGorjeta, faltaMotivoRetroativo, lerVigenteDesde, type CampoHistorico } from "./cadastro-historico.js";
+import { CAMPOS_SALARIO, ROTULO_CAMPO, alteracoes, comCombinadoAcompanhando, faltaMotivoEntradaGorjeta, faltaMotivoRetroativo, lerVigenteDesde, type CampoHistorico } from "./cadastro-historico.js";
 import { registrarAlteracoes } from "./cadastro-historico.service.js";
 import { lerFichaDoFuncionario } from "./ficha-registro.service.js";
 import { cidadeProprio, nomeProprio } from "../../shared/utils/nome-proprio.js";
 import { mascararDadosSensiveis } from "./auditoria-mascara.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const employeeRouter = Router();
 
@@ -108,11 +109,17 @@ function buildEmployeeData(b: Record<string, unknown>) {
     shiftStart: str(b.shiftStart),
     shiftEnd: str(b.shiftEnd),
     modality: oneOf(MODALITIES, b.modality, "CLT"),
-    scheduleRegime: oneOf(REGIMES, b.scheduleRegime, "SEIS_POR_UM"),
+    // Ausente = não mexe (na edição o regime fica como está e não gera histórico; no cadastro novo vira 5×2).
+    scheduleRegime: b.scheduleRegime === undefined ? undefined : oneOf(REGIMES, b.scheduleRegime, "CINCO_POR_DOIS"),
     includeInSchedule: b.includeInSchedule === undefined ? true : Boolean(b.includeInSchedule),
+    // Ausente = não mexe (padrão do cadastro novo: bate ponto).
+    ...(typeof b.registraPonto === "boolean" ? { registraPonto: b.registraPonto } : {}),
+    ...(typeof b.recebeDecimoTerceiro === "boolean" ? { recebeDecimoTerceiro: b.recebeDecimoTerceiro } : {}),
     admissionDate: dateOrNull(b.admissionDate),
     // Ausente = não mexe (a importação do extrato também grava este campo).
     ...("admissaoCarteira" in b ? { admissaoCarteira: dateOrNull(b.admissaoCarteira) } : {}),
+    // Recomeço da contagem do 13º (rescisão formal e a pessoa seguiu trabalhando sem registro). Ausente = não mexe.
+    ...("decimoTerceiroInicio" in b ? { decimoTerceiroInicio: dateOrNull(b.decimoTerceiroInicio) } : {}),
     // Entra na gorjeta em: vazio = em teste (ou fora da gorjeta). Ausente = não mexe.
     ...("inicioGorjeta" in b ? { inicioGorjeta: dateOrNull(b.inicioGorjeta) } : {}),
     vtType: oneOf(VT_TYPES, b.vtType, "TRANSPORTE_PUBLICO"),
@@ -156,6 +163,12 @@ function dataDoCalendario(v: unknown): boolean {
 // Valor da ficha que não dá para entender é recusado — antes virava null e APAGAVA o gravado.
 // Vazio ("" ou null) continua valendo como "limpar o campo".
 export function conferirCamposFicha(b: Record<string, unknown>): string | null {
+  // Recomeço do 13º muda dinheiro: data que existe no calendário e num intervalo plausível (o Date aceitaria 31/02 como 03/03).
+  const recomeco = b.decimoTerceiroInicio;
+  if ("decimoTerceiroInicio" in b && recomeco != null && recomeco !== "") {
+    const ano = Number(String(recomeco).slice(0, 4));
+    if (!dataDoCalendario(recomeco) || ano < 2000 || ano > new Date().getUTCFullYear() + 1) return "Início do 13º inválido.";
+  }
   for (const c of FICHA_DATA) {
     if (c in b && b[c] != null && b[c] !== "" && !dataDoCalendario(b[c])) return `${ROTULO_DATA_FICHA[c]} inválida.`;
   }
@@ -213,6 +226,13 @@ export function lerRecebeAdiantamento(b: Record<string, unknown>): { erro: strin
   return { dados: { recebeAdiantamento: b.recebeAdiantamento } };
 }
 
+// Bate ponto (RH > Ponto): só entra quando o corpo traz o campo, e só como booleano.
+export function lerRegistraPonto(b: Record<string, unknown>): { erro: string } | { dados: { registraPonto?: boolean } } {
+  if (!("registraPonto" in b)) return { dados: {} };
+  if (typeof b.registraPonto !== "boolean") return { erro: "Informe se a pessoa bate ponto (sim ou não)." };
+  return { dados: { registraPonto: b.registraPonto } };
+}
+
 type FormaPagamento = { recebeAdiantamento?: boolean; pagamentoQuinzenal?: boolean };
 export const ERRO_DUAS_FORMAS_PAGAMENTO =
   "Escolha uma forma de pagamento só: adiantamento no dia do adiantamento OU por quinzena (dias 15 e 30). As duas juntas descontariam duas vezes.";
@@ -242,11 +262,11 @@ export function lerFormaPagamento(
 // padrão hoje em São Paulo) e o motivo vão para o histórico do cadastro. Sem mudança
 // nesses campos a data nem é conferida.
 // A gorjeta não começa antes do trabalho: "Entra na gorjeta em" não pode ser antes da admissão.
-function entradaAntesDaAdmissao(inicio: Date | null | undefined, admissao: Date | null | undefined): string | null {
+export function entradaAntesDaAdmissao(inicio: Date | null | undefined, admissao: Date | null | undefined, rotulo = "Entra na gorjeta em"): string | null {
   if (!inicio || !admissao) return null;
   const dia = (d: Date) => d.toISOString().slice(0, 10);
   if (dia(inicio) >= dia(admissao)) return null;
-  return `"Entra na gorjeta em" não pode ser antes da admissão (${dia(admissao).split("-").reverse().join("/")}).`;
+  return `"${rotulo}" não pode ser antes da admissão (${dia(admissao).split("-").reverse().join("/")}).`;
 }
 
 export function lerVigencia(
@@ -448,12 +468,15 @@ employeeRouter.post("/", async (request, response) => {
   if ("erro" in combinado) return response.status(400).json({ message: combinado.erro });
   const adiantamento = lerFormaPagamento(b);
   if ("erro" in adiantamento) return response.status(400).json({ message: adiantamento.erro });
+  const batePonto = lerRegistraPonto(b);
+  if ("erro" in batePonto) return response.status(400).json({ message: batePonto.erro });
   const teto = lerTetoIrGorjeta(b, buildEmployeeData(b).modality);
   if ("erro" in teto) return response.status(400).json({ message: teto.erro });
   if ("tetoIrGorjeta" in teto.dados && !(await podeVerDadosPessoais(request))) return response.status(403).json({ message: "Exige permissão de ver Funcionários." });
 
   const novo = buildEmployeeData(b);
-  const erroEntrada = entradaAntesDaAdmissao(novo.inicioGorjeta, novo.admissionDate);
+  const erroEntrada = entradaAntesDaAdmissao(novo.inicioGorjeta, novo.admissionDate)
+    ?? entradaAntesDaAdmissao(novo.decimoTerceiroInicio, novo.admissionDate, "Início do 13º");
   if (erroEntrada) return response.status(400).json({ message: erroEntrada });
 
   const legs = parseLegs(b.vtLegs);
@@ -463,6 +486,8 @@ employeeRouter.post("/", async (request, response) => {
       id: crypto.randomUUID(),
       cpf,
       ...buildEmployeeData(b),
+      // Sem regime informado: 5×2 (fim da 6×1 em 16/12/2026, EC 141/2026). Sem isto valeria o @default do banco.
+      scheduleRegime: oneOf(REGIMES, b.scheduleRegime, "CINCO_POR_DOIS"),
       ...combinado.dados,
       ...adiantamento.dados,
       ...teto.dados,
@@ -474,7 +499,7 @@ employeeRouter.post("/", async (request, response) => {
     try {
       await replaceLegs(created.id, legs);
     } catch (error) {
-      return response.status(400).json({ message: error instanceof Error ? error.message : "Trajeto inválido." });
+      return response.status(400).json({ message: safeErrorMessage(error, "Trajeto inválido.") });
     }
   }
 
@@ -521,13 +546,20 @@ employeeRouter.put("/:id", async (request, response) => {
   if ("erro" in combinado) return response.status(400).json({ message: combinado.erro });
   const adiantamento = lerFormaPagamento(b, existing);
   if ("erro" in adiantamento) return response.status(400).json({ message: adiantamento.erro });
+  const batePonto = lerRegistraPonto(b);
+  if ("erro" in batePonto) return response.status(400).json({ message: batePonto.erro });
   const base = buildEmployeeData(b);
   const teto = lerTetoIrGorjeta(b, base.modality);
   if ("erro" in teto) return response.status(400).json({ message: teto.erro });
   // O teto com o salário dá a gorjeta informada: mexer nele exige ver salários.
   if ("tetoIrGorjeta" in teto.dados && !(await podeVerDadosPessoais(request))) return response.status(403).json({ message: "Exige permissão de ver Funcionários." });
-  const dados = { cpf, ...base, ...combinado.dados, ...adiantamento.dados, ...teto.dados };
-  const erroEntrada = entradaAntesDaAdmissao(dados.inicioGorjeta, dados.admissionDate ?? existing.admissionDate);
+  // Base reajustada de quem tem combinado: o combinado sobe o mesmo valor, a menos que o
+  // combinado tenha sido alterado à mão nesta mesma edição.
+  const acompanhado = comCombinadoAcompanhando(existing, { cpf, ...base, ...combinado.dados, ...adiantamento.dados, ...teto.dados });
+  if ("erro" in acompanhado) return response.status(400).json({ message: acompanhado.erro });
+  const dados = acompanhado.dados;
+  const erroEntrada = entradaAntesDaAdmissao(dados.inicioGorjeta, dados.admissionDate ?? existing.admissionDate)
+    ?? entradaAntesDaAdmissao(dados.decimoTerceiroInicio, dados.admissionDate ?? existing.admissionDate, "Início do 13º");
   if (erroEntrada) return response.status(400).json({ message: erroEntrada });
   const vigencia = lerVigencia(b, existing, dados, dados.admissionDate ?? existing.admissionDate);
   if ("erro" in vigencia) return response.status(400).json({ message: vigencia.erro });
@@ -540,7 +572,7 @@ employeeRouter.put("/:id", async (request, response) => {
     try {
       await replaceLegs(request.params.id, legs);
     } catch (error) {
-      return response.status(400).json({ message: error instanceof Error ? error.message : "Trajeto inválido." });
+      return response.status(400).json({ message: safeErrorMessage(error, "Trajeto inválido.") });
     }
   }
 
@@ -640,8 +672,9 @@ employeeRouter.patch("/:id/terminate", async (request, response) => {
 });
 
 // ─── SALDO DE FOLGA POR FERIADO (banco de folgas) ─────────────────────────────────
-// Ajusta o saldo (delta +/-). Feriado trabalhado gera folga a mais; ao tirar a
-// folga, debita. Nunca fica negativo.
+// Ajuste MANUAL do saldo de folga de feriado (delta +/-). O saldo da Escala é este ajuste + feriados
+// trabalhados − folgas de feriado marcadas (schedule.routes.ts); o ajuste pode ser negativo, para tirar um
+// crédito automático que não vale (ex.: feriado sem marca em que a casa não abriu).
 employeeRouter.patch("/:id/holiday-comp", async (request, response) => {
   const user = await getSessionUser(request);
   if (!user) return response.status(401).json({ message: "Sessão obrigatória." });
@@ -650,7 +683,7 @@ employeeRouter.patch("/:id/holiday-comp", async (request, response) => {
   if (!existing) return response.status(404).json({ message: "Funcionário não encontrado." });
 
   const delta = intOrNull((request.body as { delta?: unknown }).delta) ?? 0;
-  const newBalance = Math.max(0, existing.holidayCompBalance + delta);
+  const newBalance = existing.holidayCompBalance + delta;
 
   const updated = await prisma.employee.update({
     where: { id: request.params.id },

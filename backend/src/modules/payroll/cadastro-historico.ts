@@ -7,7 +7,7 @@
 
 export const CAMPOS_HISTORICO = [
   "baseSalary", "salarioCombinado", "tetoIrGorjeta", "modality", "companyId", "position", "recebeAdiantamento", "pagamentoQuinzenal",
-  "inicioGorjeta",
+  "inicioGorjeta", "scheduleRegime", "shiftStart", "shiftEnd",
 ] as const;
 export type CampoHistorico = (typeof CAMPOS_HISTORICO)[number];
 
@@ -30,6 +30,9 @@ export const ROTULO_CAMPO: Record<CampoHistorico, string> = {
   recebeAdiantamento: "Adiantamento salarial",
   pagamentoQuinzenal: "Pagamento por quinzena",
   inicioGorjeta: "Entrada na gorjeta",
+  scheduleRegime: "Regime de escala",
+  shiftStart: "Turno — entrada",
+  shiftEnd: "Turno — saída",
 };
 
 export type LinhaHistorico = {
@@ -70,6 +73,9 @@ export type ValorCadastro = {
   pagamentoQuinzenal: boolean;
   // AAAA-MM-DD (como no histórico).
   inicioGorjeta: string | null;
+  scheduleRegime: string;
+  shiftStart: string | null;
+  shiftEnd: string | null;
 };
 
 // Texto do histórico de volta ao tipo do cadastro.
@@ -77,6 +83,7 @@ export function desserializar<C extends CampoHistorico>(campo: C, texto: string 
   if (CAMPOS_DINHEIRO.has(campo)) return (texto == null ? null : Number(texto)) as ValorCadastro[C];
   if (CAMPOS_BOOLEANOS.has(campo)) return (texto === "true") as ValorCadastro[C];
   if (campo === "modality") return (texto ?? "CLT") as ValorCadastro[C];
+  if (campo === "scheduleRegime") return (texto ?? "SEIS_POR_UM") as ValorCadastro[C];
   return texto as ValorCadastro[C];
 }
 
@@ -173,7 +180,8 @@ export function lerVigenteDesde(
 // Salário e vínculo alterados valendo desde um mês ANTERIOR ao atual mudam a folha, a
 // gorjeta e a rescisão de meses já calculados. Sem motivo, ninguém sabe depois por que o
 // mês passado mudou: exige pelo menos 5 letras. Mudança no próprio mês (ou futura) não.
-export const CAMPOS_RETROATIVO_EXIGE_MOTIVO: ReadonlySet<CampoHistorico> = new Set(["baseSalary", "salarioCombinado", "tetoIrGorjeta", "modality"]);
+// O turno também: mudar a jornada de um mês já apurado no Ponto mexe em extra, atraso e banco de horas.
+export const CAMPOS_RETROATIVO_EXIGE_MOTIVO: ReadonlySet<CampoHistorico> = new Set(["baseSalary", "salarioCombinado", "tetoIrGorjeta", "modality", "shiftStart", "shiftEnd"]);
 const MIN_LETRAS_MOTIVO = 5;
 const temMotivo = (motivo: string | null | undefined) => ((motivo ?? "").match(/\p{L}/gu)?.length ?? 0) >= MIN_LETRAS_MOTIVO;
 
@@ -199,4 +207,43 @@ export function faltaMotivoEntradaGorjeta(
   const mes = datas[0].slice(0, 7);
   if (mes >= hojeIso.slice(0, 7) || temMotivo(motivo)) return null;
   return `Entrada na gorjeta em ${mes.slice(5, 7)}/${mes.slice(0, 4)} muda a gorjeta de meses passados: informe o motivo.`;
+}
+
+// Reajuste do salário base de quem tem salário combinado (decisão do Eli, 16/11/2026): a diferença
+// entre o combinado e o registrado é do acordo e se mantém. O valor do reajuste é somado ao
+// combinado, então base e combinado sobem juntos. Vale para toda gravação de salário base
+// (tela, scripts de dissídio e de importação). Contas em centavos, sem ruído de ponto flutuante.
+export const COMBINADO_MAXIMO = 100_000;
+
+const centavos = (v: unknown): number | null => {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) : null;
+};
+
+// null = nada a ajustar (sem combinado, sem base antes/depois ou base igual).
+export function combinadoAposReajuste(baseAntes: unknown, baseDepois: unknown, combinado: unknown): number | null {
+  const antes = centavos(baseAntes), depois = centavos(baseDepois), atual = centavos(combinado);
+  if (antes == null || depois == null || atual == null || depois === antes) return null;
+  return (atual + (depois - antes)) / 100;
+}
+
+export type ComCombinado<T> = { dados: T } | { erro: string };
+
+// Devolve os dados a gravar já com o combinado acompanhando o reajuste do base. Se o combinado
+// foi alterado à mão na mesma edição (valor diferente do cadastro), vale o que a pessoa digitou.
+export function comCombinadoAcompanhando<T extends Record<string, unknown>>(
+  antes: { baseSalary?: unknown; salarioCombinado?: unknown; salarioCombinadoMotivo?: unknown }, dados: T,
+): ComCombinado<T | (T & { salarioCombinado: number; salarioCombinadoMotivo: string })> {
+  if ("salarioCombinado" in dados && centavos(dados.salarioCombinado) !== centavos(antes.salarioCombinado)) return { dados };
+  const novo = combinadoAposReajuste(antes.baseSalary, dados.baseSalary, antes.salarioCombinado);
+  if (novo == null) return { dados };
+  if (!(novo > 0 && novo <= COMBINADO_MAXIMO)) {
+    return { erro: `O reajuste deixaria o salário combinado em ${novo.toFixed(2)}, fora do limite (acima de zero e até ${COMBINADO_MAXIMO}): ajuste o combinado à mão.` };
+  }
+  const reajuste = ((centavos(dados.baseSalary) ?? 0) - (centavos(antes.baseSalary) ?? 0)) / 100;
+  const nota = `Acompanhou o reajuste do salário base (${reajuste >= 0 ? "+" : "−"}R$ ${Math.abs(reajuste).toFixed(2).replace(".", ",")})`;
+  const anterior = typeof antes.salarioCombinadoMotivo === "string" ? antes.salarioCombinadoMotivo.trim() : "";
+  const motivo = anterior ? `${anterior.slice(0, Math.max(0, 297 - nota.length))} · ${nota}` : nota;
+  return { dados: { ...dados, salarioCombinado: novo, salarioCombinadoMotivo: motivo.slice(0, 300) } };
 }

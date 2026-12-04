@@ -17,7 +17,10 @@ import type { AppUser } from "../api/client";
 import { API_BASE_URL } from "../api/client";
 import { isLocal } from "../utils/env";
 import { mockFichas } from "./mockFichas";
+import { mockImpostos } from "./mockImpostos";
 import { mockAnaliseSalao } from "./mockAnaliseSalao";
+import { mockBrindes } from "./mockBrindes";
+import { mockFerias } from "./mockFerias";
 import { mockPagamentoMeio } from "./mockPagamentoMeio";
 
 export const MOCK_USER: AppUser = {
@@ -220,6 +223,10 @@ function pathFrom(url: string): string {
 function mockResponseFor(url: string, method = "GET", corpo?: BodyInit | null): unknown {
   const path = pathFrom(url);
 
+  // Impostos e Guias: painel, lista, detalhe e categorias (o path real vem com o prefixo da API).
+  const impostos = mockImpostos(url, method);
+  if (impostos !== undefined) return impostos;
+
   // Fichas técnicas: lista, detalhe, categorias e busca de produto com dados de exemplo.
   const fichas = mockFichas(url, method);
   if (fichas !== undefined) return fichas;
@@ -231,6 +238,14 @@ function mockResponseFor(url: string, method = "GET", corpo?: BodyInit | null): 
   // Lista do adiantamento / 1ª quinzena (Folha) e o lançamento dos sem registro.
   const pagamentoMeio = mockPagamentoMeio(url, method, corpo);
   if (pagamentoMeio !== undefined) return pagamentoMeio;
+
+  // RH → Brindes (lista de ativos e entregas).
+  const brindes = mockBrindes(url, method, corpo);
+  if (brindes !== undefined) return brindes;
+
+  // RH → Férias (períodos, programar, editar, cancelar).
+  const ferias = mockFerias(url, method, corpo);
+  if (ferias !== undefined) return ferias;
 
   if (path.endsWith("/auth/me") || path.endsWith("/me")) return MOCK_USER;
   if (path.endsWith("/health")) return { status: "ok" };
@@ -706,7 +721,14 @@ function mockResponseFor(url: string, method = "GET", corpo?: BodyInit | null): 
         { employeeId: "e17", day: 5, type: "FOLGA" }, { employeeId: "e17", day: 14, type: "FOLGA" },
         { employeeId: "e18", day: 4, type: "FOLGA" }, { employeeId: "e18", day: 26, type: "FOLGA" }
       ],
-      vacationDays: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((day) => ({ employeeId: "e04", day })),
+      vacationDays: [
+        ...[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((day) => ({ employeeId: "e04", day, origem: "FOLHA" as const })),
+        // Programadas em RH > Férias, ainda sem lançamento na folha.
+        ...[20, 21, 22, 23, 24, 25, 26, 27, 28, 29].map((day) => ({ employeeId: "e07", day, origem: "PROGRAMACAO" as const })),
+      ],
+      borderDays: [],
+      sundayHistory: [],
+      regraDomingo: { mulher: 2, geral: 3 },
       dateEvents: [
         { day: 11, size: "PEQUENO" },
         { day: 14, size: "MEDIO" },

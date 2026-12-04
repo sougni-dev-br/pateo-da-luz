@@ -44,7 +44,12 @@
   min-width: 0;
 }
 
+/* position: relative faz do .content o bloco de referência dos elementos absolutos das telas (os textos só
+   para leitor de tela, por exemplo). Sem isso, eles se posicionam pela página inteira, ficam abaixo do fim
+   da janela, esticam o documento e criam uma segunda barra de rolagem por fora desta área, que leva junto
+   o menu e o topo do ERP. */
 .content {
+  position: relative;
   flex: 1 1 auto;
   overflow-y: auto;
   padding: 28px 32px 44px;

@@ -1,9 +1,10 @@
 import { AlertTriangle, CheckCircle2, FileText, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AppUser, AuditLog, Company, CompanyBankAccount, checkPayrollPayBatch,
   downloadPayablesFinancialPdf, deletePayrollItem, getAllBankAccounts, getCompanies,
-  getPayableHistory, getPayablesComLimite, getPaymentMethods, getPurchase,
+  getPayableHistory, getPayablesComLimite, getPayablesPessoas, getPaymentMethods, getPurchase,
   getTaxPaymentHistory, getSuppliers, payExtraPayment, payFolhaLote, payInstallment, payPayrollItem, payTaxPayment,
   MembroFolhaLote, Payable, PaymentMethod, PurchaseDetail, reverseExtraPayment, reverseFolhaLote, reverseInstallment, reversePayrollItem,
   reverseTaxPayment, Supplier, devolverAoFolhaLote, retirarDoFolhaLote
@@ -20,13 +21,16 @@ import { ModalBaixa, type FormBaixa } from "./payables/ModalBaixa";
 import { ModalBaixaLote, type ResultadoLote } from "./payables/ModalBaixaLote";
 import { ModalEstorno, ModalHistorico } from "./payables/ModalEstorno";
 import { PainelFiltros } from "./payables/PainelFiltros";
+import { PilulasDeFiltros, type CampoFiltro } from "./payables/PilulasDeFiltros";
 import { ResumoKpis, type CartaoResumo } from "./payables/ResumoKpis";
 import {
-  addDaysKey, agruparPorVencimento, basePaymentName, combinaSubtipo, contarFiltrosAtivos, dataDaBaixaNoLote, dateKey, empresaDaBaixaNoLote, formaDaBaixaNoLote, formaPrevistaDoTitulo, payloadDaForma,
+  addDaysKey, agendaDosProximosDias, agruparPorVencimento, ajustarFiltros, basePaymentName, combinaSubtipo, contarFiltrosAtivos, dataDaBaixaNoLote, dateKey, empresaDaBaixaNoLote, formaDaBaixaNoLote, formaPrevistaDoTitulo, payloadDaForma,
   isExtra, isFolhaLote, isPayroll, isSimpleLedger, membroDoLoteCombina, isTaxPayment, juntarVencidosAnteriores, minDateKey, periodoPuxaVencidosAnteriores, rotuloPeriodo, somarValores, todayKey,
-  type FiltrosPagar
+  type FiltrosPagar,
+  filtroDaUrl
 } from "./payables/regras";
 import { ConfirmaBaixaDuplicada } from "./payables/ConfirmaBaixaDuplicada";
+import { avisoDeAuxiliares, carregarAuxiliar } from "./payables/auxiliares";
 import { recusaDaFolha, type RecusaFolha, type SuspeitoLote } from "../lib/folha-duplicidade";
 import "./payables/payables.css";
 
@@ -47,6 +51,8 @@ function payPessoal(p: Payable, payload: Parameters<typeof payFolhaLote>[1]) {
 
 // Filtros avançados começam recolhidos; a escolha fica neste navegador.
 const CHAVE_FILTROS_ABERTOS = "contas-a-pagar-filtros-abertos";
+
+const DIAS_AGENDA = 14;
 
 const MODOS_VISTA = [
   { key: "open", label: "Em aberto" },
@@ -105,17 +111,27 @@ export function Payables({ user }: PayablesProps) {
   // Le o filtro da URL na abertura. Sem isto o alerta do Dashboard levava para
   // esta tela com os filtros padrao, e as parcelas sem vencimento continuavam
   // enterradas — o link existia mas nao resolvia nada.
+  // Link da tela de Impostos: abre já filtrado pela guia (busca, mês do vencimento e aba).
+  const filtroDoLink = useMemo(() => filtroDaUrl(typeof window !== "undefined" ? window.location.search : ""), []);
   const filtroInicialSemVencimento = typeof window !== "undefined"
     && new URLSearchParams(window.location.search).get("noDueDate") === "1";
-  const [filters, setFilters] = useState<FiltrosPagar>({ filter: "", supplierId: "", paymentMethodId: "", status: "", sourceType: "", origin: "all", noDueDate: filtroInicialSemVencimento });
-  const [viewMode, setViewMode] = useState<"open" | "paid" | "all">("open");
+  const [filters, setFilters] = useState<FiltrosPagar>({ filter: "", supplierId: "", paymentMethodId: "", employeeId: "", status: "", sourceType: "", origin: "all", noDueDate: filtroInicialSemVencimento });
+  // Quem tem folha ou diária (não é fornecedor): as opções do filtro "Funcionário".
+  const [pessoas, setPessoas] = useState<Array<{ id: string; nome: string }>>([]);
+  const [viewMode, setViewMode] = useState<"open" | "paid" | "all">(filtroDoLink.aba ?? "open");
   const [activeChip, setActiveChip] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [period, setPeriod] = useState(currentMonthPeriod());
+  // Dia escolhido na agenda: filtra a lista que já está na tela, sem nova carga.
+  const [diaFoco, setDiaFoco] = useState<string | null>(null);
+  // Cartão do resumo que está filtrando a lista (só para destacá-lo).
+  const [cartaoAtivo, setCartaoAtivo] = useState<CartaoResumo | null>(null);
+  const [searchQuery, setSearchQuery] = useState(filtroDoLink.busca);
+  const [period, setPeriod] = useState<PeriodState>(filtroDoLink.periodo ? { preset: "custom", ...filtroDoLink.periodo } : currentMonthPeriod());
   const [loading, setLoading] = useState(false);
   const [erroCarga, setErroCarga] = useState<string | null>(null);
   // O backend corta a lista num limite de segurança e avisa pelo cabeçalho X-Payables-Truncado.
   const [listaTruncada, setListaTruncada] = useState(false);
+  // Fornecedores e formas só alimentam filtros: se falharem, a lista continua e a tela avisa.
+  const [auxiliaresFalharam, setAuxiliaresFalharam] = useState<string[]>([]);
   const [gerandoPdf, setGerandoPdf] = useState(false);
   const gerandoPdfRef = useRef(false);
   // Baixa em lote: cada título vencido baixado na própria data de vencimento (em vez da data única).
@@ -125,6 +141,9 @@ export function Payables({ user }: PayablesProps) {
   const [filtrosAbertos, setFiltrosAbertos] = useState(() => {
     try { return window.localStorage.getItem(CHAVE_FILTROS_ABERTOS) === "1"; } catch { return false; }
   });
+  const buscaRef = useRef<HTMLInputElement>(null);
+  // "Baixar grupo": a seleção muda primeiro; o lote abre quando ela já chegou ao estado.
+  const [lotePendente, setLotePendente] = useState(false);
   const canManage = hasPermission(user, "payables", "edit");
   // Respostas fora de ordem: só vale a última carga pedida e as contas da empresa escolhida por último.
   const ultimaCarga = useRef(0);
@@ -164,22 +183,27 @@ export function Payables({ user }: PayablesProps) {
       const vencidosAntes = (buscar: boolean, extra: Record<string, string | undefined>) => buscar
         ? getPayablesComLimite({ ...extra, status: "OVERDUE", endDate: activePeriod.startDate, origin: orig })
         : Promise.resolve({ titulos: [] as Payable[], truncado: false });
-      const [periodoRows, periodoAllRows, vencidosRows, vencidosAllRows, supplierRows, methodRows, companyRows] = await Promise.all([
+      const [periodoRows, periodoAllRows, vencidosRows, vencidosAllRows, supplierAux, methodAux, companyAux] = await Promise.all([
         getPayablesComLimite({ ...apiFilters, ...dateParams, origin: orig }),
         getPayablesComLimite({ ...periodFilters, origin: orig }),
         vencidosAntes(vencidosNaLista, apiFilters),
         vencidosAntes(puxaVencidos, {}),
-        suppliers.length ? Promise.resolve(suppliers) : getSuppliers(),
-        paymentMethods.length ? Promise.resolve(paymentMethods) : getPaymentMethods(),
-        companies.length ? Promise.resolve(companies) : getCompanies().catch(() => [] as Company[])
+        carregarAuxiliar(suppliers, getSuppliers),
+        carregarAuxiliar(paymentMethods, getPaymentMethods),
+        // Empresas: nem todo perfil enxerga a lista, então a falha segue silenciosa (só some o filtro).
+        carregarAuxiliar(companies, () => getCompanies().catch(() => [] as Company[]))
       ]);
       if (!atual()) return;
       setPayables(juntarVencidosAnteriores(periodoRows.titulos, vencidosRows.titulos));
       setAllPayables(juntarVencidosAnteriores(periodoAllRows.titulos, vencidosAllRows.titulos));
       setListaTruncada([periodoRows, periodoAllRows, vencidosRows, vencidosAllRows].some((r) => r.truncado));
-      setSuppliers(supplierRows);
-      setPaymentMethods(methodRows);
-      setCompanies(companyRows.filter((c) => c.isActive));
+      setSuppliers(supplierAux.itens);
+      setPaymentMethods(methodAux.itens);
+      setCompanies(companyAux.itens.filter((c) => c.isActive));
+      setAuxiliaresFalharam([
+        supplierAux.falhou ? "fornecedores" : "",
+        methodAux.falhou ? "formas de pagamento" : ""
+      ].filter(Boolean));
     } catch (error) {
       if (!atual()) return;
       const message = error instanceof Error ? error.message : "Erro ao carregar contas a pagar.";
@@ -191,27 +215,59 @@ export function Payables({ user }: PayablesProps) {
   }
 
   useEffect(() => { load(); }, []);
+  // A lista de pessoas só serve de opção do filtro: se falhar, o filtro fica vazio e a tela segue.
+  useEffect(() => {
+    let ativo = true;
+    getPayablesPessoas().then((lista) => { if (ativo) setPessoas(lista); }).catch(() => { if (ativo) setPessoas([]); });
+    return () => { ativo = false; };
+  }, []);
+
+  // Link "Pagar" da tela de Impostos: depois da primeira carga, abre direto a baixa da guia (uma vez só).
+  const abrirDoLink = useRef(filtroDoLink.abrirBaixa && filtroDoLink.titulo != null);
+  useEffect(() => {
+    if (!abrirDoLink.current || !canManage) return;
+    const alvo = payables.find((p) => p.id === filtroDoLink.titulo);
+    if (!alvo || (alvo.status !== "OPEN" && alvo.status !== "OVERDUE")) return;
+    abrirDoLink.current = false;
+    startPayment(alvo);
+  }, [payables]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const totals = useMemo(() => {
     const today = todayKey();
     const next7 = addDaysKey(7);
     const next30 = addDaysKey(30);
     const monthPrefix = today.slice(0, 7);
+    const pago = (i: Payable) => ["PAID", "PAID_LATE"].includes(i.status);
+    const emAberto = (i: Payable) => ["OPEN", "OVERDUE"].includes(i.status);
+    const ate = (i: Payable, limite: string) => emAberto(i) && dateKey(i.dueDate) >= today && dateKey(i.dueDate) <= limite;
+    const somaPago = (i: Payable) => Number(i.paidAmount ?? i.amount ?? 0);
+    const somaValor = (i: Payable) => Number(i.amount ?? 0);
+    const grupos: Record<CartaoResumo, { itens: Payable[]; valor: (i: Payable) => number }> = {
+      open: { itens: allPayables.filter((i) => i.status === "OPEN"), valor: somaValor },
+      overdue: { itens: allPayables.filter((i) => i.status === "OVERDUE"), valor: somaValor },
+      paidMonth: { itens: allPayables.filter((i) => pago(i) && dateKey(i.paidDate).startsWith(monthPrefix)), valor: somaPago },
+      paidToday: { itens: allPayables.filter((i) => pago(i) && dateKey(i.paidDate) === today), valor: somaPago },
+      next7: { itens: allPayables.filter((i) => ate(i, next7)), valor: somaValor },
+      next30: { itens: allPayables.filter((i) => ate(i, next30)), valor: somaValor }
+    };
+    const chaves = Object.keys(grupos) as CartaoResumo[];
     return {
-      open: allPayables.filter((i) => i.status === "OPEN").reduce((s, i) => s + Number(i.amount ?? 0), 0),
-      overdue: allPayables.filter((i) => i.status === "OVERDUE").reduce((s, i) => s + Number(i.amount ?? 0), 0),
-      paidMonth: allPayables.filter((i) => ["PAID", "PAID_LATE"].includes(i.status) && dateKey(i.paidDate).startsWith(monthPrefix)).reduce((s, i) => s + Number(i.paidAmount ?? i.amount ?? 0), 0),
-      paidToday: allPayables.filter((i) => ["PAID", "PAID_LATE"].includes(i.status) && dateKey(i.paidDate) === today).reduce((s, i) => s + Number(i.paidAmount ?? i.amount ?? 0), 0),
-      next7: allPayables.filter((i) => ["OPEN", "OVERDUE"].includes(i.status) && dateKey(i.dueDate) >= today && dateKey(i.dueDate) <= next7).reduce((s, i) => s + Number(i.amount ?? 0), 0),
-      next30: allPayables.filter((i) => ["OPEN", "OVERDUE"].includes(i.status) && dateKey(i.dueDate) >= today && dateKey(i.dueDate) <= next30).reduce((s, i) => s + Number(i.amount ?? 0), 0)
+      valores: Object.fromEntries(chaves.map((k) => [k, grupos[k].itens.reduce((s, i) => s + grupos[k].valor(i), 0)])) as Record<CartaoResumo, number>,
+      quantidades: Object.fromEntries(chaves.map((k) => [k, grupos[k].itens.length])) as Record<CartaoResumo, number>
     };
   }, [allPayables]);
+
+  const agenda = useMemo(
+    () => agendaDosProximosDias(allPayables, todayKey(), DIAS_AGENDA, period.startDate, period.endDate),
+    [allPayables, period.startDate, period.endDate]
+  );
 
   const displayedPayables = useMemo(() => {
     let result = payables;
     if (viewMode === "open") result = result.filter((p) => p.status === "OPEN" || p.status === "OVERDUE");
     else if (viewMode === "paid") result = result.filter((p) => p.status === "PAID" || p.status === "PAID_LATE");
     if (activeChip === "noduedate") result = result.filter((p) => !p.dueDate);
+    if (diaFoco) result = result.filter((p) => dateKey(p.dueDate) === diaFoco);
     if (filters.sourceType) result = result.filter((p) => combinaSubtipo(p, filters.sourceType));
     if (!searchQuery.trim()) return result;
     const q = searchQuery.toLowerCase().trim();
@@ -224,9 +280,10 @@ export function Payables({ user }: PayablesProps) {
       (p.taxDocumentType ?? "").toLowerCase().includes(q) ||
       (p.taxDescription ?? "").toLowerCase().includes(q) ||
       (p.taxCnpj ?? "").includes(q) ||
+      (p.taxDocumentNumber ?? "").toLowerCase().includes(q) ||
       membroDoLoteCombina(p, q)
     );
-  }, [payables, searchQuery, filters.sourceType, activeChip, viewMode]);
+  }, [payables, searchQuery, filters.sourceType, activeChip, viewMode, diaFoco]);
 
   const hoje = todayKey();
   const grupos = useMemo(() => agruparPorVencimento(displayedPayables, hoje), [displayedPayables, hoje]);
@@ -247,10 +304,12 @@ export function Payables({ user }: PayablesProps) {
   }, [paymentMethods]);
 
   function clearFilters() {
-    const cleared = { filter: "", supplierId: "", paymentMethodId: "", status: "", sourceType: "", origin: "all", noDueDate: false };
+    const cleared = { filter: "", supplierId: "", paymentMethodId: "", employeeId: "", status: "", sourceType: "", origin: "all", noDueDate: false };
     setFilters(cleared);
     setSearchQuery("");
     setActiveChip(null);
+    setDiaFoco(null);
+    setCartaoAtivo(null);
     setViewMode("open");
     setPeriod(currentMonthPeriod());
     void load(cleared, currentMonthPeriod());
@@ -258,6 +317,8 @@ export function Payables({ user }: PayablesProps) {
 
   function handlePeriodChange(preset: string) {
     setActiveChip(null);
+    setDiaFoco(null);
+    setCartaoAtivo(null);
     if (preset === "paidMonth") {
       const p = periodForPreset("currentMonth");
       const newPeriod: PeriodState = { ...p, preset: "paidMonth" as PeriodPreset };
@@ -279,12 +340,14 @@ export function Payables({ user }: PayablesProps) {
     void load(undefined, p);
   }
 
-  function alterarFiltros(u: FiltrosPagar) {
+  function alterarFiltros(novos: FiltrosPagar) {
+    const u = ajustarFiltros(filters, novos);
     setFilters(u);
     void load(u);
   }
 
   function alterarStatus(v: string) {
+    setCartaoAtivo(null);
     const u = { ...filters, status: v };
     if (v === "PAID" || v === "PAID_LATE") setViewMode("paid");
     else if (v === "OPEN" || v === "OVERDUE") setViewMode("open");
@@ -294,13 +357,15 @@ export function Payables({ user }: PayablesProps) {
   }
 
   function alterarTipo(origin: string) {
-    const impostos = origin === "taxes";
+    // Impostos e folha não têm fornecedor nem forma de pagamento: os dois filtros saem.
+    const semCompra = origin === "taxes" || origin === "payroll";
+    const subtipoDeFolha = /^(PAYROLL|FOLHA_LOTE|EXTRA)/.test(filters.sourceType);
     alterarFiltros({
       ...filters,
       origin,
-      supplierId: impostos ? "" : filters.supplierId,
-      paymentMethodId: impostos ? "" : filters.paymentMethodId,
-      sourceType: impostos ? "" : filters.sourceType
+      supplierId: semCompra ? "" : filters.supplierId,
+      paymentMethodId: semCompra ? "" : filters.paymentMethodId,
+      sourceType: origin === "taxes" || (origin === "payroll" && !subtipoDeFolha) ? "" : filters.sourceType
     });
   }
 
@@ -310,6 +375,8 @@ export function Payables({ user }: PayablesProps) {
       return;
     }
     setActiveChip(key);
+    setDiaFoco(null);
+    setCartaoAtivo(null);
     if (key === "overdue") {
       const p = periodForPreset("overdue");
       const u = { ...filters, status: "OVERDUE", paymentMethodId: "", sourceType: "" };
@@ -352,7 +419,14 @@ export function Payables({ user }: PayablesProps) {
   }
 
   function applyCardFilter(type: CartaoResumo) {
+    // Clicar de novo no cartão ativo desfaz o filtro.
+    if (cartaoAtivo === type) {
+      clearFilters();
+      return;
+    }
     setActiveChip(null);
+    setDiaFoco(null);
+    setCartaoAtivo(type);
     // Sincroniza viewMode com o card clicado para não ocultar resultados
     setViewMode(type === "paidMonth" || type === "paidToday" ? "paid" : "open");
     if (type === "open") {
@@ -391,6 +465,25 @@ export function Payables({ user }: PayablesProps) {
       setFilters(u);
       void load(u, p);
     }
+  }
+
+  // Clicar num dia da agenda mostra só o que vence nele.
+  function alternarDia(chave: string) {
+    setActiveChip(null);
+    setViewMode("open");
+    setDiaFoco((atual) => (atual === chave ? null : chave));
+  }
+
+  function removerFiltro(campo: CampoFiltro) {
+    setActiveChip(null);
+    if (campo === "status") alterarStatus("");
+    else if (campo === "origin") alterarTipo("all");
+    else alterarFiltros({ ...filters, [campo]: "" });
+  }
+
+  function baixarGrupo(ids: string[]) {
+    setSelectedIds(new Set(ids));
+    setLotePendente(true);
   }
 
   function selectedPaymentPayload() {
@@ -506,6 +599,28 @@ export function Payables({ user }: PayablesProps) {
       return ficam.length === prev.size ? prev : new Set(ficam);
     });
   }, [idsSelecionaveis, loading]);
+  useEffect(() => {
+    if (!lotePendente || selectedIds.size === 0) return;
+    setLotePendente(false);
+    abrirLote();
+  }, [lotePendente, selectedIds]);
+
+  // "/" vai para a busca; Esc solta a seleção (com janela aberta, o Esc é da janela).
+  useEffect(() => {
+    function aoTeclar(e: KeyboardEvent) {
+      const alvo = e.target as HTMLElement | null;
+      const digitando = Boolean(alvo?.closest("input, textarea, select, [contenteditable='true']"));
+      const janelaAberta = Boolean(document.querySelector("[role='dialog']"));
+      if (e.key === "/" && !digitando && !janelaAberta && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        buscaRef.current?.focus();
+      } else if (e.key === "Escape" && !janelaAberta && !digitando) {
+        setSelectedIds((prev) => (prev.size > 0 ? new Set() : prev));
+      }
+    }
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, []);
   const totalSelecionado = selecionados.reduce((s, p) => s + Number(p.amount ?? 0), 0);
 
   function toggleSelecionado(id: string) {
@@ -784,6 +899,12 @@ export function Payables({ user }: PayablesProps) {
   }
 
   async function handleFinancialPdf() {
+    // O PDF não filtra por funcionário nem pelo tipo Folha: sairia com as compras do período,
+    // contradizendo a tela. Melhor recusar do que gerar o relatório errado em silêncio.
+    if (filters.employeeId || filters.origin === "payroll") {
+      setNotice({ tone: "error", message: "O PDF financeiro ainda não filtra por funcionário nem pelo tipo Folha e extras. Limpe esse filtro para gerar o PDF." });
+      return;
+    }
     // Trava contra duplo clique: a ref barra o segundo clique antes do re-render desabilitar o botão.
     if (gerandoPdfRef.current) return;
     gerandoPdfRef.current = true;
@@ -805,7 +926,7 @@ export function Payables({ user }: PayablesProps) {
     }
   }
 
-  const temFiltroOuBusca = activeFilterCount > 0 || Boolean(searchQuery) || Boolean(activeChip);
+  const temFiltroOuBusca = activeFilterCount > 0 || Boolean(searchQuery) || Boolean(activeChip) || Boolean(diaFoco);
   const descricaoPeriodo = filters.noDueDate
     ? "Sem vencimento"
     : `${rotuloPeriodo(period.preset)} · ${formatDate(period.startDate)} a ${formatDate(period.endDate)}`;
@@ -815,6 +936,9 @@ export function Payables({ user }: PayablesProps) {
   return (
     <section className="panel pg-tela">
       <Notice notice={notice} />
+      {filtroDoLink.origem === "impostos" && (
+        <p className="pg-volta"><Link to="/financeiro/impostos">← Voltar para Impostos e Guias</Link></p>
+      )}
 
       {/* ── Topo: título da seção e ações ───────────────────────── */}
       <div className="pg-topo">
@@ -828,19 +952,21 @@ export function Payables({ user }: PayablesProps) {
       </div>
 
       {/* ── Totais (clicáveis: filtram a lista) ─────────────────── */}
-      <ResumoKpis totais={totals} onCartao={applyCardFilter} />
+      <ResumoKpis totais={totals.valores} quantidades={totals.quantidades} ativo={cartaoAtivo} agenda={filters.noDueDate ? [] : agenda} hoje={hoje} diaFoco={diaFoco} onCartao={applyCardFilter} onDia={alternarDia} />
 
       {/* ── Busca + filtros ─────────────────────────────────────── */}
       <div className="pg-barra">
         <div className="pg-busca">
           <Search size={16} aria-hidden="true" />
           <input
+            ref={buscaRef}
             type="search"
             aria-label="Buscar títulos"
             placeholder="Buscar fornecedor, funcionário, NF, pedido ou valor…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
+          {!searchQuery && <kbd className="pg-atalho-tecla" aria-hidden="true" title="Atalho: tecla /">/</kbd>}
           {searchQuery && (
             <button type="button" className="pg-busca-limpar" onClick={() => setSearchQuery("")} aria-label="Limpar busca">
               <X size={14} />
@@ -863,12 +989,15 @@ export function Payables({ user }: PayablesProps) {
         )}
       </div>
 
+      <PilulasDeFiltros filtros={filters} fornecedores={suppliers} pessoas={pessoas} formas={effectivePaymentOptions} dia={diaFoco} onRemover={removerFiltro} onRemoverDia={() => setDiaFoco(null)} />
+
       {filtrosAbertos && (
         <PainelFiltros
           id="pg-filtros-avancados"
           filtros={filters}
           periodo={period}
           fornecedores={suppliers}
+          pessoas={pessoas}
           formas={effectivePaymentOptions}
           onPeriodo={handlePeriodChange}
           onData={alterarDataPersonalizada}
@@ -923,6 +1052,10 @@ export function Payables({ user }: PayablesProps) {
         <span className="pg-resultado-periodo">{descricaoPeriodo}</span>
       </div>
 
+      {!loading && !erroCarga && avisoDeAuxiliares(auxiliaresFalharam) && (
+        <Alert tone="warning" role="status">{avisoDeAuxiliares(auxiliaresFalharam)}</Alert>
+      )}
+
       {!loading && !erroCarga && listaTruncada && (
         <Alert tone="warning" role="alert">
           A lista passou do limite de segurança: refine o período ou os filtros.
@@ -948,7 +1081,7 @@ export function Payables({ user }: PayablesProps) {
           title={searchQuery
             ? `Nenhum título encontrado para "${searchQuery}".`
             : viewMode === "open"
-              ? "Nada em aberto neste período."
+              ? "Tudo em dia: nada em aberto neste período."
               : "Nenhum título neste período."}
           description={temFiltroOuBusca ? "Ajuste a busca ou limpe os filtros." : "Mude o período em Filtros ou veja os baixados."}
         />
@@ -961,6 +1094,7 @@ export function Payables({ user }: PayablesProps) {
           selecionados={selectedIds}
           onAlternar={toggleSelecionado}
           onAlternarGrupo={alternarGrupo}
+          onBaixarGrupo={canManage ? baixarGrupo : undefined}
           onVer={openTitle}
           onBaixar={startPayment}
           onEstornar={openReverse}

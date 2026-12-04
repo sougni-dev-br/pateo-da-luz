@@ -24,7 +24,7 @@ const SESSAO = {
 
 const FORNECEDORES = [{ id: "sup-1", name: "CONTROLID INDUSTRIA" }] as unknown as Supplier[];
 const EMPRESAS = [{ id: "emp-1", tradeName: "Pateo da Luz Frei" }] as unknown as Company[];
-const FORMAS = [{ id: "pm-1", name: "BOLETO" }, { id: "pm-pix", name: "PIX" }] as unknown as PaymentMethod[];
+const FORMAS = [{ id: "pm-1", name: "BOLETO" }, { id: "pm-pix", name: "PIX" }, { id: "pm-din", name: "DINHEIRO" }] as unknown as PaymentMethod[];
 
 // Produto real de despesa, com a categoria que o ERP usa no DRE.
 const PRODUTO_TI = {
@@ -299,12 +299,20 @@ describe("Conferência — título parcelado", () => {
   });
 
   test("forma que não parcela volta para parcela única", () => {
-    // PIX com 3 parcelas seria recusado pelo backend: a tela corrige antes.
+    // Dinheiro com 3 parcelas seria recusado pelo backend: a tela corrige antes.
     montar(PARCELADO);
-    fireEvent.change(screen.getByLabelText(/Forma de pagamento/i), { target: { value: "pm-pix" } });
+    fireEvent.change(screen.getByLabelText(/Forma de pagamento/i), { target: { value: "pm-din" } });
 
     expect(screen.queryByLabelText(/Valor da parcela 2/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Quantidade de parcelas/i)).toBeDisabled();
+  });
+
+  test("Pix parcela, então a grade lida é mantida", () => {
+    montar(PARCELADO);
+    fireEvent.change(screen.getByLabelText(/Forma de pagamento/i), { target: { value: "pm-pix" } });
+
+    expect(screen.getByLabelText(/Valor da parcela 3/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Quantidade de parcelas/i)).toBeEnabled();
   });
 });
 

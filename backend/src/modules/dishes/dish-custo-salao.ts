@@ -4,6 +4,7 @@ import { anexarFichas } from "./dish-fichas-de-producao.js";
 
 /** O cardápio do salão é o "CARDAPIO" das fichas: o delivery tem quantidades e custo próprios. */
 export const MENU_DO_SALAO = "CARDAPIO";
+export const MENU_DO_DELIVERY = "DELIVERY";
 export const UNIDADES_DE_PORCAO = new Set(["UN", "UND", "POR", "PORCAO", "PORÇÃO"]);
 
 export type PratoDoSalaoComCusto = {
@@ -15,6 +16,8 @@ export type PratoDoSalaoComCusto = {
   itensNaFicha: number;
   /** false = há ingrediente sem custo médio ou sem conversão de unidade: o custo está subestimado. */
   custoCompleto: boolean;
+  /** Itens da ficha com o custo de uma porção cada; productId é null para ficha de produção usada como ingrediente. */
+  itens: Array<{ productId: string | null; nome: string; custoPorPorcao: number | null }>;
 };
 
 /**
@@ -22,9 +25,14 @@ export type PratoDoSalaoComCusto = {
  * cardápio do salão. Uma leitura só para todos os pratos: serve ao relatório de margem sem uma
  * consulta por prato.
  */
-export async function carregarPratosDoSalaoComCusto(client: ClienteDoBanco, referencia?: boolean): Promise<PratoDoSalaoComCusto[]> {
+export function carregarPratosDoSalaoComCusto(client: ClienteDoBanco, referencia?: boolean): Promise<PratoDoSalaoComCusto[]> {
+  return carregarPratosComCusto(client, MENU_DO_SALAO, referencia);
+}
+
+/** A mesma leitura para qualquer cardápio: cada um tem os seus pratos e as suas quantidades. */
+export async function carregarPratosComCusto(client: ClienteDoBanco, menu: string, referencia?: boolean): Promise<PratoDoSalaoComCusto[]> {
   const pratos = await client.dish.findMany({
-    where: { isActive: true, fichaDeProducao: false, OR: [{ menu: MENU_DO_SALAO }, { alsoMenu: MENU_DO_SALAO }] },
+    where: { isActive: true, fichaDeProducao: false, OR: [{ menu }, { alsoMenu: menu }] },
     select: {
       id: true,
       name: true,
@@ -32,7 +40,7 @@ export async function carregarPratosDoSalaoComCusto(client: ClienteDoBanco, refe
       yieldQty: true,
       yieldUnit: true,
       items: {
-        where: { menu: MENU_DO_SALAO },
+        where: { menu },
         select: {
           id: true,
           quantity: true,
@@ -61,18 +69,28 @@ export async function carregarPratosDoSalaoComCusto(client: ClienteDoBanco, refe
   return pratos.map((prato) => {
     const precoFicha = prato.salePriceDefault ? Number(prato.salePriceDefault) : null;
     if (prato.items.length === 0) {
-      return { id: prato.id, nome: prato.name, precoFicha, custoPorcao: null, itensNaFicha: 0, custoCompleto: false };
+      return { id: prato.id, nome: prato.name, precoFicha, custoPorcao: null, itensNaFicha: 0, custoCompleto: false, itens: [] };
     }
     const custo = calculateDishCost({ yieldQty: Number(prato.yieldQty), salePrice: precoFicha, items: prato.items.map((i) => toCostItem(comProduto.get(i.id)!)) });
     // O relatorio trata cada unidade vendida como UMA porcao: ficha com rendimento em KG ou L daria custo por quilo.
     const rendimentoEmPorcao = UNIDADES_DE_PORCAO.has(String(prato.yieldUnit ?? "").trim().toUpperCase());
+    const rendimento = Number(prato.yieldQty) > 0 ? Number(prato.yieldQty) : 1;
     return {
       id: prato.id,
       nome: prato.name,
       precoFicha,
       custoPorcao: custo.costPerServing,
       itensNaFicha: prato.items.length,
-      custoCompleto: !(custo.hasMissingCost || custo.hasUnresolvedUnit) && rendimentoEmPorcao
+      custoCompleto: !(custo.hasMissingCost || custo.hasUnresolvedUnit) && rendimentoEmPorcao,
+      itens: prato.items.map((item, i) => {
+        const produto = comProduto.get(item.id)!.product;
+        const custoDoItem = custo.items[i]?.itemCost;
+        return {
+          productId: item.componentDishId ? null : (produto.id ?? null),
+          nome: produto.name,
+          custoPorPorcao: custoDoItem == null ? null : custoDoItem / rendimento
+        };
+      })
     };
   });
 }

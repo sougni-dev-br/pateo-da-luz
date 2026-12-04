@@ -7,7 +7,8 @@ vi.mock("../../../../api/client", () => ({
   getEventsAgenda: vi.fn(),
   saveOperationDay: vi.fn(async () => ({ date: "2026-10-07" })),
   matchEventSeries: vi.fn(async () => []),
-  createEventEdition: vi.fn(),
+  getEventsOnPeriod: vi.fn(async () => []),
+  launchEvents: vi.fn(async () => ({ editions: [] })),
 }));
 
 import { getEventsAgenda, saveOperationDay } from "../../../../api/client";

@@ -40,13 +40,14 @@ function TabelaConversa({ linhas }: { linhas: LinhaConversa[] }) {
         <strong>Começar até</strong> é o último dia para as férias começarem sem vencer (depois disso são pagas em dobro).
         Anote a data combinada, o número de dias e se a pessoa vai vender o abono (10 dias), e peça o ciente.
       </p>
-      <table className="fe-folha-tabela">
+      <table className="fe-folha-tabela fe-folha-tabela--conversa">
         <thead>
           <tr>
             <th className="c-nome">Funcionário</th>
             <th className="c-periodo">Período aquisitivo</th>
             <th className="c-limite">Começar até</th>
             <th className="c-dias">Dias a<br />programar</th>
+            <th className="c-pedido">Pedido do colaborador</th>
             <th className="c-combinado">Data combinada</th>
             <th className="c-visto">Ciente</th>
           </tr>
@@ -65,6 +66,7 @@ function TabelaConversa({ linhas }: { linhas: LinhaConversa[] }) {
                 <small className={l.urgente ? "fe-folha-urgente" : undefined}>{l.prazo}</small>
               </td>
               <td className="c-dias">{l.diasAProgramar}</td>
+              <td className="c-pedido">{l.pedido ?? "—"}</td>
               <td className="c-combinado">
                 <div className="fe-combinado">
                   <span className="fe-campo">Início <i className="fe-risco fe-risco--data" /></span>
@@ -95,11 +97,13 @@ function TabelaContabilidade({ linhas }: { linhas: LinhaContabilidade[] }) {
         <tr>
           <th className="c-nome">Funcionário</th>
           <th className="c-periodo">Período aquisitivo</th>
-          <th>Início</th>
-          <th>Último dia</th>
-          <th>Volta em</th>
+          <th className="c-data">Início</th>
+          <th className="c-data">Último dia</th>
+          <th className="c-data">Volta em</th>
           <th className="c-dias">Dias</th>
           <th className="c-dias">Abono</th>
+          <th className="c-data">Avisar até</th>
+          <th className="c-data">Pagar até</th>
           <th className="c-obs">Observação</th>
         </tr>
       </thead>
@@ -108,11 +112,13 @@ function TabelaContabilidade({ linhas }: { linhas: LinhaContabilidade[] }) {
           <tr key={l.chave}>
             <td className="c-nome"><strong>{l.nome}</strong></td>
             <td className="c-periodo">{l.periodo}</td>
-            <td><strong>{l.inicio}</strong></td>
-            <td>{l.fim}</td>
-            <td>{l.retorno}</td>
+            <td className="c-data"><strong>{l.inicio}</strong></td>
+            <td className="c-data">{l.fim}</td>
+            <td className="c-data">{l.retorno}</td>
             <td className="c-dias">{l.dias}</td>
             <td className="c-dias">{l.abono > 0 ? `${l.abono} dias` : "—"}</td>
+            <td className="c-data">{l.avisarAte}</td>
+            <td className="c-data">{l.pagarAte}</td>
             <td className="c-obs">{l.observacao}</td>
           </tr>
         ))}

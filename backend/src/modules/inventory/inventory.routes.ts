@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { podeArquivarContagem, podeDesarquivarContagem, STATUS_CONTAGEM_ARQUIVADA } from "./contagem-arquivada.js";
 import { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { prisma } from "../../config/database.js";
@@ -17,6 +18,8 @@ import { converterQuantidade } from "../waste/waste.js";
 import { carregarInteligenciaDePreco } from "./preco-por-fornecedor.js";
 import { itemDoCatalogo } from "./requisicao-catalogo.js";
 import { requisicaoRascunhoRouter } from "./requisicao-rascunho.routes.js";
+import { conferirEdicao, dataValida, diferencaDaEdicao, notaDoAcerto, retiradoNaUnidadeDeHoje, retiradoPorProduto, saldoDaEpocaPorProduto, saldosDasLinhas } from "./requisicao-edicao.js";
+import { isPeriodLockedError } from "../cmv-real/period-locked-error.js";
 import { cancelamentoDeveCancelarBase, podeReaproveitarBase, reaberturaDeveSoltarBase } from "./base-oficial.js";
 import { mensagemDeTipoMigrado } from "./tipos-de-movimento.js";
 import { classificarItemDaConferencia, ordenarConferencia, resumirConferencia } from "./conferencia.js";
@@ -25,6 +28,7 @@ import { escolherCusto, temCustoDoSistema, validarCustoInformado, type Candidato
 import { LIMITE_DE_CONFERENCIA, pendenciasParaAprovar, validarRevisao } from "./revisao-conferencia.js";
 import { derivarCiclos, duracaoEmDias, fechouForaDoMes } from "./stock-cycle.service.js";
 import { semanaDaData, statusDaRotina } from "./agenda-rotina.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const inventoryRouter = Router();
 
@@ -380,6 +384,8 @@ async function upsertStock(input: {
   unitMeasureId: string | null;
   unitCost: number | null;
   totalCost: number | null;
+  /** Devolução ao estoque (edição de requisição): volta o que saiu, não é compra, o custo médio fica. */
+  keepAverageCost?: boolean;
 }, client: Prisma.TransactionClient | typeof prisma = prisma) {
   const [current] = await client.$queryRaw<Array<{ currentQuantity: Prisma.Decimal; averageCost: Prisma.Decimal }>>`
     SELECT "currentQuantity", "averageCost"
@@ -393,7 +399,7 @@ async function upsertStock(input: {
   const nextQuantity = currentQuantity + input.quantityDelta;
   const incomingCost = input.totalCost ?? (input.unitCost ? input.unitCost * Math.abs(input.quantityDelta) : 0);
   const nextAverageCost =
-    input.quantityDelta > 0 && nextQuantity > 0
+    !input.keepAverageCost && input.quantityDelta > 0 && nextQuantity > 0
       ? (currentQuantity * currentAverageCost + incomingCost) / nextQuantity
       : currentAverageCost;
   const unidade = normalizarUnidade(input.unit);
@@ -1691,7 +1697,7 @@ async function createInventorySnapshotFromOperationalInventory(id: string, user:
       })
     );
   } catch (erro) {
-    falhaNoVinculo = erro instanceof Error ? erro.message : String(erro);
+    falhaNoVinculo = safeErrorMessage(erro, String(erro));
   }
 
   await auditLog({
@@ -1834,7 +1840,7 @@ inventoryRouter.post("/stock-cycles/sync", async (request, response) => {
     });
     response.json(resultado);
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Falha ao sincronizar ciclos." });
+    response.status(500).json({ message: safeErrorMessage(error, "Falha ao sincronizar ciclos.") });
   }
 });
 
@@ -1858,7 +1864,7 @@ inventoryRouter.get("/count-sessions", async (request, response) => {
     LEFT JOIN "User" u ON u."id" = s."responsibleUserId"
     LEFT JOIN "OperationalInventory" oi ON oi."id" = s."generatedInventoryId"
     LEFT JOIN "StockCountSessionItem" item ON item."stockCountSessionId" = s."id"
-    WHERE (${includeCanceled} = true OR s."status" <> 'CANCELADA')
+    WHERE (${includeCanceled} = true OR s."status" NOT IN ('CANCELADA', 'ARQUIVADA'))
     GROUP BY s."id", u."name", oi."code", oi."status"
     ORDER BY s."referenceDate" DESC, s."createdAt" DESC
     LIMIT 120
@@ -2805,7 +2811,12 @@ async function referenciaDaContagem(sessionId: string, custoPermitido: boolean) 
     -- Contagem de agosto feita em 01/09 fecha agosto: o dia que vale e o fim
     -- do mes do ciclo, como o effectiveCountDate da consolidacao. Contagem no
     -- meio do mes fica no proprio dia, senao entrariam compras posteriores.
-    WITH atual AS (
+    -- MATERIALIZED em todos os blocos: sem isso o Postgres embute o CTE e, com
+    -- estatistica defasada de uma contagem recem-criada (estima 1 item, sao
+    -- centenas), escolhe loop aninhado e refaz a soma de compras a cada item.
+    -- Em producao (0,1 CPU) passava de 12 min por clique e esgotava as conexoes;
+    -- materializado, a mesma consulta roda em ~2 s.
+    WITH atual AS MATERIALIZED (
       SELECT "id",
              LEAST(
                "referenceDate"::date,
@@ -2816,7 +2827,7 @@ async function referenciaDaContagem(sessionId: string, custoPermitido: boolean) 
       FROM "StockCountSession"
       WHERE "id" = ${sessionId}
     ),
-    alvo AS (
+    alvo AS MATERIALIZED (
       SELECT i."id", i."productId"
       FROM "StockCountSessionItem" i
       WHERE i."stockCountSessionId" = ${sessionId} AND i."productId" IS NOT NULL
@@ -2825,7 +2836,7 @@ async function referenciaDaContagem(sessionId: string, custoPermitido: boolean) 
     -- gerou: correcao na revisao, correcao pela conferencia e recontagem
     -- aplicada regravam o countedQuantity daqui; "Esta certo" mantem o numero.
     -- Inventario ainda em revisao nao entra: vale o ultimo aprovado.
-    anterior AS (
+    anterior AS MATERIALIZED (
       SELECT DISTINCT ON (i."productId")
              i."productId", i."countedQuantity", o."code", o."inventorySnapshotId",
              COALESCE(o."effectiveCountDate", o."date")::date AS dia
@@ -2839,7 +2850,7 @@ async function referenciaDaContagem(sessionId: string, custoPermitido: boolean) 
       ORDER BY i."productId", COALESCE(o."effectiveCountDate", o."date") DESC, o."approvedAt" DESC NULLS LAST, i."id"
     ),
     -- Itens da nota, nao movimentacoes: editar a nota deixa a entrada orfa.
-    compras AS (
+    compras AS MATERIALIZED (
       SELECT pi."productId",
              SUM(COALESCE(pi."convertedQuantity", pi."quantity")) FILTER (WHERE na.contagem) AS quantidade,
              SUM(pi."totalPrice") FILTER (WHERE na.contagem)
@@ -3300,7 +3311,7 @@ inventoryRouter.patch("/count-sessions/:id/reshape-scope", async (request, respo
     });
     response.json(await getStockCountSessionSummary(session.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Nao foi possivel ajustar o escopo da contagem." });
+    response.status(400).json({ message: safeErrorMessage(error, "Nao foi possivel ajustar o escopo da contagem.") });
   }
 });
 
@@ -3325,6 +3336,61 @@ inventoryRouter.patch("/count-sessions/:id/reopen", async (request, response) =>
     WHERE "id" = ${request.params.id}
   `;
   await auditLog({ userId: user.id, action: "REOPEN_STOCK_COUNT_SESSION", entity: "StockCountSession", entityId: request.params.id, previousValue: { status: session.status }, newValue: { reason: asText(request.body.reason) } });
+  response.json(await getStockCountSessionSummary(request.params.id));
+});
+
+// Arquivar: a contagem sai das listas do dia a dia, mas continua no historico (ciclos, medianas). Nao e cancelar.
+inventoryRouter.patch("/count-sessions/:id/archive", async (request, response) => {
+  const user = await requireMenuPermission(request, response);
+  if (!user) return;
+  const session = await getStockCountSessionOrThrow(request.params.id);
+  if (!podeArquivarContagem(session)) {
+    response.status(400).json({ message: "So da para arquivar contagem concluida que nao gerou inventario em uso." });
+    return;
+  }
+  if (!(await userHasPermission(user, "inventory-counting", "delete"))) {
+    response.status(403).json({ message: "Perfil sem permissao para arquivar esta contagem." });
+    return;
+  }
+  await prisma.$executeRaw`
+    UPDATE "StockCountSession" SET "status" = ${STATUS_CONTAGEM_ARQUIVADA}, "updatedAt" = CURRENT_TIMESTAMP
+    WHERE "id" = ${request.params.id} AND "status" = 'CONCLUIDA'
+  `;
+  await auditLog({
+    userId: user.id,
+    action: "ARCHIVE_STOCK_COUNT_SESSION",
+    entity: "StockCountSession",
+    entityId: request.params.id,
+    previousValue: { status: session.status },
+    newValue: { status: STATUS_CONTAGEM_ARQUIVADA, reason: asText(request.body?.reason) || null }
+  });
+  response.json(await getStockCountSessionSummary(request.params.id));
+});
+
+inventoryRouter.patch("/count-sessions/:id/unarchive", async (request, response) => {
+  const user = await requireMenuPermission(request, response);
+  if (!user) return;
+  const session = await getStockCountSessionOrThrow(request.params.id);
+  if (!podeDesarquivarContagem(session)) {
+    response.status(400).json({ message: "Esta contagem nao esta arquivada." });
+    return;
+  }
+  if (!(await userHasPermission(user, "inventory-counting", "delete"))) {
+    response.status(403).json({ message: "Perfil sem permissao para desarquivar esta contagem." });
+    return;
+  }
+  await prisma.$executeRaw`
+    UPDATE "StockCountSession" SET "status" = 'CONCLUIDA', "updatedAt" = CURRENT_TIMESTAMP
+    WHERE "id" = ${request.params.id} AND "status" = ${STATUS_CONTAGEM_ARQUIVADA}
+  `;
+  await auditLog({
+    userId: user.id,
+    action: "UNARCHIVE_STOCK_COUNT_SESSION",
+    entity: "StockCountSession",
+    entityId: request.params.id,
+    previousValue: { status: session.status },
+    newValue: { status: "CONCLUIDA" }
+  });
   response.json(await getStockCountSessionSummary(request.params.id));
 });
 
@@ -3400,6 +3466,10 @@ inventoryRouter.post("/count-sessions/:id/generate-inventory", async (request, r
   const session = await getStockCountSessionOrThrow(request.params.id);
   if (session.status === "CANCELADA") {
     response.status(400).json({ message: "Nao e possivel gerar inventario a partir de uma contagem cancelada." });
+    return;
+  }
+  if (session.status === STATUS_CONTAGEM_ARQUIVADA) {
+    response.status(400).json({ message: "Esta contagem esta arquivada. Desarquive antes de gerar o inventario." });
     return;
   }
   if (session.status !== "CONCLUIDA") {
@@ -3578,7 +3648,7 @@ inventoryRouter.post("/operational", async (request, response) => {
   try {
     await assertPeriodWritableForDate(effectiveCountDate, "Criacao de inventario operacional");
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return;
   }
 
@@ -4122,7 +4192,7 @@ inventoryRouter.get("/operational/buyer-support", async (request, response) => {
   try {
     report = await buildBuyerSupportReport(request.query);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Origem de planejamento invalida." });
+    response.status(400).json({ message: safeErrorMessage(error, "Origem de planejamento invalida.") });
     return;
   }
   await auditLog({
@@ -4143,7 +4213,7 @@ inventoryRouter.get("/operational/buyer-support/prelist.csv", async (request, re
   try {
     report = await buildBuyerSupportReport(request.query);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Origem de planejamento invalida." });
+    response.status(400).json({ message: safeErrorMessage(error, "Origem de planejamento invalida.") });
     return;
   }
   const rows = report.prelist.flatMap((group) => group.items.map((item) => [
@@ -4817,7 +4887,7 @@ inventoryRouter.patch("/operational/:id/items/:itemId/custo", async (request, re
     });
     response.json({ ok: true });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao informar o custo." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao informar o custo.") });
   }
 });
 
@@ -4860,7 +4930,7 @@ inventoryRouter.patch("/operational/:id/items/:itemId/conferido", async (request
     });
     response.json({ ok: true });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao marcar a conferencia." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao marcar a conferencia.") });
   }
 });
 
@@ -4940,7 +5010,7 @@ inventoryRouter.post("/operational/:id/recontagem", async (request, response) =>
     });
     response.status(201).json(await getStockCountSessionSummary(sessionId));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao pedir recontagem." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao pedir recontagem.") });
   }
 });
 
@@ -5024,7 +5094,7 @@ inventoryRouter.post("/operational/:id/recontagem/:sessionId/aplicar", async (re
     });
     response.json({ aplicados: pares.length, alterados: correcoes.length });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao aplicar a recontagem." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao aplicar a recontagem.") });
   }
 });
 
@@ -5064,7 +5134,7 @@ inventoryRouter.patch("/operational/:id/items", async (request, response) => {
     await auditLog({ userId: user.id, action: "SAVE_OPERATIONAL_INVENTORY_DRAFT", entity: "OperationalInventory", entityId: request.params.id, newValue: { items: items.length, ...rawQuantitySnapshot(items) } });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao salvar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao salvar inventario.") });
   }
 });
 
@@ -5097,7 +5167,7 @@ inventoryRouter.patch("/operational/:id/mark-zero", async (request, response) =>
     await auditLog({ userId: user.id, action: "MARK_OPERATIONAL_INVENTORY_ZERO", entity: "OperationalInventory", entityId: request.params.id, newValue: { items: updated } });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao zerar itens." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao zerar itens.") });
   }
 });
 
@@ -5121,7 +5191,7 @@ inventoryRouter.patch("/operational/:id/submit", async (request, response) => {
     });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao enviar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao enviar inventario.") });
   }
 });
 
@@ -5184,7 +5254,7 @@ inventoryRouter.patch("/operational/:id/approve", async (request, response) => {
         previousValue: { status: "APROVADO" },
         newValue: {
           status: inventory.status,
-          reason: snapshotError instanceof Error ? snapshotError.message : "Falha ao gerar base de estoque."
+          reason: safeErrorMessage(snapshotError, "Falha ao gerar base de estoque.")
         }
       });
       throw snapshotError;
@@ -5204,7 +5274,7 @@ inventoryRouter.patch("/operational/:id/approve", async (request, response) => {
     const reconciliacao = await reconcileStockFromOperationalInventory(request.params.id, user);
     response.json({ ...(await getOperationalInventorySummary(request.params.id)), reconciliacao });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao aprovar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao aprovar inventario.") });
   }
 });
 
@@ -5235,7 +5305,7 @@ inventoryRouter.patch("/operational/:id/reject", async (request, response) => {
     });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao rejeitar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao rejeitar inventario.") });
   }
 });
 
@@ -5261,7 +5331,7 @@ inventoryRouter.patch("/operational/:id/close", async (request, response) => {
     await createInventorySnapshotFromOperationalInventory(request.params.id, user);
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao fechar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao fechar inventario.") });
   }
 });
 
@@ -5324,7 +5394,7 @@ inventoryRouter.patch("/operational/:id/cancel", async (request, response) => {
     });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao cancelar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao cancelar inventario.") });
   }
 });
 
@@ -5367,7 +5437,7 @@ inventoryRouter.patch("/operational/:id/reopen", async (request, response) => {
     });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao reabrir inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao reabrir inventario.") });
   }
 });
 
@@ -6007,6 +6077,7 @@ inventoryRouter.get("/requisitions/:id", async (request, response) => {
       p."name" AS "productName",
       p."externalCode" AS "productCode",
       COALESCE(p."stockUnit", p."unit") AS "unit",
+      i."unit" AS "recordedUnit",
       s."currentQuantity" AS "currentStock",
       psec."name" AS "storageSectorName"
     FROM "InventoryRequisitionItem" i
@@ -6020,6 +6091,147 @@ inventoryRouter.get("/requisitions/:id", async (request, response) => {
   response.json({ ...row, items });
 });
 
+// ─── Itens da requisicao: leitura, produto e conversao para a unidade do estoque ───
+// Compartilhado pelo registro e pela edicao: os dois tem que entender "500 G" do mesmo jeito.
+type ParsedItem = { productId: string; quantity: number; unit: string | null };
+type ConvertedItem = ParsedItem & { stockQuantity: number; stockUnit: string | null; typedQuantity: number; typedUnit: string | null };
+
+async function prepararItensDaRequisicao(rawItems: Array<Record<string, unknown>>, jaNaRequisicao: string[] = []) {
+  // Quantidade ilegivel nao pode ser descartada em silencio pelo filter abaixo:
+  // a requisicao nasceria sem a linha e ninguem perceberia.
+  const invalidQuantityItems = rawItems.filter(
+    (item: Record<string, unknown>) => Boolean(asText(item.productId)) && !parseQuantityInput(item.quantity).ok
+  );
+  if (invalidQuantityItems.length) {
+    return { ok: false as const, status: 400, body: { message: INVALID_QUANTITY_MESSAGE } };
+  }
+  const parsedItems: ParsedItem[] = rawItems
+    .map((item: Record<string, unknown>) => ({
+      productId: asText(item.productId),
+      quantity: asNumber(item.quantity),
+      unit: asText(item.unit)
+    }))
+    .filter((item: { productId: string | null; quantity: number; unit: string | null }): item is ParsedItem => Boolean(item.productId) && item.quantity > 0);
+
+  if (parsedItems.length === 0) {
+    return { ok: false as const, status: 400, body: { message: "Todos os itens precisam de produto e quantidade valida." } };
+  }
+
+  const productIds = parsedItems.map((item: ParsedItem) => item.productId);
+
+  // Busca produtos e saldos em paralelo
+  const [products, stocks] = await Promise.all([
+    prisma.product.findMany({
+      // Na edicao, produto desativado depois do registro continua: senao salvar devolveria a retirada dele sem ninguem pedir.
+      where: { id: { in: productIds }, OR: [{ isActive: true }, { id: { in: jaNaRequisicao } }] },
+      select: { id: true, externalCode: true, ...SELECT_DE_UNIDADES }
+    }),
+    prisma.$queryRaw<Array<{ productId: string; currentQuantity: Prisma.Decimal }>>`
+      SELECT "productId", "currentQuantity"
+      FROM "InventoryStock"
+      WHERE "productId" = ANY(${productIds}::text[])
+    `
+  ]);
+
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const missing = productIds.filter((id) => !productMap.has(id));
+  if (missing.length > 0) {
+    return { ok: false as const, status: 400, body: { message: "Produto(s) nao encontrado(s) ou inativo(s).", productIds: missing } };
+  }
+
+  const stockMap = new Map(stocks.map((s) => [s.productId, Number(s.currentQuantity)]));
+
+  // O que se digita (500 G) vira a unidade do estoque do item (0,5 KG) com a mesma regra da ficha
+  // tecnica e do desperdicio. Antes a quantidade digitada era baixada como estava, na unidade que
+  // o estoque usa: "500 G" saia como 500 KG e a requisicao era recusada por saldo.
+  const conversionErrors: Array<{ productId: string; productName: string; message: string }> = [];
+  const convertedItems: ConvertedItem[] = [];
+  for (const item of parsedItems) {
+    const product = productMap.get(item.productId)!;
+    const stockUnit = unidadeDoInsumo(product);
+    // Produto sem unidade cadastrada nao tem em que converter: a quantidade vale como veio.
+    const conversion = normalizarUnidade(stockUnit)
+      ? converterQuantidade(item.quantity, item.unit, stockUnit, conversoesDoInsumo(product))
+      : { ok: true as const, quantidade: item.quantity };
+    if (!conversion.ok) {
+      conversionErrors.push({ productId: item.productId, productName: product.name, message: conversion.erro });
+      continue;
+    }
+    convertedItems.push({ ...item, stockQuantity: conversion.quantidade, stockUnit, typedQuantity: item.quantity, typedUnit: item.unit });
+  }
+  if (conversionErrors.length > 0) {
+    return {
+      ok: false as const,
+      status: 400,
+      body: { message: `Nao foi possivel converter a unidade de: ${conversionErrors.map((e) => e.productName).join(", ")}.`, conversionErrors }
+    };
+  }
+  return { ok: true as const, convertedItems, productMap, stockMap };
+}
+
+type ProdutoDaRequisicao = { id: string; name: string; externalCode: string | null };
+
+type ConsultaSql = Pick<Prisma.TransactionClient, "$queryRaw">;
+
+/**
+ * Produtos contados ou ajustados depois de `desde`. A contagem que bate nao gera movimento, entao nao
+ * basta olhar InventoryMovement: entram tambem a contagem avulsa enviada, a sessao de contagem e o
+ * inventario operacional (cancelados e rascunhos ficam de fora).
+ */
+async function produtosContadosDepois(db: ConsultaSql, productIds: string[], desde: Date) {
+  if (productIds.length === 0) return [];
+  return db.$queryRaw<Array<{ productId: string; name: string }>>`
+    SELECT DISTINCT c."productId", p."name"
+    FROM (
+      SELECT m."productId" FROM "InventoryMovement" m
+      WHERE m."productId" = ANY(${productIds}::text[]) AND m."createdAt" > ${desde}
+        AND (
+          m."sourceStockCountId" IS NOT NULL
+          OR m."sourceOperationalInventoryId" IS NOT NULL
+          OR m."type" IN ('ADJUSTMENT', 'POSITIVE_ADJUSTMENT', 'NEGATIVE_ADJUSTMENT')
+        )
+      UNION ALL
+      SELECT sc."productId" FROM "StockCount" sc
+      WHERE sc."productId" = ANY(${productIds}::text[]) AND sc."status" <> 'DRAFT'
+        AND COALESCE(sc."submittedAt", sc."countedAt") > ${desde}
+      UNION ALL
+      SELECT si."productId" FROM "StockCountSessionItem" si
+      JOIN "StockCountSession" ss ON ss."id" = si."stockCountSessionId"
+      WHERE si."productId" = ANY(${productIds}::text[]) AND si."countedQuantity" IS NOT NULL
+        AND si."countedAt" > ${desde} AND ss."status" <> 'CANCELADA'
+      UNION ALL
+      SELECT oi."productId" FROM "OperationalInventoryItem" oi
+      JOIN "OperationalInventory" o ON o."id" = oi."inventoryId"
+      WHERE oi."productId" = ANY(${productIds}::text[]) AND oi."countedQuantity" IS NOT NULL
+        AND oi."countedAt" > ${desde} AND o."status" <> 'CANCELADO'
+    ) c
+    JOIN "Product" p ON p."id" = c."productId"
+  `;
+}
+
+const mensagemDeContados = (contados: Array<{ name: string }>) =>
+  `${contados.map((c) => c.name).join(", ")} ${contados.length === 1 ? "teve" : "tiveram"} contagem ou ajuste de estoque depois desta requisicao: o saldo foi conferido por la. Deixe a quantidade como estava ou corrija pela contagem.`;
+
+/** Itens que deixam o saldo negativo. Na edicao, o que a propria requisicao ja tirou volta a contar como saldo. */
+function itensQueFicamNegativos(
+  convertedItems: ConvertedItem[],
+  productMap: Map<string, ProdutoDaRequisicao>,
+  stockMap: Map<string, number>,
+  jaRetirado: Map<string, number> = new Map()
+) {
+  const pedidoPorProduto = new Map<string, number>();
+  for (const item of convertedItems) pedidoPorProduto.set(item.productId, (pedidoPorProduto.get(item.productId) ?? 0) + item.stockQuantity);
+  return [...pedidoPorProduto.entries()]
+    .map(([productId, requested]) => ({
+      productId,
+      productName: productMap.get(productId)?.name ?? productId,
+      requested,
+      available: (stockMap.get(productId) ?? 0) + (jaRetirado.get(productId) ?? 0),
+      unit: convertedItems.find((item) => item.productId === productId)?.stockUnit ?? null
+    }))
+    .filter((item) => item.available - item.requested < 0);
+}
+
 inventoryRouter.post("/requisitions", async (request, response) => {
   const t0 = Date.now();
   const user = await requireMenuPermission(request, response);
@@ -6029,6 +6241,10 @@ inventoryRouter.post("/requisitions", async (request, response) => {
   // Rascunho em andamento de onde esta requisição veio: sai da lista na mesma transação que baixa o estoque.
   const draftId = asText(request.body.draftId);
   const date = parseLocalDate(request.body.date ?? new Date());
+  if (!dataValida(date, request.body.date)) {
+    response.status(400).json({ message: "Data da requisicao invalida." });
+    return;
+  }
   const shift = asText(request.body.shift) ?? "MORNING";
   const reason = asText(request.body.reason) ?? "DAILY_PRODUCTION";
   const reasonNotes = asText(request.body.reasonNotes);
@@ -6059,98 +6275,17 @@ inventoryRouter.post("/requisitions", async (request, response) => {
     }
   }
 
-  type ParsedItem = { productId: string; quantity: number; unit: string | null };
-  // Quantidade ilegivel nao pode ser descartada em silencio pelo filter abaixo:
-  // a requisicao nasceria sem a linha e ninguem perceberia.
-  const invalidQuantityItems = rawItems.filter(
-    (item: Record<string, unknown>) => Boolean(asText(item.productId)) && !parseQuantityInput(item.quantity).ok
-  );
-  if (invalidQuantityItems.length) {
-    response.status(400).json({ message: INVALID_QUANTITY_MESSAGE });
+  const preparo = await prepararItensDaRequisicao(rawItems);
+  if (!preparo.ok) {
+    response.status(preparo.status).json(preparo.body);
     return;
   }
-  const parsedItems: ParsedItem[] = rawItems
-    .map((item: Record<string, unknown>) => ({
-      productId: asText(item.productId),
-      quantity: asNumber(item.quantity),
-      unit: asText(item.unit)
-    }))
-    .filter((item: { productId: string | null; quantity: number; unit: string | null }): item is ParsedItem => Boolean(item.productId) && item.quantity > 0);
-
-  if (parsedItems.length === 0) {
-    response.status(400).json({ message: "Todos os itens precisam de produto e quantidade valida." });
-    return;
-  }
-
-  const productIds = parsedItems.map((item: ParsedItem) => item.productId);
-
-  // Busca produtos e saldos em paralelo
-  const [products, stocks] = await Promise.all([
-    prisma.product.findMany({
-      where: { id: { in: productIds }, isActive: true },
-      select: { id: true, externalCode: true, ...SELECT_DE_UNIDADES }
-    }),
-    prisma.$queryRaw<Array<{ productId: string; currentQuantity: Prisma.Decimal }>>`
-      SELECT "productId", "currentQuantity"
-      FROM "InventoryStock"
-      WHERE "productId" = ANY(${productIds}::text[])
-    `
-  ]);
-
-  const productMap = new Map(products.map((p) => [p.id, p]));
-  const missing = productIds.filter((id) => !productMap.has(id));
-  if (missing.length > 0) {
-    response.status(400).json({ message: "Produto(s) nao encontrado(s) ou inativo(s).", productIds: missing });
-    return;
-  }
-
-  const stockMap = new Map(stocks.map((s) => [s.productId, Number(s.currentQuantity)]));
-
-  // O que se digita (500 G) vira a unidade do estoque do item (0,5 KG) com a mesma regra da ficha
-  // tecnica e do desperdicio. Antes a quantidade digitada era baixada como estava, na unidade que
-  // o estoque usa: "500 G" saia como 500 KG e a requisicao era recusada por saldo.
-  type ConvertedItem = ParsedItem & { stockQuantity: number; stockUnit: string | null; typedQuantity: number; typedUnit: string | null };
-  const conversionErrors: Array<{ productId: string; productName: string; message: string }> = [];
-  const convertedItems: ConvertedItem[] = [];
-  for (const item of parsedItems) {
-    const product = productMap.get(item.productId)!;
-    const stockUnit = unidadeDoInsumo(product);
-    // Produto sem unidade cadastrada nao tem em que converter: a quantidade vale como veio.
-    const conversion = normalizarUnidade(stockUnit)
-      ? converterQuantidade(item.quantity, item.unit, stockUnit, conversoesDoInsumo(product))
-      : { ok: true as const, quantidade: item.quantity };
-    if (!conversion.ok) {
-      conversionErrors.push({ productId: item.productId, productName: product.name, message: conversion.erro });
-      continue;
-    }
-    convertedItems.push({ ...item, stockQuantity: conversion.quantidade, stockUnit, typedQuantity: item.quantity, typedUnit: item.unit });
-  }
-  if (conversionErrors.length > 0) {
-    response.status(400).json({
-      message: `Nao foi possivel converter a unidade de: ${conversionErrors.map((e) => e.productName).join(", ")}.`,
-      conversionErrors
-    });
-    return;
-  }
-
-  // Valida saldo negativo — tudo ou nada, mas dizendo QUAIS itens faltam e quanto.
-  const insufficient = convertedItems
-    .map((item) => ({
-      productId: item.productId,
-      productName: productMap.get(item.productId)?.name ?? item.productId,
-      requested: item.stockQuantity,
-      available: stockMap.get(item.productId) ?? 0,
-      unit: item.stockUnit
-    }))
-    .filter((item) => item.available - item.requested < 0);
-
-  if (insufficient.length > 0) {
-    response.status(400).json({
-      message: `Saldo insuficiente em ${insufficient.length} ${insufficient.length === 1 ? "produto" : "produtos"}: ${insufficient.map((i) => i.productName).join(", ")}.`,
-      products: insufficient
-    });
-    return;
-  }
+  const { convertedItems, productMap, stockMap } = preparo;
+  const parsedItems = convertedItems;
+  // Saldo do sistema nao e o que esta na camara (nota nao lancada, contagem que nao pegou o item):
+  // recusar travava a requisicao inteira por um item. Passa, o saldo fica negativo e quem ficou
+  // negativo vai na resposta e na auditoria para a nota ou a contagem acertar depois.
+  const negativeStock = itensQueFicamNegativos(convertedItems, productMap, stockMap);
 
   // Busca setor
   const [sector] = sectorId
@@ -6179,13 +6314,17 @@ inventoryRouter.post("/requisitions", async (request, response) => {
     )
   `;
 
-  for (const item of convertedItems) {
+  // Produto repetido: a segunda linha parte de onde a primeira deixou o saldo.
+  const saldosDoRegistro = saldosDasLinhas(
+    convertedItems.map((item) => ({ productId: item.productId, quantidade: item.stockQuantity })),
+    (productId) => stockMap.get(productId) ?? 0
+  );
+  for (const [indice, item] of convertedItems.entries()) {
     const product = productMap.get(item.productId as string)!;
     const unit = item.stockUnit;
     const quantity = item.stockQuantity;
     const typedNote = normalizarUnidade(item.typedUnit) && normalizarUnidade(item.typedUnit) !== normalizarUnidade(unit) ? ` (digitado: ${item.typedQuantity} ${normalizarUnidade(item.typedUnit)})` : "";
-    const stockBefore = stockMap.get(item.productId as string) ?? 0;
-    const stockAfter = stockBefore - quantity;
+    const { antes: stockBefore, depois: stockAfter } = saldosDoRegistro[indice];
     const movementId = crypto.randomUUID();
     const requisitionItemId = crypto.randomUUID();
 
@@ -6231,7 +6370,7 @@ inventoryRouter.post("/requisitions", async (request, response) => {
     action: "CREATE_INVENTORY_REQUISITION",
     entity: "InventoryRequisition",
     entityId: requisitionId,
-    newValue: { code, shift, reason, sectorId, itemCount: parsedItems.length, clientRequestId },
+    newValue: { code, shift, reason, sectorId, itemCount: parsedItems.length, clientRequestId, negativeStock },
     ipAddress: requestIp(request),
     userAgent: String(request.headers["user-agent"] ?? "")
   });
@@ -6248,7 +6387,215 @@ inventoryRouter.post("/requisitions", async (request, response) => {
   `;
 
   console.log(`[requisition] created ${code} total_ms=${Date.now() - t0}`);
-  response.status(201).json({ ...created, items });
+  response.status(201).json({ ...created, items, negativeStock });
+});
+
+// Edicao de requisicao registrada. O estoque ja foi baixado: o acerto lanca so a diferenca de cada
+// produto em movimentos novos (ver requisicao-edicao.ts), e o mes da requisicao tem que estar aberto.
+inventoryRouter.put("/requisitions/:id", async (request, response) => {
+  const user = await requireMenuPermission(request, response);
+  if (!user) return;
+
+  const id = String(request.params.id);
+  const versaoAberta = asText(request.body.expectedUpdatedAt);
+  const [atual] = await prisma.$queryRaw<Array<InventoryRequisitionRow>>`
+    SELECT r.*, NULL AS "requestedByName" FROM "InventoryRequisition" r WHERE r."id" = ${id}
+  `;
+  const conferencia = conferirEdicao(atual, versaoAberta);
+  if (!conferencia.ok) {
+    response.status(conferencia.status).json({ message: conferencia.message, ...(conferencia.conflito ? { conflito: conferencia.conflito } : {}) });
+    return;
+  }
+
+  const date = parseLocalDate(request.body.date ?? atual.date);
+  if (!dataValida(date, request.body.date ?? "")) {
+    response.status(400).json({ message: "Data da requisicao invalida." });
+    return;
+  }
+  const shift = asText(request.body.shift) ?? atual.shift;
+  const reason = asText(request.body.reason) ?? atual.reason;
+  const reasonNotes = asText(request.body.reasonNotes);
+  const sectorId = asText(request.body.sectorId);
+  const notes = asText(request.body.notes);
+  const rawItems = Array.isArray(request.body.items) ? request.body.items : [];
+  if (rawItems.length === 0) {
+    response.status(400).json({ message: "A requisicao precisa de ao menos um produto." });
+    return;
+  }
+
+  try {
+    await assertPeriodWritableForDate(atual.date, "Edicao de requisicao");
+    if (date.getTime() !== atual.date.getTime()) await assertPeriodWritableForDate(date, "Edicao de requisicao");
+  } catch (error) {
+    if (!isPeriodLockedError(error)) throw error;
+    response.status(409).json({ message: error.message });
+    return;
+  }
+
+  const antigos = await prisma.$queryRaw<Array<InventoryRequisitionItemRow>>`
+    SELECT * FROM "InventoryRequisitionItem" WHERE "requisitionId" = ${id} ORDER BY "createdAt"
+  `;
+  // A quantidade gravada esta na unidade do estoque daquele dia; a nova vem na unidade de hoje. Se a
+  // unidade do produto mudou (CX para UN), comparar direto lancaria a diferenca errada: converte antes.
+  // Vem antes do preparo dos itens novos, para a mensagem certa aparecer quando falta a conversao.
+  const idsAntigos = Array.from(new Set(antigos.flatMap((item) => (item.productId ? [item.productId] : []))));
+  const produtosAntigos = new Map(
+    (await prisma.product.findMany({ where: { id: { in: idsAntigos } }, select: { id: true, ...SELECT_DE_UNIDADES } })).map((p) => [p.id, p])
+  );
+  const naUnidadeDeHoje = retiradoNaUnidadeDeHoje(
+    antigos.map((item) => {
+      const produto = item.productId ? produtosAntigos.get(item.productId) : undefined;
+      const unidadeDeHoje = produto ? unidadeDoInsumo(produto) : null;
+      return { productId: item.productId, productName: item.productName, quantidade: Number(item.quantity), unidade: normalizarUnidade(item.unit) ? item.unit : null, unidadeDeHoje: normalizarUnidade(unidadeDeHoje) ? unidadeDeHoje : null };
+    }),
+    (quantidade, de, para, productId) => {
+      const convertido = converterQuantidade(quantidade, de, para, conversoesDoInsumo(produtosAntigos.get(productId)!));
+      return convertido.ok ? { ok: true, quantidade: convertido.quantidade } : { ok: false };
+    }
+  );
+  if (!naUnidadeDeHoje.ok) {
+    response.status(409).json({
+      message: `A unidade de estoque mudou depois desta requisicao e nao ha conversao cadastrada: ${naUnidadeDeHoje.semConversao.join(", ")}. Cadastre a conversao no produto para poder editar.`
+    });
+    return;
+  }
+  const retiradoAntes = naUnidadeDeHoje.retirado;
+
+  const preparo = await prepararItensDaRequisicao(rawItems, antigos.flatMap((item) => (item.productId ? [item.productId] : [])));
+  if (!preparo.ok) {
+    response.status(preparo.status).json(preparo.body);
+    return;
+  }
+  const { convertedItems, productMap, stockMap } = preparo;
+
+  const jaRetirado = retiradoPorProduto(retiradoAntes);
+  const diferencas = diferencaDaEdicao(retiradoAntes, convertedItems.map((item) => ({ productId: item.productId, quantidade: item.stockQuantity })));
+  const negativeStock = itensQueFicamNegativos(convertedItems, productMap, stockMap, jaRetirado);
+
+  // Contagem ou ajuste depois do registro ja acertou o saldo pelo que estava na camara: mudar a
+  // quantidade agora lancaria a mesma diferenca de novo. Cabecalho e produtos sem mudanca seguem livres.
+  const mudaram = diferencas.map((d) => d.productId);
+  const contados = await produtosContadosDepois(prisma, mudaram, atual.createdAt);
+  if (contados.length > 0) {
+    response.status(409).json({ message: mensagemDeContados(contados), productIds: contados.map((c) => c.productId) });
+    return;
+  }
+
+  const [sector] = sectorId
+    ? await prisma.$queryRaw<Array<{ name: string }>>`SELECT "name" FROM "InventorySector" WHERE "id" = ${sectorId} LIMIT 1`
+    : [null];
+
+  const resultado = await prisma.$transaction(async (tx) => {
+    // Trava a linha e confere a versao de novo: duas edicoes ao mesmo tempo lancariam o acerto duas vezes.
+    const [travada] = await tx.$queryRaw<Array<{ status: string; updatedAt: Date }>>`
+      SELECT "status", "updatedAt" FROM "InventoryRequisition" WHERE "id" = ${id} FOR UPDATE
+    `;
+    const deNovo = conferirEdicao(travada, versaoAberta);
+    if (!deNovo.ok) return deNovo;
+    // Confere de novo com a requisicao travada: estreita a janela de uma contagem enviada no meio (a
+    // contagem nao passa por esta trava, entao a janela nao zera; fica em milissegundos).
+    const contadosAgora = await produtosContadosDepois(tx, mudaram, atual.createdAt);
+    if (contadosAgora.length > 0) {
+      return { ok: false as const, status: 409, message: mensagemDeContados(contadosAgora), productIds: contadosAgora.map((c) => c.productId) };
+    }
+
+    const movimentoDoProduto = new Map(antigos.map((item) => [item.productId, item.movementId]));
+    for (const diferenca of diferencas) {
+      const unidade = convertedItems.find((item) => item.productId === diferenca.productId)?.stockUnit
+        ?? antigos.find((item) => item.productId === diferenca.productId)?.unit
+        ?? null;
+      const movementId = crypto.randomUUID();
+      await tx.$executeRaw`
+        INSERT INTO "InventoryMovement" (
+          "id", "productId", "type", "quantity", "unit", "responsibleUserId", "sourceRequisitionId", "notes"
+        )
+        VALUES (
+          ${movementId}, ${diferenca.productId}, 'INTERNAL_CONSUMPTION', ${-diferenca.delta},
+          ${unidade}, ${user.id}, ${id}, ${notaDoAcerto(atual.code, diferenca, unidade)}
+        )
+      `;
+      await upsertStock({ productId: diferenca.productId, quantityDelta: -diferenca.delta, unit: unidade, unitMeasureId: null, unitCost: null, totalCost: null, keepAverageCost: true }, tx);
+      movimentoDoProduto.set(diferenca.productId, movementId);
+    }
+
+    // Linha antiga sem produto (cadastro apagado) nao entra no acerto e fica como esta no documento.
+    await tx.$executeRaw`DELETE FROM "InventoryRequisitionItem" WHERE "requisitionId" = ${id} AND "productId" IS NOT NULL`;
+    // "Antes" e o saldo da epoca do registro, o que a impressao sempre mostrou: editar nao pode trocar
+    // pelo saldo de hoje. Produto novo na edicao (ou com unidade trocada) nao tem saldo da epoca na mesma
+    // unidade: parte do saldo de hoje mais o que esta requisicao ja tirava.
+    const saldoDaEpoca = saldoDaEpocaPorProduto(antigos, (productId, unidadeGravada) => {
+      const unidadeDeHoje = convertedItems.find((item) => item.productId === productId)?.stockUnit ?? null;
+      return normalizarUnidade(unidadeGravada) === normalizarUnidade(unidadeDeHoje);
+    });
+    const saldosDaEdicao = saldosDasLinhas(
+      convertedItems.map((item) => ({ productId: item.productId, quantidade: item.stockQuantity })),
+      (productId) => saldoDaEpoca.get(productId) ?? (stockMap.get(productId) ?? 0) + (jaRetirado.get(productId) ?? 0)
+    );
+    for (const [indice, item] of convertedItems.entries()) {
+      const produto = productMap.get(item.productId)!;
+      const { antes: stockBefore, depois: stockAfter } = saldosDaEdicao[indice];
+      await tx.$executeRaw`
+        INSERT INTO "InventoryRequisitionItem" (
+          "id", "requisitionId", "productId", "productName", "productCode",
+          "unit", "quantity", "movementId", "stockBefore", "stockAfter", "createdAt"
+        )
+        VALUES (
+          ${crypto.randomUUID()}, ${id}, ${item.productId}, ${produto.name}, ${produto.externalCode},
+          ${item.stockUnit}, ${item.stockQuantity}, ${movimentoDoProduto.get(item.productId) ?? null},
+          ${stockBefore}, ${stockAfter}, CURRENT_TIMESTAMP
+        )
+      `;
+    }
+
+    await tx.$executeRaw`
+      UPDATE "InventoryRequisition"
+      SET "date" = ${date}, "shift" = ${shift}, "reason" = ${reason}, "reasonNotes" = ${reasonNotes},
+          "sectorId" = ${sectorId}, "sectorName" = ${sector?.name ?? null}, "notes" = ${notes},
+          "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "id" = ${id}
+    `;
+    return { ok: true as const };
+  }, { timeout: 120_000, maxWait: 15_000 });
+
+  if (!resultado.ok) {
+    response.status(resultado.status).json({
+      message: resultado.message,
+      ...("productIds" in resultado ? { productIds: resultado.productIds } : {}),
+      ...("conflito" in resultado && resultado.conflito ? { conflito: resultado.conflito } : {})
+    });
+    return;
+  }
+
+  await auditLog({
+    userId: user.id,
+    action: "UPDATE_INVENTORY_REQUISITION",
+    entity: "InventoryRequisition",
+    entityId: id,
+    previousValue: {
+      date: atual.date, shift: atual.shift, reason: atual.reason, sectorId: atual.sectorId, notes: atual.notes,
+      items: antigos.map((item) => ({ productId: item.productId, quantity: Number(item.quantity), unit: item.unit }))
+    },
+    newValue: {
+      date, shift, reason, sectorId, notes,
+      items: convertedItems.map((item) => ({ productId: item.productId, quantity: item.stockQuantity, unit: item.stockUnit })),
+      stockAdjustments: diferencas,
+      negativeStock
+    },
+    ipAddress: requestIp(request),
+    userAgent: String(request.headers["user-agent"] ?? "")
+  });
+
+  const [editada] = await prisma.$queryRaw<Array<InventoryRequisitionRow>>`
+    SELECT r.*, u."name" AS "requestedByName", sec."name" AS "sectorName"
+    FROM "InventoryRequisition" r
+    LEFT JOIN "User" u ON u."id" = r."requestedByUserId"
+    LEFT JOIN "InventorySector" sec ON sec."id" = r."sectorId"
+    WHERE r."id" = ${id}
+  `;
+  const items = await prisma.$queryRaw<Array<InventoryRequisitionItemRow>>`
+    SELECT * FROM "InventoryRequisitionItem" WHERE "requisitionId" = ${id} ORDER BY "createdAt"
+  `;
+  response.json({ ...editada, items, negativeStock, stockAdjustments: diferencas });
 });
 
 inventoryRouter.patch("/agenda/:id/confirm", async (request, response) => {

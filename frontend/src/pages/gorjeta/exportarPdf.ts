@@ -1,7 +1,7 @@
 import type { TipComputation, TipComputedParticipant } from "../../api/client";
 import {
-  MONTHS, NOTA_ADIANTAMENTO_OCULTO, NOTA_DSR_OCULTO, NOTA_HORA_EXTRA_OCULTA, NOTA_QUINZENA_OCULTA, REGRA_DSR, REGRA_HORA_EXTRA, REGRA_QUINZENA,
-  adiantamentoOculto, fmtDate, fmtHoras, money, mostraDsr, mostraQuinzena, ordenar, parseHoras, quinzenaOculta, valorHoraExtraTotal,
+  MONTHS, NOTA_ADIANTAMENTO_OCULTO, NOTA_DSR_OCULTO, NOTA_HORA_EXTRA_OCULTA, NOTA_QUINZENA_OCULTA, REGRA_DSR, REGRA_QUINZENA, regraHoraExtra,
+  adiantamentoOculto, fmtDate, fmtHoras, horaExtraDe, money, mostraDsr, mostraQuinzena, noturnoDe, ordenar, parseHoras, quinzenaOculta, valorHoraExtraTotal,
 } from "./gorjetaUtils";
 import { celulasPdf, textoPdf } from "./envioContabilidade";
 import { gerarPdfEnvioContabilidade } from "./pdfEnvioContabilidade";
@@ -80,8 +80,8 @@ export function linhaListaPagamento(p: TipComputedParticipant, comQuinzena = fal
     p.foraDaGorjeta ? "—" : money(p.rateioAmount),
     p.descontos ? textoPdf(`- ${money(p.descontos)}`) : "",
     p.creditos ? money(p.creditos) : "",
-    celulaHoras(p.horaExtra),
-    celulaHoras(p.adicionalNoturno),
+    celulaHoras(horaExtraDe(p)),
+    celulaHoras(noturnoDe(p)),
     celulaValorHoraExtra(valorHoraExtraTotal(p)),
     // Mesma célula da hora extra: null = "oculto"; ausente (backend antigo) = sem DSR.
     ...(comDsr ? [celulaValorHoraExtra(p.valorDsr === undefined ? 0 : p.valorDsr)] : []),
@@ -109,7 +109,7 @@ export async function exportarListaPagamento(comp: TipComputation) {
   const q = comQuinzena ? 1 : 0;
   const ds = comDsr ? 1 : 0;
   const totalHoras = (campo: "horaExtra" | "adicionalNoturno") => {
-    const min = lista.reduce((a, p) => a + Math.max(0, parseHoras(p[campo]) ?? 0), 0);
+    const min = lista.reduce((a, p) => a + Math.max(0, parseHoras(campo === "horaExtra" ? horaExtraDe(p) : noturnoDe(p)) ?? 0), 0);
     return min > 0 ? fmtHoras(min) : "";
   };
   autoTable(doc, {
@@ -141,12 +141,12 @@ export async function exportarListaPagamento(comp: TipComputation) {
     const { percent, dia } = comp.adiantamento;
     nota(`Adiantamento = ${percent.toLocaleString("pt-BR")}% do salário base, pago no dia ${dia}, para quem recebe adiantamento (cadastro).`, finalY() + 12);
   }
-  nota(`Horas em h:mm. ${REGRA_HORA_EXTRA}${heOculta ? ` Valor oculto (sem permissão). ${NOTA_HORA_EXTRA_OCULTA}` : ""}`, finalY() + 16);
+  nota(`Horas em h:mm. ${comp.regraHoraExtra ?? regraHoraExtra(comp.divisorHoras)}${heOculta ? ` Valor oculto (sem permissão). ${NOTA_HORA_EXTRA_OCULTA}` : ""}`, finalY() + 16);
   if (comQuinzena) {
     nota(qOculta ? `1ª quinzena oculta (sem permissão de ver Funcionários). ${NOTA_QUINZENA_OCULTA}` : REGRA_QUINZENA, finalY() + 20);
   }
   if (comDsr) {
-    nota(`${REGRA_DSR}${dsrOculto ? ` Valor oculto (sem permissão). ${NOTA_DSR_OCULTO}` : ""}`, finalY() + (comQuinzena ? 24 : 20));
+    nota(`${comp.regraDsr ?? REGRA_DSR}${dsrOculto ? ` Valor oculto (sem permissão). ${NOTA_DSR_OCULTO}` : ""}`, finalY() + (comQuinzena ? 24 : 20));
   }
   doc.save(`Gorjeta_Pagamento_${MONTHS[comp.month - 1]}_${comp.year}.pdf`);
 }

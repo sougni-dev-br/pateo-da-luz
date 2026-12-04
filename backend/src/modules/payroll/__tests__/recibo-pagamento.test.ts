@@ -310,3 +310,21 @@ describe("cabeçalho da pessoa", () => {
   });
 });
 
+
+describe("13º salário dos sem registro", () => {
+  const titulo = { id: "d1", employeeId: "e1", competenceYear: 2026, competenceMonth: 11, paidAmount: null, paymentDate: null };
+
+  test("1ª parcela: linha com avos e referência da parcela", () => {
+    const r = reciboPagoAntes({ ...titulo, amount: 900, details: { semRegistro: true, decimoTerceiro: true, parcela: 1, avos: 10, base: 2600 } }, { nome: "Fulana Exemplo", cpf: "1" });
+    expect(r.tipo).toBe("DECIMO_TERCEIRO");
+    expect(r.referencia).toBe("1ª parcela do 13º salário de 2026");
+    expect(r.total).toBe(900);
+    expect(r.linhas).toEqual([{ codigo: 30, descricao: "13º SALÁRIO - 1ª PARCELA", referencia: "10/12", valor: 900 }]);
+  });
+
+  test("pago com valor diferente: diferença em linha própria", () => {
+    const r = reciboPagoAntes({ ...titulo, competenceMonth: 12, amount: 900, paidAmount: 850, paymentDate: new Date("2026-12-20T00:00:00Z"), details: { semRegistro: true, decimoTerceiro: true, parcela: 2, avos: 10 } }, { nome: "X", cpf: null });
+    expect(r.total).toBe(850);
+    expect(r.linhas[1]).toMatchObject({ descricao: "DIFERENÇA A PAGAR", valor: -50 });
+  });
+});

@@ -24,8 +24,8 @@ export type SituacaoDaLinha =
 const arredondar = (valor: number) => Math.round(valor * 1_000_000) / 1_000_000;
 
 /**
- * Quanto a linha tira do estoque e se o saldo cobre. Item sem registro de saldo conta como saldo zero:
- * é assim que o servidor decide, e a tela antes o deixava passar para a requisição ser recusada inteira.
+ * Quanto a linha tira do estoque e se o saldo cobre. Item sem registro de saldo conta como saldo zero,
+ * como no servidor. FALTA não impede o registro: é o aviso de que o saldo vai ficar negativo.
  */
 export function situacaoDaLinha(linha: LinhaDaRequisicao, saldoDoEstoque: number | undefined): SituacaoDaLinha {
   const digitado = lerNumero(linha.quantity);
@@ -40,6 +40,18 @@ export function situacaoDaLinha(linha: LinhaDaRequisicao, saldoDoEstoque: number
   const saldo = saldoDoEstoque ?? 0;
   if (emEstoque > saldo) return { tipo: "FALTA", emEstoque, saldo, falta: arredondar(emEstoque - saldo) };
   return { tipo: "OK", emEstoque, saldo, ficaCom: arredondar(saldo - emEstoque) };
+}
+
+/**
+ * O que uma requisição em edição já tirou, levado para a unidade de estoque de hoje. A quantidade foi gravada
+ * na unidade daquele dia (2 CX); se o produto passou a ser contado em UN, somar direto ao saldo daria errado.
+ * Sem conversão possível devolve null: não dá para somar, e o servidor recusa a edição com a mensagem certa.
+ */
+export function retiradoNaUnidadeDoEstoque(quantidade: number, unidadeGravada: string | undefined, item: { unit: string | null; conversions: DishUnitConversion[] }): number | null {
+  const base = normalizarUnidade(item.unit);
+  if (!base || !unidadeGravada || normalizarUnidade(unidadeGravada) === base) return quantidade;
+  const fator = fatorConversao(unidadeGravada, base, item.conversions);
+  return fator == null ? null : arredondar(quantidade * fator);
 }
 
 /** Unidades que o servidor sabe converter para a do estoque; a do estoque vem primeiro. */

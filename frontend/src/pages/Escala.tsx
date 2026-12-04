@@ -1,6 +1,7 @@
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Maximize2, Minimize2, Minus, Palette, Plus, Printer, RefreshCw, Save } from "lucide-react";
+import { CalendarDays, ChevronDown, Clock3, ChevronLeft, ChevronRight, Eye, EyeOff, Maximize2, Minimize2, Minus, Palette, Plus, Printer, RefreshCw, Save } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   EventSize, ScheduleData, ScheduleDateEvent, ScheduleDayType, ScheduleEmployee, ScheduleEntry,
   adjustHolidayComp, getSchedule, saveScheduleBulk
@@ -14,6 +15,10 @@ import {
   COLORS, DOW_LETTERS, MARCAS, MARCAS_PINCEL, MARCA_POR_TIPO, TIPOS_OCORRENCIA, type MarcaCelula, dataCurta, dateMs, editavelNaEscala, ehDiaNaoTrabalhado, fullName, keyOf, withinEmployment,
 } from "./escala/marcas";
 import { SoOcorrencias } from "./escala/SoOcorrencias";
+import { type OrigemDasFerias, TITULO_DAS_FERIAS } from "./escala/feriasOrigem";
+import { FolgasDeFeriado } from "./escala/FolgasDeFeriado";
+import { semanasDaGrade } from "./escala/semanasDaGrade";
+import { INICIO_5X2, folgasPrevistasDoMes, limiteDeDiasSeguidos, regimeVencido } from "./escala/regraDescanso";
 
 const PRINT_DOW = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -40,17 +45,13 @@ const SUBGROUP_ORDER: Record<string, string[]> = {
   "Pia": ["Manhã", "Tarde"],
 };
 
-// Descanso Semanal Remunerado (CLT art. 67 / Lei 605/49): um repouso de 24h por
-// SEMANA. Daí sair 4 ou 5 folgas no mês, conforme quantas semanas ele tem.
+// Descanso Semanal Remunerado: até 15/12/2026 um repouso por semana no 6×1 (CLT art. 67);
+// a partir de 01/12/2026 dois para todos (5×2 no Pateo; a EC 141/2026 exige desde 16/12/2026). As regras ficam em escala/regraDescanso.
 //
-// Tudo aqui é ALERTA, nunca trava: o Pateo não segue o 6×1 à risca (cobertura,
-// troca entre a equipe, evento), então a tela aponta a diferença e quem decide
-// é quem monta a escala. Salvar nunca fica bloqueado.
-const REGRA_REGIME: Record<string, { maxSeguidos: number; folgasPorSemana: number }> = {
-  SEIS_POR_UM: { maxSeguidos: 6, folgasPorSemana: 1 },
-  CINCO_POR_DOIS: { maxSeguidos: 5, folgasPorSemana: 2 },
-};
-const REGRA_PADRAO = REGRA_REGIME.SEIS_POR_UM;
+// Tudo aqui é ALERTA, nunca trava: a cobertura, a troca entre a equipe e o evento mudam a
+// escala de propósito, então a tela aponta a diferença e quem decide é quem monta a escala.
+// Salvar nunca fica bloqueado.
+const DATA_INICIO_5X2 = INICIO_5X2.split("-").reverse().join("/");
 
 // Com que frequência a folga precisa cair num DOMINGO (os prazos vêm das
 // configurações da folha, porque quem os fecha na prática é a convenção
@@ -68,7 +69,8 @@ function limiteDomingos(gender: string, cfg: { mulher: number; geral: number }):
   return Math.max(0, semanas - 1);
 }
 
-// Quantas semanas o mês tem, contando os domingos: cada domingo abre uma semana.
+// Quantas semanas o mês tem, contando os domingos: cada domingo abre uma semana (a mesma varredura de
+// folgasPrevistasDoMes, em escala/regraDescanso: mudar uma pede mudar a outra).
 // É o que faz um mês prever 4 folgas e outro 5 — e é uma contagem que dá para
 // conferir no calendário, diferente de dividir dias por 7 (que dá 4 para
 // qualquer mês de 28 a 34 dias e nunca produziria o caso das 5 folgas).
@@ -126,11 +128,14 @@ export function Escala() {
   const { user } = useSession();
   const canEdit = hasPermission(user, "schedule", "edit");
   const { notice, setNotice } = useNotice();
+  const navigate = useNavigate();
 
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [data, setData] = useState<ScheduleData | null>(null);
+  // Versão das marcas ao abrir: se outra pessoa (ou o Ponto) mexer antes de salvar, o servidor recusa em vez de apagar o que entrou.
+  const [version, setVersion] = useState<string | undefined>(undefined);
   const [marks, setMarks] = useState<Map<string, ScheduleDayType>>(new Map());
   const [dateEvents, setDateEvents] = useState<Map<number, EventSize>>(new Map());
   const [loading, setLoading] = useState(true);
@@ -138,6 +143,8 @@ export function Escala() {
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [comp, setComp] = useState<Map<string, number>>(new Map());
+  // A parte manual do saldo (o +/− mexe só nela; o resto vem da escala, calculado no servidor).
+  const [compManual, setCompManual] = useState<Map<string, number>>(new Map());
   // Turno/evento de quando a pessoa ainda estava na escala: não vale na seção "só
   // ocorrências" (o servidor recusaria o salvamento inteiro), então sai ao carregar.
   const [descartadas, setDescartadas] = useState(0);
@@ -188,6 +195,7 @@ export function Escala() {
     try {
       const d = await getSchedule(year, month);
       setData(d);
+      setVersion(d.version);
       const m = new Map<string, ScheduleDayType>();
       const soOcorrencias = new Set(d.employees.filter((e) => e.somenteOcorrencias).map((e) => e.id));
       let foraDoPermitido = 0;
@@ -200,15 +208,30 @@ export function Escala() {
       const de = new Map<number, EventSize>();
       d.dateEvents.forEach((e) => de.set(e.day, e.size));
       setDateEvents(de);
-      const cm = new Map<string, number>();
-      d.employees.forEach((e) => cm.set(e.id, e.holidayCompBalance));
-      setComp(cm);
+      aplicarSaldos(d);
       setRegraDomingo(d.regraDomingo ?? { mulher: 2, geral: 3 });
       setDirty(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao carregar escala.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  function aplicarSaldos(d: ScheduleData) {
+    setComp(new Map(d.employees.map((e) => [e.id, e.holidayCompBalance])));
+    setCompManual(new Map(d.employees.map((e) => [e.id, e.holidayCompManual ?? 0])));
+  }
+
+  // Depois de salvar: as folgas de feriado marcadas mudam o saldo (calculado no servidor). Só os saldos são
+  // recarregados; a grade continua como está.
+  async function atualizarSaldos() {
+    try {
+      const d = await getSchedule(year, month);
+      setData((prev) => (prev ? { ...prev, employees: d.employees } : d));
+      aplicarSaldos(d);
+    } catch {
+      // O saldo velho continua na tela; recarregar a página traz o novo.
     }
   }
 
@@ -292,6 +315,12 @@ export function Escala() {
   function isFerias(employeeId: string, day: number): boolean {
     return feriasSet.has(keyOf(employeeId, day));
   }
+  const feriasOrigem = useMemo(() => {
+    const m = new Map<string, OrigemDasFerias>();
+    for (const v of data?.vacationDays ?? []) m.set(keyOf(v.employeeId, v.day), v.origem ?? "FOLHA");
+    return m;
+  }, [data]);
+  const origemDasFerias = (employeeId: string, day: number): OrigemDasFerias | undefined => feriasOrigem.get(keyOf(employeeId, day));
 
   // Duas formas de marcar, e isso é de propósito:
   //
@@ -371,7 +400,8 @@ export function Escala() {
         return { employeeId: k.slice(0, sep), day: Number(k.slice(sep + 1)), type };
       });
       const events: ScheduleDateEvent[] = Array.from(dateEvents.entries()).map(([day, size]) => ({ day, size }));
-      const res = await saveScheduleBulk(year, month, entries, events);
+      const res = await saveScheduleBulk(year, month, entries, events, version);
+      setVersion(res.version);
       // A contagem de faltas sai separada: elas mexem em dinheiro (descontam no
       // VT seguinte), e o aviso antigo só falava em folgas — quem marcava uma
       // falta salvava sem nenhuma confirmação de que ela tinha sido registrada.
@@ -389,6 +419,7 @@ export function Escala() {
       });
       setDirty(false);
       setDescartadas(0);
+      void atualizarSaldos();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao salvar escala.");
     } finally {
@@ -400,7 +431,10 @@ export function Escala() {
     if (!canEdit) return;
     try {
       const res = await adjustHolidayComp(employeeId, delta);
-      setComp((prev) => new Map(prev).set(employeeId, res.holidayCompBalance));
+      // A resposta é o novo ajuste MANUAL: o saldo mostrado anda a diferença, não vira o manual.
+      const antes = compManual.get(employeeId) ?? 0;
+      setComp((prev) => new Map(prev).set(employeeId, (prev.get(employeeId) ?? 0) + (res.holidayCompBalance - antes)));
+      setCompManual((prev) => new Map(prev).set(employeeId, res.holidayCompBalance));
     } catch (err) {
       setNotice({ tone: "error", message: err instanceof Error ? err.message : "Erro ao ajustar folga." });
     }
@@ -453,8 +487,10 @@ export function Escala() {
   // metade parece inofensiva.
   type Validacao = { maiorSequencia: number; folgas: number; previstas: number; semanas: number; maxSeguidos: number; excede: boolean; compensacoes: number; diferenca: number; domingosSeguidos: number; piorDomingos: number; limiteDomingos: number; excedeDomingo: boolean; sexoIgnorado: boolean };
   function validacao(emp: ScheduleEmployee): Validacao {
-    const regra = REGRA_REGIME[emp.scheduleRegime] ?? REGRA_PADRAO;
-    if (!data) return { maiorSequencia: 0, folgas: 0, previstas: 0, semanas: 0, maxSeguidos: regra.maxSeguidos, excede: false, compensacoes: 0, diferenca: 0, domingosSeguidos: 0, piorDomingos: 0, limiteDomingos: 1, excedeDomingo: false, sexoIgnorado: false };
+    // Regime vigente no mês (histórico): a troca para 5×2 vale desde 01/12/2026 (início no Pateo).
+    const regime = emp.regimeNoMes ?? emp.scheduleRegime;
+    const limiteDoMes = limiteDeDiasSeguidos(regime, `${year}-${String(month).padStart(2, "0")}-01`);
+    if (!data) return { maiorSequencia: 0, folgas: 0, previstas: 0, semanas: 0, maxSeguidos: limiteDoMes, excede: false, compensacoes: 0, diferenca: 0, domingosSeguidos: 0, piorDomingos: 0, limiteDomingos: 1, excedeDomingo: false, sexoIgnorado: false };
 
     const inicio = new Date(Date.UTC(year, month - 1, 1 - 10));
     const fim = new Date(Date.UTC(year, month - 1, data.daysInMonth + 10));
@@ -462,6 +498,16 @@ export function Escala() {
     let maior = 0;
     let sequenciaTocaOMes = false;
     let inicioSeqNoMes = false;
+    let ultimoIso = "";
+    // O limite depende do dia em que a sequência termina: 6 seguidos ainda cabem no 6×1 até
+    // 30/11/2026; a sequência que chega a 01/12 (5×2 no Pateo) já tem limite de 5.
+    let excedente: { seq: number; limite: number } | null = null;
+    const fecharSequencia = () => {
+      if (!sequenciaTocaOMes) return;
+      maior = Math.max(maior, seq);
+      const limite = limiteDeDiasSeguidos(regime, ultimoIso);
+      if (seq > limite && (!excedente || seq - limite > excedente.seq - excedente.limite)) excedente = { seq, limite };
+    };
 
     for (let t = inicio.getTime(); t <= fim.getTime(); t += 86400000) {
       const dia = new Date(t);
@@ -472,7 +518,7 @@ export function Escala() {
       // Dia de mês vizinho sem escala montada: não dá para afirmar que foi
       // trabalhado. Corta a sequência em vez de chutar.
       if (!noMes && !mesesVizinhosComEscala.has(`${emp.id}|${iso.slice(0, 7)}`)) {
-        if (sequenciaTocaOMes) maior = Math.max(maior, seq);
+        fecharSequencia();
         seq = 0;
         sequenciaTocaOMes = false;
         continue;
@@ -486,24 +532,27 @@ export function Escala() {
         || (!!marca && marca !== "TURNO");
 
       if (descansa) {
-        if (sequenciaTocaOMes) maior = Math.max(maior, seq);
+        fecharSequencia();
         seq = 0;
         sequenciaTocaOMes = false;
         inicioSeqNoMes = false;
         continue;
       }
       seq += 1;
+      ultimoIso = iso;
       if (noMes) sequenciaTocaOMes = true;
       if (seq === 1 && noMes) inicioSeqNoMes = true;
     }
-    if (sequenciaTocaOMes) maior = Math.max(maior, seq);
+    fecharSequencia();
     void inicioSeqNoMes;
+    const pior = excedente as { seq: number; limite: number } | null;
 
     // Folgas previstas = semanas do mês × folgas por semana. Só as semanas
     // dentro do vínculo contam: quem entrou dia 20 não deve as 4 do mês cheio.
     // Semana cujo domingo a pessoa está afastada também não deve folga.
-    const semanas = semanasDoMes(year, month, (d) => withinEmployment(emp, year, month, d) && !isAfastamento(emp.id, d));
-    const previstas = semanas * regra.folgasPorSemana;
+    const semanaConta = (d: number) => withinEmployment(emp, year, month, d) && !isAfastamento(emp.id, d);
+    const semanas = semanasDoMes(year, month, semanaConta);
+    const previstas = folgasPrevistasDoMes(year, month, regime, semanaConta);
 
     // O DSR conta SÓ a folga comum (F). FF e FBH são COMPENSAÇÃO — de feriado
     // trabalhado e de banco de horas — e não substituem o descanso da semana.
@@ -542,12 +591,12 @@ export function Escala() {
     }
 
     return {
-      maiorSequencia: maior,
+      maiorSequencia: pior ? pior.seq : maior,
       folgas,
       previstas,
       semanas,
-      maxSeguidos: regra.maxSeguidos,
-      excede: maior > regra.maxSeguidos,
+      maxSeguidos: pior ? pior.limite : limiteDoMes,
+      excede: pior !== null,
       compensacoes,
       diferenca: folgas - previstas,
       domingosSeguidos: domSeguidos,
@@ -574,6 +623,23 @@ export function Escala() {
       .filter((x) => x.v.excede || x.v.diferenca !== 0 || x.v.excedeDomingo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, naEscala, marks, feriasSet, borderByKey, year, month]);
+
+  // Resumo do mês: o que se espera de folga por pessoa e quem ainda está cadastrado no 6×1
+  // depois do fim da escala (EC 141/2026).
+  const semanasNoMes = semanasDoMes(year, month);
+  const previstas6x1 = folgasPrevistasDoMes(year, month, "SEIS_POR_UM");
+  const previstas5x2 = folgasPrevistasDoMes(year, month, "CINCO_POR_DOIS");
+  const mesDepoisDa6x1 = regimeVencido("SEIS_POR_UM", year, month);
+  const aindaNo6x1 = naEscala.filter((e) => regimeVencido(e.scheduleRegime, year, month));
+  const NOMES_NO_AVISO = 5;
+  const nomesAindaNo6x1 = aindaNo6x1.slice(0, NOMES_NO_AVISO).map(fullName).join(", ")
+    + (aindaNo6x1.length > NOMES_NO_AVISO ? ` e mais ${aindaNo6x1.length - NOMES_NO_AVISO}` : "");
+  const resumoDoMes = !mesDepoisDa6x1
+    ? `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas6x1} folga(s) por pessoa no 6×1`
+      + (naEscala.some((e) => e.scheduleRegime === "CINCO_POR_DOIS") ? ` e ${previstas5x2} no 5×2.` : ".")
+    : previstas6x1 === previstas5x2
+      ? `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas5x2} folga(s) por pessoa: dois descansos por semana desde ${DATA_INICIO_5X2} (escala 5×2 do Pateo; EC 141/2026).`
+      : `${MONTHS[month - 1]} tem ${semanasNoMes} semanas — prevê ${previstas6x1} folga(s) por pessoa (${previstas5x2} no 5×2): uma por semana até a véspera e duas por semana a partir de ${DATA_INICIO_5X2} (escala 5×2 do Pateo; EC 141/2026).`;
 
   // Impressão para o mural: HTML autocontido, sem qualquer info de gratuidade
   // (domingo/feriado aparecem só como destaque neutro). Impresso via iframe.
@@ -699,6 +765,8 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
   // Em tela cheia a coluna de nome encolhe: sem o menu lateral, o que importa é
   // caber o mês inteiro sem rolar pro lado (os nomes exibidos são curtos).
   const NAME_COL = fullscreen ? 130 : 172;
+  // Faixa das semanas acima dos dias (só na tela): a linha dos dias desce essa altura no cabeçalho fixo.
+  const FAIXA_SEMANA = 18;
   const TRAB_COL = fullscreen ? 44 : 52;
   const CELL = 34;
 
@@ -721,7 +789,7 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
     const eventBg = event ? EVENT_COLOR[event] : null;
     const bg = eventBg ?? (m.isHoliday ? COLORS.feriado : m.isSunday ? COLORS.domingo : "var(--surface)");
     return {
-      position: "sticky", top: 0, zIndex: 4,
+      position: "sticky", top: FAIXA_SEMANA, zIndex: 4,
       minWidth: CELL, width: CELL, textAlign: "center", padding: "4px 0", fontSize: 11,
       background: bg,
       color: eventBg || m.isSunday || m.isHoliday ? "#1f2937" : "var(--muted)",
@@ -754,6 +822,14 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
             <Button variant="secondary" onClick={() => goMonth(1)} aria-label="Próximo mês"><ChevronRight size={16} /></Button>
             <Button
               variant="secondary"
+              leadingIcon={<Clock3 size={14} />}
+              onClick={() => navigate(`/rh/ponto?mes=${year}-${String(month).padStart(2, "0")}`)}
+              title="Abrir o ponto deste mês: horas, extras, faltas e banco de horas pela escala"
+            >
+              Ponto do mês
+            </Button>
+            <Button
+              variant="secondary"
               onClick={() => setShowDetails((v) => !v)}
               aria-label={showDetails ? "Ocultar detalhes sob o nome" : "Mostrar detalhes sob o nome"}
               title={showDetails ? "Ocultar turno e folga-feriado (linhas mais baixas)" : "Mostrar turno e folga-feriado sob o nome"}
@@ -784,11 +860,14 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
 
         {data && (
           <div style={{ margin: "0 0 10px" }}>
-            <Alert tone={problemas.length > 0 ? "warning" : "info"}>
-              <strong>
-                {MONTHS[month - 1]} tem {semanasDoMes(year, month)} semanas — prevê {semanasDoMes(year, month)} folga(s) por pessoa no 6×1
-                {naEscala.some((e) => e.scheduleRegime === "CINCO_POR_DOIS") && ` e ${semanasDoMes(year, month) * 2} no 5×2`}.
-              </strong>
+            <Alert tone={problemas.length > 0 || aindaNo6x1.length > 0 ? "warning" : "info"}>
+              <strong>{resumoDoMes}</strong>
+              {aindaNo6x1.length > 0 && (
+                <div style={{ marginTop: 3, fontSize: "0.92em" }}>
+                  {aindaNo6x1.length} pessoa(s) ainda com regime 6×1 no cadastro: {nomesAindaNo6x1}.
+                  {" "}O Pateo está em 5×2 desde {DATA_INICIO_5X2}: troque para 5×2 em Funcionários (Regime de escala).
+                </div>
+              )}
               {problemas.length === 0 ? (
                 <div style={{ marginTop: 3, fontSize: "0.92em" }}>Todo mundo bate com o previsto.</div>
               ) : !conferenciaAberta ? (
@@ -836,6 +915,21 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
               )}
             </Alert>
           </div>
+        )}
+
+        {data && (
+          // Sempre à vista (também em tela cheia): quem ainda tem folga de feriado a tirar, para montar o mês.
+          <FolgasDeFeriado
+            // Em tela cheia começa recolhida (só o total), para não empurrar a grade para fora da tela.
+            key={fullscreen ? "cheia" : "normal"}
+            recolhidaDeInicio={fullscreen}
+            pessoas={data.employees.map((e) => ({
+              id: e.id, nome: fullName(e), saldo: comp.get(e.id) ?? e.holidayCompBalance,
+              trabalhados: e.folgaFeriado?.trabalhados ?? [], tiradas: e.folgaFeriado?.tiradas ?? [],
+            }))}
+            podeEditar={canEdit}
+            onAjustar={handleComp}
+          />
         )}
 
         {canEdit && (
@@ -919,8 +1013,27 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
             <table style={{ borderCollapse: "collapse", fontSize: 12 }}>
               <thead>
                 <tr>
-                  <th style={{ ...stickyNameStyle, top: 0, zIndex: 6, boxShadow: "inset 0 -1px 0 var(--border)", fontSize: 11, color: "var(--muted)" }}>Funcionário</th>
-                  <th style={{ position: "sticky", top: 0, zIndex: 5, background: "var(--surface)", minWidth: TRAB_COL, maxWidth: TRAB_COL, textAlign: "center", padding: "4px 2px", fontSize: 10, fontWeight: 500, color: "var(--muted)", boxShadow: "inset 0 -1px 0 var(--border)", borderLeft: "1px solid var(--border)" }} title="Total de dias trabalhados no mês (só na tela)">Trab.</th>
+                  {/* Faixa das semanas (domingo a sábado, como a conta das folgas): só na tela, ajuda a fechar as 2 folgas de cada semana. */}
+                  <th aria-hidden style={{ ...stickyNameStyle, top: 0, zIndex: 6, height: FAIXA_SEMANA, padding: 0 }} />
+                  <th aria-hidden style={{ position: "sticky", top: 0, zIndex: 5, background: "var(--surface)", height: FAIXA_SEMANA, padding: 0, borderLeft: "1px solid var(--border)" }} />
+                  {semanasDaGrade(year, month, data.days).map((s, i) => (
+                    <th
+                      key={s.primeiroDia}
+                      colSpan={s.dias}
+                      title={s.titulo}
+                      style={{
+                        position: "sticky", top: 0, zIndex: 5, height: FAIXA_SEMANA, padding: "0 4px",
+                        fontSize: 10, fontWeight: 600, letterSpacing: "0.02em", whiteSpace: "nowrap", overflow: "hidden",
+                        color: "var(--muted)", textAlign: "center",
+                        background: i % 2 === 0 ? "var(--surface-2, #f3f4f6)" : "var(--surface)",
+                        borderLeft: "2px solid var(--border-strong, var(--border))",
+                      }}
+                    >{s.rotulo}</th>
+                  ))}
+                </tr>
+                <tr>
+                  <th style={{ ...stickyNameStyle, top: FAIXA_SEMANA, zIndex: 6, boxShadow: "inset 0 -1px 0 var(--border)", fontSize: 11, color: "var(--muted)" }}>Funcionário</th>
+                  <th style={{ position: "sticky", top: FAIXA_SEMANA, zIndex: 5, background: "var(--surface)", minWidth: TRAB_COL, maxWidth: TRAB_COL, textAlign: "center", padding: "4px 2px", fontSize: 10, fontWeight: 500, color: "var(--muted)", boxShadow: "inset 0 -1px 0 var(--border)", borderLeft: "1px solid var(--border)" }} title="Total de dias trabalhados no mês (só na tela)">Trab.</th>
                   {data.days.map((d) => {
                     const ev = dateEvents.get(d.day);
                     const evTitle = ev ? `${EVENT_LABEL[ev]}${canEdit ? " — clique para trocar" : ""}` : (canEdit ? "Clique para marcar evento" : undefined);
@@ -1057,7 +1170,7 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
                               ? `Desligado em ${dataCurta(emp.terminationDate)}`
                               : "Fora do vínculo")
                             : isFeriasDay
-                              ? "Férias (gerenciado na Folha)"
+                              ? TITULO_DAS_FERIAS[origemDasFerias(emp.id, d.day) ?? "FOLHA"]
                               : marca
                                 ? marca.ajuda
                                 : dayEvent
@@ -1099,6 +1212,7 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
             month={month}
             marks={marks}
             isFerias={isFerias}
+            origemDasFerias={origemDasFerias}
             canEdit={canEdit}
             onMarcar={marcarOcorrencia}
             descartadas={descartadas}
