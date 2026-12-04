@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { ApiError } from "../../api/client";
 import { SessionContext, type SessionContextValue } from "../../context/SessionContext";
 import { Users } from "../Users";
 
@@ -112,6 +113,62 @@ describe("Usuários: quadro de situação de acesso", () => {
     await waitFor(() => expect(updateUserPermissions).toHaveBeenCalledWith("u1", expect.objectContaining({ mustChangePassword: true })));
   });
 
+  test("clicar na lista durante a geração não perde a senha", async () => {
+    comUsuarios(pessoa("u1", "Ana Livre"), pessoa("u2", "Bia Outra"));
+    let concluir = () => {};
+    resetUserPassword.mockReturnValue(new Promise<void>((resolve) => { concluir = resolve; }));
+    abrir();
+    fireEvent.click((await quadro()).getByRole("button", { name: "Gerar senha temporária" }));
+    confirmar();
+    fireEvent.click(lista().getByRole("button", { name: /Bia Outra/ }));
+    concluir();
+    expect(await screen.findByRole("button", { name: "Copiar senha" })).toBeTruthy();
+    fireEvent.click(lista().getByRole("button", { name: /Ana Livre/ }));
+    expect(screen.getByRole("button", { name: "Copiar senha" })).toBeTruthy();
+  });
+
+  test("falha sem resposta clara ainda mostra a senha, com aviso", async () => {
+    comUsuario();
+    resetUserPassword.mockRejectedValue(new Error("Failed to fetch"));
+    abrir();
+    fireEvent.click((await quadro()).getByRole("button", { name: "Gerar senha temporária" }));
+    confirmar();
+    expect(await screen.findByText(/Não foi possível confirmar/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copiar senha" })).toBeTruthy();
+  });
+
+  test("recusa do servidor não mostra senha", async () => {
+    comUsuario();
+    resetUserPassword.mockRejectedValue(new ApiError("Sem permissão", 403));
+    abrir();
+    fireEvent.click((await quadro()).getByRole("button", { name: "Gerar senha temporária" }));
+    confirmar();
+    expect(await screen.findByText("Sem permissão")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copiar senha" })).toBeNull();
+  });
+
+  test("mudança vinda do servidor atualiza o formulário sem apagar o que está sendo digitado", async () => {
+    getUsers.mockResolvedValue([pessoa("u1", "Pessoa Modelo", { role: "VISUALIZACAO" })]);
+    getUsers.mockResolvedValueOnce([pessoa("u1", "Pessoa Modelo")]);
+    abrir();
+    await quadro();
+    fireEvent.change(screen.getByLabelText(/^Nome/), { target: { value: "Nome Digitado" } });
+    fireEvent.focus(window);
+    await waitFor(() => expect((screen.getByLabelText(/Modelo de acesso/) as HTMLSelectElement).value).toBe("VISUALIZACAO"));
+    expect((screen.getByLabelText(/^Nome/) as HTMLInputElement).value).toBe("Nome Digitado");
+  });
+
+  test("mudança de outro dado no servidor não desfaz caixa marcada à mão", async () => {
+    getUsers.mockResolvedValue([pessoa("u1", "Nome Novo")]);
+    getUsers.mockResolvedValueOnce([pessoa("u1", "Pessoa Modelo")]);
+    abrir();
+    await quadro();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Usuário ativo/ }));
+    fireEvent.focus(window);
+    await waitFor(() => expect((screen.getByLabelText(/^Nome/) as HTMLInputElement).value).toBe("Nome Novo"));
+    expect((screen.getByRole("checkbox", { name: /Usuário ativo/ }) as HTMLInputElement).checked).toBe(false);
+  });
+
   test("quem não é Admin Geral não recebe ações sobre um ADMIN", async () => {
     comUsuario({ role: "ADMIN", lockedUntil: emUmaHora() });
     abrir("GESTAO_COMPLETA");
@@ -162,14 +219,20 @@ describe("Usuários: lista", () => {
     expect(screen.getByRole("heading", { name: "Duplicar usuário" })).toBeTruthy();
   });
 
-  test("tela parada não consulta o servidor", async () => {
-    comUsuario();
-    abrir();
-    await quadro();
-    const relogio = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60_000);
-    fireEvent.focus(window);
-    relogio.mockRestore();
-    expect(getUsers).toHaveBeenCalledTimes(1);
+  test("tela parada deixa de consultar o servidor", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      comUsuario();
+      abrir();
+      await quadro();
+      await vi.advanceTimersByTimeAsync(6 * 60_000);
+      const consultas = getUsers.mock.calls.length;
+      expect(consultas).toBeGreaterThan(1);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(getUsers.mock.calls.length).toBe(consultas);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("atualiza sozinha quando a janela volta ao foco", async () => {

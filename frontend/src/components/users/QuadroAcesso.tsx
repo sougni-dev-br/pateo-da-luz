@@ -11,9 +11,11 @@ const ICONES: Record<SituacaoKind, typeof Lock> = {
   inativo: UserX,
 };
 
-export function QuadroAcesso({ user, senhaGerada, onUnlock, onDisconnect, onTemporaryPassword, onReactivate }: {
+export function QuadroAcesso({ user, senhaGerada, senhaIncerta = false, onUnlock, onDisconnect, onTemporaryPassword, onReactivate }: {
   user: AppUser;
   senhaGerada: string | null;
+  // O pedido falhou sem resposta clara: o servidor pode ou não ter trocado a senha.
+  senhaIncerta?: boolean;
   // Ação ausente = quem está vendo não pode executá-la neste usuário.
   onUnlock?: () => Promise<void>;
   onDisconnect?: () => void;
@@ -81,7 +83,9 @@ export function QuadroAcesso({ user, senhaGerada, onUnlock, onDisconnect, onTemp
           </button>
           <small>
             {copia?.senha === senhaGerada && (copia.ok ? "Copiada. " : "Não foi possível copiar: anote à mão. ")}
-            Ela não será mostrada de novo. A troca será exigida na entrada.
+            {senhaIncerta
+              ? "Não foi possível confirmar se a troca foi aplicada: teste esta senha ou gere outra."
+              : "Ela não será mostrada de novo. A troca será exigida na entrada."}
           </small>
         </div>
       )}

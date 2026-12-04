@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ApiError,
   AppUser,
   changeOwnPassword,
   getActiveSessions,
@@ -219,6 +220,8 @@ export function Users() {
   const [newForm, setNewForm] = useState({
     name: "", email: "", password: "", confirmPassword: "", role: "VISUALIZACAO" as UserRole,
   });
+  // Último retrato do servidor usado no formulário, para saber o que foi editado à mão.
+  const baseRef = useRef<AppUser | null>(null);
   const [editor, setEditor] = useState({
     id: "", name: "", email: "", role: "VISUALIZACAO" as UserRole, isActive: true, mustChangePassword: false,
   });
@@ -230,7 +233,7 @@ export function Users() {
   const confirmRef = useRef<HTMLDivElement>(null);
   const [filtro, setFiltro] = useState<Filtro>("ativos");
   const [busca, setBusca] = useState("");
-  const [senhaGerada, setSenhaGerada] = useState<{ userId: string; senha: string } | null>(null);
+  const [senhaGerada, setSenhaGerada] = useState<{ userId: string; senha: string; incerta?: boolean } | null>(null);
   const [atualizadoEm, setAtualizadoEm] = useState<Date | null>(null);
   const [falhouAtualizar, setFalhouAtualizar] = useState(false);
 
@@ -256,6 +259,8 @@ export function Users() {
   // ── data loading
   // Resposta em segundo plano pedida antes de um load() traz dados velhos e é descartada.
   const cargaRef = useRef(0);
+  const consultandoRef = useRef(false);
+  const carregouTudoRef = useRef(false);
 
   async function load() {
     const carga = ++cargaRef.current;
@@ -270,8 +275,13 @@ export function Users() {
         : filtrarUsuarios(userRows, "ativos", "")[0]?.user.id ?? userRows[0]?.id ?? "");
       setAtualizadoEm(new Date());
       setFalhouAtualizar(false);
+      carregouTudoRef.current = true;
     } catch (error) {
-      setNotice({ tone: "error", message: error instanceof Error ? error.message : "Erro ao carregar dados." });
+      // Falha de um pedido já superado não diz nada sobre o que está na tela.
+      if (carga !== cargaRef.current) return;
+      setFalhouAtualizar(true);
+      const motivo = error instanceof Error ? error.message : "erro ao carregar dados";
+      setNotice({ tone: "error", message: `A tela não pôde ser atualizada (${motivo}). Atualize a lista antes de repetir uma ação.` });
     }
   }
 
@@ -290,16 +300,31 @@ export function Users() {
 
   // Atualização em segundo plano: não mexe na seleção nem no que está sendo editado.
   async function atualizar() {
+    // Uma consulta por vez: servidor lento não acumula pedidos.
+    if (consultandoRef.current) return;
+    consultandoRef.current = true;
     const carga = cargaRef.current;
+    const vencida = () => carga !== cargaRef.current;
     try {
+      // Sem uma carga completa faltam menus e modelos: refaz tudo.
+      if (!carregouTudoRef.current) {
+        await load();
+        return;
+      }
       const userRows = await getUsers();
-      if (carga !== cargaRef.current) return;
+      if (vencida()) return;
       setUsers(userRows);
-      if (isAdmin && sessionsReady) setSessions(await getActiveSessions());
+      if (isAdmin && sessionsReady) {
+        const sessionRows = await getActiveSessions();
+        if (vencida()) return;
+        setSessions(sessionRows);
+      }
       setAtualizadoEm(new Date());
       setFalhouAtualizar(false);
     } catch {
-      setFalhouAtualizar(true);
+      if (!vencida()) setFalhouAtualizar(true);
+    } finally {
+      consultandoRef.current = false;
     }
   }
 
@@ -318,11 +343,16 @@ export function Users() {
       const emUso = Date.now() - ultimoUsoRef.current < JANELA_DE_USO_MS;
       if (emUso && document.visibilityState !== "hidden") atualizar();
     };
+    // Voltar à janela é uso: atualiza na hora, mesmo depois de muito tempo fora.
+    const aoVoltar = () => {
+      ultimoUsoRef.current = Date.now();
+      rodar();
+    };
     const timer = setInterval(rodar, INTERVALO_DE_ATUALIZACAO_MS);
-    window.addEventListener("focus", rodar);
+    window.addEventListener("focus", aoVoltar);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("focus", rodar);
+      window.removeEventListener("focus", aoVoltar);
     };
   }, [isAdmin, sessionsReady]);
 
@@ -358,19 +388,38 @@ export function Users() {
       isActive: Boolean(selectedUser.isActive),
       mustChangePassword: Boolean(selectedUser.mustChangePassword),
     });
+    baseRef.current = selectedUser;
     setPwdForm({ password: "", mustChangePassword: true });
     setLastTemp(null);
     setConfirmAction(null);
-  }, [selectedId]);
+    // O segundo item cobre o usuário que só chega à lista depois de já selecionado.
+  }, [selectedId, selectedUser?.id]);
 
   // Ação do quadro (ou de outro admin) muda a conta: o formulário aberto não pode desfazê-la ao salvar.
   const ativoNoServidor = Boolean(selectedUser?.isActive);
   const trocaNoServidor = Boolean(selectedUser?.mustChangePassword);
   useEffect(() => {
-    setEditor((atual) => atual.id === selectedUser?.id
-      ? { ...atual, isActive: ativoNoServidor, mustChangePassword: trocaNoServidor }
+    if (!selectedUser) return;
+    const base = baseRef.current;
+    baseRef.current = selectedUser;
+    // Nome, e-mail e modelo só acompanham o servidor se não estiverem sendo editados.
+    const seguir = <T,>(atual: T, antes: T | undefined, agora: T) => (atual === antes ? agora : atual);
+    setEditor((atual) => atual.id === selectedUser.id
+      ? {
+          ...atual,
+          name: seguir(atual.name, base?.name, selectedUser.name),
+          email: seguir(atual.email, base?.email, selectedUser.email),
+          role: seguir(atual.role, base?.role, selectedUser.role),
+          // Caixa marcada à mão só é refeita se esse mesmo dado mudou no servidor.
+          isActive: Boolean(base?.isActive) === ativoNoServidor ? atual.isActive : ativoNoServidor,
+          mustChangePassword: Boolean(base?.mustChangePassword) === trocaNoServidor ? atual.mustChangePassword : trocaNoServidor,
+        }
       : atual);
-  }, [ativoNoServidor, trocaNoServidor]);
+  }, [selectedUser?.name, selectedUser?.email, selectedUser?.role, ativoNoServidor, trocaNoServidor]);
+
+  // A confirmação aplica a senha que estava no campo ao abrir: se o campo mudar, ela deixa de valer.
+  // Durante a execução o campo é limpo pela própria ação, e a faixa deve continuar visível.
+  useEffect(() => { if (!confirmLoading) setConfirmAction(null); }, [pwdForm.password, pwdForm.mustChangePassword]);
 
   // ── tab navigation
   function handleTabSelect(tab: Tab) {
@@ -380,8 +429,10 @@ export function Users() {
   }
 
   function pickUser(id: string) {
+    // Trocar de pessoa no meio de uma ação perderia a senha que está sendo gerada.
+    if (confirmLoading) return;
+    if (id !== selectedId) setSenhaGerada(null);
     setSelectedId(id);
-    setSenhaGerada(null);
     setShowNewForm(false);
     setActiveTab("dados");
     setConfirmAction(null);
@@ -389,6 +440,7 @@ export function Users() {
 
   // ── actions
   function openNewForm(source: AppUser | null) {
+    if (confirmLoading) return;
     setCopyFromId(source?.id ?? null);
     setSenhaGerada(null);
     setNewForm({ name: "", email: "", password: "", confirmPassword: "", role: source?.role ?? "VISUALIZACAO" });
@@ -441,10 +493,14 @@ export function Users() {
 
   async function saveEditor() {
     if (!selectedUser || !canAdminUsers) { setNotice({ tone: "error", message: "Sem permissão." }); return; }
+    if (editor.id !== selectedUser.id) { setNotice({ tone: "error", message: "O formulário não é deste usuário. Selecione-o de novo na lista." }); return; }
     if (!editor.name || !editor.email) { setNotice({ tone: "error", message: "Nome e e-mail são obrigatórios." }); return; }
+    // O servidor grava assim; o formulário precisa ficar igual para continuar acompanhando mudanças.
+    const dados = { ...editor, name: editor.name.trim(), email: editor.email.trim().toLowerCase() };
+    setEditor(dados);
     try {
-      await updateUserPermissions(selectedUser.id, editor);
-      setNotice({ tone: "success", message: `Cadastro de ${editor.name} atualizado.` });
+      await updateUserPermissions(selectedUser.id, dados);
+      setNotice({ tone: "success", message: `Cadastro de ${dados.name} atualizado.` });
       await load();
     } catch (error) {
       setNotice({ tone: "error", message: error instanceof Error ? error.message : "Erro ao salvar." });
@@ -507,8 +563,20 @@ export function Users() {
       description: "A senha atual deixa de valer, a sessão aberta é encerrada e a troca será exigida na entrada.",
       onConfirm: async () => {
         const senha = senhaTemporaria();
-        await resetUserPassword(target.id, { password: senha, mustChangePassword: true });
+        try {
+          await resetUserPassword(target.id, { password: senha, mustChangePassword: true });
+        } catch (error) {
+          // Recusa clara (4xx) não troca nada; qualquer outra falha pode ter trocado.
+          const recusada = error instanceof ApiError && error.status >= 400 && error.status < 500;
+          if (!recusada) {
+            setSenhaGerada({ userId: target.id, senha, incerta: true });
+            setEditor((atual) => atual.id === target.id ? { ...atual, mustChangePassword: true } : atual);
+            await load();
+          }
+          throw error;
+        }
         setSenhaGerada({ userId: target.id, senha });
+        setEditor((atual) => atual.id === target.id ? { ...atual, mustChangePassword: true } : atual);
         await load();
       },
     });
@@ -535,7 +603,8 @@ export function Users() {
     setConfirmLoading(true);
     try {
       await confirmAction.onConfirm();
-      setConfirmAction(null);
+      // Outra confirmação pode ter sido aberta enquanto esta rodava.
+      setConfirmAction((atual) => atual === confirmAction ? null : atual);
     } catch (error) {
       setNotice({ tone: "error", message: error instanceof Error ? error.message : "Erro ao executar ação." });
     } finally {
@@ -807,6 +876,7 @@ export function Users() {
                 key={selectedUser.id}
                 user={selectedUser}
                 senhaGerada={senhaGerada?.userId === selectedUser.id ? senhaGerada.senha : null}
+                senhaIncerta={senhaGerada?.incerta}
                 onUnlock={canActOnSelected ? () => unlockSelected(selectedUser) : undefined}
                 onDisconnect={isAdmin && !isSelf ? () => confirmKillSession(selectedUser.id, selectedUser.name) : undefined}
                 onTemporaryPassword={canActOnSelected && canManage && !isSelf ? () => confirmTemporaryPassword(selectedUser) : undefined}
@@ -1065,7 +1135,7 @@ export function Users() {
               {activeTab === "senha" && (
                 <div className="stack">
                   {/* Admin: reset password for this user */}
-                  {canAdminUsers && canManage && (
+                  {canAdminUsers && canManage && !isSelf && (
                     <section className="panel">
                       <div className="section-heading">
                         <div><p>Administração</p><h2>Redefinir senha de {selectedUser.name}</h2></div>

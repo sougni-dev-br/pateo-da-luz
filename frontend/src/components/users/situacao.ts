@@ -3,7 +3,7 @@ import type { AppUser } from "../../api/client";
 export type SituacaoKind = "inativo" | "bloqueado" | "conectado" | "nao-entrou" | "liberado";
 export type Situacao = { kind: SituacaoKind; rotulo: string; frase: string };
 
-type Entrada = Pick<AppUser, "isActive" | "lockedUntil" | "activeSession" | "accessProblem">;
+type Entrada = Pick<AppUser, "isActive" | "lockedUntil" | "activeSession" | "accessProblem"> & { role?: AppUser["role"] };
 
 const TENTATIVAS_ATE_BLOQUEAR = 5;
 
@@ -27,6 +27,9 @@ export function quando(iso: string, agora = Date.now()) {
 function fraseDoProblema(user: Entrada, agora: number) {
   const problema = user.accessProblem!;
   const momento = quando(problema.lastAt, agora);
+  if (problema.lastKind === "sessao") {
+    return `Foi barrado ${momento} porque já havia uma sessão aberta, e não entrou desde então.`;
+  }
   if (problema.blockedTries > 0 || problema.wrongPasswords >= TENTATIVAS_ATE_BLOQUEAR) {
     return `Ficou bloqueado por senhas erradas (última tentativa ${momento}) e não entrou desde então. O bloqueio já venceu: pode tentar de novo.`;
   }
@@ -49,7 +52,10 @@ export function situacaoDeAcesso(user: Entrada, agora = Date.now()): Situacao {
     return {
       kind: "conectado",
       rotulo: "Conectado agora",
-      frase: `Última atividade ${quando(user.activeSession.lastActivityAt, agora)}. Enquanto estiver conectado, não entra em outro aparelho.`,
+      // O Admin Geral pode forçar a entrada em outro aparelho; os demais, não.
+      frase: `Última atividade ${quando(user.activeSession.lastActivityAt, agora)}. ${user.role === "ADMIN"
+        ? "Para entrar em outro aparelho, precisa encerrar esta sessão na entrada."
+        : "Enquanto estiver conectado, não entra em outro aparelho."}`,
     };
   }
   if (user.accessProblem) {

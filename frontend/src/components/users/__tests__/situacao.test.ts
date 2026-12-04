@@ -4,7 +4,7 @@ import { quando, senhaTemporaria, situacaoDeAcesso } from "../situacao";
 const AGORA = new Date(2026, 11, 3, 16, 0).getTime();
 const as = (dia: number, hora: number, minuto = 0) => new Date(2026, 11, dia, hora, minuto).toISOString();
 const base = { isActive: true, lockedUntil: null, activeSession: null, accessProblem: null };
-const problema = (extra: object) => ({ wrongPasswords: 0, blockedTries: 0, sessionConflicts: 0, lastAt: as(3, 11, 45), ...extra });
+const problema = (extra: object) => ({ wrongPasswords: 0, blockedTries: 0, sessionConflicts: 0, lastAt: as(3, 11, 45), lastKind: "senha" as const, ...extra });
 
 describe("quando", () => {
   test("distingue hoje, ontem e datas anteriores", () => {
@@ -49,8 +49,20 @@ describe("situacaoDeAcesso", () => {
   });
 
   test("barrado por sessão já aberta", () => {
-    const s = situacaoDeAcesso({ ...base, accessProblem: problema({ sessionConflicts: 1 }) }, AGORA);
+    const s = situacaoDeAcesso({ ...base, accessProblem: problema({ sessionConflicts: 1, lastKind: "sessao" }) }, AGORA);
     expect(s.frase).toContain("já havia uma sessão aberta");
+  });
+
+  test("a tentativa mais recente é que explica o problema", () => {
+    const s = situacaoDeAcesso({ ...base, accessProblem: problema({ wrongPasswords: 5, blockedTries: 2, sessionConflicts: 1, lastKind: "sessao" }) }, AGORA);
+    expect(s.frase).toContain("já havia uma sessão aberta");
+    expect(s.frase).not.toContain("Ficou bloqueado");
+  });
+
+  test("Admin Geral conectado pode forçar a entrada em outro aparelho", () => {
+    const sessao = { since: as(3, 15), lastActivityAt: as(3, 15, 58) };
+    expect(situacaoDeAcesso({ ...base, role: "ADMIN", activeSession: sessao }, AGORA).frase).toContain("encerrar esta sessão");
+    expect(situacaoDeAcesso({ ...base, role: "ESTOQUISTA", activeSession: sessao }, AGORA).frase).toContain("não entra em outro aparelho");
   });
 });
 

@@ -5,7 +5,14 @@ import { INACTIVITY_TIMEOUT_MS } from "./security-utils.js";
 const PROBLEM_WINDOW_MS = 1000 * 60 * 60 * 24 * 7;
 
 export type ActiveSession = { since: Date; lastActivityAt: Date };
-export type AccessProblem = { wrongPasswords: number; blockedTries: number; sessionConflicts: number; lastAt: Date };
+export type AccessProblem = {
+  wrongPasswords: number;
+  blockedTries: number;
+  sessionConflicts: number;
+  lastAt: Date;
+  // Tipo da tentativa mais recente: é ela que explica por que a pessoa não entrou.
+  lastKind: "senha" | "bloqueio" | "sessao";
+};
 
 // Sessão parada além do limite já não impede novo login, então não conta como conectada.
 export function inactivityCutoff() {
@@ -24,15 +31,23 @@ export async function getActiveSessionsByUser() {
   return new Map<string, ActiveSession>(rows.map(({ userId, since, lastActivityAt }) => [userId, { since, lastActivityAt }]));
 }
 
-// Tentativas frustradas desde a última entrada bem-sucedida ou desde que o administrador agiu.
+const KIND_BY_ACTION: Record<string, AccessProblem["lastKind"]> = {
+  LOGIN_INVALID: "senha",
+  LOGIN_BLOCKED: "bloqueio",
+  LOGIN_BLOCKED_SESSION_CONFLICT: "sessao"
+};
+
+// Tentativas frustradas que ainda importam: some quando a pessoa entra ou usa o sistema depois
+// delas, ou quando o administrador resolve.
 export async function getAccessProblemsByUser() {
   const since = new Date(Date.now() - PROBLEM_WINDOW_MS);
-  const rows = await prisma.$queryRaw<Array<{ userId: string; wrongPasswords: bigint; blockedTries: bigint; sessionConflicts: bigint; lastAt: Date }>>`
+  const rows = await prisma.$queryRaw<Array<{ userId: string; wrongPasswords: bigint; blockedTries: bigint; sessionConflicts: bigint; lastAt: Date; lastAction: string }>>`
     SELECT a."userId",
            COUNT(*) FILTER (WHERE a."action" = 'LOGIN_INVALID') AS "wrongPasswords",
            COUNT(*) FILTER (WHERE a."action" = 'LOGIN_BLOCKED') AS "blockedTries",
            COUNT(*) FILTER (WHERE a."action" = 'LOGIN_BLOCKED_SESSION_CONFLICT') AS "sessionConflicts",
-           MAX(a."createdAt") AS "lastAt"
+           MAX(a."createdAt") AS "lastAt",
+           (ARRAY_AGG(a."action" ORDER BY a."createdAt" DESC))[1] AS "lastAction"
     FROM "AuditLog" a
     JOIN "User" u ON u."id" = a."userId"
     WHERE a."createdAt" > ${since}
@@ -46,12 +61,28 @@ export async function getAccessProblemsByUser() {
           AND r."action" IN ('UNLOCK_USER', 'RESET_PASSWORD', 'APPLY_TEMPORARY_PASSWORD', 'REACTIVATE', 'KILL_USER_SESSIONS')
           AND r."createdAt" > a."createdAt"
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM "AuditLog" s
+        WHERE s."userId" = a."userId"
+          AND (
+            (s."action" IN ('LOGOUT', 'CHANGE_PASSWORD') AND s."createdAt" > a."createdAt")
+            -- Saida por inatividade e registrada depois: conta o ultimo uso guardado nela.
+            OR (s."action" IN ('LOGOUT_INACTIVITY', 'SESSION_EXPIRED_BY_INACTIVITY')
+                AND (s."newValue"->>'lastActivityAt')::timestamp > a."createdAt")
+          )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM "UserSession" us
+        WHERE us."userId" = a."userId"
+          AND us."lastActivityAt" > a."createdAt"
+      )
     GROUP BY a."userId"
   `;
   return new Map<string, AccessProblem>(rows.map((row) => [row.userId, {
     wrongPasswords: Number(row.wrongPasswords),
     blockedTries: Number(row.blockedTries),
     sessionConflicts: Number(row.sessionConflicts),
-    lastAt: row.lastAt
+    lastAt: row.lastAt,
+    lastKind: KIND_BY_ACTION[row.lastAction] ?? "senha"
   }]));
 }
