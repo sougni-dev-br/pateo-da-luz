@@ -1,51 +1,34 @@
-import { Plus, Settings } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Plus, Settings, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
-import { getCalendar, type CalendarLayer, type CalendarNoteInput, type CalendarView } from "../../api/client";
+import type { CalendarLayer, CalendarNoteInput } from "../../api/client";
 import { MonthHeader } from "../../components/MonthHeader";
 import { useSession } from "../../context/SessionContext";
-import { Alert, Button } from "../../design-system";
+import { abaDoPainel, Alert, Button, idDoPainel, IconButton, Tabs, TextField } from "../../design-system";
+import { dataLocalIso } from "../../lib/datas";
 import { hasPermission } from "../../lib/permissions";
 import { competenceOf, isValidCompetence, shiftCompetence } from "../dashboard/logic";
 import { useDialogoAcessivel } from "../planejamento/useDialogoAcessivel";
+import { useEstreito } from "../planejamento/useEstreito";
+import { Agenda } from "./Agenda";
 import { DialogoDaAnotacao } from "./anotacoes/DialogoDaAnotacao";
+import { Atencao } from "./Atencao";
+import { Busca } from "./Busca";
+import { CabecalhoDePeriodo } from "./CabecalhoDePeriodo";
 import { Cadastros, type AbaDoCadastro } from "./cadastros/Cadastros";
 import "./calendario.css";
 import { Camadas } from "./Camadas";
+import { ConteudoDoDia } from "./ConteudoDoDia";
 import { GradeDoMes } from "./GradeDoMes";
-import { dataValida, foraDaGrade, gradeDoMes, gravarEscondidas, saiuDoDia, lerEscondidas } from "./logica";
+import { foraDaGrade, gravarEscondidas, lerEscondidas, resumoDoDia, saiuDoDia } from "./logica";
 import { PainelDoDia } from "./PainelDoDia";
+import { Semana } from "./Semana";
 import { NOVA, useEndereco } from "./useEndereco";
+import { usePeriodo } from "./usePeriodo";
 import { useRetidoAoVoltar } from "./useRetidoAoVoltar";
+import { gravarVista, lerVista, periodoDa, VISTAS, type Vista } from "./visoes";
 
-type Carga = { competencia: string; visao: CalendarView; em: Date };
-
-function useMes(competencia: string) {
-  const [carga, setCarga] = useState<Carga | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-  const [carregando, setCarregando] = useState(true);
-  const [versao, setVersao] = useState(0);
-
-  useEffect(() => {
-    // Trocar de mês depressa cancela o pedido anterior: só a resposta do mês atual vale.
-    const pedido = new AbortController();
-    const { inicio, fim } = gradeDoMes(competencia);
-    setCarregando(true);
-    setErro(null);
-    getCalendar(inicio, fim, pedido.signal)
-      .then((visao) => { if (!pedido.signal.aborted) { setCarga({ competencia, visao, em: new Date() }); setCarregando(false); } })
-      .catch((falha) => {
-        if (pedido.signal.aborted) return;
-        setErro(falha instanceof Error ? falha.message : "Não foi possível carregar o calendário.");
-        setCarregando(false);
-      });
-    return () => pedido.abort();
-  }, [competencia, versao]);
-
-  const recarregar = useCallback(() => setVersao((v) => v + 1), []);
-  // Nunca mostrar os dados de um mês sob o título de outro.
-  return { carga: carga?.competencia === competencia ? carga : null, erro, carregando, recarregar };
-}
+const ABAS = "cal-vista";
 
 export function Calendario() {
   const { user } = useSession();
@@ -54,8 +37,12 @@ export function Calendario() {
     criar: hasPermission(user, "calendar", "create"), editar: hasPermission(user, "calendar", "edit"),
     excluir: hasPermission(user, "calendar", "delete"), administrar: hasPermission(user, "calendar", "admin"),
   };
-  const endereco = useEndereco();
-  const { competencia, data, anotacao, ocorrencia, config } = endereco;
+  const estreito = useEstreito();
+  // No celular a Agenda é a visão de partida; a escolha da pessoa vale mais. Vale a largura da entrada:
+  // girar o aparelho não pode trocar a visão (e desmontar um formulário pela metade).
+  const [naEntrada] = useState(estreito);
+  const endereco = useEndereco(lerVista(usuario) ?? (naEntrada ? "agenda" : "mes"));
+  const { config } = endereco;
   const cadastro = useRetidoAoVoltar<AbaDoCadastro>(config);
   const aba = cadastro.valor;
 
@@ -63,18 +50,28 @@ export function Calendario() {
     const saida = { voltou: cadastro.voltou, continuar: () => endereco.trocarAba(aba), concluirVolta: endereco.fecharConfiguracao, aoMudarAPerder: cadastro.setAPerder };
     return <Cadastros aba={aba} saida={saida} aoTrocar={endereco.trocarAba} aoVoltar={endereco.fecharConfiguracao} />;
   }
-  return <Mes usuario={usuario} pode={pode} endereco={endereco} competencia={competencia} data={data} anotacao={anotacao} ocorrencia={ocorrencia} />;
+  return <Tela usuario={usuario} pode={pode} endereco={endereco} />;
 }
 
-type PropsDoMes = {
+type PropsDaTela = {
   usuario: string;
   pode: { criar: boolean; editar: boolean; excluir: boolean; administrar: boolean };
   endereco: ReturnType<typeof useEndereco>;
-  competencia: string; data: string | null; anotacao: string | null; ocorrencia: string | null;
 };
 
-function Mes({ usuario, pode, endereco, competencia, data, anotacao, ocorrencia }: PropsDoMes) {
-  const { carga, erro, carregando, recarregar } = useMes(competencia);
+function Tela({ usuario, pode, endereco }: PropsDaTela) {
+  const { vista, competencia, referencia, data, anotacao, ocorrencia } = endereco;
+  const periodo = periodoDa(vista, competencia, referencia);
+  const { carga, erro, carregando, recarregar } = usePeriodo(periodo.inicio, periodo.fim);
+  const [busca, setBusca] = useState("");
+  const campoDaBusca = useRef<HTMLDivElement>(null);
+  const limparBusca = () => {
+    setBusca("");
+    campoDaBusca.current?.querySelector("input")?.focus();
+  };
+  // Mês da Agenda em que os dias anteriores estão à vista.
+  const [anterioresDe, setAnterioresDe] = useState<string | null>(null);
+  const porData = vista === "semana" || vista === "dia";
   const [escondidas, setEscondidas] = useState(() => lerEscondidas(usuario));
   const retida = useRetidoAoVoltar(anotacao ? `${anotacao}|${ocorrencia ?? ""}` : null);
   const [notaId, diaDaNota] = retida.valor?.split("|") ?? [];
@@ -91,11 +88,12 @@ function Mes({ usuario, pode, endereco, competencia, data, anotacao, ocorrencia 
 
   // Depois de salvar, o que foi gravado precisa estar à vista: se caiu fora da grade, vai para o mês dele.
   const gravou = (salvo: CalendarNoteInput | null) => {
-    const destino = salvo && foraDaGrade(salvo, gradeDoMes(competencia)) ? salvo.startDate.slice(0, 7) : null;
+    const destino = salvo && foraDaGrade(salvo, periodo) ? salvo.startDate : null;
     retida.setAPerder(false);
-    // Datas que a navegação não alcança ficam no mês atual: o diálogo sempre fecha.
-    if (destino && isValidCompetence(destino)) return endereco.irPara(destino);
-    if (salvo && data && saiuDoDia(salvo, data, gradeDoMes(competencia))) setDiaNovo(salvo.startDate);
+    if (vista === "agenda" && salvo && hoje && salvo.startDate < hoje && salvo.startDate.startsWith(competencia)) setAnterioresDe(competencia);
+    // Datas que a navegação não alcança ficam onde está: o diálogo sempre fecha.
+    if (destino && isValidCompetence(destino.slice(0, 7))) return porData ? endereco.irParaData(destino) : endereco.irPara(destino.slice(0, 7));
+    if (salvo && data && saiuDoDia(salvo, data, periodo)) setDiaNovo(salvo.startDate);
     endereco.fecharAnotacao();
     recarregar();
   };
@@ -109,23 +107,52 @@ function Mes({ usuario, pode, endereco, competencia, data, anotacao, ocorrencia 
     retida.setAPerder(false);
     endereco.fecharAnotacao();
   };
-  const dataDaNova = data ?? (hoje?.startsWith(competencia) ? hoje : `${competencia}-01`);
+  // No Mês a grade mostra dias vizinhos: só vale "hoje" se o mês olhado for o dele.
+  const noPeriodo = hoje !== null && (vista === "mes" ? hoje.startsWith(competencia) : periodo.dias.includes(hoje));
+  const dataDaNova = data ?? (vista === "dia" ? referencia : noPeriodo ? hoje : porData ? periodo.inicio : `${competencia}-01`);
+  const trocarVista = (nova: string) => { gravarVista(usuario, nova as Vista); endereco.trocarVista(nova as Vista); };
+  const abertura = { aoAbrirDia: endereco.abrirDia, aoAbrirAnotacao: endereco.abrirAnotacao };
+  // Na visão do Dia a tela já é o dia: nada ali "abre o dia".
+  const noDia = vista === "dia";
 
   return (
     <div className="cal-pagina">
-      <MonthHeader eyebrow="Visão geral · Calendário" competence={competencia} loading={carregando} updatedAt={carga?.em ?? null}
-        onChange={endereco.irPara} onStep={(passo) => endereco.irPara(shiftCompetence(competencia, passo))} onToday={() => endereco.irPara(competenceOf(new Date()))} onRefresh={recarregar} />
-      {(pode.criar || pode.administrar) && (
-        <div className="cal-barra">
+      {vista === "semana" || vista === "dia" ? (
+        <CabecalhoDePeriodo vista={vista} periodo={periodo} referencia={referencia} carregando={carregando} atualizado={carga?.em ?? null}
+          hoje={hoje ?? dataLocalIso(new Date())} aoIr={endereco.irParaData} aoRecarregar={recarregar} />
+      ) : (
+        <MonthHeader eyebrow="Visão geral · Calendário" competence={competencia} loading={carregando} updatedAt={carga?.em ?? null}
+          onChange={endereco.irPara} onStep={(passo) => endereco.irPara(shiftCompetence(competencia, passo))} onToday={() => endereco.irPara(competenceOf(new Date()))} onRefresh={recarregar} />
+      )}
+      <div className="cal-barra">
+        <Tabs tabs={[...VISTAS]} value={vista} onChange={trocarVista} className="cal-vistas" aria-label="Visão do calendário" idBase={ABAS} />
+        <div className="cal-busca" ref={campoDaBusca}>
+          <TextField label="Buscar no período" type="search" value={busca} maxLength={60} onChange={(e) => setBusca(e.target.value)} />
+          {busca && <IconButton icon={<X size={16} />} label="Limpar busca" onClick={limparBusca} />}
+        </div>
+        <div className="cal-botoes">
           {pode.criar && <Button size="sm" leadingIcon={<Plus size={16} />} onClick={() => endereco.abrirAnotacao(NOVA)}>Nova anotação</Button>}
           {pode.administrar && <Button size="sm" variant="secondary" leadingIcon={<Settings size={16} />} onClick={() => endereco.trocarAba("categorias")}>Configurar</Button>}
         </div>
-      )}
+      </div>
       {erro && <Alert tone="error" role="alert">{erro} <Button variant="secondary" size="sm" onClick={recarregar}>Tentar de novo</Button></Alert>}
       {carga ? (
         <>
+          {!noDia && <Atencao key={`${periodo.inicio}:${periodo.fim}`} visao={carga.visao} aoAbrirDia={endereco.abrirDia} />}
           <Camadas fontes={carga.visao.fontes} escondidas={escondidas} aoAlternar={alternar} aoRecarregar={recarregar} />
-          <GradeDoMes competencia={competencia} visao={carga.visao} escondidas={escondidas} aoAbrir={endereco.abrirDia} />
+          <div role="tabpanel" id={idDoPainel(ABAS)} aria-labelledby={abaDoPainel(ABAS, vista)} className="cal-painel">
+          {busca.trim() ? <Busca texto={busca} visao={carga.visao} periodo={periodo} escondidas={escondidas} {...abertura} aoAbrirDia={noDia ? undefined : endereco.abrirDia} />
+            : vista === "mes" ? <GradeDoMes competencia={competencia} visao={carga.visao} escondidas={escondidas} aoAbrir={endereco.abrirDia} />
+            : vista === "semana" ? <Semana visao={carga.visao} dias={periodo.dias} escondidas={escondidas} {...abertura} />
+            : vista === "agenda" ? <Agenda visao={carga.visao} dias={periodo.dias} escondidas={escondidas} {...abertura}
+                comAnteriores={anterioresDe === competencia} aoAlternarAnteriores={() => setAnterioresDe((m) => (m === competencia ? null : competencia))} />
+            : (
+              <div className="cal-um-dia">
+                <h2 className="mh-sr-only">Programação do dia</h2>
+                <ConteudoDoDia porTurno data={referencia} resumo={resumoDoDia(carga.visao, referencia, escondidas)} fontes={carga.visao.fontes} aoAbrirAnotacao={endereco.abrirAnotacao} />
+              </div>
+            )}
+          </div>
         </>
       ) : !erro && <p className="cal-carregando" role="status">Carregando o calendário…</p>}
       <PainelDoDia data={notaId ? null : data} visao={carga?.visao ?? null} escondidas={escondidas} aoFechar={endereco.fecharDia}
