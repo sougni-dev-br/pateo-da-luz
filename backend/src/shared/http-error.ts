@@ -9,6 +9,8 @@ export type HttpErrorDescription = {
 };
 
 const GENERIC = "Erro interno do servidor.";
+// A palavra "timeout" fica na mensagem: a tela de importação de cadastro depende dela.
+const TIMEOUT = "O banco de dados demorou demais para responder (timeout). Tente novamente.";
 
 function fieldsFrom(meta: Record<string, unknown> | undefined) {
   const target = meta?.target;
@@ -59,6 +61,10 @@ export function describeHttpError(error: unknown): HttpErrorDescription {
           message: fields ? `Campo obrigatorio nao informado: ${fields}.` : "Campo obrigatorio nao informado.",
           detail
         };
+      case "P2024":
+        return { status: 500, message: TIMEOUT, detail };
+      case "P2028":
+        return { status: 500, message: /timeout|expired/i.test(error.message) ? TIMEOUT : GENERIC, detail };
       default:
         return { status: 500, message: GENERIC, detail };
     }
@@ -68,6 +74,17 @@ export function describeHttpError(error: unknown): HttpErrorDescription {
     // A mensagem desse erro e um dump do schema esperado — util no log,
     // inutil (e indiscreto) na tela.
     return { status: 400, message: "Dados invalidos na requisicao.", detail: error.message };
+  }
+
+  // Falha do banco ou do motor do Prisma sem codigo conhecido: a mensagem traz
+  // trecho de codigo, caminho de arquivo, erro cru do PostgreSQL ou o endereco
+  // do banco. Sem este ramo cairiam no de `Error`, que repassa a mensagem.
+  if (
+    error instanceof Prisma.PrismaClientUnknownRequestError ||
+    error instanceof Prisma.PrismaClientInitializationError ||
+    error instanceof Prisma.PrismaClientRustPanicError
+  ) {
+    return { status: 500, message: GENERIC, detail: error.stack ?? error.message };
   }
 
   // Erros do parser de corpo do Express (body-parser) trazem `status` e `type`: corpo grande demais é 413 e JSON quebrado é
@@ -88,4 +105,28 @@ export function describeHttpError(error: unknown): HttpErrorDescription {
   }
 
   return { status: 500, message: GENERIC, detail: error === null ? null : String(error) };
+}
+
+export function isPrismaError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError ||
+    error instanceof Prisma.PrismaClientValidationError ||
+    error instanceof Prisma.PrismaClientUnknownRequestError ||
+    error instanceof Prisma.PrismaClientInitializationError ||
+    error instanceof Prisma.PrismaClientRustPanicError
+  );
+}
+
+/**
+ * Texto do erro para um catch local que o leva à tela (resposta, aviso, relatório). Esses catches não passam pelo
+ * handler global: erro do Prisma vira a mensagem segura e o detalhe vai só para o log; o erro lançado pelo próprio
+ * código mantém a mensagem; o que não é `Error` usa `fallback`. O status continua sendo o de quem chama.
+ */
+export function safeErrorMessage(error: unknown, fallback: string): string {
+  if (isPrismaError(error)) {
+    const { message, detail } = describeHttpError(error);
+    console.error("[prisma]", detail);
+    return message;
+  }
+  return error instanceof Error ? error.message : fallback;
 }

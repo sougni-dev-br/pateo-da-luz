@@ -9,6 +9,7 @@ import { empresaDoCiclo } from "../suppliers/supplier-cycle-company.js";
 import { getNextPurchaseNumber } from "../cards/cards.service.js";
 import { REIMBURSEMENT_SOURCE, ReimbursementError, itensVistosDesatualizados, lerItensVistos, motivoParaNaoFechar } from "./reimbursement-rules.js";
 import { reabrirReembolso } from "./reimbursement.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 // Reembolsos a funcionario. O acesso (ver, conferir, fechar/reabrir = aprovar) vem
 // do modulo "reimbursements" no controle de permissoes, aplicado pelo middleware.
@@ -204,7 +205,7 @@ reimbursementsRouter.post("/:id/close", async (request, response) => {
     await assertPeriodWritableForDate(closeDate, "Fechamento de reembolso");
     if (dueDate && !Number.isNaN(dueDate.getTime())) await assertPeriodWritableForDate(dueDate, "Fechamento de reembolso (vencimento)");
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return;
   }
 
@@ -297,7 +298,7 @@ reimbursementsRouter.post("/:id/reopen", async (request, response) => {
     if (report.closedAt) await assertPeriodWritableForDate(new Date(report.closedAt), "Reabertura de reembolso");
     if (report.dueDate) await assertPeriodWritableForDate(new Date(report.dueDate), "Reabertura de reembolso (vencimento)");
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return;
   }
 
