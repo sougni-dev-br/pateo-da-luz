@@ -1,13 +1,15 @@
 import { Router, type Request, type Response } from "express";
 
 import { parseBody } from "../../shared/validate-body.js";
-import { getSessionUser, requestIp } from "../security/security-utils.js";
+import { getSessionUser, requestIp, type SessionUser } from "../security/security-utils.js";
+import type { Camada, Periodo } from "./adapters/tipos.js";
+import { agregar } from "./agregador.service.js";
 import { concluirAnotacao, criarAnotacao, editarAnotacao, excluirAnotacao, fichaDaAnotacao, listarAnotacoes } from "./anotacoes.service.js";
 import { listarCategorias, listarDatas, salvarCategoria, salvarData } from "./cadastros.service.js";
 import { hojeEmSaoPaulo } from "./calendario.datas.js";
 import { ErroDoCalendario, type Autor } from "./calendario.erros.js";
 import {
-  categoriaSchema, conclusaoSchema, edicaoDeAnotacaoSchema, ICONES, idValido, novaAnotacaoSchema, periodoSchema, PRIORIDADES,
+  agregadoSchema, categoriaSchema, conclusaoSchema, doDiaSchema, edicaoDeAnotacaoSchema, ICONES, idValido, novaAnotacaoSchema, periodoSchema, PRIORIDADES,
   RECORRENCIAS, regraDeDataSchema, TURNOS,
 } from "./calendario.schema.js";
 
@@ -43,6 +45,21 @@ function escrita<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, request: R
 calendarioRouter.param("id", (_request, response, next, id: string) => {
   if (idValido.test(id)) next();
   else response.status(404).json({ message: "Registro não encontrado." });
+});
+
+async function responderAgregado(request: Request, response: Response, periodo: Periodo, camadas: Camada[]) {
+  const user = await getSessionUser(request);
+  if (!user) return void response.status(401).json({ message: "Sessao obrigatoria." });
+  response.json(await agregar(periodo, camadas, user as SessionUser));
+}
+
+calendarioRouter.get("/", async (request, response) => {
+  const dados = parseBody(agregadoSchema, request.query, response);
+  if (dados) await responderAgregado(request, response, { inicio: dados.inicio, fim: dados.fim }, dados.camadas);
+});
+calendarioRouter.get("/dia/:data", async (request, response) => {
+  const dados = parseBody(doDiaSchema, { data: request.params.data, camadas: request.query.camadas }, response);
+  if (dados) await responderAgregado(request, response, { inicio: dados.data, fim: dados.data }, dados.camadas);
 });
 
 calendarioRouter.get("/opcoes", async (_request, response) => {

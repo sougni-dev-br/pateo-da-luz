@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { normalizeText } from "../../shared/utils/normalize-text.js";
+import { CAMADAS } from "./adapters/tipos.js";
 import { dataDoDia, diaDaSemana, diaDe, diasEntre, ocorrencias, somarDias } from "./calendario.datas.js";
 
 export const MAX_DIAS_DO_PERIODO = 62;
@@ -109,6 +110,14 @@ const periodoValido = ({ inicio, fim }: { inicio: string; fim: string }, ctx: z.
   }
 };
 export const periodoSchema = z.object({ inicio: dia, fim: dia }).superRefine(periodoValido);
+
+/** "a,b" na URL; sem o parâmetro, todas as camadas. */
+const camadas = z.string().max(200).optional()
+  .transform((v) => (v ? [...new Set(v.split(",").filter(Boolean))] : [...CAMADAS]))
+  .pipe(z.array(z.enum(CAMADAS, { errorMap: () => ({ message: "camada desconhecida" }) })));
+
+export const agregadoSchema = z.object({ inicio: dia, fim: dia, camadas }).superRefine(periodoValido);
+export const doDiaSchema = z.object({ data: dia, camadas });
 
 export const categoriaSchema = z.object({
   name: nome(60),
