@@ -2,7 +2,8 @@ import { Router, type Request, type Response } from "express";
 
 import { parseBody } from "../../shared/validate-body.js";
 import { ErroDeCliente, type Autor } from "../customers/customers.service.js";
-import { getSessionUser, requestIp } from "../security/security-utils.js";
+import { userHasPermission } from "../security/menu-permissions.js";
+import { getSessionUser, requestIp, type SessionUser } from "../security/security-utils.js";
 import { buscaDePratoSchema, consumoSchema } from "./reservations.consumption.schema.js";
 import { buscarPratos, formasDePagamento, salvarConsumo } from "./reservations.consumption.service.js";
 import { ambienteSchema, configuracaoSchema, origemSchema, tipoSchema } from "./reservations.config.schema.js";
@@ -26,6 +27,10 @@ async function responder(response: Response, status: number, acao: () => Promise
 }
 
 type Schema<T> = Parameters<typeof parseBody<T>>[0];
+
+/** Conferida só quando a ação na reserva também mexe no evento dela. */
+const podeEditarEvento = (request: Request) => async () =>
+  userHasPermission((await getSessionUser(request)) as SessionUser, "reservation-events", "edit");
 
 /** Escrita: identifica o autor, valida o corpo e executa. */
 function escrita<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, request: Request) => Promise<unknown>, status = 200) {
@@ -97,6 +102,6 @@ reservationsRouter.get("/:id", async (request, response) => {
 
 reservationsRouter.put("/:id/consumption", escrita(consumoSchema, (dados, autor, request) => salvarConsumo(request.params.id, dados, autor)));
 reservationsRouter.put("/:id", escrita(edicaoDeReservaSchema, (dados, autor, request) => editarReserva(request.params.id, dados, autor)));
-reservationsRouter.post("/:id/status", escrita(mudancaDeStatusSchema, (dados, autor, request) => mudarStatus(request.params.id, dados, autor)));
+reservationsRouter.post("/:id/status", escrita(mudancaDeStatusSchema, (dados, autor, request) => mudarStatus(request.params.id, dados, autor, podeEditarEvento(request))));
 reservationsRouter.post("/:id/check-in", escrita(checkInSchema, (dados, autor, request) => fazerCheckIn(request.params.id, dados, autor)));
-reservationsRouter.post("/:id/undo-status", escrita(desfazerSchema, (dados, autor, request) => desfazerStatus(request.params.id, dados, autor)));
+reservationsRouter.post("/:id/undo-status", escrita(desfazerSchema, (dados, autor, request) => desfazerStatus(request.params.id, dados, autor, podeEditarEvento(request))));

@@ -614,6 +614,7 @@ model PaymentMethod {
   installments     PaymentInstallment[] @relation("InstallmentPaymentMethod")
   paidInstallments PaymentInstallment[] @relation("InstallmentPaidPaymentMethod")
   reservationPayments ReservationPayment[]
+  reservationInstallments ReservationEventInstallment[]
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
 
@@ -1918,6 +1919,7 @@ model Dish {
   pdvProducts          AgileProdutoPrato[]
   buffetPlateItems     BuffetPlateItem[]    @relation("BuffetPlateDish")
   reservationItems     ReservationConsumptionItem[]
+  reservationEventItems  ReservationEventItem[]
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -5012,6 +5014,7 @@ model Reservation {
   statusHistory       ReservationStatusHistory[]
   consumptionItems    ReservationConsumptionItem[]
   payments            ReservationPayment[]
+  event               ReservationEvent?
 
   @@index([date, shift])
   @@index([status, date])
@@ -5065,6 +5068,137 @@ model ReservationPayment {
 
   @@index([reservationId])
   @@index([paymentMethodId])
+}
+
+// ── Reservas & Eventos: evento ──
+
+enum EventCommercialStatus {
+  ORCAMENTO
+  ORCAMENTO_ENVIADO
+  APROVADO
+  CONTRATO_ASSINADO
+  REALIZADO
+  PERDIDO
+}
+
+enum EventLostReason {
+  PRECO
+  DATA
+  CONCORRENTE
+  DESISTENCIA
+  OUTRO
+}
+
+enum EventItemKind {
+  CARDAPIO
+  EXTRA
+}
+
+enum EventInstallmentKind {
+  SINAL
+  PARCELA
+}
+
+/// "Atrasado" não é gravado: é calculado (PENDENTE com vencimento anterior a hoje em São Paulo).
+enum EventInstallmentStatus {
+  PENDENTE
+  PAGO
+  CANCELADO
+}
+
+model ReservationEvent {
+  id                   String                         @id @default(cuid())
+  reservationId        String                         @unique
+  reservation          Reservation                    @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  commercialStatus     EventCommercialStatus          @default(ORCAMENTO)
+  lostReason           EventLostReason?
+  lostNotes            String?
+  packageName          String?
+  menuDescription      String?
+  pricePerPerson       Decimal?                       @db.Decimal(10, 2)
+  minGuests            Int?
+  guestConfirmDeadline DateTime?                      @db.Date
+  finalGuests          Int?
+  discountAmount       Decimal                        @default(0) @db.Decimal(14, 2)
+  responsibleUserId    String?
+  /// Link do orçamento/contrato. Upload de PDF fica como pendência.
+  documentUrl          String?
+  createdAt            DateTime                       @default(now())
+  updatedAt            DateTime                       @updatedAt
+  statusHistory        ReservationEventStatusHistory[]
+  items                ReservationEventItem[]
+  installments         ReservationEventInstallment[]
+  schedule             ReservationEventScheduleItem[]
+
+  @@index([commercialStatus])
+  @@index([guestConfirmDeadline])
+  @@index([responsibleUserId])
+}
+
+model ReservationEventStatusHistory {
+  id         String                 @id @default(cuid())
+  eventId    String
+  event      ReservationEvent       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  fromStatus EventCommercialStatus?
+  toStatus   EventCommercialStatus
+  reason     String?
+  userId     String
+  createdAt  DateTime               @default(now())
+
+  @@index([eventId, createdAt])
+  @@index([toStatus, createdAt])
+}
+
+model ReservationEventItem {
+  id          String           @id @default(cuid())
+  eventId     String
+  event       ReservationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  kind        EventItemKind
+  dishId      String?
+  dish        Dish?            @relation(fields: [dishId], references: [id], onDelete: SetNull)
+  description String
+  quantity    Decimal          @default(1) @db.Decimal(10, 3)
+  /// Nulo nos itens do cardápio (já cobertos pelo valor por pessoa).
+  unitPrice   Decimal?         @db.Decimal(10, 2)
+  sortOrder   Int              @default(0)
+
+  @@index([eventId])
+  @@index([dishId])
+}
+
+/// Só registro: não cria título em Contas a Receber nem lançamento em Caixa/DRE.
+model ReservationEventInstallment {
+  id              String                 @id @default(cuid())
+  eventId         String
+  event           ReservationEvent       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  kind            EventInstallmentKind   @default(PARCELA)
+  sequence        Int
+  amount          Decimal                @db.Decimal(14, 2)
+  dueDate         DateTime               @db.Date
+  paidDate        DateTime?              @db.Date
+  paymentMethodId String?
+  paymentMethod   PaymentMethod?         @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  status          EventInstallmentStatus @default(PENDENTE)
+  notes           String?
+  createdById     String
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@unique([eventId, sequence])
+  @@index([status, dueDate])
+  @@index([paymentMethodId])
+}
+
+model ReservationEventScheduleItem {
+  id        String           @id @default(cuid())
+  eventId   String
+  event     ReservationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  /// "HH:MM"
+  time      String
+  label     String
+  sortOrder Int              @default(0)
+
+  @@index([eventId])
 }
 
 // ── Calendário ──

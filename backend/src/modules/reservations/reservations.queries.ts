@@ -30,16 +30,19 @@ export async function fichaDaReserva(id: string) {
       statusHistory: { orderBy: { createdAt: "desc" } },
       consumptionItems: { orderBy: { sortOrder: "asc" } },
       payments: { orderBy: { sortOrder: "asc" } },
+      event: { select: { commercialStatus: true } },
     },
   });
   if (!reserva) throw new ErroDeReserva(404, NAO_ENCONTRADA);
-  const { statusHistory, consumptionItems, payments, ...dados } = reserva;
+  const { statusHistory, consumptionItems, payments, event, ...dados } = reserva;
   const ids = [dados.createdById, dados.confirmedById, ...statusHistory.map((h) => h.userId)].filter((v): v is string => Boolean(v));
   const usuarios = await prisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true } });
   const nomes = new Map(usuarios.map((u) => [u.id, u.name]));
   const nomeDe = (userId: string | null) => (userId ? nomes.get(userId) ?? null : null);
   return {
     ...paraTela(dados),
+    // Só a etapa: a tela precisa saber que cancelar pede o motivo da perda. Valores ficam em Eventos.
+    eventStatus: event?.commercialStatus ?? null,
     consumption: resumoDoConsumo({ ...dados, consumptionItems, payments }),
     createdByName: nomeDe(dados.createdById),
     confirmedByName: nomeDe(dados.confirmedById),
