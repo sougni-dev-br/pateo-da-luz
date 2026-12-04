@@ -15,6 +15,7 @@ import {
   rotuloDoLote, todosPagos, vencimentoDoLote,
 } from "./folha-lote.js";
 import type { LinhaFolha } from "./tip-conferencia.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 type Tx = Prisma.TransactionClient;
 // ipAddress/userAgent: vindos da rota, vão para a auditoria como nas rotas individuais.
@@ -412,7 +413,7 @@ export async function estornarLote(loteId: string, motivo: string, usuario: Usua
   try {
     await assertPeriodWritableForDate(lote.paymentDate, "Estorno do lote de pagamento da folha");
   } catch (error) {
-    throw new RecusaFolha(400, { message: error instanceof Error ? error.message : "Período fechado." });
+    throw new RecusaFolha(400, { message: safeErrorMessage(error, "Período fechado.") });
   }
   const r = await semDuplicarAberto(() => prisma.$transaction(async (tx) => {
     await travarCompetencia(tx, { ano: lote.competenceYear, mes: lote.competenceMonth });

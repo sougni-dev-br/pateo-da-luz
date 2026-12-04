@@ -300,6 +300,7 @@ model User {
   passwordChangedAt   DateTime?
   failedLoginAttempts Int                  @default(0)
   lockedUntil         DateTime?
+  temporaryPasswordExpiresAt DateTime?
   lastLoginAt         DateTime?
   sessions            UserSession[]
   menuPermissions     UserMenuPermission[]
@@ -392,6 +393,7 @@ model AuditLog {
 
   @@index([entity, entityId])
   @@index([userId, createdAt(sort: Desc)])
+  @@index([action, createdAt])
 }
 
 model Category {
