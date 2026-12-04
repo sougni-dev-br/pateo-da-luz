@@ -4,7 +4,7 @@ import { prisma } from "../../config/database.js";
 import { novoClienteSchema } from "../customers/customers.schema.js";
 import { conferirOrigem, gravarClienteNovo, type Autor } from "../customers/customers.service.js";
 import { auditLog } from "../security/security-utils.js";
-import { ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "./reservations.errors.js";
+import { ANONIMIZADA, ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "./reservations.errors.js";
 import { fichaDaReserva } from "./reservations.queries.js";
 import { codigoDaReserva, dataDoDia, diaDe, hojeEmSaoPaulo, REMARCAVEIS } from "./reservations.rules.js";
 import type { EdicaoDeReserva, NovaReserva } from "./reservations.schema.js";
@@ -38,7 +38,7 @@ async function clienteDaReserva({ customerId, customer }: NovaReserva) {
   if (customerId) {
     const achado = await prisma.customer.findUnique({ where: { id: customerId } });
     if (!achado) throw new ErroDeReserva(400, "Cliente não encontrado.");
-    if (achado.anonymizedAt) throw new ErroDeReserva(409, "Este cliente foi anonimizado e não pode receber reservas.");
+    if (achado.anonymizedAt) throw new ErroDeReserva(409, CLIENTE_ANONIMIZADO);
     return { id: achado.id, novo: null };
   }
   const { phone, name, isWhatsapp, sourceId } = customer!;
@@ -63,6 +63,17 @@ async function proximoCodigo(tx: Prisma.TransactionClient) {
   return codigoDaReserva(ano, Number(linha.currentValue));
 }
 
+const CLIENTE_ANONIMIZADO = "Este cliente foi anonimizado e não pode receber reservas.";
+
+/**
+ * Trava compartilhada na linha do cliente: uma anonimização simultânea espera a reserva entrar (e a
+ * apaga junto), ou termina antes e a reserva não é criada.
+ */
+async function travarCliente(tx: Prisma.TransactionClient, id: string) {
+  const linhas = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Customer" WHERE "id" = ${id} AND "anonymizedAt" IS NULL FOR SHARE`;
+  if (linhas.length === 0) throw new ErroDeReserva(409, CLIENTE_ANONIMIZADO);
+}
+
 async function gravar(dados: NovaReserva, autor: Autor) {
   const { customerId: _id, customer: _cliente, date, ...campos } = dados;
   await conferirTipo(campos.typeId);
@@ -70,6 +81,7 @@ async function gravar(dados: NovaReserva, autor: Autor) {
   const cliente = await clienteDaReserva(dados);
 
   return prisma.$transaction(async (tx) => {
+    if (cliente.id) await travarCliente(tx, cliente.id);
     const customerId = cliente.id ?? (await gravarClienteNovo(tx, cliente.novo!, autor)).id;
     const criada = await tx.reservation.create({
       data: {
@@ -122,7 +134,7 @@ export async function criarReserva(dados: NovaReserva, autor: Autor): Promise<{ 
 export async function editarReserva(id: string, { updatedAt, ...dados }: EdicaoDeReserva, autor: Autor) {
   const atual = await prisma.reservation.findUnique({ where: { id }, include: { customer: { select: { anonymizedAt: true } } } });
   if (!atual) throw new ErroDeReserva(404, NAO_ENCONTRADA);
-  if (atual.customer.anonymizedAt) throw new ErroDeReserva(409, "O cliente desta reserva foi anonimizado: ela não pode ser alterada.");
+  if (atual.customer.anonymizedAt) throw new ErroDeReserva(409, ANONIMIZADA);
   if (Date.parse(updatedAt) !== atual.updatedAt.getTime()) throw new ErroDeReserva(409, MUDOU_NO_CAMINHO);
   const remarcou = dados.date !== diaDe(atual.date) || dados.shift !== atual.shift;
   if (remarcou && !REMARCAVEIS.includes(atual.status)) {

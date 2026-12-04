@@ -7,7 +7,7 @@ import type { Autor } from "../customers/customers.service.js";
 import { auditLog } from "../security/security-utils.js";
 import { somar, subtotalDe } from "./reservations.consumption.js";
 import { MAX_DESCRICAO, MAX_FORMA, type Consumo } from "./reservations.consumption.schema.js";
-import { ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "./reservations.errors.js";
+import { ANONIMIZADA, ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "./reservations.errors.js";
 import { fichaDaReserva } from "./reservations.queries.js";
 import type { Status } from "./reservations.rules.js";
 
@@ -50,7 +50,7 @@ async function reservaParaLancar(id: string, updatedAt: string) {
   });
   if (!atual) throw new ErroDeReserva(404, NAO_ENCONTRADA);
   if (!COM_CONSUMO.includes(atual.status)) throw new ErroDeReserva(409, "O consumo é lançado depois do check-in.");
-  if (atual.customer.anonymizedAt) throw new ErroDeReserva(409, "O cliente desta reserva foi anonimizado: ela não pode ser alterada.");
+  if (atual.customer.anonymizedAt) throw new ErroDeReserva(409, ANONIMIZADA);
   if (Date.parse(updatedAt) !== atual.updatedAt.getTime()) throw new ErroDeReserva(409, MUDOU_NO_CAMINHO);
   return atual;
 }
