@@ -1,4 +1,5 @@
 import { prisma } from "../../../../config/database.js";
+import { safeErrorMessage } from "../../../../shared/http-error.js";
 
 // Cliente HTTP para a API iFood Merchant/Financial.
 // Escopo Fase 2: OAuth2 client_credentials + cache de token em memória e no DB.
@@ -258,7 +259,7 @@ export async function testIfoodConnection(): Promise<ConnectionTestResult> {
     }
     return {
       ok: false,
-      message: error instanceof Error ? error.message : "Erro desconhecido ao testar conexão.",
+      message: safeErrorMessage(error, "Erro desconhecido ao testar conexão."),
       tokenPreview: null,
       expiresInSeconds: null,
       errorDetail: null,

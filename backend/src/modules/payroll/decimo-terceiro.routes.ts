@@ -11,6 +11,7 @@ import {
   gerarDecimoTerceiroSR, informarVariavelDecimo13, listarDecimoTerceiroClt, listarDecimoTerceiroSR, removerVariavelDecimo13,
   validarVariavelInformada,
 } from "./decimo-terceiro.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const decimoTerceiroRouter = Router();
 
@@ -97,7 +98,7 @@ decimoTerceiroRouter.put("/variavel", async (request, response) => {
   try {
     ({ anterior } = await informarVariavelDecimo13(entrada, user.id));
   } catch (error) {
-    return response.status(422).json({ message: error instanceof Error ? error.message : "Não foi possível gravar." });
+    return response.status(422).json({ message: safeErrorMessage(error, "Não foi possível gravar.") });
   }
   // Fora do try: o valor já foi gravado, então falha de auditoria não vira "não gravou".
   await auditLog({
@@ -140,7 +141,7 @@ decimoTerceiroRouter.post("/generate", async (request, response) => {
     resultado = await gerarDecimoTerceiroSR(ano, user.id, parcela);
   } catch (error) {
     // Mês de folha fechado: nada foi gravado, e quem gerou precisa saber por quê.
-    return response.status(422).json({ message: error instanceof Error ? error.message : "Não foi possível gerar o 13º." });
+    return response.status(422).json({ message: safeErrorMessage(error, "Não foi possível gerar o 13º.") });
   }
   // Só contagens: os nomes dos avisos já voltam na resposta, e o log não precisa deles.
   await auditLog({

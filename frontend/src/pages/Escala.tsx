@@ -1,7 +1,7 @@
 import { CalendarDays, ChevronDown, Clock3, ChevronLeft, ChevronRight, Eye, EyeOff, Maximize2, Minimize2, Minus, Palette, Plus, Printer, RefreshCw, Save } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   EventSize, ScheduleData, ScheduleDateEvent, ScheduleDayType, ScheduleEmployee, ScheduleEntry,
   adjustHolidayComp, getSchedule, saveScheduleBulk
@@ -18,6 +18,7 @@ import { SoOcorrencias } from "./escala/SoOcorrencias";
 import { type OrigemDasFerias, TITULO_DAS_FERIAS } from "./escala/feriasOrigem";
 import { FolgasDeFeriado } from "./escala/FolgasDeFeriado";
 import { semanasDaGrade } from "./escala/semanasDaGrade";
+import { buscaComMes, mesInicial } from "./escala/mesInicial";
 import { INICIO_5X2, folgasPrevistasDoMes, limiteDeDiasSeguidos, regimeVencido } from "./escala/regraDescanso";
 
 const PRINT_DOW = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -130,9 +131,10 @@ export function Escala() {
   const { notice, setNotice } = useNotice();
   const navigate = useNavigate();
 
-  const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const { search } = useLocation();
+  const [inicial] = useState(() => mesInicial(search, new Date()));
+  const [year, setYear] = useState(inicial.year);
+  const [month, setMonth] = useState(inicial.month);
   const [data, setData] = useState<ScheduleData | null>(null);
   // Versão das marcas ao abrir: se outra pessoa (ou o Ponto) mexer antes de salvar, o servidor recusa em vez de apagar o que entrou.
   const [version, setVersion] = useState<string | undefined>(undefined);
@@ -388,6 +390,9 @@ export function Escala() {
     if (m > 12) { m = 1; y += 1; }
     setMonth(m);
     setYear(y);
+    // Quem chegou com o mês no endereço não pode voltar a ele ao recarregar.
+    const busca = buscaComMes(search, y, m);
+    if (busca) navigate({ search: busca }, { replace: true });
   }
 
   async function handleSave() {

@@ -9,6 +9,7 @@ import { decidirFolgaBanco, jornadaDaPessoa, jornadaDiariaMin, jornadaDoDiaMin, 
 import { carregarHistorico } from "./cadastro-historico.service.js";
 import { apurarMesPessoa, diasDoMes, type MesPessoa } from "./ponto-mes.js";
 import { chaveTravaMes, foiGravadoPeloPonto, notaDoPonto, tipoAnteriorDoPonto, travarMeses } from "./ponto-trava.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export class PontoRecusa extends Error {
   constructor(readonly status: number, message: string, readonly codigo?: string) {
@@ -657,7 +658,7 @@ export async function marcarFolgaBanco(p: FolgaDoBanco & { userId: string }): Pr
   try {
     await assertPeriodWritableForRange(date, date, "Folga do banco de horas");
   } catch (err) {
-    throw new PontoRecusa(409, err instanceof Error ? err.message : "Período fechado.");
+    throw new PontoRecusa(409, safeErrorMessage(err, "Período fechado."));
   }
 
   return prisma.$transaction(async (tx) => {
@@ -735,7 +736,7 @@ export async function faltasParaEscala(p: { year: number; month: number; userId:
   try {
     await assertPeriodWritableForRange(inicio, fim, "Lancamento de faltas do ponto na escala");
   } catch (err) {
-    throw new PontoRecusa(409, err instanceof Error ? err.message : "Período fechado.");
+    throw new PontoRecusa(409, safeErrorMessage(err, "Período fechado."));
   }
   if (p.simular) return { ...(await faltasPendentes(prisma, p.year, p.month)), gravadas: false };
 

@@ -16,6 +16,7 @@ import { MSG_ROTULO_OCUPADO, RecusaRescisao, ehChaveUnicaDuplicada, rotulosDeRes
 import { rotuloLivre } from "./folha-duplicidade.js";
 import { extrairTextoPdf } from "./rh-extract.service.js";
 import { lerTextoRescisao, type ReciboRescisao } from "./tip-trct.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const rescisaoQuitadaRouter = Router();
 
@@ -31,7 +32,7 @@ async function lerTermo(fileBase64: unknown): Promise<{ recibo: ReciboRescisao; 
   try {
     texto = await extrairTextoPdf(pdf.buffer);
   } catch (err) {
-    return { status: 422, message: `Não foi possível ler o PDF do termo. ${(err as Error).message}` };
+    return { status: 422, message: `Não foi possível ler o PDF do termo. ${safeErrorMessage(err, "Erro desconhecido.")}` };
   }
   if (!/RESCIS[ÃA]O/i.test(texto)) return { status: 422, message: "O arquivo não parece um termo de rescisão." };
   return { recibo: lerTextoRescisao(texto), hash: crypto.createHash("sha256").update(pdf.buffer).digest("hex") };
@@ -43,7 +44,7 @@ async function periodoTravado(datas: Date[]): Promise<string | null> {
     for (const d of datas) await assertPeriodWritableForDate(d, "Rescisao quitada no termo");
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : "Periodo fechado.";
+    return safeErrorMessage(error, "Periodo fechado.");
   }
 }
 
