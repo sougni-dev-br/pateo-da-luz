@@ -11,6 +11,7 @@ import {
 } from "./cmv-purchase-base.service.js";
 import { compararTotaisCongelados, mensagemDeDivergencia } from "./divergencia-congelada.js";
 import { PeriodLockedError } from "./period-locked-error.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 type CmvPeriodStatus = "OPEN" | "CLOSED";
 
@@ -1376,6 +1377,7 @@ async function closedPeriodDetail(row: CmvPeriodRow, period: CmvPeriodSummary): 
     // Num periodo fechado isso nao pode virar 500: o operador ainda precisa ver
     // os totais congelados. Volta ao detalhe vazio de antes — mas agora dizendo
     // por que esta vazio, em vez de fingir que o periodo nao teve movimento.
+    const motivo = safeErrorMessage(error, String(error));
     return {
       ...period,
       purchasesGrossTotal: period.comprasTotal,
@@ -1394,8 +1396,8 @@ async function closedPeriodDetail(row: CmvPeriodRow, period: CmvPeriodSummary): 
       warnings: [{
         code: "CLOSED_DETAIL_UNAVAILABLE",
         severity: "warning",
-        message: `Os totais abaixo sao os congelados no fechamento, mas nao foi possivel recalcular a composicao do periodo: ${error instanceof Error ? error.message : String(error)}`,
-        detail: { motivo: error instanceof Error ? error.message : String(error) }
+        message: `Os totais abaixo sao os congelados no fechamento, mas nao foi possivel recalcular a composicao do periodo: ${motivo}`,
+        detail: { motivo }
       }]
     } satisfies CmvPeriodDetail;
   }

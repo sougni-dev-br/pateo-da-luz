@@ -5,6 +5,7 @@ import { listarLancamentosDaLeitura } from "./lancamentos.service.js";
 import { createLlmProvider } from "./llm.provider.js";
 import { processarDocumentos, type ArquivoRecebido, type EventoProgresso } from "./processar-documentos.service.js";
 import { sugerirProdutos } from "./sugerir-produto.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const docIntakeRouter = Router();
 
@@ -118,7 +119,7 @@ docIntakeRouter.post("/preview", async (request, response) => {
   } catch (erro) {
     // Cabecalho ja foi enviado: nao da para trocar o status. O erro vai como
     // evento, e a tela sabe tratar.
-    emitir({ tipo: "erro", mensagem: erro instanceof Error ? erro.message : "Falha inesperada na leitura." });
+    emitir({ tipo: "erro", mensagem: safeErrorMessage(erro, "Falha inesperada na leitura.") });
   } finally {
     response.end();
   }
