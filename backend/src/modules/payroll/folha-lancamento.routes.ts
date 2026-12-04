@@ -29,6 +29,7 @@ export class RecusaFolha extends Error {
 
 // A trava mora em folha-trava.ts (o acerto da lista também usa); reexportada para as rotas.
 import { travarFolhaDaPessoa } from "./folha-trava.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 export { travarFolhaDaPessoa };
 
 export const nomeDe = (e: { firstName: string; lastName: string } | null | undefined) =>
@@ -113,7 +114,7 @@ folhaLancamentoRouter.post("/", async (request, response) => {
   try {
     await assertPeriodWritableForDate(new Date(lido.ano, lido.mes - 1, 1), "Lancamento manual de folha");
   } catch (error) {
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Período fechado." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Período fechado.") });
   }
 
   const settings = await getOrDefaultSettings();
@@ -152,7 +153,7 @@ folhaLancamentoRouter.post("/", async (request, response) => {
   try {
     await assertPeriodWritableForDate(vencimento, "Vencimento de lancamento manual de folha");
   } catch (error) {
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Período do vencimento fechado." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Período do vencimento fechado.") });
   }
 
   let criado: { id: string; periodLabel: string };

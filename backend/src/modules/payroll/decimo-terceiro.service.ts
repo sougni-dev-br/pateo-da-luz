@@ -26,6 +26,7 @@ import { informadasDoAno } from "./gorjeta-integral-informada.service.js";
 import { round2 } from "./vt-calc.js";
 import { travarFolhaDaPessoa } from "./folha-trava.js";
 import { FOLHA_CATEGORY, computeStatus } from "./payroll.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 // Uma parcela na prévia. `existe` = já resolvida (ativa, paga ou excluída à mão): não conta como "a gerar".
 export type ParcelaLinha = {
@@ -521,7 +522,7 @@ export async function gerarDecimoTerceiroSR(ano: number, userId: string, parcela
     if (somadas > 0) previa = await listarDecimoTerceiroSR(ano);
   } catch (err) {
     // Nada foi gravado pela soma: refazer é seguro (a soma é absoluta), mas o erro não pode passar calado.
-    avisosDaSoma.push(`Não foi possível somar o valor a mais (salário combinado ou período sem registro) ao título do extrato: ${(err as Error).message}. Gere de novo para somar.`);
+    avisosDaSoma.push(`Não foi possível somar o valor a mais (salário combinado ou período sem registro) ao título do extrato: ${safeErrorMessage(err, "Erro desconhecido.")}. Gere de novo para somar.`);
   }
   const dre = await prisma.dRECategory.findFirst({ where: { name: FOLHA_CATEGORY }, select: { id: true } });
   const avisos: string[] = [...avisosDaSoma];
