@@ -83,8 +83,16 @@ Fluxo testado via API em backend temporario na porta `3334`:
 ## Desbloqueio e duplicação de usuário
 
 - Bloqueio vencido zera a contagem: são novamente 5 tentativas.
-- Em Usuários, o aviso `Bloqueado até HH:MM` tem o botão `Desbloquear` (mantém a senha; evento `UNLOCK_USER`).
+- Em Usuários, o quadro `Situação de acesso` mostra `Desbloquear` durante o bloqueio (mantém a senha; evento `UNLOCK_USER`).
 - `Duplicar usuário` copia o modelo de acesso e as permissões individuais; a troca de senha é obrigatória no primeiro acesso.
 - Quem duplica precisa ter todas as permissões efetivas do usuário de origem.
 - O único administrador ativo não pode ser inativado nem mudar de perfil.
 - A nova senha precisa ser diferente da atual.
+
+## Situação de acesso
+
+- Estados: `Inativo`, `Bloqueado até HH:MM`, `Conectado agora`, `Não conseguiu entrar` e `Liberado`.
+- `Conectado agora` desconsidera sessão parada além do limite de inatividade (vale também para a aba Sessões).
+- `Não conseguiu entrar` considera tentativas dos últimos 7 dias, desde a última entrada ou desde que o administrador desbloqueou, trocou a senha, reativou ou encerrou a sessão.
+- A tela se atualiza a cada 30 segundos enquanto visível e quando a janela volta ao foco.
+- A senha temporária tem 10 caracteres aleatórios e é mostrada uma única vez.

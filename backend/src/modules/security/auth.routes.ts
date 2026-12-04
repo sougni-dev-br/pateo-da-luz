@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
+import { getAccessProblemsByUser, getActiveSessionsByUser, inactivityCutoff } from "./access-status.js";
 import { INACTIVITY_TIMEOUT_MINUTES, INACTIVITY_TIMEOUT_MS, auditLog, createToken, getSessionUser, hashPassword, hashToken, requestIp, requireAdmin, sessionExpiresAt, verifyPassword, type SessionUser } from "./security-utils.js";
 import {
   accessLevels,
@@ -444,7 +445,8 @@ authRouter.get("/sessions", async (request, response) => {
       s."lastActivityAt"
     FROM "UserSession" s
     JOIN "User" u ON u."id" = s."userId"
-    WHERE s."expiresAt" > CURRENT_TIMESTAMP
+    WHERE COALESCE(s."lastActivityAt", s."createdAt") > ${inactivityCutoff()}
+      AND s."expiresAt" > CURRENT_TIMESTAMP
     ORDER BY s."createdAt" DESC
   `;
 
@@ -668,8 +670,12 @@ userRouter.get("/", async (request, response) => {
     FROM "User"
     ORDER BY "name"
   `;
+  const activeSessions = await getActiveSessionsByUser();
+  const accessProblems = await getAccessProblemsByUser();
   const usersWithPermissions = await Promise.all(users.map(async (user) => ({
     ...user,
+    activeSession: activeSessions.get(String(user.id)) ?? null,
+    accessProblem: accessProblems.get(String(user.id)) ?? null,
     menuPermissions: await getEffectiveMenuPermissions({
       id: String(user.id),
       role: user.role as SessionUser["role"]

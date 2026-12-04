@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { SessionContext, type SessionContextValue } from "../../context/SessionContext";
 import { Users } from "../Users";
@@ -6,6 +6,10 @@ import { Users } from "../Users";
 const getUsers = vi.fn();
 const saveUser = vi.fn();
 const unlockUser = vi.fn();
+const killUserSession = vi.fn();
+const resetUserPassword = vi.fn();
+const setUserStatus = vi.fn();
+const updateUserPermissions = vi.fn();
 vi.mock("../../api/client", async () => {
   const real = await vi.importActual<typeof import("../../api/client")>("../../api/client");
   return {
@@ -14,12 +18,18 @@ vi.mock("../../api/client", async () => {
     getMenuPermissions: async () => ({ menus: [], accessLevels: [], actions: [], rolePermissions: {}, roleModulePermissions: {} }),
     saveUser: (...args: unknown[]) => saveUser(...args),
     unlockUser: (...args: unknown[]) => unlockUser(...args),
+    killUserSession: (...args: unknown[]) => killUserSession(...args),
+    resetUserPassword: (...args: unknown[]) => resetUserPassword(...args),
+    setUserStatus: (...args: unknown[]) => setUserStatus(...args),
+    updateUserPermissions: (...args: unknown[]) => updateUserPermissions(...args),
+    getActiveSessions: async () => [],
   };
 });
 
-const base = { role: "ESTOQUISTA", isActive: true, mustChangePassword: false, lastLoginAt: null, modulePermissions: {} };
+const base = { role: "ESTOQUISTA", isActive: true, mustChangePassword: false, lastLoginAt: null, modulePermissions: {}, lockedUntil: null, activeSession: null, accessProblem: null };
 const emUmaHora = () => new Date(Date.now() + 3_600_000).toISOString();
 const haUmaHora = () => new Date(Date.now() - 3_600_000).toISOString();
+const pessoa = (id: string, name: string, extra: object = {}) => ({ ...base, id, name, email: `${id}@exemplo.local`, ...extra });
 
 function abrir(role: "ADMIN" | "GESTAO_COMPLETA" = "ADMIN") {
   const sessao = {
@@ -30,46 +40,150 @@ function abrir(role: "ADMIN" | "GESTAO_COMPLETA" = "ADMIN") {
   return render(<SessionContext.Provider value={sessao}><Users /></SessionContext.Provider>);
 }
 
-const comUsuario = (extra: object) => getUsers.mockResolvedValue([{ ...base, id: "u1", name: "Pessoa Modelo", email: "modelo@exemplo.local", ...extra }]);
+const comUsuarios = (...rows: object[]) => getUsers.mockResolvedValue(rows);
+const comUsuario = (extra: object = {}) => comUsuarios(pessoa("u1", "Pessoa Modelo", extra));
+const quadro = async () => within(await screen.findByRole("region", { name: "Situação de acesso" }));
+const confirmar = () => fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+const lista = () => within(screen.getByRole("list", { name: "Lista de usuários" }));
 
-describe("Usuários: bloqueio", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    unlockUser.mockReset().mockResolvedValue({ id: "u1" });
+beforeEach(() => {
+  getUsers.mockReset();
+  for (const mock of [saveUser, unlockUser, killUserSession, resetUserPassword, setUserStatus, updateUserPermissions]) mock.mockReset().mockResolvedValue({ id: "u1" });
+});
+
+describe("Usuários: quadro de situação de acesso", () => {
+  test("aparece mesmo quando está tudo liberado", async () => {
+    comUsuario();
+    abrir();
+    const q = await quadro();
+    expect(q.getByText("Liberado")).toBeTruthy();
+    expect(q.queryByRole("button", { name: "Desbloquear" })).toBeNull();
   });
 
-  test("usuário bloqueado mostra o aviso e o botão desbloqueia", async () => {
+  test("bloqueado: desbloqueia", async () => {
     comUsuario({ lockedUntil: emUmaHora() });
     abrir();
-    fireEvent.click(await screen.findByRole("button", { name: "Desbloquear" }));
+    fireEvent.click((await quadro()).getByRole("button", { name: "Desbloquear" }));
     await waitFor(() => expect(unlockUser).toHaveBeenCalledWith("u1"));
     await waitFor(() => expect(getUsers).toHaveBeenCalledTimes(2));
   });
 
-  test("bloqueio vencido não aparece", async () => {
-    comUsuario({ lockedUntil: haUmaHora() });
+  test("conectado: desconecta depois de confirmar", async () => {
+    comUsuario({ activeSession: { since: haUmaHora(), lastActivityAt: new Date().toISOString() } });
     abrir();
-    await screen.findByRole("button", { name: "Duplicar usuário" });
-    expect(screen.queryByRole("button", { name: "Desbloquear" })).toBeNull();
+    fireEvent.click((await quadro()).getByRole("button", { name: "Desconectar" }));
+    expect(killUserSession).not.toHaveBeenCalled();
+    confirmar();
+    await waitFor(() => expect(killUserSession).toHaveBeenCalledWith("u1"));
+  });
+
+  test("senha temporária: confirma, exige troca e mostra a senha uma vez", async () => {
+    comUsuario({ accessProblem: { wrongPasswords: 5, blockedTries: 1, sessionConflicts: 0, lastAt: haUmaHora() } });
+    abrir();
+    fireEvent.click((await quadro()).getByRole("button", { name: "Gerar senha temporária" }));
+    confirmar();
+    await waitFor(() => expect(resetUserPassword).toHaveBeenCalled());
+    const [id, dados] = resetUserPassword.mock.calls[0] as [string, { password: string; mustChangePassword: boolean }];
+    expect(id).toBe("u1");
+    expect(dados.mustChangePassword).toBe(true);
+    expect(await screen.findByText(dados.password)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copiar senha" })).toBeTruthy();
+  });
+
+  test("inativo: reativa", async () => {
+    comUsuarios(pessoa("u0", "Ativa"), pessoa("u1", "Parada", { isActive: false }));
+    abrir();
+    fireEvent.click(await screen.findByRole("button", { name: /^Inativos/ }));
+    fireEvent.click(lista().getByRole("button", { name: /Parada/ }));
+    fireEvent.click((await quadro()).getByRole("button", { name: "Reativar" }));
+    confirmar();
+    await waitFor(() => expect(setUserStatus).toHaveBeenCalledWith("u1", true));
+  });
+
+  test("salvar dados depois da senha temporária mantém a troca obrigatória", async () => {
+    getUsers.mockResolvedValue([pessoa("u1", "Pessoa Modelo", { mustChangePassword: true })]);
+    getUsers.mockResolvedValueOnce([pessoa("u1", "Pessoa Modelo")]);
+    abrir();
+    fireEvent.click((await quadro()).getByRole("button", { name: "Gerar senha temporária" }));
+    confirmar();
+    await waitFor(() => expect(getUsers).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Confirmar" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Salvar dados" }));
+    await waitFor(() => expect(updateUserPermissions).toHaveBeenCalledWith("u1", expect.objectContaining({ mustChangePassword: true })));
   });
 
   test("quem não é Admin Geral não recebe ações sobre um ADMIN", async () => {
     comUsuario({ role: "ADMIN", lockedUntil: emUmaHora() });
     abrir("GESTAO_COMPLETA");
-    expect(await screen.findByText(/Bloqueado até/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Desbloquear" })).toBeNull();
+    const q = await quadro();
+    expect(q.queryByRole("button", { name: "Desbloquear" })).toBeNull();
+    expect(q.queryByRole("button", { name: "Gerar senha temporária" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Duplicar usuário" })).toBeNull();
   });
 });
 
-describe("Usuários: duplicar", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    saveUser.mockReset().mockResolvedValue({ id: "u2" });
+describe("Usuários: lista", () => {
+  const equipe = () => comUsuarios(
+    pessoa("u1", "Ana Livre"),
+    pessoa("u2", "Bruno Travado", { lockedUntil: emUmaHora() }),
+    pessoa("u3", "Carla Antiga", { isActive: false }),
+  );
+
+  test("inativos ficam fora da lista até serem pedidos", async () => {
+    equipe();
+    abrir();
+    await screen.findByRole("list", { name: "Lista de usuários" });
+    expect(lista().queryByText("Carla Antiga")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Inativos 1/ }));
+    expect(lista().getByText("Carla Antiga")).toBeTruthy();
   });
 
+  test("bloqueado vem primeiro e o filtro mostra só os bloqueados", async () => {
+    equipe();
+    abrir();
+    await screen.findByRole("list", { name: "Lista de usuários" });
+    expect(lista().getAllByRole("button")[0].textContent).toContain("Bruno Travado");
+    fireEvent.click(screen.getByRole("button", { name: /^Bloqueados 1/ }));
+    expect(lista().queryByText("Ana Livre")).toBeNull();
+  });
+
+  test("busca por nome", async () => {
+    equipe();
+    abrir();
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Buscar usuário" }), { target: { value: "ana" } });
+    expect(lista().queryByText("Bruno Travado")).toBeNull();
+    expect(lista().getByText("Ana Livre")).toBeTruthy();
+  });
+
+  test("avisa quando só há um Administrador geral e oferece duplicar", async () => {
+    comUsuarios(pessoa("u1", "Chefe", { role: "ADMIN" }));
+    abrir();
+    fireEvent.click(await screen.findByRole("button", { name: "Criar o segundo" }));
+    expect(screen.getByRole("heading", { name: "Duplicar usuário" })).toBeTruthy();
+  });
+
+  test("tela parada não consulta o servidor", async () => {
+    comUsuario();
+    abrir();
+    await quadro();
+    const relogio = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60_000);
+    fireEvent.focus(window);
+    relogio.mockRestore();
+    expect(getUsers).toHaveBeenCalledTimes(1);
+  });
+
+  test("atualiza sozinha quando a janela volta ao foco", async () => {
+    comUsuario();
+    abrir();
+    await quadro();
+    fireEvent.focus(window);
+    await waitFor(() => expect(getUsers).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("Usuários: duplicar", () => {
   test("cria com o mesmo modelo, apontando a origem", async () => {
-    comUsuario({});
+    comUsuario();
     abrir();
     fireEvent.click(await screen.findByRole("button", { name: "Duplicar usuário" }));
     expect(screen.getByRole("heading", { name: "Duplicar usuário" })).toBeTruthy();
@@ -85,7 +199,7 @@ describe("Usuários: duplicar", () => {
   });
 
   test("Novo usuário depois de duplicar não leva a origem junto", async () => {
-    comUsuario({});
+    comUsuario();
     abrir();
     fireEvent.click(await screen.findByRole("button", { name: "Duplicar usuário" }));
     fireEvent.click(screen.getByRole("button", { name: "Novo usuário" }));

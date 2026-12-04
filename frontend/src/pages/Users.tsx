@@ -36,7 +36,9 @@ import {
   type LoginHistoryEvent,
 } from "../api/client";
 import { Notice, useNotice } from "../components/Notice";
-import { AvisoBloqueio, isLocked } from "../components/users/AvisoBloqueio";
+import { contarPorFiltro, filtrarUsuarios, FILTROS, type Filtro } from "../components/users/filtroUsuarios";
+import { QuadroAcesso } from "../components/users/QuadroAcesso";
+import { senhaTemporaria } from "../components/users/situacao";
 import { isPasswordValid, PasswordField, passwordPolicyMessage } from "../components/PasswordField";
 import { useSession } from "../context/SessionContext";
 import {
@@ -81,6 +83,10 @@ const ACTION_COLS: Array<{ action: PermissionAction; label: string; short: strin
 ];
 
 type Tab = "dados" | "permissoes" | "sessoes" | "senha";
+
+const INTERVALO_DE_ATUALIZACAO_MS = 30_000;
+const JANELA_DE_USO_MS = 5 * 60 * 1000;
+const EVENTOS_DE_USO = ["pointerdown", "pointermove", "keydown", "touchstart", "scroll"];
 
 type ConfirmAction = {
   label: string;
@@ -130,10 +136,6 @@ function simplifyUA(ua: string | null) {
   if (/firefox/i.test(ua)) return "Firefox";
   if (/safari/i.test(ua)) return "Safari";
   return "Navegador";
-}
-
-function temporaryPassword() {
-  return `Pateo${Math.floor(100_000 + Math.random() * 900_000)}`;
 }
 
 // ─── sub-views ───────────────────────────────────────────────────────────────
@@ -225,6 +227,12 @@ export function Users() {
   const [ownPwd, setOwnPwd] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
   const [copyFromId, setCopyFromId] = useState<string | null>(null);
   const newFormRef = useRef<HTMLElement>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  const [filtro, setFiltro] = useState<Filtro>("ativos");
+  const [busca, setBusca] = useState("");
+  const [senhaGerada, setSenhaGerada] = useState<{ userId: string; senha: string } | null>(null);
+  const [atualizadoEm, setAtualizadoEm] = useState<Date | null>(null);
+  const [falhouAtualizar, setFalhouAtualizar] = useState(false);
 
   // ── derived
   const selectedUser = users.find((u) => u.id === selectedId) ?? null;
@@ -233,6 +241,9 @@ export function Users() {
   const userSessions = sessions.filter((s) => s.userId === selectedId);
   const copyFrom = users.find((u) => u.id === copyFromId) ?? null;
   const canActOnSelected = canAdminUsers && (isAdmin || selectedUser?.role !== "ADMIN");
+  const contagem = contarPorFiltro(users);
+  const listados = filtrarUsuarios(users, filtro, busca);
+  const adminsAtivos = users.filter((u) => u.role === "ADMIN" && u.isActive);
 
   const groupedMenus = useMemo(() =>
     menus.reduce<Array<{ group: string; rows: MenuDefinition[] }>>((acc, m) => {
@@ -243,13 +254,22 @@ export function Users() {
   [menus]);
 
   // ── data loading
+  // Resposta em segundo plano pedida antes de um load() traz dados velhos e é descartada.
+  const cargaRef = useRef(0);
+
   async function load() {
+    const carga = ++cargaRef.current;
     try {
       const [userRows, config] = await Promise.all([getUsers(), getMenuPermissions()]);
+      if (carga !== cargaRef.current) return;
       setUsers(userRows);
       setMenus(config.menus);
       setRoleDefaults(config.roleModulePermissions as Record<UserRole, ModulePermissionMap>);
-      setSelectedId((curr) => userRows.some((u) => u.id === curr) ? curr : userRows[0]?.id ?? "");
+      setSelectedId((curr) => userRows.some((u) => u.id === curr)
+        ? curr
+        : filtrarUsuarios(userRows, "ativos", "")[0]?.user.id ?? userRows[0]?.id ?? "");
+      setAtualizadoEm(new Date());
+      setFalhouAtualizar(false);
     } catch (error) {
       setNotice({ tone: "error", message: error instanceof Error ? error.message : "Erro ao carregar dados." });
     }
@@ -268,7 +288,48 @@ export function Users() {
     }
   }
 
+  // Atualização em segundo plano: não mexe na seleção nem no que está sendo editado.
+  async function atualizar() {
+    const carga = cargaRef.current;
+    try {
+      const userRows = await getUsers();
+      if (carga !== cargaRef.current) return;
+      setUsers(userRows);
+      if (isAdmin && sessionsReady) setSessions(await getActiveSessions());
+      setAtualizadoEm(new Date());
+      setFalhouAtualizar(false);
+    } catch {
+      setFalhouAtualizar(true);
+    }
+  }
+
   useEffect(() => { load(); }, []);
+
+  // Cada consulta renova a sessão no servidor: tela parada não pode manter ninguém conectado.
+  const ultimoUsoRef = useRef(Date.now());
+  useEffect(() => {
+    const marcar = () => { ultimoUsoRef.current = Date.now(); };
+    EVENTOS_DE_USO.forEach((evento) => window.addEventListener(evento, marcar, true));
+    return () => EVENTOS_DE_USO.forEach((evento) => window.removeEventListener(evento, marcar, true));
+  }, []);
+
+  useEffect(() => {
+    const rodar = () => {
+      const emUso = Date.now() - ultimoUsoRef.current < JANELA_DE_USO_MS;
+      if (emUso && document.visibilityState !== "hidden") atualizar();
+    };
+    const timer = setInterval(rodar, INTERVALO_DE_ATUALIZACAO_MS);
+    window.addEventListener("focus", rodar);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", rodar);
+    };
+  }, [isAdmin, sessionsReady]);
+
+  // A confirmação fica no topo; no celular o botão que a abriu pode estar bem abaixo.
+  useEffect(() => {
+    if (confirmAction) confirmRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  }, [confirmAction]);
 
   // No celular o formulário abre fora da área visível.
   useEffect(() => {
@@ -302,6 +363,15 @@ export function Users() {
     setConfirmAction(null);
   }, [selectedId]);
 
+  // Ação do quadro (ou de outro admin) muda a conta: o formulário aberto não pode desfazê-la ao salvar.
+  const ativoNoServidor = Boolean(selectedUser?.isActive);
+  const trocaNoServidor = Boolean(selectedUser?.mustChangePassword);
+  useEffect(() => {
+    setEditor((atual) => atual.id === selectedUser?.id
+      ? { ...atual, isActive: ativoNoServidor, mustChangePassword: trocaNoServidor }
+      : atual);
+  }, [ativoNoServidor, trocaNoServidor]);
+
   // ── tab navigation
   function handleTabSelect(tab: Tab) {
     setActiveTab(tab);
@@ -311,6 +381,7 @@ export function Users() {
 
   function pickUser(id: string) {
     setSelectedId(id);
+    setSenhaGerada(null);
     setShowNewForm(false);
     setActiveTab("dados");
     setConfirmAction(null);
@@ -319,6 +390,7 @@ export function Users() {
   // ── actions
   function openNewForm(source: AppUser | null) {
     setCopyFromId(source?.id ?? null);
+    setSenhaGerada(null);
     setNewForm({ name: "", email: "", password: "", confirmPassword: "", role: source?.role ?? "VISUALIZACAO" });
     setShowNewForm(true);
     if (!source) setSelectedId("");
@@ -408,6 +480,7 @@ export function Users() {
         await resetUserPassword(selectedUser.id, pwdForm);
         setPwdForm({ password: "", mustChangePassword: true });
         setLastTemp(null);
+        setSenhaGerada(null);
         setNotice({ tone: "success", message: `Senha de ${selectedUser.name} redefinida com sucesso.` });
         await load();
       },
@@ -422,7 +495,21 @@ export function Users() {
       onConfirm: async () => {
         await killUserSession(userId);
         setNotice({ tone: "success", message: `Sessão de ${userName} encerrada.` });
-        await loadSessions();
+        await Promise.all([load(), loadSessions()]);
+      },
+    });
+  }
+
+  function confirmTemporaryPassword(target: AppUser) {
+    setConfirmAction({
+      tone: "warning",
+      label: `Gerar senha temporária para ${target.name}`,
+      description: "A senha atual deixa de valer, a sessão aberta é encerrada e a troca será exigida na entrada.",
+      onConfirm: async () => {
+        const senha = senhaTemporaria();
+        await resetUserPassword(target.id, { password: senha, mustChangePassword: true });
+        setSenhaGerada({ userId: target.id, senha });
+        await load();
       },
     });
   }
@@ -505,7 +592,7 @@ export function Users() {
 
       {/* ── Confirmation banner ── */}
       {confirmAction && (
-        <div className={`confirm-banner tone-${confirmAction.tone}`}>
+        <div className={`confirm-banner tone-${confirmAction.tone}`} ref={confirmRef}>
           <div className="confirm-banner-body">
             <ShieldAlert size={18} className="confirm-banner-icon" />
             <div>
@@ -534,6 +621,13 @@ export function Users() {
         </div>
       )}
 
+      {isAdmin && canAdminUsers && adminsAtivos.length === 1 && (
+        <div className="alert warning users-single-admin">
+          <span>Só há um Administrador geral ativo. Se ele ficar bloqueado, ninguém desbloqueia antes do prazo.</span>
+          <button type="button" className="secondary-button" onClick={() => openNewForm(adminsAtivos[0])}>Criar o segundo</button>
+        </div>
+      )}
+
       {/* ── Two-column layout ── */}
       <div className="users-shell">
 
@@ -549,7 +643,34 @@ export function Users() {
             </div>
           </div>
 
-          <div className="user-list">
+          <div className="users-find">
+            <input
+              type="search"
+              aria-label="Buscar usuário"
+              placeholder="Buscar por nome ou login"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+            />
+            <div className="users-filters" role="group" aria-label="Filtrar por situação">
+              {FILTROS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`users-filter is-${f.id}${!busca && filtro === f.id ? " is-active" : ""}${contagem[f.id] ? "" : " is-empty"}`}
+                  aria-pressed={!busca && filtro === f.id}
+                  onClick={() => { setFiltro(f.id); setBusca(""); }}
+                >
+                  {f.rotulo} <strong>{contagem[f.id]}</strong>
+                </button>
+              ))}
+            </div>
+            <small className={`users-updated${falhouAtualizar ? " is-stale" : ""}`}>
+              {falhouAtualizar ? "Sem atualizar desde " : "Atualizado às "}
+              {atualizadoEm ? atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "—"}
+            </small>
+          </div>
+
+          <div className="user-list" role="list" aria-label="Lista de usuários">
             {showNewForm && (
               <div className="user-list-item is-new is-selected" aria-current="true">
                 <div className="user-avatar role-new"><Plus size={14} /></div>
@@ -559,39 +680,35 @@ export function Users() {
               </div>
             )}
 
-            {users.map((u) => {
+            {listados.length === 0 && users.length > 0 && <div className="users-list-empty">Ninguém nesta situação.</div>}
+
+            {listados.map(({ user: u, situacao }) => {
               const active = !showNewForm && selectedId === u.id;
-              const uSessions = sessions.filter((s) => s.userId === u.id);
               return (
-                <button
-                  key={u.id}
-                  type="button"
-                  className={`user-list-item${active ? " is-selected" : ""}${!u.isActive ? " is-inactive" : ""}`}
-                  onClick={() => pickUser(u.id)}
-                >
-                  <div className={`user-avatar role-${u.role.toLowerCase().replace(/_/g, "-")}`}>
-                    {initials(u.name)}
-                  </div>
-                  <div className="user-list-info">
-                    <div className="user-list-name">
-                      {u.name}
-                      {u.id === sessionUser?.id && <span className="self-tag">Você</span>}
+                <div key={u.id} role="listitem" className="user-list-row">
+                  <button
+                    type="button"
+                    className={`user-list-item${active ? " is-selected" : ""}${!u.isActive ? " is-inactive" : ""}`}
+                    onClick={() => pickUser(u.id)}
+                  >
+                    <div className={`user-avatar role-${u.role.toLowerCase().replace(/_/g, "-")}`}>
+                      {initials(u.name)}
                     </div>
-                    <div className="user-list-meta">
-                      <span className={`status-dot${u.isActive ? "" : " off"}`} />
-                      <span>{ROLE_LABELS[u.role]}</span>
-                      {isLocked(u) && <span className="status-badge warning"><Lock size={10} /> Bloqueado</span>}
-                      {uSessions.length > 0 && (
-                        <span className="session-dot" title="Sessão ativa">
-                          <Monitor size={10} />
-                        </span>
-                      )}
+                    <div className="user-list-info">
+                      <div className="user-list-name">
+                        {u.name}
+                        {u.id === sessionUser?.id && <span className="self-tag">Você</span>}
+                      </div>
+                      <div className="user-list-meta">
+                        <span>{ROLE_LABELS[u.role]}</span>
+                      </div>
+                      <div className="user-list-login">
+                        <span className={`access-badge is-${situacao.kind}`}>{situacao.rotulo}</span>
+                        <span>{u.lastLoginAt ? formatRelative(u.lastLoginAt) : "Nunca conectou"}</span>
+                      </div>
                     </div>
-                    <div className="user-list-login">
-                      {u.lastLoginAt ? formatRelative(u.lastLoginAt) : "Nunca conectou"}
-                    </div>
-                  </div>
-                </button>
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -686,13 +803,15 @@ export function Users() {
                 )}
               </div>
 
-              {isLocked(selectedUser) && (
-                <AvisoBloqueio
-                  lockedUntil={selectedUser.lockedUntil as string}
-                  canUnlock={canActOnSelected}
-                  onUnlock={() => unlockSelected(selectedUser)}
-                />
-              )}
+              <QuadroAcesso
+                key={selectedUser.id}
+                user={selectedUser}
+                senhaGerada={senhaGerada?.userId === selectedUser.id ? senhaGerada.senha : null}
+                onUnlock={canActOnSelected ? () => unlockSelected(selectedUser) : undefined}
+                onDisconnect={isAdmin && !isSelf ? () => confirmKillSession(selectedUser.id, selectedUser.name) : undefined}
+                onTemporaryPassword={canActOnSelected && canManage && !isSelf ? () => confirmTemporaryPassword(selectedUser) : undefined}
+                onReactivate={canActOnSelected && canManage ? confirmToggle : undefined}
+              />
 
               {/* Tabs */}
               <TabBar tabs={tabs} active={activeTab} onSelect={handleTabSelect} />
@@ -970,7 +1089,7 @@ export function Users() {
                         </div>
                         <div style={{ display: "flex", gap: 10, gridColumn: "1 / -1" }}>
                           <button type="button" className="secondary-button" onClick={() => {
-                            const p = temporaryPassword();
+                            const p = senhaTemporaria();
                             setPwdForm({ ...pwdForm, password: p, mustChangePassword: true });
                             setLastTemp(p);
                           }}>
