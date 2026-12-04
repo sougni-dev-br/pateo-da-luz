@@ -40,3 +40,10 @@
     background: var(--paper);
   }
 }
+
+/* Cumprimento é coisa de tela: não sai em relatório impresso. */
+@media print {
+  .ds-saudacao {
+    display: none !important;
+  }
+}

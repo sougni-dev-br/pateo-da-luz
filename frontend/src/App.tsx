@@ -727,7 +727,8 @@ export function App() {
             />
           )}
         >
-          {effectiveSection.id === "dashboard" && <Saudacao nome={user.name} variante="faixa" />}
+          {/* Tela inicial de cada um: nem todo usuário tem acesso ao Dashboard. */}
+          {location.pathname === fallbackSection.path && <Saudacao nome={user.name} variante="faixa" />}
 
           {!(effectiveSection as SectionDefinition).hidePageHeader && !(effectiveSection as SectionDefinition).hidePageHeaderPaths?.includes(location.pathname) && (
             <PageHeader title={activeLabel} description={(effectiveSection as SectionDefinition).description} />
