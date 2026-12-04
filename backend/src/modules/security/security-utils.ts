@@ -231,9 +231,12 @@ export async function getSessionUser(request: { headers: Record<string, unknown>
     mustChangePassword: boolean;
     lastActivityAt: Date | null;
     sessionCreatedAt: Date;
+    sessionIp: string | null;
+    sessionUserAgent: string | null;
   }>>`
     SELECT u."id", u."name", u."email", u."role"::text AS "role", u."mustChangePassword",
-           s."lastActivityAt", s."createdAt" AS "sessionCreatedAt"
+           s."lastActivityAt", s."createdAt" AS "sessionCreatedAt",
+           s."ipAddress" AS "sessionIp", s."userAgent" AS "sessionUserAgent"
     FROM "UserSession" s
     JOIN "User" u ON u."id" = s."userId"
     WHERE s."tokenHash" = ${tokenHash}
@@ -263,7 +266,10 @@ export async function getSessionUser(request: { headers: Record<string, unknown>
           action: "SESSION_EXPIRED_BY_INACTIVITY",
           entity: "UserSession",
           entityId: row.id,
-          newValue: { lastActivityAt: row.lastActivityAt, sessionCreatedAt: row.sessionCreatedAt }
+          newValue: { lastActivityAt: row.lastActivityAt, sessionCreatedAt: row.sessionCreatedAt },
+          // Aparelho da sessão que venceu, para saber quais tentativas esse uso resolve.
+          ipAddress: row.sessionIp,
+          userAgent: row.sessionUserAgent
         })
         : undefined)
       .catch(() => undefined);
@@ -277,6 +283,6 @@ export async function getSessionUser(request: { headers: Record<string, unknown>
     `.catch(() => undefined);
   }
 
-  const { lastActivityAt: _last, sessionCreatedAt: _created, ...user } = row;
+  const { lastActivityAt: _last, sessionCreatedAt: _created, sessionIp: _ip, sessionUserAgent: _agent, ...user } = row;
   return user;
 }
