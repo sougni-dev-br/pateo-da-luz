@@ -54,6 +54,7 @@ import { AppUser, addMenuFavorite, getMe, getMenuFavorites, getStockCountSession
 import { PageHeader } from "./components/ui";
 import { SessionContext } from "./context/SessionContext";
 import { MockUserBadge } from "./components/MockUserBadge";
+import { Saudacao } from "./design-system/shell/Saudacao";
 import { IdleSessionGuard } from "./components/IdleSessionGuard";
 import {
   Alert,
@@ -174,13 +175,15 @@ type SectionDefinition = {
    * tela cuida do cabeçalho (evita duplicacao com a topbar mobile).
    */
   hidePageHeader?: boolean;
+  /** Como hidePageHeader, mas só nestes caminhos (a seção tem outras telas que usam o cabeçalho global). */
+  hidePageHeaderPaths?: readonly string[];
 };
 
 const sections = [
   { id: "dashboard", label: "Dashboard", icon: BarChart3, showInSidebar: true, group: "Visão geral", path: "/", matchers: ["/", "/dashboard"], hidePageHeader: true },
   { id: "calendar", label: "Calendário", icon: CalendarDays, showInSidebar: true, group: "Visão geral", path: "/calendario", matchers: ["/calendario"], description: "O mês do restaurante: eventos, folgas, anotações e datas comemorativas", hidePageHeader: true },
   { id: "calendar-board", label: "Modo Lousa", icon: CalendarDays, showInSidebar: false, group: "Visão geral", path: "/calendario/lousa", matchers: ["/calendario/lousa"], hidePageHeader: true },
-  { id: "purchases", label: "Compras", icon: ReceiptText, showInSidebar: true, group: "Operação", path: "/compras", matchers: ["/compras", "/compras/nova", "/compras/:id/editar"], description: "Registro e controle de compras do período" },
+  { id: "purchases", label: "Compras", icon: ReceiptText, showInSidebar: true, group: "Operação", path: "/compras", matchers: ["/compras", "/compras/nova", "/compras/:id/editar"], description: "Registro e controle de compras do período", hidePageHeaderPaths: ["/compras"] },
   { id: "purchase-orders", label: "Pedidos de compra", icon: ClipboardList, showInSidebar: true, group: "Operação", path: "/compras/pedidos", matchers: ["/compras/pedidos"], description: "Do pedido gerado pela requisição ou pelo planejamento até a entrega: revisão, aprovação, envio ao fornecedor e recebimento." },
   { id: "events", label: "Painel de eventos", icon: CalendarDays, showInSidebar: true, group: "Operação", path: "/operacao/eventos", matchers: ["/operacao/eventos"], description: "Eventos do centro de convenções, do teatro e grupos: histórico de cada um e sugestão de buffet para cada dia" },
   { id: "oil-collections", label: "Coleta de óleo", icon: Droplets, showInSidebar: true, group: "Operação", path: "/operacao/coleta-oleo", matchers: ["/operacao/coleta-oleo"], description: "Certificados de destino final do óleo de fritura e conferência do PIX da coleta" },
@@ -725,10 +728,14 @@ export function App() {
               breadcrumb={topbarBreadcrumb}
               hideValues={hideSensitiveValues}
               onToggleValues={toggleSensitiveValues}
+              extras={<Saudacao nome={user.name} />}
             />
           )}
         >
-          {!(effectiveSection as SectionDefinition).hidePageHeader && (
+          {/* Tela inicial de cada um: nem todo usuário tem acesso ao Dashboard. */}
+          {location.pathname === fallbackSection.path && <Saudacao nome={user.name} variante="faixa" />}
+
+          {!(effectiveSection as SectionDefinition).hidePageHeader && !(effectiveSection as SectionDefinition).hidePageHeaderPaths?.includes(location.pathname) && (
             <PageHeader title={activeLabel} description={(effectiveSection as SectionDefinition).description} />
           )}
 
