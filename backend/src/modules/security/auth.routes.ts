@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
-import { getAccessProblemsByUser, getActiveSessionsByUser, inactivityCutoff } from "./access-status.js";
+import { getAccessProblemsByUser, getActiveSessionsByUser, inactivityCutoff, type AccessProblem, type ActiveSession } from "./access-status.js";
 import { INACTIVITY_TIMEOUT_MINUTES, INACTIVITY_TIMEOUT_MS, auditLog, createToken, getSessionUser, hashPassword, hashToken, requestIp, requireAdmin, sessionExpiresAt, verifyPassword, type SessionUser } from "./security-utils.js";
 import {
   accessLevels,
@@ -40,7 +40,15 @@ type UserRow = SessionUser & {
   mustChangePassword: boolean;
   failedLoginAttempts: number;
   lockedUntil: Date | null;
+  temporaryPasswordExpiresAt: Date | null;
 };
+
+// Senha definida por outra pessoa, com troca obrigatoria, deixa de entrar depois deste prazo.
+const TEMPORARY_PASSWORD_MS = 1000 * 60 * 60 * 72;
+
+function temporaryPasswordDeadline(mustChangePassword: boolean) {
+  return mustChangePassword ? new Date(Date.now() + TEMPORARY_PASSWORD_MS) : null;
+}
 
 const allowedRoles = ["ADMIN", "GESTAO_COMPLETA", "ESTOQUISTA", "VISUALIZACAO"] as const;
 
@@ -215,7 +223,8 @@ authRouter.post("/login", async (request, response) => {
       "isActive",
       "mustChangePassword",
       "failedLoginAttempts",
-      "lockedUntil"
+      "lockedUntil",
+      "temporaryPasswordExpiresAt"
     FROM "User"
     WHERE lower("email") = ${email}
     LIMIT 1
@@ -288,6 +297,20 @@ authRouter.post("/login", async (request, response) => {
       userAgent: String(request.headers["user-agent"] ?? "")
     });
     response.status(401).json({ message: "Credenciais invalidas." });
+    return;
+  }
+
+  if (user.mustChangePassword && user.temporaryPasswordExpiresAt && user.temporaryPasswordExpiresAt <= new Date()) {
+    await auditLog({
+      userId: user.id,
+      action: "LOGIN_TEMP_PASSWORD_EXPIRED",
+      entity: "Auth",
+      entityId: user.id,
+      newValue: { email, expiredAt: user.temporaryPasswordExpiresAt },
+      ipAddress: requestIp(request),
+      userAgent: String(request.headers["user-agent"] ?? "")
+    });
+    response.status(401).json({ message: "A senha temporaria venceu. Peca uma nova ao administrador." });
     return;
   }
 
@@ -498,6 +521,7 @@ authRouter.post("/logout", async (request, response) => {
 
 const LOGIN_HISTORY_ACTIONS = [
   "LOGIN",
+  "LOGIN_TEMP_PASSWORD_EXPIRED",
   "LOGIN_INVALID",
   "LOGIN_BLOCKED",
   "LOGIN_BLOCKED_SESSION_CONFLICT",
@@ -684,17 +708,21 @@ userRouter.get("/", async (request, response) => {
       "passwordChangedAt",
       "failedLoginAttempts",
       "lockedUntil",
+      "temporaryPasswordExpiresAt",
       "lastLoginAt",
       "createdAt",
       "updatedAt"
     FROM "User"
     ORDER BY "name"
   `;
-  const activeSessions = await getActiveSessionsByUser();
-  const accessProblems = await getAccessProblemsByUser();
+  // Quem esta conectado e quem errou a senha so interessa a quem pode agir sobre isso.
+  const administra = viewer.role === "ADMIN" || await userHasPermission(viewer, "users", "admin");
+  const activeSessions = administra ? await getActiveSessionsByUser() : new Map<string, ActiveSession>();
+  const accessProblems = administra ? await getAccessProblemsByUser() : new Map<string, AccessProblem>();
   // Em lotes: cada pessoa custa varias consultas, e a tela pede esta lista a cada 30 segundos.
   const comPermissoes = async (user: Record<string, unknown>) => ({
     ...user,
+    ...(administra ? {} : { failedLoginAttempts: 0, temporaryPasswordExpiresAt: null }),
     activeSession: activeSessions.get(String(user.id)) ?? null,
     accessProblem: accessProblems.get(String(user.id)) ?? null,
     menuPermissions: await getEffectiveMenuPermissions({
@@ -766,11 +794,12 @@ userRouter.post("/", async (request, response) => {
   const id = crypto.randomUUID();
   // Cópia nasce com senha escolhida por outra pessoa, então a troca no primeiro acesso é obrigatória.
   const mustChangePassword = Boolean(copyFromUserId);
+  const temporaryUntil = temporaryPasswordDeadline(mustChangePassword);
   try {
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`
-        INSERT INTO "User" ("id", "name", "email", "passwordHash", "role", "passwordChangedAt", "isActive", "mustChangePassword", "updatedAt")
-        VALUES (${id}, ${name}, ${email}, ${hashPassword(password)}, CAST(${role} AS "UserRole"), CURRENT_TIMESTAMP, ${request.body.isActive ?? true}, ${mustChangePassword}, CURRENT_TIMESTAMP)
+        INSERT INTO "User" ("id", "name", "email", "passwordHash", "role", "passwordChangedAt", "isActive", "mustChangePassword", "temporaryPasswordExpiresAt", "updatedAt")
+        VALUES (${id}, ${name}, ${email}, ${hashPassword(password)}, CAST(${role} AS "UserRole"), CURRENT_TIMESTAMP, ${request.body.isActive ?? true}, ${mustChangePassword}, ${temporaryUntil}, CURRENT_TIMESTAMP)
       `;
       if (!copyFromUserId) return;
       await tx.$executeRaw`
@@ -921,6 +950,8 @@ userRouter.put("/:id", async (request, response) => {
         "role" = CAST(${role} AS "UserRole"),
         "isActive" = COALESCE(${isActive}, "isActive"),
         "mustChangePassword" = ${mustChangePassword},
+        -- Desmarcar a troca obrigatoria torna a senha definitiva.
+        "temporaryPasswordExpiresAt" = CASE WHEN ${mustChangePassword} THEN "temporaryPasswordExpiresAt" END,
         "updatedAt" = CURRENT_TIMESTAMP
     WHERE "id" = ${request.params.id}
   `;
@@ -1054,6 +1085,7 @@ userRouter.patch("/:id/password", async (request, response) => {
     UPDATE "User"
     SET "passwordHash" = ${hashPassword(password)},
         "mustChangePassword" = ${mustChangePassword},
+        "temporaryPasswordExpiresAt" = ${temporaryPasswordDeadline(mustChangePassword)},
         "passwordChangedAt" = CURRENT_TIMESTAMP,
         "failedLoginAttempts" = 0,
         "lockedUntil" = NULL,
@@ -1130,6 +1162,7 @@ authRouter.post("/change-password", async (request, response) => {
     UPDATE "User"
     SET "passwordHash" = ${hashPassword(newPassword)},
         "mustChangePassword" = false,
+        "temporaryPasswordExpiresAt" = NULL,
         "passwordChangedAt" = CURRENT_TIMESTAMP,
         "updatedAt" = CURRENT_TIMESTAMP
     WHERE "id" = ${user.id}

@@ -26,8 +26,8 @@ vi.mock("../modules/security/menu-permissions.js", async (importOriginal) => {
 
 import { prisma } from "../config/database.js"
 import { authRouter, userRouter } from "../modules/security/auth.routes.js"
-import { createToken, INACTIVITY_TIMEOUT_MS } from "../modules/security/security-utils.js"
-import { getEffectiveModulePermissions, getRoleModulePermissions, getUserModuleOverrides } from "../modules/security/menu-permissions.js"
+import { createToken, hashPassword, INACTIVITY_TIMEOUT_MS } from "../modules/security/security-utils.js"
+import { getEffectiveModulePermissions, getRoleModulePermissions, getUserModuleOverrides, userHasPermission } from "../modules/security/menu-permissions.js"
 
 const app = express()
 app.use(express.json())
@@ -50,6 +50,7 @@ beforeEach(() => {
   qRaw().mockReset()
   vi.mocked(prisma.$executeRaw).mockResolvedValue(1 as never)
   vi.mocked(getEffectiveModulePermissions).mockResolvedValue({} as never)
+  vi.mocked(userHasPermission).mockResolvedValue(true as never)
   vi.mocked(getRoleModulePermissions).mockResolvedValue({} as never)
   vi.mocked(getUserModuleOverrides).mockResolvedValue({} as never)
   vi.mocked(prisma.$transaction).mockImplementation((async (run: (tx: typeof prisma) => unknown) => run(prisma)) as never)
@@ -209,5 +210,71 @@ describe("GET /auth/sessions", () => {
     const res = await request(app).get("/auth/sessions").set("Authorization", auth)
     expect(res.status).toBe(200)
     expect(sqlDe(qRaw().mock.calls[1] as unknown[])).toContain('COALESCE(s."lastActivityAt", s."createdAt") > ?')
+  })
+})
+
+describe("GET /users: quem só visualiza", () => {
+  it("não recebe conexão, tentativas nem prazo de senha", async () => {
+    vi.mocked(userHasPermission).mockImplementation((async (_u: unknown, _m: string, acao: string) => acao === "view") as never)
+    const auth = sessaoDe(GESTOR)
+    qRaw().mockResolvedValueOnce([{ ...linha("u1"), failedLoginAttempts: 3, temporaryPasswordExpiresAt: new Date(), lockedUntil: null }])
+
+    const res = await request(app).get("/users").set("Authorization", auth)
+
+    expect(res.status).toBe(200)
+    expect(res.body[0]).toMatchObject({ activeSession: null, accessProblem: null, failedLoginAttempts: 0, temporaryPasswordExpiresAt: null })
+    expect(qRaw()).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("senha temporária com prazo", () => {
+  const SENHA = "Senha-Temp-123"
+  const entrar = (extra: object) => {
+    qRaw().mockResolvedValueOnce([{ id: "u1", name: "U", email: "u1@exemplo.local", passwordHash: hashPassword(SENHA), role: "ESTOQUISTA", isActive: true, mustChangePassword: true, failedLoginAttempts: 0, lockedUntil: null, ...extra }])
+    return request(app).post("/auth/login").send({ email: "u1@exemplo.local", password: SENHA })
+  }
+
+  it("vencida não entra e registra o motivo", async () => {
+    const res = await entrar({ temporaryPasswordExpiresAt: new Date(Date.now() - 1000) })
+    expect(res.status).toBe(401)
+    expect(res.body.message).toContain("venceu")
+    expect(escritas().some((sql) => sql.includes('INSERT INTO "UserSession"'))).toBe(false)
+    expect(JSON.stringify(vi.mocked(prisma.$executeRaw).mock.calls)).toContain("LOGIN_TEMP_PASSWORD_EXPIRED")
+  })
+
+  it("senha errada não revela que a temporária venceu", async () => {
+    qRaw().mockResolvedValueOnce([{ id: "u1", passwordHash: hashPassword(SENHA), isActive: true, mustChangePassword: true, lockedUntil: null, temporaryPasswordExpiresAt: new Date(0) }])
+    const res = await request(app).post("/auth/login").send({ email: "u1@exemplo.local", password: "Outra-Senha-9" })
+    expect(res.body.message).toBe("Credenciais invalidas.")
+  })
+
+  const redefinir = async (mustChangePassword: boolean) => {
+    const auth = sessaoDe(ADMIN)
+    qRaw().mockResolvedValueOnce([{ id: "alvo", role: "ESTOQUISTA" }])
+    await request(app).patch("/users/alvo/password").set("Authorization", auth).send({ password: SENHA, mustChangePassword })
+    const update = vi.mocked(prisma.$executeRaw).mock.calls[0] as unknown[]
+    expect(sqlDe(update)).toContain('"temporaryPasswordExpiresAt" = ?')
+    return update[3]
+  }
+
+  it("com troca obrigatória vale 72 horas", async () => {
+    const prazo = (await redefinir(true)) as Date
+    expect(Math.abs(prazo.getTime() - Date.now() - 72 * 3_600_000)).toBeLessThan(5000)
+  })
+
+  it("definitiva não tem prazo", async () => {
+    expect(await redefinir(false)).toBeNull()
+  })
+})
+
+describe("tentativa de outro aparelho", () => {
+  it("uso e saída só resolvem o que veio do mesmo aparelho", async () => {
+    const auth = sessao()
+    qRaw().mockResolvedValueOnce([linha("u1")]).mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    await request(app).get("/users").set("Authorization", auth)
+    const sql = sqlDe(qRaw().mock.calls[3] as unknown[])
+    expect(sql).toContain('us."ipAddress" IS NOT DISTINCT FROM a."ipAddress"')
+    expect(sql).toContain('us."userAgent" IS NOT DISTINCT FROM a."userAgent"')
+    expect(sql).toContain('s."userAgent" IS NOT DISTINCT FROM a."userAgent"')
   })
 })

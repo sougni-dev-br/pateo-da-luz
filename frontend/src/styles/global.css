@@ -16622,3 +16622,11 @@ td.count-list-divergent {
 /* Aviso de meta de CMV no detalhe do pedido de compra (AvisoMetaCmv) */
 .po-meta-nota { display: block; margin-top: 4px; color: var(--muted); font-size: var(--fs-xs, 12px); }
 .po-meta-falha { margin: 0; color: var(--muted); font-size: var(--fs-sm, 13px); }
+
+.access-card .access-card-alert { display: block; margin-top: 4px; font-weight: 600; color: #8a4b08; }
+
+/* No celular o texto ficava espremido ao lado dos botões. */
+@media (max-width: 768px) {
+  .confirm-banner-body { flex-basis: 100%; }
+  .confirm-banner-actions { width: 100%; justify-content: flex-end; }
+}

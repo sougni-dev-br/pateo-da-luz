@@ -37,9 +37,9 @@ import {
   type LoginHistoryEvent,
 } from "../api/client";
 import { Notice, useNotice } from "../components/Notice";
-import { contarPorFiltro, filtrarUsuarios, FILTROS, type Filtro } from "../components/users/filtroUsuarios";
+import { contarPorFiltro, filtrarUsuarios, filtrosVisiveis, type Filtro } from "../components/users/filtroUsuarios";
 import { QuadroAcesso } from "../components/users/QuadroAcesso";
-import { senhaTemporaria } from "../components/users/situacao";
+import { senhaTemporaria, VALIDADE_DA_SENHA_TEMPORARIA } from "../components/users/situacao";
 import { isPasswordValid, PasswordField, passwordPolicyMessage } from "../components/PasswordField";
 import { useSession } from "../context/SessionContext";
 import {
@@ -121,6 +121,7 @@ const LOGIN_EVENT_LABELS: Record<string, { label: string; tone: "ok" | "warn" | 
   LOGIN_INVALID: { label: "Tentativa com senha errada", tone: "bad" },
   LOGIN_BLOCKED: { label: "Tentativa bloqueada (usuário travado)", tone: "bad" },
   LOGIN_BLOCKED_SESSION_CONFLICT: { label: "Entrada barrada: já havia sessão ativa", tone: "warn" },
+  LOGIN_TEMP_PASSWORD_EXPIRED: { label: "Tentativa com senha temporária vencida", tone: "bad" },
   LOGIN_AFTER_INACTIVITY_EXPIRY: { label: "Entrou após sessão inativa expirar", tone: "info" },
   SESSION_FORCE_REPLACED: { label: "Entrou derrubando outra sessão", tone: "warn" }
 };
@@ -265,11 +266,14 @@ export function Users() {
   async function load() {
     const carga = ++cargaRef.current;
     try {
-      const [userRows, config] = await Promise.all([getUsers(), getMenuPermissions()]);
+      // Os modelos de permissão só são liberados a quem administra usuários.
+      const [userRows, config] = await Promise.all([getUsers(), canAdminUsers ? getMenuPermissions() : null]);
       if (carga !== cargaRef.current) return;
       setUsers(userRows);
-      setMenus(config.menus);
-      setRoleDefaults(config.roleModulePermissions as Record<UserRole, ModulePermissionMap>);
+      if (config) {
+        setMenus(config.menus);
+        setRoleDefaults(config.roleModulePermissions as Record<UserRole, ModulePermissionMap>);
+      }
       setSelectedId((curr) => userRows.some((u) => u.id === curr)
         ? curr
         : filtrarUsuarios(userRows, "ativos", "")[0]?.user.id ?? userRows[0]?.id ?? "");
@@ -560,7 +564,7 @@ export function Users() {
     setConfirmAction({
       tone: "warning",
       label: `Gerar senha temporária para ${target.name}`,
-      description: "A senha atual deixa de valer, a sessão aberta é encerrada e a troca será exigida na entrada.",
+      description: `A senha atual deixa de valer, a sessão aberta é encerrada e a troca será exigida na entrada. A senha temporária vale por ${VALIDADE_DA_SENHA_TEMPORARIA}.`,
       onConfirm: async () => {
         const senha = senhaTemporaria();
         try {
@@ -649,7 +653,7 @@ export function Users() {
   // ── computed tabs for selected user
   const tabs: Array<{ id: Tab; label: string; icon?: ReactNode }> = [
     { id: "dados",      label: "Dados",       icon: null },
-    { id: "permissoes", label: "Permissões",  icon: null },
+    ...(canAdminUsers ? [{ id: "permissoes" as Tab, label: "Permissões", icon: null }] : []),
     ...(isAdmin ? [{ id: "sessoes" as Tab, label: "Sessões", icon: null }] : []),
     { id: "senha",      label: "Senha",       icon: null },
   ];
@@ -721,7 +725,7 @@ export function Users() {
               onChange={(e) => setBusca(e.target.value)}
             />
             <div className="users-filters" role="group" aria-label="Filtrar por situação">
-              {FILTROS.map((f) => (
+              {filtrosVisiveis(canAdminUsers).map((f) => (
                 <button
                   key={f.id}
                   type="button"
@@ -772,7 +776,10 @@ export function Users() {
                         <span>{ROLE_LABELS[u.role]}</span>
                       </div>
                       <div className="user-list-login">
-                        <span className={`access-badge is-${situacao.kind}`}>{situacao.rotulo}</span>
+                        <span className={`access-badge is-${situacao.kind}`}>
+                          {!canAdminUsers && situacao.kind === "liberado" ? "Ativo" : situacao.rotulo}
+                        </span>
+                        {situacao.alerta && <span className="access-badge is-nao-entrou">Tentativa de fora</span>}
                         <span>{u.lastLoginAt ? formatRelative(u.lastLoginAt) : "Nunca conectou"}</span>
                       </div>
                     </div>
@@ -795,7 +802,7 @@ export function Users() {
               </div>
               {copyFrom && (
                 <div className="alert success" style={{ marginBottom: 12 }}>
-                  Mesmo modelo de acesso e mesmas permissões de {copyFrom.name}. Senha, sessões e histórico não são copiados.
+                  Mesmo modelo de acesso e mesmas permissões de {copyFrom.name}. Senha, sessões e histórico não são copiados. A senha inicial vale por {VALIDADE_DA_SENHA_TEMPORARIA}.
                 </div>
               )}
               <FormGrid cols={2}>
@@ -872,7 +879,7 @@ export function Users() {
                 )}
               </div>
 
-              <QuadroAcesso
+              {canAdminUsers && <QuadroAcesso
                 key={selectedUser.id}
                 user={selectedUser}
                 senhaGerada={senhaGerada?.userId === selectedUser.id ? senhaGerada.senha : null}
@@ -881,7 +888,7 @@ export function Users() {
                 onDisconnect={isAdmin && !isSelf ? () => confirmKillSession(selectedUser.id, selectedUser.name) : undefined}
                 onTemporaryPassword={canActOnSelected && canManage && !isSelf ? () => confirmTemporaryPassword(selectedUser) : undefined}
                 onReactivate={canActOnSelected && canManage ? confirmToggle : undefined}
-              />
+              />}
 
               {/* Tabs */}
               <TabBar tabs={tabs} active={activeTab} onSelect={handleTabSelect} />
@@ -907,7 +914,8 @@ export function Users() {
                         Modelo de acesso
                         <select value={editor.role} disabled={!canManage}
                           onChange={(e) => setEditor({ ...editor, role: e.target.value as UserRole })}>
-                          {ALL_ROLES.filter((r) => r !== "ADMIN" || isAdmin).map((r) => (
+                          {/* Quem não é Admin Geral não atribui o papel, mas precisa vê-lo em quem já o tem. */}
+                          {ALL_ROLES.filter((r) => r !== "ADMIN" || isAdmin || selectedUser?.role === "ADMIN").map((r) => (
                             <option key={r} value={r}>{ROLE_LABELS[r]}</option>
                           ))}
                         </select>
@@ -1153,7 +1161,7 @@ export function Users() {
                               onChange={(e) => setPwdForm({ ...pwdForm, mustChangePassword: e.target.checked })} />
                             <span className="users-access-label">
                               <strong>Exigir troca de senha no próximo login</strong>
-                              <small>O usuário será obrigado a definir uma nova senha ao entrar</small>
+                              <small>O usuário será obrigado a definir uma nova senha ao entrar. A senha definida aqui vale por {VALIDADE_DA_SENHA_TEMPORARIA}</small>
                             </span>
                           </label>
                         </div>

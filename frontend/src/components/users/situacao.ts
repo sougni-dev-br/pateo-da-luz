@@ -1,11 +1,14 @@
 import type { AppUser } from "../../api/client";
 
 export type SituacaoKind = "inativo" | "bloqueado" | "conectado" | "nao-entrou" | "liberado";
-export type Situacao = { kind: SituacaoKind; rotulo: string; frase: string };
+// alerta: houve tentativa de outro aparelho enquanto a pessoa está conectada.
+export type Situacao = { kind: SituacaoKind; rotulo: string; frase: string; alerta?: string };
 
-type Entrada = Pick<AppUser, "isActive" | "lockedUntil" | "activeSession" | "accessProblem"> & { role?: AppUser["role"] };
+type Entrada = Pick<AppUser, "isActive" | "lockedUntil" | "activeSession" | "accessProblem">
+  & Partial<Pick<AppUser, "role" | "mustChangePassword" | "temporaryPasswordExpiresAt">>;
 
 const TENTATIVAS_ATE_BLOQUEAR = 5;
+export const VALIDADE_DA_SENHA_TEMPORARIA = "72 horas";
 
 export function isLocked(user: { lockedUntil?: string | null }, agora = Date.now()) {
   return Boolean(user.lockedUntil) && new Date(user.lockedUntil as string).getTime() > agora;
@@ -27,6 +30,9 @@ export function quando(iso: string, agora = Date.now()) {
 function fraseDoProblema(user: Entrada, agora: number) {
   const problema = user.accessProblem!;
   const momento = quando(problema.lastAt, agora);
+  if (problema.lastKind === "vencida") {
+    return `Tentou entrar ${momento} com a senha temporária já vencida. Gere uma nova.`;
+  }
   if (problema.lastKind === "sessao") {
     return `Foi barrado ${momento} porque já havia uma sessão aberta, e não entrou desde então.`;
   }
@@ -38,6 +44,14 @@ function fraseDoProblema(user: Entrada, agora: number) {
     return `${tentativas} com senha errada, a última ${momento}, e não entrou desde então.`;
   }
   return `Foi barrado ${momento} porque já havia uma sessão aberta, e não entrou desde então.`;
+}
+
+function alertaDeOutroAparelho(user: Entrada, agora: number) {
+  const problema = user.accessProblem;
+  if (!problema) return undefined;
+  const momento = quando(problema.lastAt, agora);
+  if (problema.lastKind === "sessao") return `Outro aparelho tentou entrar com a senha certa ${momento} e foi barrado.`;
+  return `Houve tentativa de entrada de outro aparelho sem sucesso, a última ${momento}.`;
 }
 
 export function situacaoDeAcesso(user: Entrada, agora = Date.now()): Situacao {
@@ -52,11 +66,16 @@ export function situacaoDeAcesso(user: Entrada, agora = Date.now()): Situacao {
     return {
       kind: "conectado",
       rotulo: "Conectado agora",
+      alerta: alertaDeOutroAparelho(user, agora),
       // O Admin Geral pode forçar a entrada em outro aparelho; os demais, não.
       frase: `Última atividade ${quando(user.activeSession.lastActivityAt, agora)}. ${user.role === "ADMIN"
         ? "Para entrar em outro aparelho, precisa encerrar esta sessão na entrada."
         : "Enquanto estiver conectado, não entra em outro aparelho."}`,
     };
+  }
+  const prazo = user.temporaryPasswordExpiresAt;
+  if (user.mustChangePassword && prazo && new Date(prazo).getTime() <= agora) {
+    return { kind: "nao-entrou", rotulo: "Senha temporária vencida", frase: `Venceu ${quando(prazo, agora)}. Gere uma nova para a pessoa conseguir entrar.` };
   }
   if (user.accessProblem) {
     return { kind: "nao-entrou", rotulo: "Não conseguiu entrar", frase: fraseDoProblema(user, agora) };

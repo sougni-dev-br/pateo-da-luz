@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { contarPorFiltro, filtrosVisiveis } from "../filtroUsuarios";
 import { quando, senhaTemporaria, situacaoDeAcesso } from "../situacao";
 
 const AGORA = new Date(2026, 11, 3, 16, 0).getTime();
@@ -78,3 +79,30 @@ describe("senhaTemporaria", () => {
     expect(new Set(geradas).size).toBe(200);
   });
 });
+
+describe("senha temporária e tentativa de fora", () => {
+  const conectado = { since: as(3, 15), lastActivityAt: as(3, 15, 50) }
+
+  test("senha temporária vencida impede a entrada", () => {
+    const s = situacaoDeAcesso({ ...base, mustChangePassword: true, temporaryPasswordExpiresAt: as(2, 10) }, AGORA)
+    expect(s.rotulo).toBe("Senha temporária vencida")
+    expect(s.kind).toBe("nao-entrou")
+  })
+
+  test("dentro do prazo ou já trocada não aparece como vencida", () => {
+    expect(situacaoDeAcesso({ ...base, mustChangePassword: true, temporaryPasswordExpiresAt: as(4, 10) }, AGORA).kind).toBe("liberado")
+    expect(situacaoDeAcesso({ ...base, mustChangePassword: false, temporaryPasswordExpiresAt: as(2, 10) }, AGORA).kind).toBe("liberado")
+  })
+
+  test("conectado com tentativa de outro aparelho avisa e entra em Com problema", () => {
+    const user = { ...base, activeSession: conectado, accessProblem: problema({ lastKind: "sessao", sessionConflicts: 1 }) }
+    const s = situacaoDeAcesso(user, AGORA)
+    expect(s.kind).toBe("conectado")
+    expect(s.alerta).toContain("senha certa")
+    expect(contarPorFiltro([user as never])).toMatchObject({ conectado: 1, "nao-entrou": 1 })
+  })
+
+  test("quem só visualiza não vê filtros de conexão", () => {
+    expect(filtrosVisiveis(false).map((f) => f.id)).toEqual(["ativos", "bloqueado", "inativo"])
+  })
+})

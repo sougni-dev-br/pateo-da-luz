@@ -11,12 +11,13 @@ const killUserSession = vi.fn();
 const resetUserPassword = vi.fn();
 const setUserStatus = vi.fn();
 const updateUserPermissions = vi.fn();
+const getMenuPermissions = vi.fn(async () => ({ menus: [], accessLevels: [], actions: [], rolePermissions: {}, roleModulePermissions: {} }));
 vi.mock("../../api/client", async () => {
   const real = await vi.importActual<typeof import("../../api/client")>("../../api/client");
   return {
     ...real,
     getUsers: () => getUsers(),
-    getMenuPermissions: async () => ({ menus: [], accessLevels: [], actions: [], rolePermissions: {}, roleModulePermissions: {} }),
+    getMenuPermissions: () => getMenuPermissions(),
     saveUser: (...args: unknown[]) => saveUser(...args),
     unlockUser: (...args: unknown[]) => unlockUser(...args),
     killUserSession: (...args: unknown[]) => killUserSession(...args),
@@ -32,10 +33,10 @@ const emUmaHora = () => new Date(Date.now() + 3_600_000).toISOString();
 const haUmaHora = () => new Date(Date.now() - 3_600_000).toISOString();
 const pessoa = (id: string, name: string, extra: object = {}) => ({ ...base, id, name, email: `${id}@exemplo.local`, ...extra });
 
-function abrir(role: "ADMIN" | "GESTAO_COMPLETA" = "ADMIN") {
+function abrir(role: "ADMIN" | "GESTAO_COMPLETA" = "ADMIN", administra = true) {
   const sessao = {
     user: { id: "eu", name: "Quem Opera", email: "eu@exemplo.local", role },
-    hasPermission: () => true,
+    hasPermission: (_menu: string, acao: string) => administra || acao === "view",
     canAccessSection: () => true,
   } as unknown as SessionContextValue;
   return render(<SessionContext.Provider value={sessao}><Users /></SessionContext.Provider>);
@@ -268,5 +269,21 @@ describe("Usuários: duplicar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Novo usuário" }));
     expect(screen.getByRole("heading", { name: "Novo usuário" })).toBeTruthy();
     expect((screen.getByLabelText(/Modelo de acesso/) as HTMLSelectElement).disabled).toBe(false);
+  });
+});
+
+describe("Usuários: quem só visualiza", () => {
+  test("vê a lista, sem quadro nem filtros de conexão", async () => {
+    comUsuario();
+    getMenuPermissions.mockClear();
+    // O servidor recusa os modelos a quem só visualiza: a tela não pode depender deles.
+    getMenuPermissions.mockRejectedValueOnce(new ApiError("Sem permissão", 403));
+    abrir("GESTAO_COMPLETA", false);
+    expect(await lista().findByText("Ativo")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Situação de acesso" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Conectados/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Permissões" })).toBeNull();
+    expect(getMenuPermissions).not.toHaveBeenCalled();
+    expect(screen.queryByText(/A tela não pôde ser atualizada/)).toBeNull();
   });
 });

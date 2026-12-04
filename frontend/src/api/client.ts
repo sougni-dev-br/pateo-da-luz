@@ -1566,7 +1566,8 @@ export type AppUser = {
   lastLoginAt?: string | null;
   // Sessão em uso (já descontada a inatividade) e tentativas frustradas desde a última entrada.
   activeSession?: { since: string; lastActivityAt: string } | null;
-  accessProblem?: { wrongPasswords: number; blockedTries: number; sessionConflicts: number; lastAt: string; lastKind?: "senha" | "bloqueio" | "sessao" } | null;
+  accessProblem?: { wrongPasswords: number; blockedTries: number; sessionConflicts: number; lastAt: string; lastKind?: "senha" | "bloqueio" | "sessao" | "vencida" } | null;
+  temporaryPasswordExpiresAt?: string | null;
   inactivityTimeoutMinutes?: number;
   menuPermissions?: MenuPermissionMap;
   modulePermissions?: ModulePermissionMap;

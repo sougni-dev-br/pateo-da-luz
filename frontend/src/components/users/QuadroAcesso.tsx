@@ -1,7 +1,7 @@
 import { CircleCheck, Copy, Lock, Monitor, ShieldAlert, UserX } from "lucide-react";
 import { useState } from "react";
 import type { AppUser } from "../../api/client";
-import { situacaoDeAcesso, type SituacaoKind } from "./situacao";
+import { situacaoDeAcesso, VALIDADE_DA_SENHA_TEMPORARIA, type SituacaoKind } from "./situacao";
 
 const ICONES: Record<SituacaoKind, typeof Lock> = {
   liberado: CircleCheck,
@@ -54,6 +54,7 @@ export function QuadroAcesso({ user, senhaGerada, senhaIncerta = false, onUnlock
         <div className="access-card-text">
           <strong>{situacao.rotulo}</strong>
           <small>{situacao.frase}</small>
+          {situacao.alerta && <small className="access-card-alert">{situacao.alerta}</small>}
         </div>
       </div>
 
@@ -85,7 +86,7 @@ export function QuadroAcesso({ user, senhaGerada, senhaIncerta = false, onUnlock
             {copia?.senha === senhaGerada && (copia.ok ? "Copiada. " : "Não foi possível copiar: anote à mão. ")}
             {senhaIncerta
               ? "Não foi possível confirmar se a troca foi aplicada: teste esta senha ou gere outra."
-              : "Ela não será mostrada de novo. A troca será exigida na entrada."}
+              : `Vale por ${VALIDADE_DA_SENHA_TEMPORARIA} e não será mostrada de novo. A troca será exigida na entrada.`}
           </small>
         </div>
       )}

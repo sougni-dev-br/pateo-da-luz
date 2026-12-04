@@ -11,7 +11,7 @@ export type AccessProblem = {
   sessionConflicts: number;
   lastAt: Date;
   // Tipo da tentativa mais recente: é ela que explica por que a pessoa não entrou.
-  lastKind: "senha" | "bloqueio" | "sessao";
+  lastKind: "senha" | "bloqueio" | "sessao" | "vencida";
 };
 
 // Sessão parada além do limite já não impede novo login, então não conta como conectada.
@@ -34,11 +34,13 @@ export async function getActiveSessionsByUser() {
 const KIND_BY_ACTION: Record<string, AccessProblem["lastKind"]> = {
   LOGIN_INVALID: "senha",
   LOGIN_BLOCKED: "bloqueio",
-  LOGIN_BLOCKED_SESSION_CONFLICT: "sessao"
+  LOGIN_BLOCKED_SESSION_CONFLICT: "sessao",
+  LOGIN_TEMP_PASSWORD_EXPIRED: "vencida"
 };
 
-// Tentativas frustradas que ainda importam: some quando a pessoa entra ou usa o sistema depois
-// delas, ou quando o administrador resolve.
+// Tentativas frustradas que ainda importam: some quando a pessoa entra, troca a senha ou o
+// administrador resolve. Usar o sistema ou sair só apaga o que veio do mesmo aparelho (endereço e
+// navegador): tentativa de outro aparelho continua aparecendo.
 export async function getAccessProblemsByUser() {
   const since = new Date(Date.now() - PROBLEM_WINDOW_MS);
   const rows = await prisma.$queryRaw<Array<{ userId: string; wrongPasswords: bigint; blockedTries: bigint; sessionConflicts: bigint; lastAt: Date; lastAction: string }>>`
@@ -51,7 +53,7 @@ export async function getAccessProblemsByUser() {
     FROM "AuditLog" a
     JOIN "User" u ON u."id" = a."userId"
     WHERE a."createdAt" > ${since}
-      AND a."action" IN ('LOGIN_INVALID', 'LOGIN_BLOCKED', 'LOGIN_BLOCKED_SESSION_CONFLICT')
+      AND a."action" IN ('LOGIN_INVALID', 'LOGIN_BLOCKED', 'LOGIN_BLOCKED_SESSION_CONFLICT', 'LOGIN_TEMP_PASSWORD_EXPIRED')
       AND a."newValue"->>'reason' IS DISTINCT FROM 'user_inactive'
       AND (u."lastLoginAt" IS NULL OR a."createdAt" > u."lastLoginAt")
       AND NOT EXISTS (
@@ -65,16 +67,26 @@ export async function getAccessProblemsByUser() {
         SELECT 1 FROM "AuditLog" s
         WHERE s."userId" = a."userId"
           AND (
-            (s."action" IN ('LOGOUT', 'CHANGE_PASSWORD') AND s."createdAt" > a."createdAt")
-            -- Saida por inatividade e registrada depois: conta o ultimo uso guardado nela.
-            OR (s."action" IN ('LOGOUT_INACTIVITY', 'SESSION_EXPIRED_BY_INACTIVITY')
-                AND (s."newValue"->>'lastActivityAt')::timestamp > a."createdAt")
+            (s."action" = 'CHANGE_PASSWORD' AND s."createdAt" > a."createdAt")
+            OR (
+              (
+                (s."action" = 'LOGOUT' AND s."createdAt" > a."createdAt")
+                -- Saida por inatividade e registrada depois: conta o ultimo uso guardado nela.
+                OR (s."action" IN ('LOGOUT_INACTIVITY', 'SESSION_EXPIRED_BY_INACTIVITY')
+                    AND (s."newValue"->>'lastActivityAt')::timestamp > a."createdAt")
+              )
+              -- Sair remove o impedimento de sessao aberta, venha de onde vier a tentativa.
+              AND (a."action" = 'LOGIN_BLOCKED_SESSION_CONFLICT'
+                   OR (s."ipAddress" IS NOT DISTINCT FROM a."ipAddress" AND s."userAgent" IS NOT DISTINCT FROM a."userAgent"))
+            )
           )
       )
       AND NOT EXISTS (
         SELECT 1 FROM "UserSession" us
         WHERE us."userId" = a."userId"
           AND us."lastActivityAt" > a."createdAt"
+          AND us."ipAddress" IS NOT DISTINCT FROM a."ipAddress"
+          AND us."userAgent" IS NOT DISTINCT FROM a."userAgent"
       )
     GROUP BY a."userId"
   `;
