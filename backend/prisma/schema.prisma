@@ -300,6 +300,7 @@ model User {
   passwordChangedAt   DateTime?
   failedLoginAttempts Int                  @default(0)
   lockedUntil         DateTime?
+  temporaryPasswordExpiresAt DateTime?
   lastLoginAt         DateTime?
   sessions            UserSession[]
   menuPermissions     UserMenuPermission[]
@@ -392,6 +393,7 @@ model AuditLog {
 
   @@index([entity, entityId])
   @@index([userId, createdAt(sort: Desc)])
+  @@index([action, createdAt])
 }
 
 model Category {
@@ -5024,4 +5026,150 @@ model ReservationStatusHistory {
   createdAt     DateTime           @default(now())
 
   @@index([reservationId, createdAt])
+}
+
+// ── Calendário ──
+// Só o que é do próprio Calendário. Eventos, reservas e escala são lidos na origem, nunca copiados.
+
+enum CalendarShift {
+  ALMOCO
+  HAPPY_HOUR
+  JANTAR
+  DIA_TODO
+}
+
+enum CalendarPriority {
+  NORMAL
+  IMPORTANTE
+  URGENTE
+}
+
+enum CalendarRecurrence {
+  NENHUMA
+  SEMANAL
+  MENSAL
+  ANUAL
+}
+
+/// O que a anotação provoca no cruzamento com reservas. A regra não depende do nome da categoria.
+enum CalendarCategoryEffect {
+  NENHUM
+  DIA_FECHADO
+  BLOQUEIO_AMBIENTE
+}
+
+enum CalendarDateScope {
+  NACIONAL
+  ESTADUAL
+  MUNICIPAL
+  INTERNA
+  COMEMORATIVA
+}
+
+enum CalendarDateRule {
+  FIXA
+  DIA_DA_SEMANA_NO_MES
+  PASCOA
+  UNICA
+}
+
+model CalendarCategory {
+  id        String                 @id @default(cuid())
+  name      String
+  nameKey   String                 @unique
+  /// "#RRGGBB"
+  color     String
+  /// Nome de ícone de uma lista fechada.
+  icon      String
+  effect    CalendarCategoryEffect @default(NENHUM)
+  isActive  Boolean                @default(true)
+  sortOrder Int                    @default(0)
+  notes     CalendarNote[]
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @updatedAt
+}
+
+/// Anotação do que não pertence a outro módulo. Excluir só marca deletedAt.
+model CalendarNote {
+  id              String                   @id @default(cuid())
+  title           String
+  description     String?
+  categoryId      String
+  category        CalendarCategory         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  startDate       DateTime                 @db.Date
+  endDate         DateTime                 @db.Date
+  allDay          Boolean                  @default(true)
+  /// "HH:MM"
+  startTime       String?
+  endTime         String?
+  shift           CalendarShift            @default(DIA_TODO)
+  /// Ambiente do módulo de Reservas. Sem chave estrangeira enquanto o módulo não existir.
+  areaId          String?
+  priority        CalendarPriority         @default(NORMAL)
+  recurrence      CalendarRecurrence       @default(NENHUMA)
+  /// Recorrência semanal: 0 = domingo.
+  weekdays        Int[]                    @default([])
+  recurrenceUntil DateTime?                @db.Date
+  /// Conclusão de anotação sem recorrência; a de uma ocorrência fica em completions.
+  doneAt          DateTime?
+  doneById        String?
+  showOnBoard     Boolean                  @default(false)
+  createdById     String
+  updatedById     String?
+  deletedAt       DateTime?
+  deletedById     String?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  completions     CalendarNoteCompletion[]
+
+  @@index([startDate, endDate])
+  @@index([recurrence])
+  @@index([categoryId])
+}
+
+/// Só a conclusão de uma ocorrência; as ocorrências em si são calculadas na consulta.
+model CalendarNoteCompletion {
+  noteId    String
+  note      CalendarNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  date      DateTime     @db.Date
+  userId    String
+  createdAt DateTime     @default(now())
+
+  @@id([noteId, date])
+}
+
+/// Datas comemorativas, internas e feriados extras. Os feriados legais continuam em payroll/holidays.ts.
+model CalendarDate {
+  id         String            @id @default(cuid())
+  name       String
+  nameKey    String            @unique
+  scope      CalendarDateScope
+  rule       CalendarDateRule
+  month      Int?
+  day        Int?
+  /// 0 = domingo.
+  weekday    Int?
+  /// 1 a 4: n-ésimo dia da semana no mês.
+  nth        Int?
+  /// Dias somados à Páscoa ou ao n-ésimo dia da semana.
+  offsetDays Int               @default(0)
+  /// Regra UNICA.
+  date       DateTime?         @db.Date
+  isHoliday  Boolean           @default(false)
+  highDemand Boolean           @default(false)
+  isActive   Boolean           @default(true)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+}
+
+/// Link de exibição do Modo Lousa (TV): somente leitura. O código não é gravado, só o SHA-256 dele.
+model CalendarBoardAccess {
+  id          String    @id @default(cuid())
+  label       String
+  tokenHash   String    @unique
+  createdById String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  lastSeenAt  DateTime?
+  createdAt   DateTime  @default(now())
 }

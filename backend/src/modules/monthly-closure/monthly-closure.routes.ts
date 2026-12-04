@@ -8,6 +8,7 @@ import {
   unlockMonthlyClosure,
 } from "./monthly-closure.service.js";
 import { getHistoricoDoMes, getVisaoDosMeses } from "./historico-do-mes.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const monthlyClosureRouter = Router();
 
@@ -27,7 +28,7 @@ monthlyClosureRouter.get("/overview", async (request, response) => {
   try {
     response.json(await getVisaoDosMeses(Number(request.query.limit)));
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Erro ao carregar histórico." });
+    response.status(500).json({ message: safeErrorMessage(error, "Erro ao carregar histórico.") });
   }
 });
 
@@ -40,7 +41,7 @@ monthlyClosureRouter.get("/:year/:month/history", async (request, response) => {
   try {
     response.json(await getHistoricoDoMes(parsed.year, parsed.month));
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Erro ao carregar histórico." });
+    response.status(500).json({ message: safeErrorMessage(error, "Erro ao carregar histórico.") });
   }
 });
 
@@ -53,7 +54,7 @@ monthlyClosureRouter.get("/:year/:month", async (request, response) => {
     const data = await getMonthlyClosure(parsed.year, parsed.month);
     response.json(data);
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Erro ao carregar fechamento." });
+    response.status(500).json({ message: safeErrorMessage(error, "Erro ao carregar fechamento.") });
   }
 });
 
@@ -76,7 +77,7 @@ monthlyClosureRouter.post("/:year/:month/justify", async (request, response) => 
     });
     response.json(data);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao justificar." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao justificar.") });
   }
 });
 
@@ -96,7 +97,7 @@ monthlyClosureRouter.delete("/:year/:month/justify/:blockKey", async (request, r
     });
     response.json(data);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao remover." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao remover.") });
   }
 });
 
@@ -115,7 +116,7 @@ monthlyClosureRouter.post("/:year/:month/lock", async (request, response) => {
     });
     response.json(data);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao travar." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao travar.") });
   }
 });
 
@@ -136,6 +137,6 @@ monthlyClosureRouter.post("/:year/:month/unlock", async (request, response) => {
     });
     response.json(data);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao reabrir." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao reabrir.") });
   }
 });

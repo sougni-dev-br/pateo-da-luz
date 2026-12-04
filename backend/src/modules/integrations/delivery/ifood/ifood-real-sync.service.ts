@@ -5,6 +5,7 @@ import { assertPeriodWritableForDate } from "../../../cmv-real/cmv-real.service.
 import { isPeriodLockedError } from "../../../cmv-real/period-locked-error.js";
 import { upsertReceivableFromIfoodSettlement } from "../../../receivables/receivable.service.js";
 import { zerarDiasSemVenda } from "../zerar-dias-sem-venda.js";
+import { safeErrorMessage } from "../../../../shared/http-error.js";
 
 // Sync real do iFood: chama Financial API e persiste em IfoodSale/Settlement/Fee.
 // Só roda pra lojas com merchantId real (não começa com "PENDENTE-").
@@ -501,7 +502,7 @@ export async function runRealSync(params: {
           const soft = error.info.status === 404;
           errors.push(`${label}: HTTP ${error.info.status}${error.info.detail ? " — " + error.info.detail.slice(0, 120) : ""}${soft ? " (endpoint indisponível)" : ""}`);
         } else {
-          errors.push(`${label}: ${error instanceof Error ? error.message : "erro desconhecido"}`);
+          errors.push(`${label}: ${safeErrorMessage(error, "erro desconhecido")}`);
         }
       }
     }

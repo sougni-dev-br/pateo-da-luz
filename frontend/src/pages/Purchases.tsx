@@ -1,5 +1,8 @@
 ﻿import { AlertTriangle, ChevronDown, FileText, PackageCheck, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { RevisaoEmbalagens } from "./compras/RevisaoEmbalagens";
+import { competenciaDoPeriodo, periodoDaCompetencia, resumoDoPeriodo } from "./compras/cabecalho";
+import { PeriodBar } from "./dashboard/PeriodBar";
+import { competenceOf, monthInfo, shiftCompetence } from "./dashboard/logic";
 import { ResumoCompras } from "./compras/ResumoCompras";
 import { FiltrosCompras, type OrdenacaoCompras } from "./compras/FiltrosCompras";
 import { ListaCompras, type AcoesLista, type LinhaCompra } from "./compras/ListaCompras";
@@ -64,8 +67,8 @@ import { StatusBadge } from "../components/ui/StatusBadge";
 import {
   Alert,
   Button,
-  IconButton,
   Money as DsMoney,
+  RowMenu,
   StatusBadge as DsStatusBadge,
   useFormatCurrency
 } from "../design-system";
@@ -320,6 +323,7 @@ export function Purchases({ user }: { user: AppUser }) {
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [faixa, setFaixa] = useState<FaixaVencimento>("todas");
   const loadSeq = useRef(0);
+  const [atualizadoEm, setAtualizadoEm] = useState<Date | null>(null);
   const [mostrarEmbalagens, setMostrarEmbalagens] = useState(false);
   // Preco normal por unidade de contagem dos produtos da nota em edicao: avisa
   // pacote lancado como unidade antes de salvar.
@@ -403,6 +407,7 @@ export function Purchases({ user }: { user: AppUser }) {
       if (seq === loadSeq.current) {
         setPurchases(result.compras);
         setListaTruncada(result.truncado);
+        setAtualizadoEm(new Date());
       }
     } catch (loadError) {
       if (seq === loadSeq.current) setError(loadError instanceof Error ? loadError.message : "Erro ao carregar compras.");
@@ -880,6 +885,16 @@ export function Purchases({ user }: { user: AppUser }) {
     } finally {
       setCycleCreating(false);
     }
+  }
+
+  // Cabeçalho no modelo do Dashboard: o seletor anda por mês; outros períodos ganham título próprio.
+  const mesDoPeriodo = competenciaDoPeriodo(period);
+  const competencia = mesDoPeriodo ?? (period.endDate.slice(0, 7) || competenceOf(new Date()));
+  const infoDoMes = monthInfo(competencia, new Date());
+  const resumoPeriodo = mesDoPeriodo ? null : resumoDoPeriodo(period);
+
+  function irParaMes(alvo: string) {
+    setPeriod(periodoDaCompetencia(alvo));
   }
 
   function handlePeriodo(preset: PeriodPreset) {
@@ -1732,27 +1747,44 @@ export function Purchases({ user }: { user: AppUser }) {
   };
 
   return (
+    <>
+    {!isFormRoute && (
+      <div className="cp-cabecalho">
+        <PeriodBar
+          eyebrow={resumoPeriodo ? "Compras · visão do período" : "Compras · visão do mês"}
+          competence={competencia}
+          info={resumoPeriodo ? { ...infoDoMes, isCurrent: false } : infoDoMes}
+          title={resumoPeriodo?.titulo}
+          status={resumoPeriodo?.apoio}
+          loading={loading}
+          updatedAt={atualizadoEm}
+          onChange={irParaMes}
+          onStep={(delta) => irParaMes(shiftCompetence(competencia, delta))}
+          onToday={() => irParaMes(competenceOf(new Date()))}
+          onRefresh={() => void loadPurchases()}
+          actions={
+            <>
+              {canCreatePurchase && <Button leadingIcon={<Plus size={15} />} onClick={openNewPurchase}>Nova compra</Button>}
+              <RowMenu
+                label="Mais ações de compras"
+                items={[
+                  { label: "Posição por fornecedor (PDF)", icon: <FileText size={15} />, onClick: () => void handleSupplierPositionPdf() },
+                  ...(canCreatePurchase
+                    ? [{ label: mostrarEmbalagens ? "Fechar revisão de embalagens" : "Revisar embalagens", icon: <PackageCheck size={15} />, onClick: () => setMostrarEmbalagens((v) => !v) }]
+                    : [])
+                ]}
+              />
+            </>
+          }
+        />
+      </div>
+    )}
     <section className="panel">
       <Notice notice={notice} />
 
       {!isFormRoute && (
         <>
       <div className="cp-tela">
-        <div className="cp-topo">
-          <IconButton icon={<RefreshCw size={16} />} label="Atualizar compras" size="sm" onClick={() => void loadPurchases()} disabled={loading} />
-          <Button variant="secondary" size="sm" leadingIcon={<FileText size={15} />} onClick={handleSupplierPositionPdf}>
-            Posição por fornecedor (PDF)
-          </Button>
-          {canCreatePurchase && (
-            <Button variant="secondary" size="sm" leadingIcon={<PackageCheck size={15} />} aria-pressed={mostrarEmbalagens} onClick={() => setMostrarEmbalagens((v) => !v)}>
-              Revisar embalagens
-            </Button>
-          )}
-          {canCreatePurchase && (
-            <Button size="sm" leadingIcon={<Plus size={15} />} onClick={openNewPurchase}>Nova compra</Button>
-          )}
-        </div>
-
         {mostrarEmbalagens && <RevisaoEmbalagens onFechar={() => setMostrarEmbalagens(false)} onAplicado={loadPurchases} />}
 
         <ResumoCompras totais={totais} faixa={faixa} onFaixa={setFaixa} />
@@ -3088,6 +3120,7 @@ export function Purchases({ user }: { user: AppUser }) {
           </section>
         )}
     </section>
+    </>
   );
 }
 

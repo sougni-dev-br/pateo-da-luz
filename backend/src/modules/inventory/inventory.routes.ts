@@ -28,6 +28,7 @@ import { escolherCusto, temCustoDoSistema, validarCustoInformado, type Candidato
 import { LIMITE_DE_CONFERENCIA, pendenciasParaAprovar, validarRevisao } from "./revisao-conferencia.js";
 import { derivarCiclos, duracaoEmDias, fechouForaDoMes } from "./stock-cycle.service.js";
 import { semanaDaData, statusDaRotina } from "./agenda-rotina.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const inventoryRouter = Router();
 
@@ -1696,7 +1697,7 @@ async function createInventorySnapshotFromOperationalInventory(id: string, user:
       })
     );
   } catch (erro) {
-    falhaNoVinculo = erro instanceof Error ? erro.message : String(erro);
+    falhaNoVinculo = safeErrorMessage(erro, String(erro));
   }
 
   await auditLog({
@@ -1839,7 +1840,7 @@ inventoryRouter.post("/stock-cycles/sync", async (request, response) => {
     });
     response.json(resultado);
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Falha ao sincronizar ciclos." });
+    response.status(500).json({ message: safeErrorMessage(error, "Falha ao sincronizar ciclos.") });
   }
 });
 
@@ -3310,7 +3311,7 @@ inventoryRouter.patch("/count-sessions/:id/reshape-scope", async (request, respo
     });
     response.json(await getStockCountSessionSummary(session.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Nao foi possivel ajustar o escopo da contagem." });
+    response.status(400).json({ message: safeErrorMessage(error, "Nao foi possivel ajustar o escopo da contagem.") });
   }
 });
 
@@ -3647,7 +3648,7 @@ inventoryRouter.post("/operational", async (request, response) => {
   try {
     await assertPeriodWritableForDate(effectiveCountDate, "Criacao de inventario operacional");
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return;
   }
 
@@ -4191,7 +4192,7 @@ inventoryRouter.get("/operational/buyer-support", async (request, response) => {
   try {
     report = await buildBuyerSupportReport(request.query);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Origem de planejamento invalida." });
+    response.status(400).json({ message: safeErrorMessage(error, "Origem de planejamento invalida.") });
     return;
   }
   await auditLog({
@@ -4212,7 +4213,7 @@ inventoryRouter.get("/operational/buyer-support/prelist.csv", async (request, re
   try {
     report = await buildBuyerSupportReport(request.query);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Origem de planejamento invalida." });
+    response.status(400).json({ message: safeErrorMessage(error, "Origem de planejamento invalida.") });
     return;
   }
   const rows = report.prelist.flatMap((group) => group.items.map((item) => [
@@ -4886,7 +4887,7 @@ inventoryRouter.patch("/operational/:id/items/:itemId/custo", async (request, re
     });
     response.json({ ok: true });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao informar o custo." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao informar o custo.") });
   }
 });
 
@@ -4929,7 +4930,7 @@ inventoryRouter.patch("/operational/:id/items/:itemId/conferido", async (request
     });
     response.json({ ok: true });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao marcar a conferencia." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao marcar a conferencia.") });
   }
 });
 
@@ -5009,7 +5010,7 @@ inventoryRouter.post("/operational/:id/recontagem", async (request, response) =>
     });
     response.status(201).json(await getStockCountSessionSummary(sessionId));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao pedir recontagem." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao pedir recontagem.") });
   }
 });
 
@@ -5093,7 +5094,7 @@ inventoryRouter.post("/operational/:id/recontagem/:sessionId/aplicar", async (re
     });
     response.json({ aplicados: pares.length, alterados: correcoes.length });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao aplicar a recontagem." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao aplicar a recontagem.") });
   }
 });
 
@@ -5133,7 +5134,7 @@ inventoryRouter.patch("/operational/:id/items", async (request, response) => {
     await auditLog({ userId: user.id, action: "SAVE_OPERATIONAL_INVENTORY_DRAFT", entity: "OperationalInventory", entityId: request.params.id, newValue: { items: items.length, ...rawQuantitySnapshot(items) } });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao salvar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao salvar inventario.") });
   }
 });
 
@@ -5166,7 +5167,7 @@ inventoryRouter.patch("/operational/:id/mark-zero", async (request, response) =>
     await auditLog({ userId: user.id, action: "MARK_OPERATIONAL_INVENTORY_ZERO", entity: "OperationalInventory", entityId: request.params.id, newValue: { items: updated } });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao zerar itens." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao zerar itens.") });
   }
 });
 
@@ -5190,7 +5191,7 @@ inventoryRouter.patch("/operational/:id/submit", async (request, response) => {
     });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao enviar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao enviar inventario.") });
   }
 });
 
@@ -5253,7 +5254,7 @@ inventoryRouter.patch("/operational/:id/approve", async (request, response) => {
         previousValue: { status: "APROVADO" },
         newValue: {
           status: inventory.status,
-          reason: snapshotError instanceof Error ? snapshotError.message : "Falha ao gerar base de estoque."
+          reason: safeErrorMessage(snapshotError, "Falha ao gerar base de estoque.")
         }
       });
       throw snapshotError;
@@ -5273,7 +5274,7 @@ inventoryRouter.patch("/operational/:id/approve", async (request, response) => {
     const reconciliacao = await reconcileStockFromOperationalInventory(request.params.id, user);
     response.json({ ...(await getOperationalInventorySummary(request.params.id)), reconciliacao });
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao aprovar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao aprovar inventario.") });
   }
 });
 
@@ -5304,7 +5305,7 @@ inventoryRouter.patch("/operational/:id/reject", async (request, response) => {
     });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao rejeitar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao rejeitar inventario.") });
   }
 });
 
@@ -5330,7 +5331,7 @@ inventoryRouter.patch("/operational/:id/close", async (request, response) => {
     await createInventorySnapshotFromOperationalInventory(request.params.id, user);
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao fechar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao fechar inventario.") });
   }
 });
 
@@ -5393,7 +5394,7 @@ inventoryRouter.patch("/operational/:id/cancel", async (request, response) => {
     });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao cancelar inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao cancelar inventario.") });
   }
 });
 
@@ -5436,7 +5437,7 @@ inventoryRouter.patch("/operational/:id/reopen", async (request, response) => {
     });
     response.json(await getOperationalInventorySummary(request.params.id));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao reabrir inventario." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao reabrir inventario.") });
   }
 });
 
