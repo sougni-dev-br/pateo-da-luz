@@ -71,13 +71,51 @@
 .cal-folgas li { font-size: var(--fs-sm); }
 .cal-origem { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--info); }
 
+/* ── Porte do buffet (mesmas cores do cabeçalho da Escala, com texto escuro) ── */
+.cal-porte { align-self: flex-start; max-width: 100%; padding: 1px 6px; border: 1px solid; border-radius: 3px; font-size: var(--fs-2xs); font-weight: var(--fw-semibold); color: #101828; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-porte-pequeno { background: #2dd4bf; border-color: #0d9488; }
+.cal-porte-medio { background: #fbbf24; border-color: #d97706; }
+.cal-porte-grande { background: #e879f9; border-color: #c026d3; }
+.cal-porte-letra { display: none; }
+.cal-porte-dia { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 0; }
+.cal-porte-dia .cal-porte { align-self: center; padding: 4px 10px; font-size: var(--fs-sm); white-space: normal; }
+
+/* ── Anotações e cadastros ── */
+.cal-barra { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.cal-nova-no-dia { align-self: flex-start; }
+.cal-origem-botao { align-self: flex-start; padding: 0; border: 0; background: none; font-family: inherit; text-decoration: underline; cursor: pointer; }
+.cal-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cal-campos { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.cal-linha { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.cal-linha > * { min-width: 0; }
+.cal-linha input, .cal-linha select { width: 100%; min-width: 0; }
+.cal-linha input[type="color"] { min-height: 40px; padding: 4px; }
+.cal-mais-opcoes { align-self: flex-start; min-height: 36px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--info); text-decoration: underline; cursor: pointer; }
+.cal-chave { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: var(--fs-sm); }
+.cal-dias-semana { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
+/* Dia não escolhido não é dia riscado. */
+.cal-dias-semana .cal-chip[aria-pressed="false"] { text-decoration: none; }
+.cal-dias-semana legend { margin-bottom: 6px; font-size: var(--fs-sm); color: var(--muted); }
+.cal-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cal-acoes-fim { display: flex; gap: 8px; margin-left: auto; }
+.cal-cadastro-cabeca { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+.cal-cadastro-cabeca h1 { margin: 0; }
+.cal-cadastro { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cal-cadastro li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--paper); }
+.cal-cadastro li > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.cal-cadastro small { color: var(--muted); }
+.cal-inativo strong { color: var(--muted); }
+.cal-mais-opcoes:focus-visible, .cal-origem-botao:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
 /* ── Celular ── */
 @media (max-width: 640px) {
   .cal-cabeca span { padding: 6px 0; letter-spacing: 0; }
   .cal-celula { min-height: 58px; padding: 4px 2px; align-items: center; gap: 2px; }
   .cal-topo { flex-direction: column; gap: 1px; }
-  .cal-data, .cal-itens, .cal-rodape { display: none; }
+  .cal-data, .cal-itens, .cal-rodape, .cal-celula > .cal-porte { display: none; }
+  .cal-porte-letra { display: inline-block; align-self: center; padding: 0 3px; line-height: 14px; }
   .cal-pontos { display: flex; align-items: center; justify-content: center; gap: 3px; flex-wrap: wrap; }
+  .cal-linha { grid-template-columns: minmax(0, 1fr); }
   .cal-pontos i { width: 6px; height: 6px; border-radius: 50%; }
   .cal-marca-folga { display: inline-flex; align-items: center; gap: 1px; font-size: var(--fs-2xs); color: var(--muted); }
 }

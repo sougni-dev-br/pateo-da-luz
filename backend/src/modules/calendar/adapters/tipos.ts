@@ -35,7 +35,10 @@ export type PrevisaoDoDia = { data: string; almoco: number; tamanho: string; pou
 
 export type Periodo = { inicio: string; fim: string };
 
-export type Carga = { itens: Item[]; previsao?: PrevisaoDoDia[] };
+/** Porte do buffet marcado no cabeçalho da data na Escala. */
+export type PorteDoDia = { data: string; tamanho: "PEQUENO" | "MEDIO" | "GRANDE" };
+
+export type Carga = { itens: Item[]; previsao?: PrevisaoDoDia[]; porte?: PorteDoDia[] };
 
 export type Adaptador = {
   camada: Camada;

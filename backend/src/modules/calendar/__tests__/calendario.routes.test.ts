@@ -8,7 +8,7 @@ vi.mock("../../../config/database.js", () => {
   const prisma: Record<string, unknown> = {
     calendarCategory: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     calendarNote: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(), create: vi.fn(), update: vi.fn() },
-    calendarNoteCompletion: { upsert: vi.fn(), deleteMany: vi.fn() },
+    calendarNoteCompletion: { upsert: vi.fn(), deleteMany: vi.fn(), findUnique: vi.fn() },
     calendarDate: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     user: { findMany: vi.fn(async () => [{ id: "u1", name: "Operador" }]) },
     $queryRaw: vi.fn(),
@@ -172,6 +172,19 @@ describe("anotações", () => {
   test("a ficha traz só as conclusões mais recentes", async () => {
     await request(app).get("/calendario/anotacoes/n1").expect(200);
     expect(db.calendarNote.findFirst.mock.calls[0][0].include.completions).toEqual({ orderBy: { date: "desc" }, take: 100 });
+  });
+
+  test("a ocorrência pedida entra na ficha mesmo fora das conclusões mais recentes", async () => {
+    db.calendarNote.findFirst.mockResolvedValue(registro({ recurrence: "SEMANAL", completions: [{ date: dia("2026-12-14"), userId: "u1" }] }));
+    db.calendarNoteCompletion.findUnique.mockResolvedValue({ date: dia("2026-03-02") });
+    const { body } = await request(app).get("/calendario/anotacoes/n1?ocorrencia=2026-03-02").expect(200);
+    expect(body.completedDates).toEqual(["2026-03-02", "2026-12-14"]);
+    expect(db.calendarNoteCompletion.findUnique.mock.calls[0][0].where).toEqual({ noteId_date: { noteId: "n1", date: dia("2026-03-02") } });
+  });
+
+  test("ocorrência mal escrita é ignorada, sem consultar", async () => {
+    await request(app).get("/calendario/anotacoes/n1?ocorrencia=ontem").expect(200);
+    expect(db.calendarNoteCompletion.findUnique).not.toHaveBeenCalled();
   });
 
   test("categoria inexistente ou desativada não recebe anotação nova", async () => {

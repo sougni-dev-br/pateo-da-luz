@@ -1,9 +1,9 @@
-// Quem está fora: marcas da Escala, férias lançadas na folha e férias programadas no RH.
+// Da Escala: quem está fora (marcas, férias da folha e programação do RH) e o porte do buffet de cada data.
 // O motivo da ausência (falta, atestado, afastamento) nunca sai daqui.
 import { prisma } from "../../../config/database.js";
 import { fimDoGozo } from "../../payroll/schedule-ferias.js";
 import { dataDoDia, diaDe, diasEntre, somarDias } from "../calendario.datas.js";
-import type { Adaptador, Item, Periodo } from "./tipos.js";
+import type { Adaptador, Item, Periodo, PorteDoDia } from "./tipos.js";
 
 type Situacao = "ferias" | "folga" | "ausencia";
 const ROTULO: Record<Situacao, string> = { ferias: "Férias", folga: "Folga", ausencia: "Ausente" };
@@ -52,11 +52,18 @@ function diasDoIntervalo(i: Intervalo, { inicio, fim }: Periodo) {
   return Array.from({ length: Math.max(0, diasEntre(de, ate) + 1) }, (_v, n) => somarDias(de, n));
 }
 
+async function lerPorte({ inicio, fim }: Periodo): Promise<PorteDoDia[]> {
+  const marcados = await prisma.scheduleDayEvent.findMany({
+    where: { date: { gte: dataDoDia(inicio), lte: dataDoDia(fim) } }, orderBy: { date: "asc" }, select: { date: true, size: true },
+  });
+  return marcados.map((m) => ({ data: diaDe(m.date), tamanho: m.size }));
+}
+
 export const folgasAdapter: Adaptador = {
   camada: "folgas",
   permissao: "schedule",
   async carregar(periodo) {
-    const { pessoas, marcas, ferias } = await lerFontes(periodo);
+    const [{ pessoas, marcas, ferias }, porte] = await Promise.all([lerFontes(periodo), lerPorte(periodo)]);
     const porPessoaDia = new Map<string, { employeeId: string; data: string; situacao: Situacao }>();
     for (const m of marcas) {
       const data = diaDe(m.date);
@@ -76,6 +83,6 @@ export const folgasAdapter: Adaptador = {
         cor: COR[situacao], prioridade: "NORMAL", linkOrigem: "/rh/escala", sensivel: true,
       }];
     });
-    return { itens: itens.sort((a, b) => a.inicio.localeCompare(b.inicio) || a.titulo.localeCompare(b.titulo, "pt-BR")) };
+    return { itens: itens.sort((a, b) => a.inicio.localeCompare(b.inicio) || a.titulo.localeCompare(b.titulo, "pt-BR")), porte };
   },
 };

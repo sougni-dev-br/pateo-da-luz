@@ -10319,7 +10319,10 @@ export type CalendarItem = {
 export type CalendarSource = { camada: CalendarLayer; estado: "ok" | "sem_permissao" | "indisponivel" | "erro"; motivo?: string };
 export type CalendarAlert = { data: string; turno?: CalendarShift; tipo: string; gravidade: "conflito" | "atencao" | "info"; mensagem: string; itens: string[] };
 export type CalendarForecast = { data: string; almoco: number; tamanho: EventSize; poucaBase: boolean };
+export type CalendarDaySize = { data: string; tamanho: EventSize };
 export type CalendarView = {
+  /** Porte do buffet marcado na Escala; só vem para quem pode ver a Escala. */
+  porte?: CalendarDaySize[];
   inicio: string; fim: string; hoje: string;
   fontes: CalendarSource[]; itens: CalendarItem[]; previsao: CalendarForecast[]; alertas: CalendarAlert[];
 };
@@ -10328,6 +10331,49 @@ export type CalendarView = {
 export function getCalendar(inicio: string, fim: string, signal?: AbortSignal) {
   return request<CalendarView>(`/calendario?inicio=${inicio}&fim=${fim}`, { signal });
 }
+
+export type CalendarEffect = "NENHUM" | "DIA_FECHADO" | "BLOQUEIO_AMBIENTE";
+export type CalendarCategory = { id: string; name: string; color: string; icon: string; effect: CalendarEffect; isActive: boolean; sortOrder: number };
+export type CalendarCategoryInput = Omit<CalendarCategory, "id">;
+export type CalendarOptions = { hoje: string; categorias: CalendarCategory[] };
+export type CalendarPriority = "NORMAL" | "IMPORTANTE" | "URGENTE";
+export type CalendarRecurrence = "NENHUMA" | "SEMANAL" | "MENSAL" | "ANUAL";
+export type CalendarNoteInput = {
+  title: string; description: string | null; categoryId: string; startDate: string; endDate: string; allDay: boolean;
+  startTime: string | null; endTime: string | null; shift: CalendarShift; areaId: string | null; priority: CalendarPriority;
+  recurrence: CalendarRecurrence; weekdays: number[]; recurrenceUntil: string | null; showOnBoard: boolean;
+};
+export type CalendarNote = CalendarNoteInput & {
+  id: string; category: Pick<CalendarCategory, "id" | "name" | "color" | "icon" | "effect">;
+  done: boolean; completedDates: string[]; createdByName: string | null; updatedByName: string | null;
+};
+export type CalendarDateScope = "NACIONAL" | "ESTADUAL" | "MUNICIPAL" | "INTERNA" | "COMEMORATIVA";
+export type CalendarDateRuleKind = "FIXA" | "DIA_DA_SEMANA_NO_MES" | "PASCOA" | "UNICA";
+export type CalendarDateInput = {
+  name: string; scope: CalendarDateScope; rule: CalendarDateRuleKind; month: number | null; day: number | null; weekday: number | null;
+  nth: number | null; offsetDays: number; date: string | null; isHoliday: boolean; highDemand: boolean; isActive: boolean;
+};
+export type CalendarDateRule = CalendarDateInput & { id: string };
+
+const gravarNoCalendario = <T,>(caminho: string, method: "POST" | "PUT" | "DELETE", corpo?: unknown) => request<T>(`/calendario${caminho}`, {
+  method, ...(corpo === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }),
+});
+const noEndereco = (id: string) => encodeURIComponent(id);
+
+export const getCalendarOptions = () => request<CalendarOptions>("/calendario/opcoes");
+/** `ocorrencia` garante que a conclusão daquele dia venha na ficha, mesmo numa série antiga. */
+export const getCalendarNote = (id: string, ocorrencia?: string) =>
+  request<CalendarNote>(`/calendario/anotacoes/${noEndereco(id)}${ocorrencia ? `?ocorrencia=${noEndereco(ocorrencia)}` : ""}`);
+export const createCalendarNote = (dados: CalendarNoteInput) => gravarNoCalendario<CalendarNote>("/anotacoes", "POST", dados);
+export const updateCalendarNote = (id: string, dados: CalendarNoteInput) => gravarNoCalendario<CalendarNote>(`/anotacoes/${noEndereco(id)}`, "PUT", dados);
+export const deleteCalendarNote = (id: string) => gravarNoCalendario<{ ok: boolean }>(`/anotacoes/${noEndereco(id)}`, "DELETE");
+export const setCalendarNoteDone = (id: string, dados: { done: boolean; date?: string }) => gravarNoCalendario<CalendarNote>(`/anotacoes/${noEndereco(id)}/conclusao`, "POST", dados);
+export const getCalendarCategories = () => request<{ categorias: CalendarCategory[] }>("/calendario/categorias");
+export const saveCalendarCategory = (dados: CalendarCategoryInput, id?: string) =>
+  gravarNoCalendario<CalendarCategory>(id ? `/categorias/${noEndereco(id)}` : "/categorias", id ? "PUT" : "POST", dados);
+export const getCalendarDates = () => request<{ regras: CalendarDateRule[] }>("/calendario/datas");
+export const saveCalendarDate = (dados: CalendarDateInput, id?: string) =>
+  gravarNoCalendario<CalendarDateRule>(id ? `/datas/${noEndereco(id)}` : "/datas", id ? "PUT" : "POST", dados);
 
 export function saveOperationDay(date: string, input: { serviceMode: ServiceMode | null; buffetPrice: number | null; notes: string | null }) {
   return request<{ date: string }>(`/events/days/${date}`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(input) });
