@@ -107,10 +107,13 @@ async function jaCriada(dados: NovaReserva, autor: Autor) {
     include: { customer: { select: { phone: true } } },
   });
   if (!anterior) return null;
+  // Tudo o que veio no formulário: devolver como salva uma alteração que não foi gravada a faria sumir.
+  const { clientRequestId: _pedido, customerId, customer, date, ...campos } = dados;
+  const gravados: Record<string, unknown> = anterior;
   const mesmoPedido = anterior.createdById === autor.userId
-    && diaDe(anterior.date) === dados.date
-    && (["shift", "typeId", "adults", "childrenPaid", "childrenFree"] as const).every((campo) => anterior[campo] === dados[campo])
-    && (dados.customer ? anterior.customer.phone === dados.customer.phone : anterior.customerId === dados.customerId);
+    && diaDe(anterior.date) === date
+    && Object.entries(campos).every(([campo, valor]) => gravados[campo] === valor)
+    && (customer ? anterior.customer.phone === customer.phone : anterior.customerId === customerId);
   if (!mesmoPedido) {
     throw new ErroDeReserva(409, `Este formulário já salvou a reserva ${anterior.code} com outros dados. Abra a reserva para alterar.`);
   }

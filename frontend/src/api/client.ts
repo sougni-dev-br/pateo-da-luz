@@ -89,7 +89,7 @@ async function fetchWithTimeout(url: string, options?: RequestInit, timeoutMs = 
 }
 
 // aoResponder: só para quem precisa ler cabeçalho da resposta bem-sucedida (ex.: X-Payables-Truncado).
-async function request<T>(path: string, options?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS, aoResponder?: (response: Response) => void): Promise<T> {
+export async function request<T>(path: string, options?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS, aoResponder?: (response: Response) => void): Promise<T> {
   const token = sessionToken();
   const headers = new Headers(options?.headers);
   if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
