@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
-import { describe, expect, it } from "vitest";
-import { describeHttpError } from "../http-error.js";
+import { describe, expect, it, vi } from "vitest";
+import { describeHttpError, safeErrorMessage } from "../http-error.js";
 
 function prismaError(code: string, meta?: Record<string, unknown>) {
   return new Prisma.PrismaClientKnownRequestError("mensagem tecnica do prisma", {
@@ -134,4 +134,28 @@ describe("describeHttpError — erros do Prisma sem codigo", () => {
       expect(result.detail).toContain(erro.message);
     });
   }
+});
+
+describe("safeErrorMessage", () => {
+  it("troca a mensagem do Prisma por uma segura e deixa o detalhe no log", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(safeErrorMessage(prismaError("P2025"), "reserva")).toBe("Registro nao encontrado.");
+    expect(log.mock.calls[0].join(" ")).toContain("mensagem tecnica do prisma");
+    log.mockRestore();
+  });
+
+  it("mantem a mensagem do erro lancado pelo proprio codigo e usa a reserva para o que nao e Error", () => {
+    expect(safeErrorMessage(new Error("Periodo fechado (exemplo)."), "reserva")).toBe("Periodo fechado (exemplo).");
+    expect(safeErrorMessage("qualquer coisa", "reserva")).toBe("reserva");
+  });
+
+  // A tela de importacao de cadastro procura "timeout" nos erros do relatorio.
+  it("continua avisando timeout quando o banco estoura o tempo", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(safeErrorMessage(prismaError("P2024"), "reserva")).toContain("timeout");
+    const expirada = new Prisma.PrismaClientKnownRequestError("Transaction API error: the timeout for this transaction was 5000 ms", { code: "P2028", clientVersion: "5.22.0" });
+    expect(safeErrorMessage(expirada, "reserva")).toContain("timeout");
+    expect(safeErrorMessage(prismaError("P2028"), "reserva")).not.toContain("timeout");
+    log.mockRestore();
+  });
 });

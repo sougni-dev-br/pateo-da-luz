@@ -15,6 +15,7 @@ import {
   reopenCmvPeriod,
   saveCmvPeriod
 } from "./cmv-real.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const cmvRealRouter = Router();
 
@@ -83,7 +84,7 @@ cmvRealRouter.post("/", async (request, response) => {
       userAgent: String(request.headers["user-agent"] ?? "")
     }));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao salvar apuracao de CMV." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao salvar apuracao de CMV.") });
   }
 });
 
@@ -120,7 +121,7 @@ cmvRealRouter.put("/:id", async (request, response) => {
       userAgent: String(request.headers["user-agent"] ?? "")
     }));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao atualizar apuracao de CMV." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao atualizar apuracao de CMV.") });
   }
 });
 
@@ -142,7 +143,7 @@ cmvRealRouter.get("/:id/pdf", async (request, response) => {
     response.setHeader("Content-Disposition", "attachment; filename=cmv-real.pdf");
     response.send(pdf);
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao gerar PDF do CMV." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao gerar PDF do CMV.") });
   }
 });
 
@@ -182,7 +183,7 @@ cmvRealRouter.get("/:id", async (request, response) => {
   try {
     response.json(await getCmvPeriod(request.params.id));
   } catch (error) {
-    response.status(404).json({ message: error instanceof Error ? error.message : "Apuracao de CMV nao encontrada." });
+    response.status(404).json({ message: safeErrorMessage(error, "Apuracao de CMV nao encontrada.") });
   }
 });
 
@@ -196,7 +197,7 @@ cmvRealRouter.post("/:id/calculate", async (request, response) => {
       userAgent: String(request.headers["user-agent"] ?? "")
     }));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao calcular CMV." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao calcular CMV.") });
   }
 });
 
@@ -210,7 +211,7 @@ cmvRealRouter.post("/:id/close", async (request, response) => {
       userAgent: String(request.headers["user-agent"] ?? "")
     }));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao fechar apuracao." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao fechar apuracao.") });
   }
 });
 
@@ -230,7 +231,7 @@ cmvRealRouter.post("/:id/reopen", async (request, response) => {
       userAgent: String(request.headers["user-agent"] ?? "")
     }));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao reabrir apuracao." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao reabrir apuracao.") });
   }
 });
 
@@ -245,6 +246,6 @@ cmvRealRouter.delete("/:id", async (request, response) => {
       userAgent: String(request.headers["user-agent"] ?? "")
     }));
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Erro ao excluir apuracao." });
+    response.status(400).json({ message: safeErrorMessage(error, "Erro ao excluir apuracao.") });
   }
 });

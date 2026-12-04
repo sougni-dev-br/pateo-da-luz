@@ -1,5 +1,6 @@
 import { prisma } from "../../../../config/database.js";
 import { callNoventaNoveShop } from "./noventa-nove-http-client.js";
+import { safeErrorMessage } from "../../../../shared/http-error.js";
 
 // Importa o cardapio das lojas da 99 para Dish + DishListing.
 //
@@ -172,7 +173,7 @@ export async function importarCardapios(): Promise<MenuImportResult> {
         pratosCriados: 0,
         listagensCriadas: 0,
         listagensAtualizadas: 0,
-        message: error instanceof Error ? error.message : "Falha ao ler o cardapio."
+        message: safeErrorMessage(error, "Falha ao ler o cardapio.")
       });
       continue;
     }
