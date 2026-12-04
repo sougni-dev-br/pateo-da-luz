@@ -119,6 +119,8 @@ button.cal-dia-titulo { cursor: pointer; }
 button.cal-dia-titulo:hover { text-decoration: underline; }
 span.cal-dia-titulo { display: block; padding: 8px 0; }
 .cal-sete .cal-ficha { padding: 6px 8px; font-size: var(--fs-xs); }
+/* Em sete colunas o nome da tela já está na linha de cima do cartão; o link fica numa linha só. */
+@media (min-width: 1101px) { .cal-sete .cal-onde { display: none; } }
 .cal-sete .cal-alerta, .cal-sete .cal-data-grande { padding: 6px; font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .cal-um-dia { display: flex; flex-direction: column; gap: 14px; max-width: 720px; min-width: 0; }
 .cal-dia-titulo:focus-visible, .cal-alerta-botao:focus-visible { outline: none; box-shadow: var(--focus-ring); }

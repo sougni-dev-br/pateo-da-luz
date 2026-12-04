@@ -4,6 +4,8 @@ import type { CalendarDateInput, CalendarDateRule, CalendarDateRuleKind, Calenda
 export const EFEITOS: Array<{ value: CalendarEffect; label: string }> = [
   { value: "NENHUM", label: "Nenhum" }, { value: "DIA_FECHADO", label: "Casa fechada" }, { value: "BLOQUEIO_AMBIENTE", label: "Bloqueia um ambiente" },
 ];
+export const descricaoDoEfeito = (efeito: CalendarEffect) =>
+  efeito === "NENHUM" ? "Sem efeito no dia" : `Efeito no dia: ${EFEITOS.find((e) => e.value === efeito)?.label}`;
 export const ESCOPOS: Array<{ value: CalendarDateScope; label: string }> = [
   { value: "COMEMORATIVA", label: "Comemorativa" }, { value: "INTERNA", label: "Da casa" }, { value: "MUNICIPAL", label: "Municipal" },
   { value: "ESTADUAL", label: "Estadual" }, { value: "NACIONAL", label: "Nacional" },

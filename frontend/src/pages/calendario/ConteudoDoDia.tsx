@@ -38,7 +38,7 @@ export function Ficha({ item, data, aoAbrirAnotacao }: { item: CalendarItem; dat
       )}
       {abreNaOrigem(item) && (
         <Link to={item.linkOrigem!} className="cal-origem" aria-label={`Abrir ${CAMADAS[item.origem].origem}: ${item.titulo}`}>
-          Abrir {CAMADAS[item.origem].origem} <ExternalLink size={13} aria-hidden />
+          <span>Abrir<span className="cal-onde"> {CAMADAS[item.origem].origem}</span></span> <ExternalLink size={13} aria-hidden />
         </Link>
       )}
     </li>
