@@ -1,5 +1,5 @@
 // Regras puras da tela do Calendário — sem React, para serem testadas sozinhas.
-import type { CalendarAlert, CalendarForecast, CalendarItem, CalendarLayer, CalendarShift, CalendarView } from "../../api/client";
+import type { CalendarAlert, CalendarForecast, CalendarItem, CalendarLayer, CalendarShift, CalendarView, EventSize } from "../../api/client";
 import { dataLocalIso } from "../../lib/datas";
 
 export const CAMADAS: Record<CalendarLayer, { nome: string; origem: string }> = {
@@ -14,6 +14,8 @@ export const CAMADAS: Record<CalendarLayer, { nome: string; origem: string }> = 
 export const TURNOS: Array<{ turno: CalendarShift; nome: string }> = [
   { turno: "DIA_TODO", nome: "Dia todo" }, { turno: "ALMOCO", nome: "Almoço" }, { turno: "HAPPY_HOUR", nome: "Happy hour" }, { turno: "JANTAR", nome: "Jantar" },
 ];
+
+export const NOME_DO_PORTE: Record<EventSize, string> = { PEQUENO: "pequeno", MEDIO: "médio", GRANDE: "grande" };
 
 export const DIAS_DA_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
@@ -38,6 +40,13 @@ export function gradeDoMes(competencia: string) {
   const dias = Array.from({ length: total }, (_v, i) => dataLocalIso(new Date(ano, mes - 1, comeco + i)));
   const semanas = Array.from({ length: total / 7 }, (_v, i) => dias.slice(i * 7, i * 7 + 7));
   return { inicio: dias[0], fim: dias[total - 1], semanas };
+}
+
+/** Nada do que foi salvo aparece na grade. Uma série em andamento aparece, mesmo tendo começado antes. */
+export function foraDaGrade(salvo: { startDate: string; endDate: string; recurrence: string; recurrenceUntil: string | null }, grade: { inicio: string; fim: string }) {
+  if (salvo.startDate > grade.fim) return true;
+  const ate = salvo.recurrence === "NENHUMA" ? salvo.endDate : salvo.recurrenceUntil;
+  return ate !== null && ate < grade.inicio;
 }
 
 export const horaDe = (instante: string) => (instante.length > 10 ? instante.slice(11, 16) : null);
@@ -67,7 +76,7 @@ const ORDEM: Gravidade[] = ["conflito", "atencao", "info"];
 
 export type ResumoDoDia = {
   datas: CalendarItem[]; folgas: CalendarItem[]; itens: CalendarItem[];
-  alertas: CalendarAlert[]; gravidade: Gravidade | null; previsao: CalendarForecast | null;
+  alertas: CalendarAlert[]; gravidade: Gravidade | null; previsao: CalendarForecast | null; porte: EventSize | null;
 };
 
 /** O que o dia mostra. Esconder uma camada não cala alerta: ele continua valendo. */
@@ -81,6 +90,8 @@ export function resumoDoDia(visao: CalendarView, data: string, escondidas: Calen
     alertas,
     gravidade: ORDEM.find((g) => alertas.some((a) => a.gravidade === g)) ?? null,
     previsao: escondidas.includes("eventos") ? null : visao.previsao.find((p) => p.data === data) ?? null,
+    // O porte do buffet é operação do dia: esconder camadas não o tira da tela.
+    porte: visao.porte?.find((p) => p.data === data)?.tamanho ?? null,
   };
 }
 
