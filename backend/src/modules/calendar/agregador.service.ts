@@ -8,8 +8,10 @@ import { anotacoesAdapter } from "./adapters/anotacoes.js";
 import { datasAdapter } from "./adapters/datas.js";
 import { eventosAdapter } from "./adapters/eventos.js";
 import { folgasAdapter } from "./adapters/folgas.js";
-import { prazosAdapter, reservasAdapter } from "./adapters/indisponiveis.js";
-import type { Adaptador, Camada, Carga, Periodo } from "./adapters/tipos.js";
+import { prazosAdapter } from "./adapters/prazos.js";
+import { reservasAdapter } from "./adapters/reservas.js";
+import type { Adaptador, Camada, Carga, Item, Periodo } from "./adapters/tipos.js";
+import { listarAmbientes } from "./cadastros.service.js";
 import { hojeEmSaoPaulo } from "./calendario.datas.js";
 import { cruzar } from "./cruzamentos.js";
 
@@ -26,7 +28,9 @@ async function consultar(adaptador: Adaptador, periodo: Periodo, permissoes: Per
   if (adaptador.indisponivel) return sem("indisponivel", adaptador.indisponivel);
   if (permissao && !hasModulePermission(permissoes[permissao], "view")) return sem("sem_permissao", "Você não tem permissão para ver esta informação.");
   try {
-    return { fonte: { camada, estado: "ok" }, carga: await adaptador.carregar(periodo) };
+    const pode = (menu: keyof Permissoes) => hasModulePermission(permissoes[menu], "view");
+    const motivo = adaptador.ressalva?.(pode);
+    return { fonte: { camada, estado: "ok", ...(motivo ? { motivo } : {}) }, carga: await adaptador.carregar(periodo, pode) };
   } catch (erro) {
     // O detalhe fica no log: pode trazer nomes internos do banco.
     console.error(`[calendario] falha na camada ${camada}`, erro);
@@ -35,17 +39,31 @@ async function consultar(adaptador: Adaptador, periodo: Periodo, permissoes: Per
   }
 }
 
+/** Quem não trouxe o nome do ambiente (as anotações guardam só o código) ganha aqui. A Lousa não passa por isto. */
+async function comNomeDoAmbiente(itens: Item[]): Promise<Item[]> {
+  const semNome = (i: Item) => i.ambiente !== null && i.ambienteNome === undefined;
+  if (!itens.some(semNome)) return itens;
+  try {
+    const nomes = new Map((await listarAmbientes()).map((a) => [a.id, a.name]));
+    return itens.map((i) => (semNome(i) ? { ...i, ambienteNome: nomes.get(i.ambiente!) ?? null } : i));
+  } catch (erro) {
+    // Sem o nome o item continua valendo: não se perde o calendário por causa dele.
+    console.error("[calendario] falha ao nomear ambientes", erro);
+    return itens;
+  }
+}
+
 export async function agregar(periodo: Periodo, camadas: readonly Camada[], user: Pick<SessionUser, "id" | "role">) {
   const hoje = hojeEmSaoPaulo();
   const permissoes = await getEffectiveModulePermissions(user);
   const resultados = await Promise.all(ADAPTADORES.filter((a) => camadas.includes(a.camada)).map((a) => consultar(a, periodo, permissoes)));
-  const itens = resultados.flatMap((r) => r.carga.itens).sort((a, b) => a.inicio.localeCompare(b.inicio));
+  const itens = await comNomeDoAmbiente(resultados.flatMap((r) => r.carga.itens).sort((a, b) => a.inicio.localeCompare(b.inicio)));
   return {
     ...periodo,
     hoje,
     fontes: resultados.map((r) => r.fonte),
     itens,
-    /** Preenchida quando as Reservas entrarem. */
+    /** Lotação por dia: ainda sem uso na tela. */
     lotacao: [] as never[],
     previsao: resultados.flatMap((r) => r.carga.previsao ?? []),
     porte: resultados.flatMap((r) => r.carga.porte ?? []),

@@ -16,7 +16,7 @@ import { createCalendarNote, getCalendar, getCalendarCategories, getCalendarDate
 import { Calendario } from "../Calendario";
 
 const categoria = { id: "c1", name: "Lembrete", color: "#2F5F98", icon: "bell", effect: "NENHUM" as const, isActive: true, sortOrder: 10 };
-const opcoes: CalendarOptions = { hoje: "2026-12-04", categorias: [categoria] };
+const opcoes: CalendarOptions = { hoje: "2026-12-04", categorias: [categoria], ambientes: [] };
 const serie: CalendarNote = {
   id: "n1", title: "Reunião de equipe", description: null, categoryId: "c1", category: categoria,
   startDate: "2026-03-06", endDate: "2026-03-06", allDay: true, startTime: null, endTime: null, shift: "DIA_TODO", areaId: null,

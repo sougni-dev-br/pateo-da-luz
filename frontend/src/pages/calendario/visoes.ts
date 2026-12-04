@@ -79,7 +79,7 @@ const simples = (texto: string) => texto.normalize("NFD").replace(/\p{Diacritic}
 /** Itens do período cujo título ou ambiente contém o texto; cada um aparece uma vez, no primeiro dia visível. */
 export function buscar(visao: CalendarView, dias: string[], escondidas: CalendarLayer[], texto: string): Array<{ data: string; itens: CalendarItem[] }> {
   const procurado = simples(texto);
-  const achados = visao.itens.filter((i) => !escondidas.includes(i.origem) && simples(`${i.titulo} ${i.ambiente ?? ""}`).includes(procurado));
+  const achados = visao.itens.filter((i) => !escondidas.includes(i.origem) && simples(`${i.titulo} ${i.ambienteNome ?? ""}`).includes(procurado));
   return dias
     .map((data) => ({ data, itens: achados.filter((i) => (i.inicio.slice(0, 10) < dias[0] ? dias[0] : i.inicio.slice(0, 10)) === data) }))
     .filter((d) => d.itens.length > 0);
@@ -87,7 +87,7 @@ export function buscar(visao: CalendarView, dias: string[], escondidas: Calendar
 
 const PESO: Record<CalendarAlert["gravidade"], number> = { conflito: 0, atencao: 1, info: 2 };
 
-/** O que ainda pede atenção: de hoje em diante, o mais grave primeiro. */
+/** O que ainda pede atenção: de hoje em diante, e todo prazo vencido; o mais grave primeiro. */
 export function alertasEmAberto(visao: CalendarView): CalendarAlert[] {
-  return visao.alertas.filter((a) => a.data >= visao.hoje).sort((a, b) => PESO[a.gravidade] - PESO[b.gravidade] || a.data.localeCompare(b.data));
+  return visao.alertas.filter((a) => a.data >= visao.hoje || a.tipo === "prazo_vencido").sort((a, b) => PESO[a.gravidade] - PESO[b.gravidade] || a.data.localeCompare(b.data));
 }

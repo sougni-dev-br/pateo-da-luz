@@ -42,7 +42,7 @@ export function conferir(f: Formulario): Erros {
 
 const CAMPOS: Record<string, string> = {
   title: "Título", description: "Descrição", categoryId: "Categoria", startDate: "Data", endDate: "Data final", startTime: "Começa às",
-  endTime: "Termina às", shift: "Turno", priority: "Prioridade", recurrence: "Repete", weekdays: "Dias da semana",
+  endTime: "Termina às", shift: "Turno", areaId: "Ambiente", priority: "Prioridade", recurrence: "Repete", weekdays: "Dias da semana",
   recurrenceUntil: "Repetir até", name: "Nome", color: "Cor", sortOrder: "Ordem", month: "Mês", day: "Dia", weekday: "Dia da semana",
   nth: "Qual no mês", offsetDays: "Deslocamento", date: "Data",
 };

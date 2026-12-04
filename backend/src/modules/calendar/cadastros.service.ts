@@ -22,6 +22,10 @@ export async function listarCategorias(soAtivas = false) {
   return categorias.map(categoriaParaTela);
 }
 
+/** Ambientes vêm das Reservas: o Calendário só lê. Os desativados seguem na lista para anotações antigas. */
+export const listarAmbientes = () =>
+  prisma.reservationArea.findMany({ select: { id: true, name: true, isActive: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
+
 export async function listarDatas(periodo?: { inicio: string; fim: string }) {
   const regras = (await prisma.calendarDate.findMany({ orderBy: { name: "asc" } })).map(regraParaTela);
   if (!periodo) return { regras };

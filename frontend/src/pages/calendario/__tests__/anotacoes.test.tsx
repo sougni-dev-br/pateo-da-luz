@@ -15,7 +15,11 @@ import { createCalendarNote, deleteCalendarNote, getCalendar, getCalendarNote, g
 import { Calendario } from "../Calendario";
 
 const categoria = { id: "c1", name: "Lembrete", color: "#2F5F98", icon: "bell", effect: "NENHUM" as const, isActive: true, sortOrder: 0 };
-const opcoes: CalendarOptions = { hoje: "2026-12-04", categorias: [categoria, { ...categoria, id: "c2", name: "Reunião" }] };
+const bloqueio = { ...categoria, id: "c3", name: "Bloqueio de ambiente", effect: "BLOQUEIO_AMBIENTE" as const };
+const opcoes: CalendarOptions = {
+  hoje: "2026-12-04", categorias: [categoria, { ...categoria, id: "c2", name: "Reunião" }, bloqueio],
+  ambientes: [{ id: "area-1", name: "Varanda", isActive: true }, { id: "area-2", name: "Salão", isActive: true }, { id: "area-3", name: "Porão", isActive: false }],
+};
 const nota: CalendarNote = {
   id: "n1", title: "Reunião de equipe", description: "Pauta fictícia", categoryId: "c2", category: { ...categoria, id: "c2", name: "Reunião" },
   startDate: "2026-12-04", endDate: "2026-12-04", allDay: false, startTime: "23:30", endTime: null, shift: "JANTAR", areaId: "area-1",
@@ -200,5 +204,52 @@ describe("abrir uma anotação", () => {
     abrir("/calendario?mes=2026-12&anotacao=../users");
     await achar("button", /^10 de dezembro/);
     expect(getCalendarNote).not.toHaveBeenCalled();
+  });
+});
+
+describe("ambiente", () => {
+  const novaCom = async (categoriaId: string) => {
+    abrir();
+    fireEvent.click(await achar("button", "Nova anotação"));
+    await achar("combobox", "Categoria");
+    digitar("Título", "Dedetização");
+    digitar("Categoria", categoriaId);
+  };
+  const salvar = () => fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+  test("só aparece na categoria que bloqueia ambiente, com os ativos", async () => {
+    await novaCom("c1");
+    expect(screen.queryByLabelText(/^Ambiente/)).toBeNull();
+    digitar("Categoria", "c3");
+    const opcoesDoCampo = within(screen.getByLabelText(/^Ambiente/)).getAllByRole("option").map((o) => o.textContent);
+    expect(opcoesDoCampo).toEqual(["Nenhum ambiente", "Varanda", "Salão"]);
+  });
+
+  test("o ambiente escolhido vai no envio", async () => {
+    await novaCom("c3");
+    digitar(/^Ambiente/, "area-2");
+    salvar();
+    await waitFor(() => expect(createCalendarNote).toHaveBeenCalledWith(expect.objectContaining({ categoryId: "c3", areaId: "area-2" })));
+  });
+
+  test("trocar para uma categoria sem bloqueio solta o ambiente", async () => {
+    await novaCom("c3");
+    digitar(/^Ambiente/, "area-2");
+    digitar("Categoria", "c1");
+    salvar();
+    await waitFor(() => expect(createCalendarNote).toHaveBeenCalledWith(expect.objectContaining({ categoryId: "c1", areaId: null })));
+  });
+
+  test("o ambiente desativado da anotação continua escolhido", async () => {
+    vi.mocked(getCalendarNote).mockResolvedValue({ ...nota, categoryId: "c3", category: bloqueio, areaId: "area-3" });
+    abrir("/calendario?mes=2026-12&anotacao=n1&data=2026-12-11");
+    expect(await screen.findByLabelText(/^Ambiente/, {}, { timeout: 8000 })).toHaveValue("area-3");
+    expect(screen.getByRole("option", { name: "Porão (desativado)" })).toBeInTheDocument();
+  });
+
+  test("sem ambiente cadastrado, o campo explica", async () => {
+    vi.mocked(getCalendarOptions).mockResolvedValue({ ...opcoes, ambientes: [] });
+    await novaCom("c3");
+    expect(screen.getByText("Nenhum ambiente cadastrado nas Reservas.")).toBeInTheDocument();
   });
 });
