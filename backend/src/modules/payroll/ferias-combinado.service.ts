@@ -16,6 +16,7 @@ import {
 import { apagarInformadas, gravarInformadas, informadasDaPessoa } from "./gorjeta-integral-informada.service.js";
 import { gorjetaDaPessoa } from "./salario-combinado-folha.js";
 import { gorjetasDaCompetencia, mapaCombinados } from "./salario-combinado.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -145,7 +146,7 @@ export async function somarCombinadoAFerias(a: {
   try {
     await assertPeriodWritableForDate(i.periodStart, "Complemento do salário combinado nas férias");
   } catch (e) {
-    throw new RecusaFerias(400, e instanceof Error ? e.message : "Período fechado.");
+    throw new RecusaFerias(400, safeErrorMessage(e, "Período fechado."));
   }
   // Condicionado ao estado lido: se alguém pagou, excluiu ou mexeu no valor no meio, não grava.
   const r = await prisma.payrollItem.updateMany({

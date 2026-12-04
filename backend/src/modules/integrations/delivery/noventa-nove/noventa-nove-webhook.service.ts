@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { prisma } from "../../../../config/database.js";
 import { CANAIS_FATURADOS, canalDoWebhook } from "./noventa-nove-canais.js";
 import type { Prisma } from "@prisma/client";
+import { safeErrorMessage } from "../../../../shared/http-error.js";
 
 // Webhook receiver do 99 Food (DiDi Food).
 //
@@ -461,7 +462,7 @@ export async function handleWebhook(
         saleId
       };
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Erro ao persistir pedido";
+      const message = safeErrorMessage(error, "Erro ao persistir pedido");
       return { event, handled: false, reason: message, saleId: null };
     }
   }

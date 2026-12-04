@@ -6193,6 +6193,22 @@ details[open] .modal-section-summary::before {
   }
 }
 
+/* No celular o cabeçalho do app fica acima da .main-col: ela ocupa o que sobra da tela. Com altura própria
+   de 100dvh, o fim de toda tela ficava fora da área visível, pelo tamanho do cabeçalho. Só em tela, para
+   não mexer na paginação das impressões (uma folha A4 também entra nesta largura). */
+@media screen and (max-width: 900px) {
+  main.app-shell {
+    display: flex;
+    flex-direction: column;
+  }
+
+  main.app-shell > .main-col {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+}
+
 @media (max-width: 900px) {
   .app-shell {
     display: block;
@@ -9967,11 +9983,106 @@ tr.dre-row-selected td {
   gap: 4px;
 }
 
-.user-header-card {
+/* Situação de acesso: cada estado tem uma cor, repetida no selo da lista */
+.is-liberado   { --acesso: var(--success); --acesso-fundo: #e5f5ec; }
+.is-conectado  { --acesso: #1d4f91; --acesso-fundo: #e8f0fb; }
+.is-bloqueado  { --acesso: var(--danger, #9b1c1c); --acesso-fundo: #fdecec; }
+.is-nao-entrou { --acesso: #8a5a00; --acesso-fundo: #fdf3dc; }
+.is-inativo    { --acesso: var(--muted); --acesso-fundo: #f3f3f3; }
+
+.access-card {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  border-left: 4px solid var(--acesso);
 }
 
-.users-shell .user-list-meta {
+.access-card-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 260px;
+}
+
+.access-card-state svg { color: var(--acesso); flex: none; margin-top: 2px; }
+.access-card-text { display: flex; flex-direction: column; gap: 2px; }
+.access-card-text strong { color: var(--acesso); }
+.access-card-text small { color: var(--muted); line-height: 1.4; }
+.access-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.access-card-password {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fdf6e3;
+}
+
+.access-card-password code { font-size: 1.15rem; font-weight: 700; letter-spacing: 0.06em; user-select: all; }
+.access-card-password small { flex: 1 0 100%; color: var(--muted); }
+
+.access-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--acesso);
+  background: var(--acesso-fundo);
+  white-space: nowrap;
+}
+
+.users-shell .user-list-login { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.user-list-row .user-list-item { width: 100%; }
+.users-list-empty { padding: 16px; color: var(--muted); font-size: 0.85rem; }
+
+.users-find { display: flex; flex-direction: column; flex-shrink: 0; gap: 8px; padding: 10px 12px; }
+/* No celular a lista fica acima do detalhe: busca e filtros não podem tomar o espaço das pessoas. */
+@media (max-width: 768px) {
+  .users-shell .users-sidebar { max-height: 480px; }
+}
+.users-find input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #ddd8cc;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.users-find input:focus-visible { outline: 2px solid #b08d3c; outline-offset: 1px; }
+.users-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.users-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid #ddd8cc;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.users-filter:hover { border-color: currentColor; }
+.users-filter:focus-visible { outline: 2px solid #b08d3c; outline-offset: 2px; }
+.users-filter.is-active { background: #1b1914; border-color: #1b1914; color: #fff; }
+.users-filter.is-empty:not(.is-active) { opacity: 0.55; }
+.users-filter.is-bloqueado:not(.is-active):not(.is-empty),
+.users-filter.is-nao-entrou:not(.is-active):not(.is-empty) { color: var(--acesso); background: var(--acesso-fundo); border-color: transparent; }
+.users-updated { color: var(--muted); font-size: 0.7rem; }
+.users-updated.is-stale { color: #8a5a00; }
+
+.users-single-admin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+
+.user-header-card {
   flex-wrap: wrap;
 }
 
@@ -9979,22 +10090,11 @@ tr.dre-row-selected td {
   flex-basis: 200px;
 }
 
-.users-lock-alert {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.users-lock-text {
-  flex: 1 1 200px;
-  display: flex;
-  flex-direction: column;
-}
-
 @media (max-width: 560px) {
   .users-copy-btn,
-  .users-lock-alert .primary-button {
+  .access-card-actions,
+  .access-card-actions button,
+  .users-single-admin button {
     width: 100%;
     justify-content: center;
   }
@@ -16538,3 +16638,11 @@ td.count-list-divergent {
 /* Aviso de meta de CMV no detalhe do pedido de compra (AvisoMetaCmv) */
 .po-meta-nota { display: block; margin-top: 4px; color: var(--muted); font-size: var(--fs-xs, 12px); }
 .po-meta-falha { margin: 0; color: var(--muted); font-size: var(--fs-sm, 13px); }
+
+.access-card .access-card-alert { display: block; margin-top: 4px; font-weight: 600; color: #8a4b08; }
+
+/* No celular o texto ficava espremido ao lado dos botões. */
+@media (max-width: 768px) {
+  .confirm-banner-body { flex-basis: 100%; }
+  .confirm-banner-actions { width: 100%; justify-content: flex-end; }
+}

@@ -25,6 +25,7 @@ import { normalizeProductCode } from "../../shared/utils/product-code.js";
 import { ehCategoriaLegada, ehNomeDeCategoriaLegada, estruturaDeProdutoNovo, planilhaPodeReclassificar } from "../products/product-defaults.js";
 import { dadosDeCriacaoDoProduto, interpretarSetorDaPlanilha } from "./catalog-product-rules.js";
 import type { ProductNatureValue } from "../products/product-nature.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 type CatalogKind = "suppliers" | "products";
 
@@ -1087,9 +1088,7 @@ export async function confirmSupplierCatalogImport(
       } catch (error) {
         const motivo = isUniqueExternalCodeViolation(error)
           ? `Codigo ${row.code ?? ""} da planilha ja pertence a outro fornecedor.`.trim()
-          : error instanceof Error
-            ? error.message
-            : "Erro ao importar fornecedor.";
+          : safeErrorMessage(error, "Erro ao importar fornecedor.");
         errors.push({ rowNumber: row.rowNumber, message: motivo });
         report.ignoredRows += 1;
         pushReason(ignoredReasons, isUniqueExternalCodeViolation(error) ? "LINHA_INVALIDA" : "ERRO_AO_PROCESSAR_LINHA");
@@ -1252,7 +1251,7 @@ export async function confirmProductCatalogImport(
         caches.productIdByAlias.set(data.normalizedName, upserted.id);
       });
     } catch (error) {
-      const rawMessage = error instanceof Error ? error.message : "Erro ao importar produtos.";
+      const rawMessage = safeErrorMessage(error, "Erro ao importar produtos.");
       errors.push({
         rowNumber: row.rowNumber,
         message: rawMessage
@@ -1350,7 +1349,7 @@ export async function undoCatalogImportBatch(importBatchId: string) {
 
       undoneChanges += 1;
     } catch (error) {
-      errors.push(error instanceof Error ? error.message : "Erro ao desfazer alteracao.");
+      errors.push(safeErrorMessage(error, "Erro ao desfazer alteracao."));
     }
   }
 

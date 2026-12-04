@@ -10,6 +10,7 @@ import { ArquivoGrandeDemaisError, extrairDocumento } from "./doc-extract.servic
 import type { LlmProvider } from "./llm.provider.js";
 import { TipoArquivoNaoSuportadoError } from "./tipo-arquivo.js";
 import { LlmRequestError } from "./llm.provider.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const MAX_BYTES_ARQUIVO = 15 * 1024 * 1024;
 
@@ -78,7 +79,7 @@ export async function processarDocumentos(params: {
       avisar({ tipo: "arquivo", indice, nome, situacao: "lido" });
     } catch (erro) {
       if (ehFalhaDoArquivo(erro)) {
-        falhar((erro as Error).message);
+        falhar(safeErrorMessage(erro, "Erro desconhecido."));
         continue;
       }
       // Erro inesperado derruba tudo: e bug, nao documento ruim.

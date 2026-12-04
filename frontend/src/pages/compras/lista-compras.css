@@ -18,13 +18,10 @@
   outline-offset: 2px;
 }
 
-/* ── Topo ─────────────────────────────────────────────────────────── */
-.cp-topo {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
+/* ── Cabeçalho (o PeriodBar do Dashboard, fora do painel) ───────── */
+.cp-cabecalho {
+  container-type: inline-size;
+  margin-bottom: 20px;
 }
 
 /* ── Totais ───────────────────────────────────────────────────────── */

@@ -1,0 +1,49 @@
+/* Saudação ao usuário: na topbar (computador) e em faixa no início (celular). */
+
+.ds-saudacao {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-family: var(--font-sans);
+  line-height: 1.3;
+}
+
+.ds-saudacao-titulo {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: var(--fw-semibold);
+}
+
+.ds-saudacao-aviso {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ds-saudacao--topbar {
+  text-align: right;
+}
+
+/* A faixa só aparece onde a topbar some (mesmo corte do Topbar.css). */
+.ds-saudacao--faixa {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .ds-saudacao--faixa {
+    display: flex;
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--gold);
+    border-radius: 9px;
+    background: var(--paper);
+  }
+}
+
+/* Cumprimento é coisa de tela: não sai em relatório impresso. */
+@media print {
+  .ds-saudacao {
+    display: none !important;
+  }
+}
