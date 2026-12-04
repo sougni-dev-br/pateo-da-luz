@@ -1,5 +1,5 @@
 // Dados fictícios usados pelos testes das telas de Reservas.
-import type { OpcoesDeReserva, ReservaDaAgenda } from "../../../api/reservations";
+import type { ConsumoDaMesa, FichaDaReserva, OpcoesDeReserva, ReservaDaAgenda } from "../../../api/reservations";
 
 export const opcoes = (o: Partial<OpcoesDeReserva> = {}): OpcoesDeReserva => ({
   paymentMethods: [{ id: "f1", name: "PIX" }, { id: "f2", name: "Dinheiro" }],
@@ -26,5 +26,22 @@ export const reserva = (o: Partial<ReservaDaAgenda> = {}): ReservaDaAgenda => ({
   bringsCake: false, needsDecoration: false, billingMode: null, courtesyPeople: 0, courtesyNotes: null, deposit: null,
   type: { id: "t1", name: "Mesa", color: "#2F5F98", isEvent: false }, area: null,
   customer: { id: "c1", name: "Cliente Teste", phone: "+5511900000001", isWhatsapp: true, anonymized: false },
+  ...o,
+});
+
+export const consumo = (o: Partial<ConsumoDaMesa> = {}): ConsumoDaMesa => ({
+  items: [], payments: [], total: 0, deposit: 0, paidTotal: 0, difference: 0, perPerson: null, pdvSaleRef: null, ...o,
+});
+
+export const ficha = (o: Partial<FichaDaReserva> = {}): FichaDaReserva => ({
+  ...reserva(), channel: "TELEFONE", onSiteContactName: null, onSiteContactPhone: null, arrivedAt: null,
+  confirmedAt: "2026-12-01T13:00:00.000Z", cancelReason: null, createdAt: "2026-12-01T12:00:00.000Z",
+  updatedAt: "2026-12-01T13:00:00.000Z", eventStatus: null, consumption: consumo(),
+  createdByName: "Operador Um", confirmedByName: "Operador Dois",
+  nextStatuses: ["CHEGOU", "CANCELADA", "NO_SHOW"], undoTo: null,
+  history: [
+    { fromStatus: "PRE_RESERVA", toStatus: "CONFIRMADA", reason: null, userName: "Operador Dois", createdAt: "2026-12-01T13:00:00.000Z" },
+    { fromStatus: null, toStatus: "PRE_RESERVA", reason: null, userName: "Operador Um", createdAt: "2026-12-01T12:00:00.000Z" },
+  ],
   ...o,
 });

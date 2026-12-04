@@ -1,5 +1,6 @@
 import { TURNOS, type Agenda, type Turno, type TurnoConfigurado } from "../../api/reservations";
 import { ROTULO_DO_TURNO, SITUACAO, diaCurto, diaDaSemana, diaPorExtenso, textoDePessoas } from "./formato";
+import { LinkDaReserva } from "./LinkDaReserva";
 import { Lotacao } from "./Lotacao";
 import { pessoasDa } from "./resumos";
 
@@ -28,7 +29,7 @@ export function VisaoSemana({ dias, hoje, agenda, turnos, turnoFiltrado, onAbrir
                 <ul>
                   {reservas.filter((r) => r.shift === turno).map((r) => (
                     <li key={r.id} className={`rs-mini rs-mini--${r.status.toLowerCase()}`} style={{ borderLeftColor: r.type.color }}>
-                      <span className="rs-mini-nome">{r.customer.name}</span>
+                      <span className="rs-mini-nome"><LinkDaReserva r={r} /></span>
                       <span className="rs-mini-dados">{r.arrivalTime ?? "sem hora"} · {textoDePessoas(pessoasDa(r))}</span>
                       <span className="rs-mini-dados">{r.type.name} · {SITUACAO[r.status].rotulo}</span>
                     </li>

@@ -1,5 +1,5 @@
 // Reservas: rótulos, períodos da agenda, filtros no endereço e telefone.
-import { STATUS_DA_RESERVA, TURNOS, type Canal, type StatusDaReserva, type Turno } from "../../api/reservations";
+import { STATUS_DA_RESERVA, TURNOS, type Canal, type MotivoDePerda, type StatusDaReserva, type Turno } from "../../api/reservations";
 import type { StatusTone } from "../../design-system";
 
 export const ROTULO_DO_TURNO: Record<Turno, string> = { ALMOCO: "Almoço", HAPPY_HOUR: "Happy hour", JANTAR: "Jantar" };
@@ -11,6 +11,19 @@ export const SITUACAO: Record<StatusDaReserva, { rotulo: string; tom: StatusTone
   CANCELADA: { rotulo: "Cancelada", tom: "danger" },
   NO_SHOW: { rotulo: "Não compareceu", tom: "danger" },
 };
+export const ROTULO_DO_MOTIVO_DE_PERDA: Record<MotivoDePerda, string> = {
+  PRECO: "Preço", DATA: "Data", CONCORRENTE: "Concorrente", DESISTENCIA: "Desistência", OUTRO: "Outro",
+};
+
+export const composicaoDasPessoas = (r: { adults: number; childrenPaid: number; childrenFree: number }) => [
+  `${r.adults} ad.`, r.childrenPaid ? `${r.childrenPaid} cri. pag.` : "", r.childrenFree ? `${r.childrenFree} cri. isen.` : "",
+].filter(Boolean).join(" · ");
+
+/** Instante do servidor no fuso do restaurante. */
+export const momentoBr = (instante: string) =>
+  new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
+    .format(new Date(instante));
+
 export const ROTULO_DO_CANAL: Record<Canal, string> = {
   TELEFONE: "Telefone", WHATSAPP: "WhatsApp", INSTAGRAM: "Instagram", PRESENCIAL: "Presencial", SITE: "Site", OUTRO: "Outro",
 };
