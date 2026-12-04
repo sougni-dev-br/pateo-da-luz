@@ -48,6 +48,7 @@ export async function agregar(periodo: Periodo, camadas: readonly Camada[], user
     /** Preenchida quando as Reservas entrarem. */
     lotacao: [] as never[],
     previsao: resultados.flatMap((r) => r.carga.previsao ?? []),
+    porte: resultados.flatMap((r) => r.carga.porte ?? []),
     // Os alertas só enxergam as camadas consultadas: a tela pede todas e esconde no cliente.
     alertas: cruzar(itens, { ...periodo, hoje }),
   };

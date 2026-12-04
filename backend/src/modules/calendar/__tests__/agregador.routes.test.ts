@@ -8,7 +8,7 @@ vi.mock("../../../config/database.js", () => {
   const prisma = {
     calendarNote: lista(), calendarDate: lista(), calendarCategory: lista(),
     eventEdition: lista(), revenueEntry: lista(), operationDay: lista(), eventSettings: lista(),
-    employee: lista(), employeeScheduleDay: lista(), payrollItem: lista(), feriasProgramacao: lista(),
+    employee: lista(), employeeScheduleDay: lista(), scheduleDayEvent: lista(), payrollItem: lista(), feriasProgramacao: lista(),
     $queryRaw: vi.fn(),
   };
   return { prisma };
@@ -192,6 +192,23 @@ describe("folgas e férias", () => {
     expect(JSON.stringify(body)).not.toMatch(/ATESTADO|BANCO/i);
     expect(daOrigem(body, "folgas")[0]).toMatchObject({ sensivel: true, linkOrigem: "/rh/escala" });
     expect(db.payrollItem.findMany.mock.calls[0][0].where).toMatchObject({ type: "FERIAS", deletedAt: null, status: { not: "CANCELED" } });
+  });
+});
+
+describe("porte do buffet marcado na Escala", () => {
+  test("vem por data, do período pedido", async () => {
+    db.scheduleDayEvent.findMany.mockResolvedValue([{ date: dia("2026-12-10"), size: "GRANDE" }, { date: dia("2026-12-11"), size: "PEQUENO" }]);
+    const { body } = await ver().expect(200);
+    expect(body.porte).toEqual([{ data: "2026-12-10", tamanho: "GRANDE" }, { data: "2026-12-11", tamanho: "PEQUENO" }]);
+    expect(db.scheduleDayEvent.findMany.mock.calls[0][0].where).toEqual({ date: { gte: dia("2026-12-01"), lte: dia("2026-12-31") } });
+  });
+
+  test("quem não pode ver a Escala não recebe nem consulta", async () => {
+    db.scheduleDayEvent.findMany.mockResolvedValue([{ date: dia("2026-12-10"), size: "GRANDE" }]);
+    entrarComo("VISUALIZACAO", ["calendar"]);
+    const { body } = await ver().expect(200);
+    expect(body.porte).toEqual([]);
+    expect(db.scheduleDayEvent.findMany).not.toHaveBeenCalled();
   });
 });
 
