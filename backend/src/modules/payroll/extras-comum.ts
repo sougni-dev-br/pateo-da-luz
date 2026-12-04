@@ -5,6 +5,7 @@ import { assertPeriodWritableForRange } from "../cmv-real/cmv-real.service.js";
 import { userHasPermission } from "../security/menu-permissions.js";
 import { requestIp, type SessionUser } from "../security/security-utils.js";
 import { podeVerDadosPessoais } from "./dados-pessoais.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const JUSTIFICATIVA_MINIMA = 3;
 export const LIMITE_CURTO = 120;
@@ -52,7 +53,7 @@ export async function periodoBloqueado(date: Date, contexto: string, response: R
     await assertPeriodWritableForRange(date, fimDoDia(date), contexto);
     return false;
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Período fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Período fechado.") });
     return true;
   }
 }

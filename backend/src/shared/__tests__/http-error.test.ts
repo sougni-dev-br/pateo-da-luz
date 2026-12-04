@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
-import { describe, expect, it } from "vitest";
-import { describeHttpError } from "../http-error.js";
+import { describe, expect, it, vi } from "vitest";
+import { describeHttpError, safeErrorMessage } from "../http-error.js";
 
 function prismaError(code: string, meta?: Record<string, unknown>) {
   return new Prisma.PrismaClientKnownRequestError("mensagem tecnica do prisma", {
@@ -99,5 +99,63 @@ describe("describeHttpError — erros do parser de corpo", () => {
   it("um erro comum com a palavra 'type' qualquer continua 500", () => {
     expect(describeHttpError(Object.assign(new Error("boom"), { type: "outra-coisa", status: 418 })).status).toBe(500);
     expect(describeHttpError(new Error("boom")).status).toBe(500);
+  });
+});
+
+describe("describeHttpError — erros do Prisma sem codigo", () => {
+  // Mensagens ficticias no formato das do Prisma: carregam consulta, tabela, host.
+  const casos = [
+    {
+      nome: "PrismaClientUnknownRequestError",
+      erro: new Prisma.PrismaClientUnknownRequestError(
+        'Invalid `prisma.tabelaFicticia.create()` invocation: invalid byte sequence for encoding "UTF8": 0x00',
+        { clientVersion: "5.22.0" }
+      )
+    },
+    {
+      nome: "PrismaClientInitializationError",
+      erro: new Prisma.PrismaClientInitializationError(
+        "Can't reach database server at `banco.exemplo.invalid:5432`",
+        "5.22.0",
+        "P1001"
+      )
+    },
+    {
+      nome: "PrismaClientRustPanicError",
+      erro: new Prisma.PrismaClientRustPanicError("PANIC: detalhe interno ficticio do motor", "5.22.0")
+    }
+  ];
+
+  for (const { nome, erro } of casos) {
+    it(`${nome} vira 500 generico, com o detalhe so no log`, () => {
+      const result = describeHttpError(erro);
+      expect(result.status).toBe(500);
+      expect(result.message).toBe("Erro interno do servidor.");
+      expect(result.detail).toContain(erro.message);
+    });
+  }
+});
+
+describe("safeErrorMessage", () => {
+  it("troca a mensagem do Prisma por uma segura e deixa o detalhe no log", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(safeErrorMessage(prismaError("P2025"), "reserva")).toBe("Registro nao encontrado.");
+    expect(log.mock.calls[0].join(" ")).toContain("mensagem tecnica do prisma");
+    log.mockRestore();
+  });
+
+  it("mantem a mensagem do erro lancado pelo proprio codigo e usa a reserva para o que nao e Error", () => {
+    expect(safeErrorMessage(new Error("Periodo fechado (exemplo)."), "reserva")).toBe("Periodo fechado (exemplo).");
+    expect(safeErrorMessage("qualquer coisa", "reserva")).toBe("reserva");
+  });
+
+  // A tela de importacao de cadastro procura "timeout" nos erros do relatorio.
+  it("continua avisando timeout quando o banco estoura o tempo", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(safeErrorMessage(prismaError("P2024"), "reserva")).toContain("timeout");
+    const expirada = new Prisma.PrismaClientKnownRequestError("Transaction API error: the timeout for this transaction was 5000 ms", { code: "P2028", clientVersion: "5.22.0" });
+    expect(safeErrorMessage(expirada, "reserva")).toContain("timeout");
+    expect(safeErrorMessage(prismaError("P2028"), "reserva")).not.toContain("timeout");
+    log.mockRestore();
   });
 });

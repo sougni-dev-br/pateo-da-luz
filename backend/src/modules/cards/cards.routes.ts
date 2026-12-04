@@ -24,6 +24,7 @@ import { normalizeText } from "../../shared/utils/normalize-text.js";
 import { divergenciasDeExtrato, subtotaisPorFinal } from "./finais-da-fatura.js";
 import { validarFinais, type FinalEntrada } from "./cadastro-do-cartao.js";
 import { resumirAlteracao, type CartaoSnapshot } from "./historico-do-cartao.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const cardsRouter = Router();
 
@@ -1550,7 +1551,7 @@ cardsRouter.post("/statements/:id/close", async (request, response) => {
     await assertPeriodWritableForDate(statement.closingDate, "Fechamento de fatura de cartao");
     await assertPeriodWritableForDate(statement.dueDate, "Fechamento de fatura de cartao (vencimento)");
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return;
   }
 
@@ -1690,7 +1691,7 @@ cardsRouter.post("/statements/:id/reopen", async (request, response) => {
     await assertPeriodWritableForDate(statement.closingDate, "Reabertura de fatura de cartao");
     await assertPeriodWritableForDate(statement.dueDate, "Reabertura de fatura de cartao (vencimento)");
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return;
   }
 
@@ -1826,7 +1827,7 @@ cardsRouter.patch("/statements/:id/pay", async (request, response) => {
   try {
     await assertPeriodWritableForDate(paidDate, "Pagamento de fatura de cartao");
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return;
   }
   const status = paidDate.getTime() > new Date(String(installment.dueDate ?? paidDate)).getTime() ? "PAID_LATE" : "PAID";

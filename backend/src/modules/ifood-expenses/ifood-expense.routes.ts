@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../../config/database.js";
 import { requireRole } from "../security/security-utils.js";
 import { assertPeriodWritableForDate } from "../cmv-real/cmv-real.service.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const ifoodExpenseRouter = Router();
 
@@ -125,7 +126,7 @@ async function periodoBloqueado(
     await assertPeriodWritableForDate(data, contexto);
     return false;
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return true;
   }
 }

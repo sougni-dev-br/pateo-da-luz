@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { prisma } from "../../../../config/database.js";
+import { safeErrorMessage } from "../../../../shared/http-error.js";
 
 // Cliente HTTP para a DiDi Food Open Platform (99 Food no Brasil).
 // Base URL: openapi.didi-food.com (produção). Sandbox só depois de
@@ -630,7 +631,7 @@ export async function testNoventaNoveConnection(): Promise<ConnectionTestResult>
     }
     return {
       ok: false,
-      message: error instanceof Error ? error.message : "Erro desconhecido ao testar conexão.",
+      message: safeErrorMessage(error, "Erro desconhecido ao testar conexão."),
       tokenPreview: null,
       expiresInSeconds: null,
       errorDetail: null,
