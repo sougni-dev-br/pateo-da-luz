@@ -2,10 +2,12 @@
 // pacote, com o histórico de cada um e a sugestão de buffet de cada dia.
 import { useCallback, useEffect, useState } from "react";
 import { Search } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { getEventSeriesList, type EventSeriesSummary } from "../../../api/client";
 import { useSession } from "../../../context/SessionContext";
 import { Alert, Tabs } from "../../../design-system";
 import { hasPermission } from "../../../lib/permissions";
+import { dataValida } from "../../calendario/logica";
 import { Agenda } from "./Agenda";
 import { ConfigEventos } from "./ConfigEventos";
 import { FichaEvento } from "./FichaEvento";
@@ -15,6 +17,17 @@ import { hojeIso, opcoesDeAno } from "./formato";
 import "./eventos.css";
 
 const MODULO = "events";
+const ID_DE_SERIE = /^[A-Za-z0-9_-]{1,40}$/;
+
+/** Link direto, usado pelo Calendário: ?serie= abre a ficha do evento e ?data= abre o dia na agenda. */
+function lerLink(params: URLSearchParams) {
+  const serie = params.get("serie");
+  const data = params.get("data");
+  return {
+    serie: serie && ID_DE_SERIE.test(serie) ? serie : null,
+    data: data && dataValida(data) ? data : null,
+  };
+}
 const ABAS = [
   { value: "agenda", label: "Agenda do mês" },
   { value: "pesquisa", label: "Pesquisa" },
@@ -29,9 +42,12 @@ export function PainelEventos() {
   const podeExcluir = hasPermission(user, MODULO, "delete");
   const podeAdministrar = hasPermission(user, MODULO, "admin");
 
-  const [aba, setAba] = useState("agenda");
+  const [params, setParams] = useSearchParams();
+  const [linkInicial] = useState(() => lerLink(params));
+  const [aba, setAba] = useState(linkInicial.serie ? "eventos" : "agenda");
   const [series, setSeries] = useState<EventSeriesSummary[]>([]);
-  const [serieAberta, setSerieAberta] = useState<string | null>(null);
+  const [serieAberta, setSerieAberta] = useState<string | null>(linkInicial.serie);
+  const [dataPedida, setDataPedida] = useState<string | null>(linkInicial.serie ? null : linkInicial.data);
   const [erro, setErro] = useState<string | null>(null);
   const [termo, setTermo] = useState("");
   const [ano, setAno] = useState("");
@@ -54,6 +70,20 @@ export function PainelEventos() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
+  // O link vale uma vez: sai do endereço para que recarregar ou voltar não reabra o que foi fechado.
+  useEffect(() => {
+    if (!params.has("serie") && !params.has("data")) return;
+    const { serie, data } = lerLink(params);
+    if (serie) abrirEvento(serie);
+    else if (data) { setAba("agenda"); setSerieAberta(null); setDataPedida(data); }
+    const resto = new URLSearchParams(params);
+    resto.delete("serie");
+    resto.delete("data");
+    setParams(resto, { replace: true });
+  }, [params, setParams, abrirEvento]);
+
+  const dataAtendida = useCallback(() => setDataPedida(null), []);
+
   return (
     <div className="evt-pagina">
       <div className="evt-pesquisa" role="search">
@@ -67,9 +97,12 @@ export function PainelEventos() {
           {opcoesDeAno(hojeIso()).map((a) => <option key={a} value={a}>{a}</option>)}
         </select>
       </div>
-      <Tabs tabs={ABAS} value={aba} onChange={(v) => { setAba(v); if (v !== "eventos") setSerieAberta(null); }} />
+      <Tabs tabs={ABAS} value={aba} onChange={(v) => { setAba(v); setDataPedida(null); if (v !== "eventos") setSerieAberta(null); }} />
       {erro && <Alert tone="error">{erro}</Alert>}
-      {aba === "agenda" && <Agenda podeEditar={podeEditar} podeCriar={podeCriar} onAbrirEvento={abrirEvento} />}
+      {aba === "agenda" && (
+        <Agenda podeEditar={podeEditar} podeCriar={podeCriar} onAbrirEvento={abrirEvento}
+          dataPedida={dataPedida} onDataAtendida={dataAtendida} />
+      )}
       {aba === "pesquisa" && <PesquisaEventos termo={termo} ano={ano} podeEditar={podeEditar} onAbrir={abrirEvento} />}
       {aba === "eventos" && (serieAberta ? (
         <FichaEvento seriesId={serieAberta} todas={series} podeEditar={podeEditar} podeExcluir={podeExcluir}
