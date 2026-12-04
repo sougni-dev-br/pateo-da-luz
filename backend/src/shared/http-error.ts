@@ -70,6 +70,17 @@ export function describeHttpError(error: unknown): HttpErrorDescription {
     return { status: 400, message: "Dados invalidos na requisicao.", detail: error.message };
   }
 
+  // Falha do banco ou do motor do Prisma sem codigo conhecido: a mensagem traz
+  // trecho de codigo, caminho de arquivo, erro cru do PostgreSQL ou o endereco
+  // do banco. Sem este ramo cairiam no de `Error`, que repassa a mensagem.
+  if (
+    error instanceof Prisma.PrismaClientUnknownRequestError ||
+    error instanceof Prisma.PrismaClientInitializationError ||
+    error instanceof Prisma.PrismaClientRustPanicError
+  ) {
+    return { status: 500, message: GENERIC, detail: error.stack ?? error.message };
+  }
+
   // Erros do parser de corpo do Express (body-parser) trazem `status` e `type`: corpo grande demais é 413 e JSON quebrado é
   // 400, não "erro interno" (um cliente que reenvia só em 5xx não deve insistir num corpo que nunca vai caber).
   if (typeof error === "object" && error !== null) {

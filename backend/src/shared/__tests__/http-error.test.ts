@@ -101,3 +101,37 @@ describe("describeHttpError — erros do parser de corpo", () => {
     expect(describeHttpError(new Error("boom")).status).toBe(500);
   });
 });
+
+describe("describeHttpError — erros do Prisma sem codigo", () => {
+  // Mensagens ficticias no formato das do Prisma: carregam consulta, tabela, host.
+  const casos = [
+    {
+      nome: "PrismaClientUnknownRequestError",
+      erro: new Prisma.PrismaClientUnknownRequestError(
+        'Invalid `prisma.tabelaFicticia.create()` invocation: invalid byte sequence for encoding "UTF8": 0x00',
+        { clientVersion: "5.22.0" }
+      )
+    },
+    {
+      nome: "PrismaClientInitializationError",
+      erro: new Prisma.PrismaClientInitializationError(
+        "Can't reach database server at `banco.exemplo.invalid:5432`",
+        "5.22.0",
+        "P1001"
+      )
+    },
+    {
+      nome: "PrismaClientRustPanicError",
+      erro: new Prisma.PrismaClientRustPanicError("PANIC: detalhe interno ficticio do motor", "5.22.0")
+    }
+  ];
+
+  for (const { nome, erro } of casos) {
+    it(`${nome} vira 500 generico, com o detalhe so no log`, () => {
+      const result = describeHttpError(erro);
+      expect(result.status).toBe(500);
+      expect(result.message).toBe("Erro interno do servidor.");
+      expect(result.detail).toContain(erro.message);
+    });
+  }
+});
