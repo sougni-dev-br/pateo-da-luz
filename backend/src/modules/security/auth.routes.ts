@@ -71,12 +71,14 @@ function lockedMessage(lockedUntil: Date) {
   return `Usuário bloqueado até ${horario} por excesso de senhas erradas. Aguarde ou peça ao administrador para desbloquear.`;
 }
 
+// Quem ainda está com senha temporária não conta: ela pode vencer antes de a pessoa entrar.
 async function hasOtherActiveAdmin(userId: string) {
   const [others] = await prisma.$queryRaw<Array<{ count: bigint }>>`
     SELECT COUNT(*)::bigint AS count
     FROM "User"
     WHERE "role" = 'ADMIN'
       AND "isActive" = true
+      AND "temporaryPasswordExpiresAt" IS NULL
       AND "id" <> ${userId}
   `;
   return Number(others?.count ?? 0) > 0;

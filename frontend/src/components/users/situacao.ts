@@ -1,7 +1,7 @@
 import type { AppUser } from "../../api/client";
 
 export type SituacaoKind = "inativo" | "bloqueado" | "conectado" | "nao-entrou" | "liberado";
-// alerta: houve tentativa de outro aparelho enquanto a pessoa está conectada.
+// alerta: houve tentativa de entrada, ainda sem explicação, enquanto a pessoa está conectada.
 export type Situacao = { kind: SituacaoKind; rotulo: string; frase: string; alerta?: string };
 
 type Entrada = Pick<AppUser, "isActive" | "lockedUntil" | "activeSession" | "accessProblem">
@@ -46,12 +46,15 @@ function fraseDoProblema(user: Entrada, agora: number) {
   return `Foi barrado ${momento} porque já havia uma sessão aberta, e não entrou desde então.`;
 }
 
-function alertaDeOutroAparelho(user: Entrada, agora: number) {
+// Pode ter sido a própria pessoa, depois de perder a sessão no navegador: o texto não afirma quem foi.
+function alertaDeTentativa(user: Entrada, agora: number) {
   const problema = user.accessProblem;
   if (!problema) return undefined;
   const momento = quando(problema.lastAt, agora);
-  if (problema.lastKind === "sessao") return `Outro aparelho tentou entrar com a senha certa ${momento} e foi barrado.`;
-  return `Houve tentativa de entrada de outro aparelho sem sucesso, a última ${momento}.`;
+  const fato = problema.lastKind === "sessao"
+    ? `Houve uma entrada com a senha certa ${momento}, barrada porque a sessão está aberta.`
+    : `Houve tentativa de entrada sem sucesso, a última ${momento}.`;
+  return `${fato} Se não foi a própria pessoa, redefina a senha.`;
 }
 
 export function situacaoDeAcesso(user: Entrada, agora = Date.now()): Situacao {
@@ -66,7 +69,7 @@ export function situacaoDeAcesso(user: Entrada, agora = Date.now()): Situacao {
     return {
       kind: "conectado",
       rotulo: "Conectado agora",
-      alerta: alertaDeOutroAparelho(user, agora),
+      alerta: alertaDeTentativa(user, agora),
       // O Admin Geral pode forçar a entrada em outro aparelho; os demais, não.
       frase: `Última atividade ${quando(user.activeSession.lastActivityAt, agora)}. ${user.role === "ADMIN"
         ? "Para entrar em outro aparelho, precisa encerrar esta sessão na entrada."

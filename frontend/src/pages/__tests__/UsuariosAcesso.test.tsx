@@ -220,6 +220,16 @@ describe("Usuários: lista", () => {
     expect(screen.getByRole("heading", { name: "Duplicar usuário" })).toBeTruthy();
   });
 
+  test("segundo Administrador geral com senha temporária ainda não conta", async () => {
+    comUsuarios(
+      pessoa("u1", "Chefe", { role: "ADMIN" }),
+      pessoa("u2", "Chefe Novo", { role: "ADMIN", mustChangePassword: true, temporaryPasswordExpiresAt: "2099-01-01T12:00:00.000Z" }),
+    );
+    abrir();
+    expect(await screen.findByText(/ainda não definiu a própria senha/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Criar o segundo" })).toBeNull();
+  });
+
   test("tela parada deixa de consultar o servidor", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

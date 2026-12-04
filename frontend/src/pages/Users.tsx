@@ -248,6 +248,8 @@ export function Users() {
   const contagem = contarPorFiltro(users);
   const listados = filtrarUsuarios(users, filtro, busca);
   const adminsAtivos = users.filter((u) => u.role === "ADMIN" && u.isActive);
+  // Quem ainda está com senha temporária não conta: ela pode vencer antes de a pessoa entrar.
+  const adminsProntos = adminsAtivos.filter((u) => !u.temporaryPasswordExpiresAt);
 
   const groupedMenus = useMemo(() =>
     menus.reduce<Array<{ group: string; rows: MenuDefinition[] }>>((acc, m) => {
@@ -694,10 +696,16 @@ export function Users() {
         </div>
       )}
 
-      {isAdmin && canAdminUsers && adminsAtivos.length === 1 && (
+      {isAdmin && canAdminUsers && adminsProntos.length === 1 && adminsAtivos.length === 1 && (
         <div className="alert warning users-single-admin">
           <span>Só há um Administrador geral ativo. Se ele ficar bloqueado, ninguém desbloqueia antes do prazo.</span>
           <button type="button" className="secondary-button" onClick={() => openNewForm(adminsAtivos[0])}>Criar o segundo</button>
+        </div>
+      )}
+
+      {isAdmin && canAdminUsers && adminsProntos.length === 1 && adminsAtivos.length > 1 && (
+        <div className="alert warning users-single-admin">
+          <span>O outro Administrador geral ainda não definiu a própria senha e, até lá, não conta como segundo. Se a senha temporária vencer, gere uma nova.</span>
         </div>
       )}
 
@@ -779,7 +787,7 @@ export function Users() {
                         <span className={`access-badge is-${situacao.kind}`}>
                           {!canAdminUsers && situacao.kind === "liberado" ? "Ativo" : situacao.rotulo}
                         </span>
-                        {situacao.alerta && <span className="access-badge is-nao-entrou">Tentativa de fora</span>}
+                        {situacao.alerta && <span className="access-badge is-nao-entrou">Tentativa recente</span>}
                         <span>{u.lastLoginAt ? formatRelative(u.lastLoginAt) : "Nunca conectou"}</span>
                       </div>
                     </div>

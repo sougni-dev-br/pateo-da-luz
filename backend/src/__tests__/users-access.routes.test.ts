@@ -166,6 +166,15 @@ describe("último administrador", () => {
     expect(eRaw()).not.toHaveBeenCalled()
   })
 
+  it("ADMIN que ainda está com senha temporária não conta como segundo", async () => {
+    const auth = sessao(ADMIN)
+    qRaw()
+      .mockResolvedValueOnce([{ ...ADMIN, mustChangePassword: false }])
+      .mockResolvedValueOnce([{ count: 0n }])
+    await request(app).put(`/users/${ADMIN.id}`).set("Authorization", auth).send(edicao)
+    expect(qRaw().mock.calls.map((call) => sqlDe(call as unknown[])).join(" ")).toContain('"temporaryPasswordExpiresAt" IS NULL')
+  })
+
   it("permite mudar o perfil quando há outro ADMIN ativo", async () => {
     const auth = sessao(ADMIN)
     qRaw()
