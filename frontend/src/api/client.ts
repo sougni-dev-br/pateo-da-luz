@@ -10294,6 +10294,41 @@ export function getEventsAgenda(year: number, month: number) {
   return request<{ dias: AgendaDay[]; limites: EventSettings }>(`/events/agenda?year=${year}&month=${month}`);
 }
 
+// ── Calendário ──
+
+export type CalendarLayer = "anotacoes" | "datas" | "eventos" | "folgas" | "reservas" | "prazos";
+export type CalendarShift = "ALMOCO" | "HAPPY_HOUR" | "JANTAR" | "DIA_TODO";
+export type CalendarItem = {
+  id: string;
+  origem: CalendarLayer;
+  tipo: "anotacao" | "feriado" | "data" | "evento_externo" | "folga" | "ferias" | "ausencia" | "reserva" | "evento_fechado";
+  titulo: string;
+  /** Texto local "AAAA-MM-DD" ou "AAAA-MM-DDTHH:MM". */
+  inicio: string;
+  fim: string;
+  diaInteiro: boolean;
+  turno: CalendarShift;
+  ambiente: string | null;
+  pessoas: number | null;
+  status: string | null;
+  cor: string;
+  prioridade: "NORMAL" | "IMPORTANTE" | "URGENTE";
+  linkOrigem: string | null;
+  sensivel: boolean;
+};
+export type CalendarSource = { camada: CalendarLayer; estado: "ok" | "sem_permissao" | "indisponivel" | "erro"; motivo?: string };
+export type CalendarAlert = { data: string; turno?: CalendarShift; tipo: string; gravidade: "conflito" | "atencao" | "info"; mensagem: string; itens: string[] };
+export type CalendarForecast = { data: string; almoco: number; tamanho: EventSize; poucaBase: boolean };
+export type CalendarView = {
+  inicio: string; fim: string; hoje: string;
+  fontes: CalendarSource[]; itens: CalendarItem[]; previsao: CalendarForecast[]; alertas: CalendarAlert[];
+};
+
+/** Pede sempre todas as camadas: os alertas dependem delas; esconder é só na tela. */
+export function getCalendar(inicio: string, fim: string, signal?: AbortSignal) {
+  return request<CalendarView>(`/calendario?inicio=${inicio}&fim=${fim}`, { signal });
+}
+
 export function saveOperationDay(date: string, input: { serviceMode: ServiceMode | null; buffetPrice: number | null; notes: string | null }) {
   return request<{ date: string }>(`/events/days/${date}`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(input) });
 }

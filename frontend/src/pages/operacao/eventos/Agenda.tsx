@@ -10,6 +10,9 @@ type Props = {
   podeEditar: boolean;
   podeCriar: boolean;
   onAbrirEvento: (seriesId: string) => void;
+  /** Dia que um link direto pediu para abrir (AAAA-MM-DD). */
+  dataPedida?: string | null;
+  onDataAtendida?: () => void;
 };
 
 function tamanhoReal(almocos: number, limites: EventSettings): EventSize {
@@ -30,10 +33,10 @@ export function emColigacao(evento: AgendaEvent, doDia: AgendaEvent[]): boolean 
   return !!evento.coalitionId && doDia.some((o) => o.editionId !== evento.editionId && o.coalitionId === evento.coalitionId);
 }
 
-export function Agenda({ podeEditar, podeCriar, onAbrirEvento }: Props) {
+export function Agenda({ podeEditar, podeCriar, onAbrirEvento, dataPedida, onDataAtendida }: Props) {
   const hoje = hojeIso();
-  const [ano, setAno] = useState(Number(hoje.slice(0, 4)));
-  const [mes, setMes] = useState(Number(hoje.slice(5, 7)));
+  const [ano, setAno] = useState(Number((dataPedida ?? hoje).slice(0, 4)));
+  const [mes, setMes] = useState(Number((dataPedida ?? hoje).slice(5, 7)));
   const [dias, setDias] = useState<AgendaDay[]>([]);
   const [limites, setLimites] = useState<EventSettings | null>(null);
   const [soComEvento, setSoComEvento] = useState(true);
@@ -52,13 +55,33 @@ export function Agenda({ podeEditar, podeCriar, onAbrirEvento }: Props) {
     setErro(null);
     return getEventsAgenda(ano, mes)
       .then((r) => { if (pedido === ultimoPedido.current) { setDias(r.dias); setLimites(r.limites); } })
-      .catch((x) => { if (pedido === ultimoPedido.current) setErro(x instanceof Error ? x.message : "Não foi possível carregar a agenda."); })
+      .catch((x) => {
+        if (pedido !== ultimoPedido.current) return;
+        setErro(x instanceof Error ? x.message : "Não foi possível carregar a agenda.");
+        onDataAtendida?.();
+      })
       .finally(() => { if (pedido === ultimoPedido.current) setCarregando(false); });
-  }, [ano, mes]);
+  }, [ano, mes, onDataAtendida]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
+  useEffect(() => {
+    if (!dataPedida) return;
+    setAno(Number(dataPedida.slice(0, 4)));
+    setMes(Number(dataPedida.slice(5, 7)));
+  }, [dataPedida]);
+
+  // Só abre quando a lista do mês pedido chegou.
+  useEffect(() => {
+    const pedido = dataPedida ? dias.find((d) => d.date === dataPedida) : undefined;
+    if (!pedido) return;
+    setDiaAberto(pedido);
+    onDataAtendida?.();
+  }, [dataPedida, dias, onDataAtendida]);
+
+  // Quem muda de mês desistiu do dia que o link pediu.
   function andar(delta: number) {
+    onDataAtendida?.();
     const total = ano * 12 + (mes - 1) + delta;
     setAno(Math.floor(total / 12));
     setMes((total % 12) + 1);
@@ -106,7 +129,7 @@ export function Agenda({ podeEditar, podeCriar, onAbrirEvento }: Props) {
           <h2 className="evt-mes-nome">{MESES[mes - 1]} <span>{ano}</span></h2>
           <Button variant="secondary" size="sm" iconOnly aria-label="Próximo mês" onClick={() => andar(1)}><ChevronRight size={16} /></Button>
           {(ano !== Number(hoje.slice(0, 4)) || mes !== Number(hoje.slice(5, 7))) && (
-            <Button variant="secondary" size="sm" onClick={() => { setAno(Number(hoje.slice(0, 4))); setMes(Number(hoje.slice(5, 7))); }}>Hoje</Button>
+            <Button variant="secondary" size="sm" onClick={() => { onDataAtendida?.(); setAno(Number(hoje.slice(0, 4))); setMes(Number(hoje.slice(5, 7))); }}>Hoje</Button>
           )}
         </div>
         <div className="evt-barra-acoes">
