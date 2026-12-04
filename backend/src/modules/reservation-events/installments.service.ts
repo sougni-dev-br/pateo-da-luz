@@ -3,6 +3,7 @@ import { Prisma, type ReservationEventInstallment } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import type { Autor } from "../customers/customers.service.js";
 import { conferirUsados, FORMA, formasDePagamento, recebeDaMesa } from "../reservations/reservations.consumption.service.js";
+import { conferirSinalSoNoEvento, sinalComoParcela, sinalParaTela, travarReservaSemSinal } from "../reservations/reservations.deposit.js";
 import { ErroDeReserva } from "../reservations/reservations.errors.js";
 import { dataDoDia, diaDe, hojeEmSaoPaulo } from "../reservations/reservations.rules.js";
 import { auditLog } from "../security/security-utils.js";
@@ -27,7 +28,9 @@ export async function listarParcelas(reservationId: string) {
   const hoje = hojeEmSaoPaulo();
   return {
     eventUpdatedAt: evento.updatedAt,
-    totals: resumoDasParcelas(totaisDoEvento({ ...evento, reservation: reserva }).total, parcelas),
+    totals: resumoDasParcelas(totaisDoEvento({ ...evento, reservation: reserva }).total, [...sinalComoParcela(reserva), ...parcelas]),
+    /** Sinal anotado na própria reserva: já entra nos totais. */
+    reservationDeposit: sinalParaTela(reserva),
     paymentMethods,
     items: parcelas.map((p) => ({
       id: p.id, kind: p.kind, sequence: p.sequence, amount: p.amount.toNumber(), dueDate: diaDe(p.dueDate),
@@ -46,8 +49,10 @@ export async function lancarParcela(reservationId: string, { eventUpdatedAt, due
   const reserva = await reservaDoEvento(reservationId);
   const evento = await eventoDaReserva(reservationId);
   conferirAberto(reserva, evento);
+  conferirSinalSoNoEvento(reserva, dados.kind);
   try {
     await prisma.$transaction(async (tx) => {
+      await travarReservaSemSinal(tx, reservationId, dados.kind);
       const { count } = await tx.reservationEvent.updateMany({
         where: { id: evento.id, updatedAt: new Date(eventUpdatedAt), commercialStatus: { not: "PERDIDO" } },
         data: { updatedAt: new Date() },
@@ -81,11 +86,14 @@ type Troca = {
   data: Prisma.ReservationEventInstallmentUncheckedUpdateManyInput;
   /** Pagar e alterar não valem num evento perdido; estornar e cancelar valem. */
   exigeEventoAberto?: boolean;
+  /** Conferência que trava a reserva antes do evento, na ordem das demais gravações. */
+  antes?: (tx: Prisma.TransactionClient) => Promise<void>;
 };
 
 /** Só muda a parcela que ainda está como a tela leu: o segundo toque recebe 409. */
-async function trocar({ atual, updatedAt, action, data, exigeEventoAberto }: Troca, autor: Autor) {
+async function trocar({ atual, updatedAt, action, data, exigeEventoAberto, antes }: Troca, autor: Autor) {
   await prisma.$transaction(async (tx) => {
+    await antes?.(tx);
     if (exigeEventoAberto) {
       // Escrever na linha do evento a trava: uma perda simultânea espera, e depois encontra a versão trocada.
       const evento = await tx.reservationEvent.updateMany({
@@ -114,8 +122,11 @@ export async function alterarParcela(reservationId: string, installmentId: strin
   const { reserva, evento, parcela } = await parcelaDoEvento(reservationId, installmentId);
   conferirAberto(reserva, evento);
   exigirStatus(parcela, "PENDENTE", SO_PENDENTE);
+  const viraSinal = parcela.kind !== "SINAL" && dados.kind === "SINAL";
+  if (viraSinal) conferirSinalSoNoEvento(reserva, dados.kind);
   const data = { ...dados, dueDate: dataDoDia(dueDate) };
-  await trocar({ atual: parcela, updatedAt, action: "UPDATE_EVENT_INSTALLMENT", data, exigeEventoAberto: true }, autor);
+  const antes = viraSinal ? (tx: Prisma.TransactionClient) => travarReservaSemSinal(tx, reservationId, dados.kind) : undefined;
+  await trocar({ atual: parcela, updatedAt, action: "UPDATE_EVENT_INSTALLMENT", data, exigeEventoAberto: true, antes }, autor);
   return listarParcelas(reservationId);
 }
 

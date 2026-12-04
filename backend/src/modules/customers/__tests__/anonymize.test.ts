@@ -138,7 +138,7 @@ describe("o que apaga", () => {
     await anonimizar();
     expect(dados("reservation")).toEqual({
       where: { customerId: "c1" },
-      data: { notes: null, occasion: null, onSiteContactName: null, onSiteContactPhone: null, dietaryRestrictions: null, tables: null, cancelReason: null, pdvSaleRef: null, updatedAt: AGORA },
+      data: { notes: null, occasion: null, onSiteContactName: null, onSiteContactPhone: null, dietaryRestrictions: null, tables: null, cancelReason: null, pdvSaleRef: null, depositNotes: null, courtesyNotes: null, updatedAt: AGORA },
     });
     expect(dados("reservationEvent")).toEqual({
       where: doCliente, data: { lostNotes: null, packageName: null, menuDescription: null, documentUrl: null, updatedAt: AGORA },

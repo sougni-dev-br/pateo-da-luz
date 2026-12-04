@@ -2,6 +2,7 @@ import { prisma } from "../../config/database.js";
 import { subtotalDe } from "../reservations/reservations.consumption.js";
 import { ErroDeReserva } from "../reservations/reservations.errors.js";
 import { dataDoDia, diaDe, hojeEmSaoPaulo, totalPrevisto, type Status } from "../reservations/reservations.rules.js";
+import { sinalComoParcela } from "../reservations/reservations.deposit.js";
 import { reservaDoEvento, SEM_EVENTO } from "./events.load.js";
 import { atrasada, erroDeEtapa, PROXIMOS_DO_EVENTO, resumoDasParcelas, totaisDoEvento } from "./events.rules.js";
 import type { FiltroDeEventos } from "./events.schema.js";
@@ -104,7 +105,7 @@ export async function listarEventos({ from = daqui(-DIAS_ATRAS), to = daqui(DIAS
   const nomeDe = await nomesDe(visiveis.map((e) => e.responsibleUserId));
   const valoresDe = (e: (typeof visiveis)[number]) => {
     const { total } = totaisDoEvento({ ...e, reservation: e.reservation });
-    return { total, paid: resumoDasParcelas(total, e.installments).paid };
+    return { total, paid: resumoDasParcelas(total, [...sinalComoParcela(e.reservation), ...e.installments]).paid };
   };
   return {
     canSeeValues: comValores,
