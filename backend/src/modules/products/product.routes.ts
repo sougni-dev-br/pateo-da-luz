@@ -18,6 +18,7 @@ import { detectarEmbalagem, normalizarUnidade } from "../../shared/unidades/conv
 import { sqlCompraNaUnidadeDeContagem } from "../../shared/unidades/compra-na-contagem.sql.js";
 import { aplicarConversoes, listarPropostasDeConversao } from "./conversao-automatica.service.js";
 import { conversoesASairem, prepararConversoesEnviadas, type ConversaoCanonica, type ConversaoEnviada, type ConversaoGravada } from "./product-conversoes.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const productRouter = Router();
 
@@ -882,7 +883,7 @@ productRouter.get("/conversoes-automaticas", async (request, response) => {
   try {
     response.json({ produtos: await listarPropostasDeConversao() });
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Erro ao montar as conversões automáticas." });
+    response.status(500).json({ message: safeErrorMessage(error, "Erro ao montar as conversões automáticas.") });
   }
 });
 
@@ -905,7 +906,7 @@ productRouter.post("/conversoes-automaticas/aplicar", async (request, response) 
   try {
     response.json(await aplicarConversoes({ escolhas, todasDeAltaConfianca, userId: user.id }));
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Erro ao aplicar as conversões." });
+    response.status(500).json({ message: safeErrorMessage(error, "Erro ao aplicar as conversões.") });
   }
 });
 

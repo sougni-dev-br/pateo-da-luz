@@ -38,6 +38,7 @@ import {
   findPurchaseReferenceMatches,
   normalizePurchaseReference
 } from "./purchase-duplicate-utils.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const purchaseRouter = Router();
 
@@ -1236,7 +1237,7 @@ purchaseRouter.patch("/payables/:id/pay", async (request, response) => {
   try {
     await assertPeriodWritableForDate(paidDate, "Baixa de conta a pagar");
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return;
   }
 
@@ -1359,7 +1360,7 @@ purchaseRouter.patch("/payables/:id/reverse", async (request, response) => {
     try {
       await assertPeriodWritableForDate(new Date(String(previous.paidDate)), "Estorno de conta a pagar");
     } catch (error) {
-      response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+      response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
       return;
     }
   }
@@ -2047,7 +2048,7 @@ purchaseRouter.post("/", async (request, response) => {
       return;
     }
 
-    const message = error instanceof Error ? error.message : "Erro inesperado ao salvar compra.";
+    const message = safeErrorMessage(error, "Erro inesperado ao salvar compra.");
     await auditLog({
       userId: user.id,
       action: "MANUAL_PURCHASE_NOT_SAVED",
@@ -2149,7 +2150,7 @@ purchaseRouter.get("/embalagens/revisao", async (request, response) => {
     }).sort((a, b) => b.excesso - a.excesso);
     response.json({ produtos });
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Erro ao montar a revisao de embalagens." });
+    response.status(500).json({ message: safeErrorMessage(error, "Erro ao montar a revisao de embalagens.") });
   }
 });
 
@@ -2187,7 +2188,7 @@ purchaseRouter.get("/embalagens/precos-normais", async (request, response) => {
     ]));
     response.json({ precos });
   } catch (error) {
-    response.status(500).json({ message: error instanceof Error ? error.message : "Erro ao buscar precos de referencia." });
+    response.status(500).json({ message: safeErrorMessage(error, "Erro ao buscar precos de referencia.") });
   }
 });
 
@@ -2266,7 +2267,7 @@ purchaseRouter.post("/embalagens/aplicar", async (request, response) => {
     }
     response.json({ aplicados: resultado });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro ao aplicar a embalagem.";
+    const message = safeErrorMessage(error, "Erro ao aplicar a embalagem.");
     await auditLog({
       userId: user.id, action: "REVIEW_PURCHASE_ITEM_PACKAGING_FAILED", entity: "PurchaseItem", entityId: null,
       newValue: { message, itens: pedidos.slice(0, 50) } as Prisma.InputJsonValue
@@ -2839,7 +2840,7 @@ purchaseRouter.put("/:id", async (request, response) => {
       return;
     }
 
-    const message = error instanceof Error ? error.message : "Erro inesperado ao atualizar compra.";
+    const message = safeErrorMessage(error, "Erro inesperado ao atualizar compra.");
     await auditLog({
       userId: user.id,
       action: "MANUAL_PURCHASE_NOT_SAVED",

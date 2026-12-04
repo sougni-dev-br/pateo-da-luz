@@ -25,6 +25,7 @@ import { ITENS_DESDE_DIAS, contarPendentes, importacaoDeItensEmAndamento, import
 import { textoSeguro, handleWebhook, type WebhookEnvelope } from "./noventa-nove-webhook.service.js";
 import { getPainelDono } from "./noventa-nove-insights.service.js";
 import { RETRY_INTERATIVO } from "./noventa-nove-retry.js";
+import { safeErrorMessage } from "../../../../shared/http-error.js";
 
 // Router protegido — usado por telas do ERP com sessão de usuário.
 export const noventaNoveDeliveryRouter = Router();
@@ -100,7 +101,7 @@ noventaNoveDeliveryRouter.put("/stores/:id", async (request, response) => {
     const updated = await updateStore(request.params.id, parsed.data);
     response.json(updated);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Erro ao atualizar loja";
+    const message = safeErrorMessage(error, "Erro ao atualizar loja");
     response.status(400).json({ message });
   }
 });
@@ -115,7 +116,7 @@ noventaNoveDeliveryRouter.post("/stores/sync", async (request, response) => {
     const result = await syncStoresFromPlatform();
     response.json(result);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Falha ao sincronizar lojas com a 99.";
+    const message = safeErrorMessage(error, "Falha ao sincronizar lojas com a 99.");
     response.status(400).json({ message });
   }
 });
@@ -129,7 +130,7 @@ noventaNoveDeliveryRouter.post("/menu/import", async (request, response) => {
     const result = await importarCardapios();
     response.json(result);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Falha ao importar o cardápio da 99.";
+    const message = safeErrorMessage(error, "Falha ao importar o cardápio da 99.");
     response.status(400).json({ message });
   }
 });
@@ -227,7 +228,7 @@ noventaNoveDeliveryRouter.post("/stores/:id/seed-test-menu", async (request, res
       taskId: result.taskId
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Falha ao subir menu de teste.";
+    const message = safeErrorMessage(error, "Falha ao subir menu de teste.");
     response.status(400).json({ message });
   }
 });
@@ -252,7 +253,7 @@ noventaNoveDeliveryRouter.post("/stores/:id/authorization-url", async (request, 
     const url = await fetchAuthorizationPageUrl(store.externalId);
     response.json({ url, appShopId: store.externalId });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Falha ao gerar URL de autorização.";
+    const message = safeErrorMessage(error, "Falha ao gerar URL de autorização.");
     response.status(400).json({ message });
   }
 });

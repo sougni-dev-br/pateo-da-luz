@@ -8,6 +8,7 @@ import { podeVerDadosPessoais } from "./dados-pessoais.js";
 import { distribuirReserva, evolucaoMensal, extratoReserva, lancarAjusteReserva, listarMudancas, motivoParaNaoRetirar, saldoReserva, travarFundo } from "./tip-historico.service.js";
 import { detalheFechamento, listarFechamentos } from "./tip-fechamento.service.js";
 import { parseDateUTC, barrouPorFechamento, numOrNull, textoOuNull, hojeSaoPaulo } from "./tip-routes-comum.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const tipReservaRouter = Router();
 const router = tipReservaRouter;
@@ -71,7 +72,7 @@ router.delete("/reserve/adjustments/:id", async (request, response) => {
       await tx.tipReserveMovement.delete({ where: { id: mov.id } });
     });
   } catch (err) {
-    return response.status(422).json({ message: (err as Error).message });
+    return response.status(422).json({ message: safeErrorMessage(err, "Erro desconhecido.") });
   }
   await auditLog({
     userId: user.id, action: "DELETE_TIP_RESERVE_ADJUSTMENT", entity: "TipReserveMovement", entityId: mov.id,
@@ -101,7 +102,7 @@ router.post("/reserve/distribute", async (request, response) => {
     });
     response.status(201).json(r);
   } catch (err) {
-    response.status(422).json({ message: (err as Error).message });
+    response.status(422).json({ message: safeErrorMessage(err, "Erro desconhecido.") });
   }
 });
 
