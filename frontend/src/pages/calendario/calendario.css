@@ -81,7 +81,46 @@
 .cal-porte-dia .cal-porte { align-self: center; padding: 4px 10px; font-size: var(--fs-sm); white-space: normal; }
 
 /* ── Anotações e cadastros ── */
-.cal-barra { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.cal-barra { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; justify-content: space-between; min-width: 0; }
+.cal-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.cal-busca { display: flex; align-items: flex-end; gap: 4px; flex: 1 1 200px; max-width: 360px; min-width: 0; }
+.cal-busca > :first-child { flex: 1; min-width: 0; }
+/* O botão "Limpar busca" vale em todo navegador; o "×" nativo ficaria ao lado dele. */
+.cal-busca input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.cal-vistas { max-width: 100%; overflow-x: auto; }
+.cal-titulo-periodo::first-letter { text-transform: uppercase; }
+.cal-painel { min-width: 0; }
+.cal-dia-cabeca { display: flex; margin: 0; font-size: inherit; min-width: 0; }
+/* Data completa (dd/mm/aaaa) não cabe dividindo a linha com "Hoje": no celular a data ocupa a linha toda. */
+@media (max-width: 640px) {
+  .cal-mh-periodo .mh-stepper { flex-basis: 100%; }
+}
+
+/* ── Semana, Dia, Agenda e Atenção ── */
+.cal-atencao { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cal-atencao h2 { margin: 0; }
+.cal-gravidade { display: inline-block; }
+.cal-gravidade::first-letter { text-transform: uppercase; }
+.cal-alerta-botao { width: 100%; min-height: 44px; background: var(--paper); font: inherit; font-size: var(--fs-sm); color: var(--ink); text-align: left; cursor: pointer; }
+.cal-alerta-botao:hover { background: var(--paper-soft); }
+.cal-anteriores { align-self: flex-start; }
+.cal-agenda { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cal-sete { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; align-items: start; }
+.cal-dia { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); }
+.cal-dia > p { margin: 0; }
+.cal-dia-passado { background: var(--paper-soft); }
+.cal-dia-hoje { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.cal-dia-titulo { min-height: 36px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+button.cal-dia-titulo { cursor: pointer; }
+.cal-dia-titulo::first-letter { text-transform: uppercase; }
+button.cal-dia-titulo:hover { text-decoration: underline; }
+span.cal-dia-titulo { display: block; padding: 8px 0; }
+.cal-sete .cal-ficha { padding: 6px 8px; font-size: var(--fs-xs); }
+.cal-sete .cal-alerta, .cal-sete .cal-data-grande { padding: 6px; font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.cal-um-dia { display: flex; flex-direction: column; gap: 14px; max-width: 720px; min-width: 0; }
+.cal-dia-titulo:focus-visible, .cal-alerta-botao:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+/* Sete colunas só onde cabe texto. */
+@media (max-width: 1100px) { .cal-sete { grid-template-columns: minmax(0, 1fr); } }
 .cal-nova-no-dia { align-self: flex-start; }
 .cal-origem-botao { align-self: flex-start; padding: 0; border: 0; background: none; font-family: inherit; text-decoration: underline; cursor: pointer; }
 .cal-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -116,6 +155,7 @@
   .cal-porte-letra { display: inline-block; align-self: center; padding: 0 3px; line-height: 14px; }
   .cal-pontos { display: flex; align-items: center; justify-content: center; gap: 3px; flex-wrap: wrap; }
   .cal-linha { grid-template-columns: minmax(0, 1fr); }
+  .cal-busca { flex-basis: 100%; max-width: none; }
   .cal-pontos i { width: 6px; height: 6px; border-radius: 50%; }
   .cal-marca-folga { display: inline-flex; align-items: center; gap: 1px; font-size: var(--fs-2xs); color: var(--muted); }
 }

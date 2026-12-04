@@ -103,6 +103,9 @@ export function resumoDoDia(visao: CalendarView, data: string, escondidas: Calen
   };
 }
 
+/** "Nome · feriado · alta demanda", igual em toda parte da tela. */
+export const rotuloDaData = (d: CalendarItem) => `${d.titulo}${d.tipo === "feriado" ? " · feriado" : ""}${d.status === "ALTA_DEMANDA" ? " · alta demanda" : ""}`;
+
 export const quantidade = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 export const NOME_DA_GRAVIDADE: Record<Gravidade, string> = { conflito: "conflito", atencao: "atenção", info: "aviso" };
 
