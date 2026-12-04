@@ -4,6 +4,8 @@ import { useState } from "react";
 import { getCalendarCategories, saveCalendarCategory, type CalendarCategory, type CalendarCategoryInput, type CalendarEffect } from "../../../api/client";
 import { Alert, Button, IconButton, Select, Switch, TextField } from "../../../design-system";
 import { CampoNumero } from "./CampoNumero";
+import { useDialogoAcessivel } from "../../planejamento/useDialogoAcessivel";
+import type { Saida } from "../useRetidoAoVoltar";
 import { DialogoDoCadastro } from "./DialogoDoCadastro";
 import { EFEITOS } from "./regras";
 import { useLista } from "./useLista";
@@ -17,9 +19,10 @@ const ICONES = [
 const nova: CalendarCategoryInput = { name: "", color: "#2F5F98", icon: "bell", effect: "NENHUM", isActive: true, sortOrder: 100 };
 const buscar = () => getCalendarCategories().then((r) => r.categorias);
 
-export function Categorias() {
+export function Categorias({ saida }: { saida: Saida }) {
   const { itens, falha, recarregar } = useLista(buscar);
   const [aberta, setAberta] = useState<{ id?: string; valor: CalendarCategoryInput; sujo?: boolean } | null>(null);
+  useDialogoAcessivel(aberta !== null);
   const editar = ({ id, ...valor }: CalendarCategory) => setAberta({ id, valor });
   const mudar = (campos: Partial<CalendarCategoryInput>) => setAberta((a) => a && { ...a, sujo: true, valor: { ...a.valor, ...campos } });
   const v = aberta?.valor;
@@ -37,7 +40,7 @@ export function Categorias() {
         ))}
       </ul>
       {aberta && v && (
-        <DialogoDoCadastro sujo={aberta.sujo === true} titulo={aberta.id ? "Editar categoria" : "Nova categoria"} gravar={() => saveCalendarCategory(v, aberta.id)}
+        <DialogoDoCadastro saida={saida} sujo={aberta.sujo === true} titulo={aberta.id ? "Editar categoria" : "Nova categoria"} gravar={() => saveCalendarCategory(v, aberta.id)}
           aoGravar={() => { setAberta(null); recarregar(); }} aoFechar={() => setAberta(null)}>
           <TextField label="Nome" value={v.name} maxLength={60} onChange={(e) => mudar({ name: e.target.value })} />
           <div className="cal-linha">

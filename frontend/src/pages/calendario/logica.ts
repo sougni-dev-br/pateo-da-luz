@@ -49,6 +49,14 @@ export function foraDaGrade(salvo: { startDate: string; endDate: string; recurre
   return ate !== null && ate < grade.inicio;
 }
 
+/** A anotação salva deixou o dia que estava aberto e a data nova está na grade. */
+export function saiuDoDia(salvo: { startDate: string; endDate: string; recurrence: string }, aberto: string, grade: { inicio: string; fim: string }) {
+  if (salvo.recurrence !== "NENHUMA" || (aberto >= salvo.startDate && aberto <= salvo.endDate)) return false;
+  return salvo.startDate >= grade.inicio && salvo.startDate <= grade.fim;
+}
+
+export const escalaDoMes = (data: string) => `/rh/escala?mes=${data.slice(0, 7)}`;
+
 export const horaDe = (instante: string) => (instante.length > 10 ? instante.slice(11, 16) : null);
 
 const PESO = { URGENTE: 0, IMPORTANTE: 1, NORMAL: 2 } as const;

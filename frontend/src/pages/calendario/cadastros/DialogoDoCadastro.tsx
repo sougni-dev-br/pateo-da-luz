@@ -2,20 +2,19 @@ import { useState, type FormEvent, type ReactNode } from "react";
 
 import { Dialog } from "../../../components/ui/Dialog";
 import { Alert, Button } from "../../../design-system";
-import { useDialogoAcessivel } from "../../planejamento/useDialogoAcessivel";
 import { Descarte, useAvisoAoSair } from "../anotacoes/Descarte";
 import { mensagemDe } from "../anotacoes/formulario";
+import { useSaida } from "../anotacoes/useSaida";
+import type { Saida } from "../useRetidoAoVoltar";
 
-type Props = { titulo: string; sujo: boolean; children: ReactNode; gravar: () => Promise<unknown>; aoGravar: () => void; aoFechar: () => void };
+type Props = { titulo: string; sujo: boolean; saida: Saida; children: ReactNode; gravar: () => Promise<unknown>; aoGravar: () => void; aoFechar: () => void };
 
 /** Casca comum dos dois cadastros: salvar, mostrar a recusa do servidor e fechar. */
-export function DialogoDoCadastro({ titulo, sujo, children, gravar, aoGravar, aoFechar }: Props) {
+export function DialogoDoCadastro({ titulo, sujo, saida, children, gravar, aoGravar, aoFechar }: Props) {
   const [falha, setFalha] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
-  const [descartando, setDescartando] = useState(false);
-  useDialogoAcessivel(true);
   useAvisoAoSair(sujo);
-  const fechar = () => { if (ocupado) return; if (sujo) setDescartando(true); else aoFechar(); };
+  const { perguntando, fechar, continuarEditando, descartar } = useSaida({ sujo, ocupado, saida, aoFechar });
   async function salvar(evento: FormEvent) {
     evento.preventDefault();
     setOcupado(true);
@@ -40,7 +39,7 @@ export function DialogoDoCadastro({ titulo, sujo, children, gravar, aoGravar, ao
           </span>
         </div>
       </form>
-      {descartando && <Descarte aoDescartar={aoFechar} aoContinuar={() => setDescartando(false)} />}
+      {perguntando && <Descarte aoDescartar={descartar} aoContinuar={continuarEditando} />}
     </Dialog>
   );
 }

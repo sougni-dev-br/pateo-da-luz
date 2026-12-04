@@ -7,14 +7,15 @@ export function Descarte({ aoDescartar, aoContinuar }: { aoDescartar: () => void
   const aviso = useRef<HTMLDivElement>(null);
   useEffect(() => {
     aviso.current?.scrollIntoView?.({ block: "nearest" });
-    aviso.current?.querySelector("button")?.focus();
+    // O foco começa no que não apaga nada: um Enter distraído não perde o que foi digitado.
+    aviso.current?.querySelector<HTMLButtonElement>("[data-continuar]")?.focus();
   }, []);
   return (
     <div ref={aviso}>
       <Alert tone="warning">
         Descartar o que foi digitado?{" "}
         <Button type="button" variant="secondary" size="sm" onClick={aoDescartar}>Descartar</Button>{" "}
-        <Button type="button" size="sm" onClick={aoContinuar}>Continuar editando</Button>
+        <Button type="button" size="sm" data-continuar onClick={aoContinuar}>Continuar editando</Button>
       </Alert>
     </div>
   );

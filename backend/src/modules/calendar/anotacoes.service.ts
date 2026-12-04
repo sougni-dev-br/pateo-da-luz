@@ -49,7 +49,17 @@ async function buscar(id: string) {
   return registro;
 }
 
-export async function fichaDaAnotacao(id: string) {
+/** As conclusões mais recentes e, se pedida, a da ocorrência aberta, por mais antiga que seja. */
+async function conclusoesDaFicha(r: Awaited<ReturnType<typeof buscar>>, ocorrencia?: string) {
+  const datas = r.completions.map((c) => diaDe(c.date));
+  if (ocorrencia && r.recurrence !== "NENHUMA" && !datas.includes(ocorrencia)) {
+    const antiga = await prisma.calendarNoteCompletion.findUnique({ where: { noteId_date: { noteId: r.id, date: dataDoDia(ocorrencia) } } });
+    if (antiga) datas.push(ocorrencia);
+  }
+  return datas.sort();
+}
+
+export async function fichaDaAnotacao(id: string, ocorrencia?: string) {
   const r = await buscar(id);
   // Numa série a conclusão é de cada ocorrência (completedDates), nunca do registro.
   const concluida = r.recurrence === "NENHUMA" && r.doneAt !== null;
@@ -60,7 +70,7 @@ export async function fichaDaAnotacao(id: string) {
     ...paraTela(r),
     done: concluida,
     doneByName: concluida ? nomeDe(r.doneById) : null,
-    completedDates: r.completions.map((c) => diaDe(c.date)).sort(),
+    completedDates: await conclusoesDaFicha(r, ocorrencia),
     createdByName: nomeDe(r.createdById),
     updatedByName: nomeDe(r.updatedById),
     createdAt: r.createdAt,
@@ -171,5 +181,5 @@ export async function concluirAnotacao(id: string, { done, date }: { done: boole
     }
     await auditLog({ ...autor, action: "COMPLETE_CALENDAR_NOTE", entity: "CalendarNote", entityId: id, newValue: { done, date: date ?? null } }, tx);
   });
-  return fichaDaAnotacao(id);
+  return fichaDaAnotacao(id, date);
 }

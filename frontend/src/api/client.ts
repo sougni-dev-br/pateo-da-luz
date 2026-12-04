@@ -10357,7 +10357,9 @@ const gravarNoCalendario = <T,>(caminho: string, method: "POST" | "PUT" | "DELET
 const noEndereco = (id: string) => encodeURIComponent(id);
 
 export const getCalendarOptions = () => request<CalendarOptions>("/calendario/opcoes");
-export const getCalendarNote = (id: string) => request<CalendarNote>(`/calendario/anotacoes/${noEndereco(id)}`);
+/** `ocorrencia` garante que a conclusão daquele dia venha na ficha, mesmo numa série antiga. */
+export const getCalendarNote = (id: string, ocorrencia?: string) =>
+  request<CalendarNote>(`/calendario/anotacoes/${noEndereco(id)}${ocorrencia ? `?ocorrencia=${noEndereco(ocorrencia)}` : ""}`);
 export const createCalendarNote = (dados: CalendarNoteInput) => gravarNoCalendario<CalendarNote>("/anotacoes", "POST", dados);
 export const updateCalendarNote = (id: string, dados: CalendarNoteInput) => gravarNoCalendario<CalendarNote>(`/anotacoes/${noEndereco(id)}`, "PUT", dados);
 export const deleteCalendarNote = (id: string) => gravarNoCalendario<{ ok: boolean }>(`/anotacoes/${noEndereco(id)}`, "DELETE");

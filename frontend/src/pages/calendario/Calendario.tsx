@@ -7,14 +7,16 @@ import { useSession } from "../../context/SessionContext";
 import { Alert, Button } from "../../design-system";
 import { hasPermission } from "../../lib/permissions";
 import { competenceOf, isValidCompetence, shiftCompetence } from "../dashboard/logic";
+import { useDialogoAcessivel } from "../planejamento/useDialogoAcessivel";
 import { DialogoDaAnotacao } from "./anotacoes/DialogoDaAnotacao";
-import { Cadastros } from "./cadastros/Cadastros";
+import { Cadastros, type AbaDoCadastro } from "./cadastros/Cadastros";
 import "./calendario.css";
 import { Camadas } from "./Camadas";
 import { GradeDoMes } from "./GradeDoMes";
-import { dataValida, foraDaGrade, gradeDoMes, gravarEscondidas, lerEscondidas } from "./logica";
+import { dataValida, foraDaGrade, gradeDoMes, gravarEscondidas, saiuDoDia, lerEscondidas } from "./logica";
 import { PainelDoDia } from "./PainelDoDia";
 import { NOVA, useEndereco } from "./useEndereco";
+import { useRetidoAoVoltar } from "./useRetidoAoVoltar";
 
 type Carga = { competencia: string; visao: CalendarView; em: Date };
 
@@ -54,8 +56,13 @@ export function Calendario() {
   };
   const endereco = useEndereco();
   const { competencia, data, anotacao, ocorrencia, config } = endereco;
+  const cadastro = useRetidoAoVoltar<AbaDoCadastro>(config);
+  const aba = cadastro.valor;
 
-  if (config && pode.administrar) return <Cadastros aba={config} aoTrocar={endereco.trocarAba} aoVoltar={() => endereco.irPara(competencia)} />;
+  if (aba && pode.administrar) {
+    const saida = { voltou: cadastro.voltou, continuar: () => endereco.trocarAba(aba), concluirVolta: endereco.fecharConfiguracao, aoMudarAPerder: cadastro.setAPerder };
+    return <Cadastros aba={aba} saida={saida} aoTrocar={endereco.trocarAba} aoVoltar={endereco.fecharConfiguracao} />;
+  }
   return <Mes usuario={usuario} pode={pode} endereco={endereco} competencia={competencia} data={data} anotacao={anotacao} ocorrencia={ocorrencia} />;
 }
 
@@ -69,7 +76,11 @@ type PropsDoMes = {
 function Mes({ usuario, pode, endereco, competencia, data, anotacao, ocorrencia }: PropsDoMes) {
   const { carga, erro, carregando, recarregar } = useMes(competencia);
   const [escondidas, setEscondidas] = useState(() => lerEscondidas(usuario));
-  const nova = anotacao === NOVA;
+  const retida = useRetidoAoVoltar(anotacao ? `${anotacao}|${ocorrencia ?? ""}` : null);
+  const [notaId, diaDaNota] = retida.valor?.split("|") ?? [];
+  const nova = notaId === NOVA;
+  useDialogoAcessivel(notaId !== undefined);
+  const [diaNovo, setDiaNovo] = useState<string | null>(null);
   const hoje = carga?.visao.hoje ?? null;
 
   const alternar = (camada: CalendarLayer) => {
@@ -81,10 +92,22 @@ function Mes({ usuario, pode, endereco, competencia, data, anotacao, ocorrencia 
   // Depois de salvar, o que foi gravado precisa estar à vista: se caiu fora da grade, vai para o mês dele.
   const gravou = (salvo: CalendarNoteInput | null) => {
     const destino = salvo && foraDaGrade(salvo, gradeDoMes(competencia)) ? salvo.startDate.slice(0, 7) : null;
+    retida.setAPerder(false);
     // Datas que a navegação não alcança ficam no mês atual: o diálogo sempre fecha.
     if (destino && isValidCompetence(destino)) return endereco.irPara(destino);
+    if (salvo && data && saiuDoDia(salvo, data, gradeDoMes(competencia))) setDiaNovo(salvo.startDate);
     endereco.fecharAnotacao();
     recarregar();
+  };
+  // Só depois de a anotação sair do endereço o painel aberto passa para a data nova.
+  useEffect(() => {
+    if (!diaNovo || anotacao) return;
+    endereco.trocarDia(diaNovo);
+    setDiaNovo(null);
+  }, [diaNovo, anotacao]); // eslint-disable-line react-hooks/exhaustive-deps -- endereco muda a cada render
+  const fecharNota = () => {
+    retida.setAPerder(false);
+    endereco.fecharAnotacao();
   };
   const dataDaNova = data ?? (hoje?.startsWith(competencia) ? hoje : `${competencia}-01`);
 
@@ -105,11 +128,12 @@ function Mes({ usuario, pode, endereco, competencia, data, anotacao, ocorrencia 
           <GradeDoMes competencia={competencia} visao={carga.visao} escondidas={escondidas} aoAbrir={endereco.abrirDia} />
         </>
       ) : !erro && <p className="cal-carregando" role="status">Carregando o calendário…</p>}
-      <PainelDoDia data={anotacao ? null : data} visao={carga?.visao ?? null} escondidas={escondidas} aoFechar={endereco.fecharDia}
+      <PainelDoDia data={notaId ? null : data} visao={carga?.visao ?? null} escondidas={escondidas} aoFechar={endereco.fecharDia}
         aoNova={pode.criar ? () => endereco.abrirAnotacao(NOVA) : undefined} aoAbrirAnotacao={endereco.abrirAnotacao} />
-      {anotacao && (!nova || (pode.criar && (data !== null || hoje !== null))) && (
-        <DialogoDaAnotacao key={anotacao} id={nova ? null : anotacao} dataInicial={dataDaNova} ocorrencia={ocorrencia} pode={pode}
-          aoFechar={endereco.fecharAnotacao} aoGravar={gravou} aoConcluir={recarregar} />
+      {notaId && (!nova || (pode.criar && (data !== null || hoje !== null))) && (
+        <DialogoDaAnotacao key={notaId} id={nova ? null : notaId} dataInicial={dataDaNova} ocorrencia={diaDaNota || null} pode={pode}
+          saida={{ voltou: retida.voltou, continuar: () => endereco.abrirAnotacao(notaId, diaDaNota || undefined), aoMudarAPerder: retida.setAPerder }}
+          aoFechar={fecharNota} aoGravar={gravou} aoConcluir={recarregar} />
       )}
     </div>
   );

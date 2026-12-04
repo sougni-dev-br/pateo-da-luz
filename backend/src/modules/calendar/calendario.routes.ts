@@ -9,7 +9,7 @@ import { listarCategorias, listarDatas, salvarCategoria, salvarData } from "./ca
 import { hojeEmSaoPaulo } from "./calendario.datas.js";
 import { ErroDoCalendario, type Autor } from "./calendario.erros.js";
 import {
-  agregadoSchema, categoriaSchema, conclusaoSchema, doDiaSchema, edicaoDeAnotacaoSchema, ICONES, idValido, novaAnotacaoSchema, periodoSchema, PRIORIDADES,
+  agregadoSchema, categoriaSchema, conclusaoSchema, dia, doDiaSchema, edicaoDeAnotacaoSchema, ICONES, idValido, novaAnotacaoSchema, periodoSchema, PRIORIDADES,
   RECORRENCIAS, regraDeDataSchema, TURNOS,
 } from "./calendario.schema.js";
 
@@ -74,7 +74,8 @@ calendarioRouter.get("/anotacoes", async (request, response) => {
   if (periodo) response.json({ itens: await listarAnotacoes(periodo.inicio, periodo.fim) });
 });
 calendarioRouter.get("/anotacoes/:id", async (request, response) => {
-  await responder(response, 200, () => fichaDaAnotacao(request.params.id));
+  const ocorrencia = dia.safeParse(request.query.ocorrencia);
+  await responder(response, 200, () => fichaDaAnotacao(request.params.id, ocorrencia.success ? ocorrencia.data : undefined));
 });
 calendarioRouter.post("/anotacoes", escrita(novaAnotacaoSchema, criarAnotacao, 201));
 calendarioRouter.put("/anotacoes/:id", escrita(edicaoDeAnotacaoSchema, (dados, autor, request) => editarAnotacao(request.params.id, dados, autor)));

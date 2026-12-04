@@ -4,6 +4,8 @@ import { useState } from "react";
 import { getCalendarDates, saveCalendarDate, type CalendarDateInput, type CalendarDateRule, type CalendarDateRuleKind, type CalendarDateScope } from "../../../api/client";
 import { Alert, Button, IconButton, Select, Switch, TextField } from "../../../design-system";
 import { CampoNumero } from "./CampoNumero";
+import { useDialogoAcessivel } from "../../planejamento/useDialogoAcessivel";
+import type { Saida } from "../useRetidoAoVoltar";
 import { DialogoDoCadastro } from "./DialogoDoCadastro";
 import { descricaoDaRegra, ESCOPOS, MESES, REGRAS, regraNova, SEMANA } from "./regras";
 import { useLista } from "./useLista";
@@ -11,9 +13,10 @@ import { useLista } from "./useLista";
 const buscar = () => getCalendarDates().then((r) => r.regras);
 const numero = (texto: string) => (texto === "" ? null : Number(texto));
 
-export function Datas() {
+export function Datas({ saida }: { saida: Saida }) {
   const { itens, falha, recarregar } = useLista(buscar);
   const [aberta, setAberta] = useState<{ id?: string; valor: CalendarDateInput; sujo?: boolean } | null>(null);
+  useDialogoAcessivel(aberta !== null);
   const editar = ({ id, ...valor }: CalendarDateRule) => setAberta({ id, valor });
   const mudar = (campos: Partial<CalendarDateInput>) => setAberta((a) => a && { ...a, sujo: true, valor: { ...a.valor, ...campos } });
   const v = aberta?.valor;
@@ -36,7 +39,7 @@ export function Datas() {
         ))}
       </ul>
       {aberta && v && (
-        <DialogoDoCadastro sujo={aberta.sujo === true} titulo={aberta.id ? "Editar data" : "Nova data"} gravar={() => saveCalendarDate(v, aberta.id)}
+        <DialogoDoCadastro saida={saida} sujo={aberta.sujo === true} titulo={aberta.id ? "Editar data" : "Nova data"} gravar={() => saveCalendarDate(v, aberta.id)}
           aoGravar={() => { setAberta(null); recarregar(); }} aoFechar={() => setAberta(null)}>
           <TextField label="Nome" value={v.name} maxLength={80} onChange={(e) => mudar({ name: e.target.value })} />
           <div className="cal-linha">

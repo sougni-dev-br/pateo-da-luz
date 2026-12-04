@@ -10,7 +10,7 @@ const ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 const diaAceito = (v: string | null) => (dataValida(v) && isValidCompetence(v.slice(0, 7)) ? v : null);
 
-type Marca = { diaAberto?: boolean; notaAberta?: boolean } | null;
+type Marca = { diaAberto?: boolean; notaAberta?: boolean; configAberta?: boolean } | null;
 
 /** Mês, dia, anotação e configuração ficam na URL: dá para voltar, recarregar e mandar o link. */
 export function useEndereco() {
@@ -38,6 +38,11 @@ export function useEndereco() {
   const abrirAnotacao = (id: string, doDia?: string) =>
     setParams({ ...base(data), anotacao: id, ...(doDia ? { ocorrencia: doDia } : {}) }, { state: { notaAberta: true } });
   const fecharAnotacao = () => (marca?.notaAberta ? void navegar(-1) : setParams(base(data), { replace: true }));
-  const trocarAba = (nova: AbaDoCadastro) => setParams({ mes: competencia, config: nova }, { replace: config !== null });
-  return { competencia, data, anotacao, ocorrencia, config, irPara, abrirDia, fecharDia, abrirAnotacao, fecharAnotacao, trocarAba };
+  /** Troca o dia do painel aberto sem criar outra entrada: fechar continua levando ao mês. */
+  const trocarDia = (dia: string) => setParams(base(dia), { replace: true, state: marca });
+  // Entrar na configuração cria uma entrada; trocar de aba não.
+  const trocarAba = (nova: AbaDoCadastro) =>
+    setParams({ mes: competencia, config: nova }, config ? { replace: true, state: marca } : { state: { configAberta: true } });
+  const fecharConfiguracao = () => (marca?.configAberta ? void navegar(-1) : irPara(competencia));
+  return { competencia, data, anotacao, ocorrencia, config, irPara, abrirDia, fecharDia, trocarDia, abrirAnotacao, fecharAnotacao, trocarAba, fecharConfiguracao };
 }

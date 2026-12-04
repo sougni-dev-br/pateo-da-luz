@@ -61,7 +61,7 @@ describe("porte do buffet", () => {
     expect(d.getByText(/Buffet pequeno · marcado na Escala/)).toBeInTheDocument();
     expect(d.getByText(/Previsão de almoço: 180 · sugere buffet grande/)).toBeInTheDocument();
     expect(d.getByText("A Escala marca buffet pequeno, mas a previsão sugere grande.")).toBeInTheDocument();
-    expect(d.getByRole("link", { name: /Abrir a Escala/ })).toHaveAttribute("href", "/rh/escala");
+    expect(d.getByRole("link", { name: /Abrir a Escala/ })).toHaveAttribute("href", "/rh/escala?mes=2026-12");
     expect(d.queryByText(/Nada marcado/)).not.toBeInTheDocument();
   });
 

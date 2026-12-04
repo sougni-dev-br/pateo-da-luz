@@ -6,7 +6,7 @@ import type { CalendarItem, CalendarLayer, CalendarView } from "../../api/client
 import { Button } from "../../design-system";
 import { useDialogoAcessivel } from "../planejamento/useDialogoAcessivel";
 import { useEstreito } from "../planejamento/useEstreito";
-import { CAMADAS, fontesEm, horaNoDia, NOME_DO_PORTE, porExtenso, resumoDoDia, TURNOS, type ResumoDoDia } from "./logica";
+import { CAMADAS, escalaDoMes, fontesEm, horaNoDia, NOME_DO_PORTE, porExtenso, resumoDoDia, TURNOS, type ResumoDoDia } from "./logica";
 
 type AbrirAnotacao = (id: string, ocorrencia: string) => void;
 type Props = {
@@ -67,14 +67,14 @@ function Ausencias({ fontes }: { fontes: CalendarView["fontes"] }) {
 }
 
 /** O que a Escala marcou para o buffet e o que a previsão do Painel sugere. */
-function Buffet({ porte, previsao, leuEscala }: { porte: ResumoDoDia["porte"]; previsao: ResumoDoDia["previsao"]; leuEscala: boolean }) {
+function Buffet({ data, porte, previsao, leuEscala }: { data: string; porte: ResumoDoDia["porte"]; previsao: ResumoDoDia["previsao"]; leuEscala: boolean }) {
   const diverge = porte && previsao && porte !== previsao.tamanho;
   return (
     <>
       {porte && (
         <p className="cal-porte-dia">
           <strong className={`cal-porte cal-porte-${porte.toLowerCase()}`}>Buffet {NOME_DO_PORTE[porte]} · marcado na Escala</strong>
-          <Link to="/rh/escala" className="cal-origem">Abrir a Escala <ExternalLink size={13} aria-hidden /></Link>
+          <Link to={escalaDoMes(data)} className="cal-origem">Abrir a Escala <ExternalLink size={13} aria-hidden /></Link>
         </p>
       )}
       {previsao && <p className="cal-previsao">Previsão de almoço: {previsao.almoco} · sugere buffet {NOME_DO_PORTE[previsao.tamanho]}{previsao.poucaBase ? " (pouca base)" : ""}</p>}
@@ -104,7 +104,7 @@ function Conteudo({ data, resumo, fontes, aoAbrirAnotacao }: { data: string; res
           </p>
         );
       })}
-      <Buffet porte={porte} previsao={previsao} leuEscala={fontes.some((f) => f.camada === "folgas" && f.estado === "ok")} />
+      <Buffet data={data} porte={porte} previsao={previsao} leuEscala={fontes.some((f) => f.camada === "folgas" && f.estado === "ok")} />
       {grupos(itens).map((g) => (
         <section key={g.nome}>
           <h3 className="cal-turno">{g.nome}</h3>
@@ -115,7 +115,7 @@ function Conteudo({ data, resumo, fontes, aoAbrirAnotacao }: { data: string; res
         <section>
           <h3 className="cal-turno">Fora da escala ({folgas.length})</h3>
           <ul className="cal-folgas">{folgas.map((f) => <li key={f.id}>{f.titulo}</li>)}</ul>
-          {!porte && <Link to={folgas[0].linkOrigem ?? "/rh/escala"} className="cal-origem">Abrir a Escala <ExternalLink size={13} aria-hidden /></Link>}
+          {!porte && <Link to={escalaDoMes(data)} className="cal-origem">Abrir a Escala <ExternalLink size={13} aria-hidden /></Link>}
         </section>
       )}
       {vazio && <p className="cal-nota">Nada marcado neste dia nas camadas visíveis.</p>}
