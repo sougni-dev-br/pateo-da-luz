@@ -4,26 +4,39 @@ import type { CalendarCategory, CalendarPriority, CalendarRecurrence, CalendarSh
 import { Select, Switch, TextField, Textarea } from "../../../design-system";
 import { TURNOS } from "../logica";
 import type { Erros, Formulario } from "./formulario";
+import { QuemVe, type QuemVeProps } from "./QuemVe";
 
 const PRIORIDADES = [{ value: "NORMAL", label: "Normal" }, { value: "IMPORTANTE", label: "Importante" }, { value: "URGENTE", label: "Urgente" }];
 const REPETICOES = [{ value: "NENHUMA", label: "Não repete" }, { value: "SEMANAL", label: "Toda semana" }, { value: "MENSAL", label: "Todo mês" }, { value: "ANUAL", label: "Todo ano" }];
 const SEMANA = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 
-type Props = { valor: Formulario; erros: Erros; categorias: CalendarCategory[]; completo: boolean; aoMudar: (novo: Formulario) => void };
+type Props = {
+  valor: Formulario; erros: Erros; categorias: CalendarCategory[]; completo: boolean; aoMudar: (novo: Formulario) => void;
+  quemVe: Pick<QuemVeProps, "opcoes" | "podeMudar" | "podeEscolher" | "euId" | "atuais">;
+};
 
-export function CamposDaAnotacao({ valor, erros, categorias, completo, aoMudar }: Props) {
+export function CamposDaAnotacao({ valor, erros, categorias, completo, aoMudar, quemVe }: Props) {
   const [aberto, setAberto] = useState(completo);
   const mudar = (campos: Partial<Formulario>) => aoMudar({ ...valor, ...campos });
+  const restrita = valor.visibility !== "PUBLICA";
+  // Ninguém fecha o dia sem os outros verem o motivo: o servidor recusaria.
+  const permitidas = restrita ? categorias.filter((c) => c.effect === "NENHUM") : categorias;
+  const mudarQuemVe = (visibility: Formulario["visibility"]) => {
+    const perdeCategoria = visibility !== "PUBLICA" && categorias.some((c) => c.id === valor.categoryId && c.effect !== "NENHUM");
+    mudar({ visibility, ...(perdeCategoria ? { categoryId: "" } : {}) });
+  };
   return (
     <>
       <TextField label="Título" value={valor.title} maxLength={160} error={erros.title} onChange={(e) => mudar({ title: e.target.value })} />
       <div className="cal-linha">
         <Select label="Categoria" placeholder="Escolha…" value={valor.categoryId} error={erros.categoryId}
-          options={categorias.map((c) => ({ value: c.id, label: c.name }))} onChange={(e) => mudar({ categoryId: e.target.value })} />
+          options={permitidas.map((c) => ({ value: c.id, label: c.name }))} onChange={(e) => mudar({ categoryId: e.target.value })} />
         <TextField label="Data" type="date" value={valor.startDate} error={erros.startDate}
           // O fim acompanha o início enquanto a anotação for de um dia só.
           onChange={(e) => mudar({ startDate: e.target.value, ...(valor.endDate === valor.startDate ? { endDate: e.target.value } : {}) })} />
       </div>
+      {permitidas.length < categorias.length && <p className="cal-nota">Categorias que fecham o dia ou bloqueiam ambiente só valem em anotação pública.</p>}
+      <QuemVe {...quemVe} valor={valor} erro={erros.destinatarios} aoMudarTipo={mudarQuemVe} aoMudar={mudar} />
       {!aberto && <button type="button" className="cal-mais-opcoes" onClick={() => setAberto(true)}>Mais opções</button>}
       {aberto && <Opcoes valor={valor} erros={erros} mudar={mudar} />}
     </>
@@ -61,7 +74,9 @@ function Opcoes({ valor, erros, mudar }: { valor: Formulario; erros: Erros; muda
         <TextField label="Repetir até" type="date" value={valor.recurrenceUntil} min={valor.startDate} hint="Em branco, repete sem fim." onChange={(e) => mudar({ recurrenceUntil: e.target.value })} />
       )}
       <Textarea label="Descrição" value={valor.description} maxLength={4000} onChange={(e) => mudar({ description: e.target.value })} />
-      <label className="cal-chave"><Switch checked={valor.showOnBoard} label="Mostrar no Modo Lousa" onChange={(showOnBoard) => mudar({ showOnBoard })} /> Mostrar no Modo Lousa (TV)</label>
+      {valor.visibility === "PUBLICA" && (
+        <label className="cal-chave"><Switch checked={valor.showOnBoard} label="Mostrar no Modo Lousa" onChange={(showOnBoard) => mudar({ showOnBoard })} /> Mostrar no Modo Lousa (TV)</label>
+      )}
     </>
   );
 }

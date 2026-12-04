@@ -1,5 +1,5 @@
 export const ABAS = [
-  { value: "categorias", label: "Categorias" }, { value: "datas", label: "Datas comemorativas" }, { value: "lousa", label: "Lousa (TV)" },
+  { value: "categorias", label: "Categorias" }, { value: "datas", label: "Datas comemorativas" }, { value: "grupos", label: "Grupos" }, { value: "lousa", label: "Lousa (TV)" },
 ] as const;
 
 export type AbaDoCadastro = (typeof ABAS)[number]["value"];

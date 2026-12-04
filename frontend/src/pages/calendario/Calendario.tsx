@@ -133,7 +133,8 @@ function Tela({ usuario, pode, endereco }: PropsDaTela) {
           {busca && <IconButton icon={<X size={16} />} label="Limpar busca" onClick={limparBusca} />}
         </div>
         <div className="cal-botoes">
-          {pode.criar && <Button size="sm" leadingIcon={<Plus size={16} />} onClick={() => endereco.abrirAnotacao(NOVA)}>Nova anotação</Button>}
+          {/* Todos que veem o Calendário anotam ao menos o que é só deles. */}
+          <Button size="sm" leadingIcon={<Plus size={16} />} onClick={() => endereco.abrirAnotacao(NOVA)}>Nova anotação</Button>
           {pode.verLousa && <Link to="/calendario/lousa" className="cal-link-botao"><MonitorPlay size={16} aria-hidden /> Modo Lousa</Link>}
           {pode.cadastros.length > 0 && <Button size="sm" variant="secondary" leadingIcon={<Settings size={16} />} onClick={() => endereco.trocarAba(pode.cadastros[0])}>Configurar</Button>}
         </div>
@@ -141,7 +142,7 @@ function Tela({ usuario, pode, endereco }: PropsDaTela) {
       {erro && <Alert tone="error" role="alert">{erro} <Button variant="secondary" size="sm" onClick={recarregar}>Tentar de novo</Button></Alert>}
       {carga ? (
         <>
-          {!noDia && <Atencao key={`${periodo.inicio}:${periodo.fim}`} visao={carga.visao} aoAbrirDia={endereco.abrirDia} />}
+          {!noDia && <Atencao key={`${periodo.inicio}:${periodo.fim}`} visao={carga.visao} aoAbrirDia={endereco.abrirDia} aoAbrirAnotacao={endereco.abrirAnotacao} />}
           <Camadas fontes={carga.visao.fontes} escondidas={escondidas} aoAlternar={alternar} aoRecarregar={recarregar} />
           <div role="tabpanel" id={idDoPainel(ABAS)} aria-labelledby={abaDoPainel(ABAS, vista)} className="cal-painel">
           {busca.trim() ? <Busca texto={busca} visao={carga.visao} periodo={periodo} escondidas={escondidas} {...abertura} aoAbrirDia={noDia ? undefined : endereco.abrirDia} />
@@ -159,9 +160,9 @@ function Tela({ usuario, pode, endereco }: PropsDaTela) {
         </>
       ) : !erro && <p className="cal-carregando" role="status">Carregando o calendário…</p>}
       <PainelDoDia data={notaId ? null : data} visao={carga?.visao ?? null} escondidas={escondidas} aoFechar={endereco.fecharDia}
-        aoNova={pode.criar ? () => endereco.abrirAnotacao(NOVA) : undefined} aoAbrirAnotacao={endereco.abrirAnotacao} />
-      {notaId && (!nova || (pode.criar && (data !== null || hoje !== null))) && (
-        <DialogoDaAnotacao key={notaId} id={nova ? null : notaId} dataInicial={dataDaNova} ocorrencia={diaDaNota || null} pode={pode}
+        aoNova={() => endereco.abrirAnotacao(NOVA)} aoAbrirAnotacao={endereco.abrirAnotacao} />
+      {notaId && (!nova || data !== null || hoje !== null) && (
+        <DialogoDaAnotacao key={notaId} id={nova ? null : notaId} dataInicial={dataDaNova} ocorrencia={diaDaNota || null} pode={pode} euId={usuario}
           saida={{ voltou: retida.voltou, continuar: () => endereco.abrirAnotacao(notaId, diaDaNota || undefined), aoMudarAPerder: retida.setAPerder }}
           aoFechar={fecharNota} aoGravar={gravou} aoConcluir={recarregar} />
       )}

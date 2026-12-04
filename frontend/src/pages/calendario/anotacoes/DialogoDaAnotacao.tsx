@@ -10,6 +10,7 @@ import { CamposDaAnotacao } from "./Campos";
 import type { Saida } from "../useRetidoAoVoltar";
 import { Descarte, useAvisoAoSair } from "./Descarte";
 import { conferir, formularioDe, formularioNovo, mensagemDe, paraEnvio, type Erros, type Formulario } from "./formulario";
+import { opcoesDeQuemVe } from "./quemVeRegras";
 import { useSaida } from "./useSaida";
 
 type Permissoes = { criar: boolean; editar: boolean; excluir: boolean };
@@ -20,6 +21,8 @@ type Props = {
   /** Dia em que a ocorrência aberta começa (só importa para concluir uma série). */
   ocorrencia: string | null;
   pode: Permissoes;
+  /** Quem está usando: não entra na lista de pessoas. */
+  euId: string;
   saida: Saida;
   aoFechar: () => void;
   /** Gravou ou excluiu: o mês precisa recarregar. `salvo` é null na exclusão. */
@@ -65,13 +68,14 @@ export function DialogoDaAnotacao(props: Props) {
 
 type EditorProps = Props & { carga: Carga; ocupado: boolean; aoOcupar: (ocupado: boolean) => void; aoSujar: () => void; aoLimpar: () => void; aoCancelar: () => void };
 
-function Editor({ id, dataInicial, ocorrencia, pode, carga, ocupado, aoOcupar: setOcupado, aoSujar, aoLimpar, aoCancelar, aoGravar, aoConcluir }: EditorProps) {
+function Editor({ id, dataInicial, ocorrencia, pode, euId, carga, ocupado, aoOcupar: setOcupado, aoSujar, aoLimpar, aoCancelar, aoGravar, aoConcluir }: EditorProps) {
   const [nota, setNota] = useState(carga.nota);
-  const [valor, setValor] = useState<Formulario>(() => (carga.nota ? formularioDe(carga.nota) : formularioNovo(dataInicial)));
+  const [valor, setValor] = useState<Formulario>(() => (carga.nota ? formularioDe(carga.nota) : formularioNovo(dataInicial, pode.criar ? "PUBLICA" : "PRIVADA")));
   const [erros, setErros] = useState<Erros>({});
   const [falha, setFalha] = useState<string | null>(null);
   const [excluindo, setExcluindo] = useState(false);
-  const podeGravar = id ? pode.editar : pode.criar;
+  // Numa anotação que já existe, quem manda é o registro (o servidor diz o que a pessoa pode).
+  const podeGravar = nota ? nota.can.edit : true;
   const serie = nota !== null && nota.recurrence !== "NENHUMA";
 
   // Se a tela sair durante a gravação, a resposta atualiza o mês sem navegar de novo.
@@ -113,15 +117,22 @@ function Editor({ id, dataInicial, ocorrencia, pode, carga, ocupado, aoOcupar: s
     <form className="cal-form" onSubmit={salvar} noValidate>
       {serie && <p className="cal-nota">Anotação que se repete: o que for salvo ou excluído vale para a série inteira.</p>}
       <fieldset className="cal-campos" disabled={!podeGravar || ocupado}>
-        <CamposDaAnotacao valor={valor} erros={erros} categorias={carga.categorias} completo={id !== null} aoMudar={(novo) => { setValor(novo); aoSujar(); }} />
+        <CamposDaAnotacao valor={valor} erros={erros} categorias={carga.categorias} completo={id !== null} aoMudar={(novo) => { setValor(novo); aoSujar(); }}
+          quemVe={{
+            opcoes: opcoesDeQuemVe(carga.nota, pode), euId,
+            podeMudar: carga.nota === null || carga.nota.mine,
+            // Os nomes só são pedidos ao servidor por quem pode compartilhar.
+            podeEscolher: podeGravar && pode.criar,
+            atuais: { grupos: carga.nota?.sharedGroups ?? [], pessoas: carga.nota?.sharedUsers ?? [] },
+          }} />
       </fieldset>
       {nota?.createdByName && <p className="cal-nota">Criada por {nota.createdByName}{nota.updatedByName ? ` · alterada por ${nota.updatedByName}` : ""}.</p>}
       {falha && <Alert tone="error" role="alert">{falha}</Alert>}
       <div className="cal-acoes">
-        {nota && pode.editar && (!serie || diaDaConclusao) && (
+        {nota && nota.can.complete && (!serie || diaDaConclusao) && (
           <Button type="button" variant="secondary" disabled={ocupado} onClick={concluir}>{concluida ? "Reabrir" : "Concluir"}{sufixo}</Button>
         )}
-        {nota && pode.excluir && !excluindo && <Button type="button" variant="secondary" disabled={ocupado} onClick={() => setExcluindo(true)}>Excluir</Button>}
+        {nota && nota.can.remove && !excluindo && <Button type="button" variant="secondary" disabled={ocupado} onClick={() => setExcluindo(true)}>Excluir</Button>}
         {excluindo && (
           <>
             <Button type="button" variant="danger" disabled={ocupado} onClick={() => void executar(() => deleteCalendarNote(id!), () => { aoLimpar(); aoGravar(null); }, "Não foi possível excluir.")}>Confirmar exclusão</Button>
