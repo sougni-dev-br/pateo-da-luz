@@ -7,6 +7,8 @@ import { comHora, type Adaptador, type Item, type PrevisaoDoDia } from "./tipos.
 
 const COR = "#0E7490";
 
+const comDia = (nome: string, e: { dia: number; totalDias: number }) => (e.totalDias > 1 ? `${nome} · dia ${e.dia} de ${e.totalDias}` : nome);
+
 export const eventosAdapter: Adaptador = {
   camada: "eventos",
   permissao: "events",
@@ -17,7 +19,9 @@ export const eventosAdapter: Adaptador = {
     const dias = [...porData].sort(([a], [b]) => a.localeCompare(b));
     const itens: Item[] = dias.flatMap(([data, eventos]) => eventos.map((e): Item => ({
       id: `eventos:${e.editionId}:${data}`, origem: "eventos", tipo: "evento_externo",
-      titulo: e.totalDias > 1 ? `${e.seriesName} · dia ${e.dia} de ${e.totalDias}` : e.seriesName,
+      titulo: comDia(e.seriesName, e),
+      // O nome de um grupo é texto livre e costuma ser o do cliente: a TV mostra só o tipo.
+      ...(e.origin === "GRUPO" ? { tituloNaLousa: comDia("Grupo com pacote", e) } : {}),
       // Fim sem início não diz nada; fim menor que o início é depois da meia-noite: fica sem hora.
       inicio: comHora(data, e.startTime), fim: comHora(data, e.startTime && e.endTime && e.endTime >= e.startTime ? e.endTime : null), diaInteiro: !e.startTime, turno: "DIA_TODO",
       ambiente: null, pessoas: null, status: null, cor: COR, prioridade: "NORMAL",

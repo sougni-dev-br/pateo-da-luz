@@ -62,7 +62,7 @@ export const horaDe = (instante: string) => (instante.length > 10 ? instante.sli
 const PESO = { URGENTE: 0, IMPORTANTE: 1, NORMAL: 2 } as const;
 
 /** O horário que vale no dia exibido: num item de vários dias, só o primeiro e o último têm hora. */
-export function horaNoDia(item: CalendarItem, data: string) {
+export function horaNoDia(item: Pick<CalendarItem, "inicio" | "fim">, data: string) {
   const comeca = item.inicio.slice(0, 10) === data ? horaDe(item.inicio) : null;
   const termina = item.fim.slice(0, 10) === data ? horaDe(item.fim) : null;
   if (item.inicio.slice(0, 10) === item.fim.slice(0, 10)) {
@@ -73,7 +73,7 @@ export function horaNoDia(item: CalendarItem, data: string) {
   return { ordem: "", curto: ate, texto: ate };
 }
 
-export function doDia(itens: CalendarItem[], data: string): CalendarItem[] {
+export function doDia<T extends Pick<CalendarItem, "inicio" | "fim" | "prioridade">>(itens: T[], data: string): T[] {
   return itens
     .filter((i) => i.inicio.slice(0, 10) <= data && i.fim.slice(0, 10) >= data)
     .sort((a, b) => PESO[a.prioridade] - PESO[b.prioridade] || horaNoDia(a, data).ordem.localeCompare(horaNoDia(b, data).ordem));
@@ -104,7 +104,7 @@ export function resumoDoDia(visao: CalendarView, data: string, escondidas: Calen
 }
 
 /** "Nome · feriado · alta demanda", igual em toda parte da tela. */
-export const rotuloDaData = (d: CalendarItem) => `${d.titulo}${d.tipo === "feriado" ? " · feriado" : ""}${d.status === "ALTA_DEMANDA" ? " · alta demanda" : ""}`;
+export const rotuloDaData = (d: Pick<CalendarItem, "titulo" | "tipo" | "status">) => `${d.titulo}${d.tipo === "feriado" ? " · feriado" : ""}${d.status === "ALTA_DEMANDA" ? " · alta demanda" : ""}`;
 
 export const quantidade = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 export const NOME_DA_GRAVIDADE: Record<Gravidade, string> = { conflito: "conflito", atencao: "atenção", info: "aviso" };

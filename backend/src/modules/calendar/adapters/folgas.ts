@@ -52,7 +52,7 @@ function diasDoIntervalo(i: Intervalo, { inicio, fim }: Periodo) {
   return Array.from({ length: Math.max(0, diasEntre(de, ate) + 1) }, (_v, n) => somarDias(de, n));
 }
 
-async function lerPorte({ inicio, fim }: Periodo): Promise<PorteDoDia[]> {
+export async function lerPorte({ inicio, fim }: Periodo): Promise<PorteDoDia[]> {
   const marcados = await prisma.scheduleDayEvent.findMany({
     where: { date: { gte: dataDoDia(inicio), lte: dataDoDia(fim) } }, orderBy: { date: "asc" }, select: { date: true, size: true },
   });

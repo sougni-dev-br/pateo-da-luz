@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { dataLocalIso } from "../../lib/datas";
 import { competenceOf, isValidCompetence } from "../dashboard/logic";
-import type { AbaDoCadastro } from "./cadastros/Cadastros";
+import { abaValida, type AbaDoCadastro } from "./cadastros/abas";
 import { dataValida, gradeDoMes } from "./logica";
 import { semanaDe, vistaValida, type Vista } from "./visoes";
 
@@ -53,7 +53,7 @@ export function useEndereco(preferida: Vista) {
   const anotacao = pedida && ID.test(pedida) ? pedida : null;
   const ocorrencia = anotacao ? diaAceito(params.get("ocorrencia")) ?? dataPedida : null;
   const aba = params.get("config");
-  const config: AbaDoCadastro | null = aba === "categorias" || aba === "datas" ? aba : null;
+  const config: AbaDoCadastro | null = abaValida(aba) ? aba : null;
 
   // No Mês e na Agenda o "ref" fica guardado: voltar à Semana ou ao Dia devolve o que se via.
   const guardada = (doMes: string) => (ref?.startsWith(doMes) ? ref : null);

@@ -9,9 +9,11 @@ import { listarCategorias, listarDatas, salvarCategoria, salvarData } from "./ca
 import { hojeEmSaoPaulo } from "./calendario.datas.js";
 import { ErroDoCalendario, type Autor } from "./calendario.erros.js";
 import {
-  agregadoSchema, categoriaSchema, conclusaoSchema, dia, doDiaSchema, edicaoDeAnotacaoSchema, ICONES, idValido, novaAnotacaoSchema, periodoSchema, PRIORIDADES,
+  acessoDaLousaSchema, agregadoSchema, categoriaSchema, conclusaoSchema, dia, doDiaSchema, edicaoDeAnotacaoSchema, ICONES, idValido, novaAnotacaoSchema, periodoSchema, PRIORIDADES,
   RECORRENCIAS, regraDeDataSchema, TURNOS,
 } from "./calendario.schema.js";
+import { criarAcesso, listarAcessos, revogarAcesso } from "./lousa-acessos.service.js";
+import { responderLousa } from "./lousa.routes.js";
 
 // A permissão (módulos "calendar" e "calendar-board") é conferida pelo requireMenuAccess antes de chegar aqui.
 export const calendarioRouter = Router();
@@ -67,6 +69,21 @@ calendarioRouter.get("/opcoes", async (_request, response) => {
     hoje: hojeEmSaoPaulo(), categorias: await listarCategorias(true),
     turnos: TURNOS, prioridades: PRIORIDADES, recorrencias: RECORRENCIAS, icones: ICONES,
   });
+});
+
+calendarioRouter.get("/lousa", responderLousa);
+calendarioRouter.get("/lousa/acessos", async (_request, response) => {
+  response.json(await listarAcessos());
+});
+calendarioRouter.post("/lousa/acessos", (request, response, next) => {
+  response.setHeader("Cache-Control", "no-store");
+  next();
+}, escrita(acessoDaLousaSchema, criarAcesso, 201));
+calendarioRouter.post("/lousa/acessos/:id/revogar", async (request, response) => {
+  const user = await getSessionUser(request);
+  if (!user) return void response.status(401).json({ message: "Sessao obrigatoria." });
+  const autor = { userId: user.id, ipAddress: requestIp(request), userAgent: String(request.headers["user-agent"] ?? "") };
+  await responder(response, 200, () => revogarAcesso(request.params.id, autor));
 });
 
 calendarioRouter.get("/anotacoes", async (request, response) => {
