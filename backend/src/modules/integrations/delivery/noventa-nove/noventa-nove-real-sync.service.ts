@@ -20,6 +20,7 @@ import {
   settlementSearchWindows,
   type YmdWindow
 } from "./noventa-nove-settlement-period.js";
+import { safeErrorMessage } from "../../../../shared/http-error.js";
 
 // Sync real 99 Food — reconcilia o financeiro da Financial API com o que o
 // webhook orderNew já gravou em NoventaNoveSale.
@@ -659,7 +660,7 @@ function formatApiError(error: unknown): string {
   if (error instanceof NoventaNoveApiException) {
     return error.info.message + (error.info.detail ? ` — ${error.info.detail.slice(0, 120)}` : "");
   }
-  return error instanceof Error ? error.message : "erro desconhecido";
+  return safeErrorMessage(error, "erro desconhecido");
 }
 
 // Sincroniza uma loja já elegível (AppShopID real + credencial presente).

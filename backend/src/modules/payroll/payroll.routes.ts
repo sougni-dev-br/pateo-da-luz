@@ -28,6 +28,7 @@ import { folhaLoteRouter } from "./folha-lote.routes.js";
 import { folhaRecibosRouter } from "./recibo-pagamento.routes.js";
 import { pagamentoMeioRouter } from "./pagamento-meio.routes.js";
 import { decimoTerceiroRouter } from "./decimo-terceiro.routes.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const payrollRouter = Router();
 // Lançamento manual (POST /) e conferência do lote antes da baixa (POST /pay-check).
@@ -197,7 +198,7 @@ payrollRouter.post("/generate", async (request, response) => {
   try {
     await assertPeriodWritableForDate(new Date(year, month - 1, 1), "Geracao de folha");
   } catch (error) {
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
   }
 
   const kind = PAYROLL_KINDS.includes(String(body.kind) as PayrollKind) ? (String(body.kind) as PayrollKind) : "ALL";
@@ -285,7 +286,7 @@ async function competenciaDeFolhaBloqueada(
     await assertPeriodWritableForDate(competence, contexto);
     return false;
   } catch (error) {
-    response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
     return true;
   }
 }
@@ -1038,7 +1039,7 @@ payrollRouter.patch("/:id/reverse", async (request, response) => {
   try {
     await assertPeriodWritableForDate(existing.paymentDate, "Estorno de lançamento de folha");
   } catch (error) {
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Período fechado." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Período fechado.") });
   }
 
   const updated = await prisma.payrollItem.update({
@@ -1160,7 +1161,7 @@ payrollRouter.patch("/:id", async (request, response) => {
   try {
     await assertPeriodWritableForDate(new Date(existing.competenceYear, existing.competenceMonth - 1, 1), "Edicao de lancamento de folha");
   } catch (error) {
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
   }
 
   if (existing.paymentDate) return response.status(400).json({ message: "Lançamento já pago — estorne no Contas a Pagar antes de editar." });
@@ -1229,7 +1230,7 @@ payrollRouter.delete("/:id", async (request, response) => {
   try {
     await assertPeriodWritableForDate(new Date(existing.competenceYear, existing.competenceMonth - 1, 1), "Exclusao de lancamento de folha");
   } catch (error) {
-    return response.status(400).json({ message: error instanceof Error ? error.message : "Periodo fechado." });
+    return response.status(400).json({ message: safeErrorMessage(error, "Periodo fechado.") });
   }
 
 

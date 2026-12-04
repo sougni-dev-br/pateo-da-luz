@@ -30,6 +30,7 @@ import { tipFuncoesRouter } from "./tip-funcoes.routes.js";
 import { tipEquipeRouter } from "./tip-equipe.routes.js";
 import { tipReservaRouter } from "./tip-reserva.routes.js";
 import { tipRescisaoReciboRouter } from "./tip-rescisao-recibo.routes.js";
+import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const tipCommissionRouter = Router();
 // Envio à contabilidade, conferência dos extratos, etapas e folha de líquidos.
@@ -386,7 +387,7 @@ tipCommissionRouter.post("/extrato/preview", async (request, response) => {
     texto = await extrairTextoPdf(pdf.buffer);
     parsed = lerTextoExtrato(texto);
   } catch (err) {
-    return response.status(422).json({ message: "Não foi possível ler o PDF do extrato. " + (err as Error).message });
+    return response.status(422).json({ message: "Não foi possível ler o PDF do extrato. " + safeErrorMessage(err, "Erro desconhecido.") });
   }
   if (parsed.funcionarios.length === 0) {
     return response.status(422).json({ message: "Nenhum funcionário foi lido do extrato. Confira se o arquivo é o Extrato Mensal do RH." });
@@ -472,7 +473,7 @@ tipCommissionRouter.post("/extrato/import", async (request, response) => {
     });
     response.status(201).json(result);
   } catch (err) {
-    response.status(422).json({ message: (err as Error).message });
+    response.status(422).json({ message: safeErrorMessage(err, "Erro desconhecido.") });
   }
 });
 
@@ -642,7 +643,7 @@ async function sincronizarAposFechar(request: Request, year: number, month: numb
     const r = await sincronizarSalariosCombinados(year, month, { id: usuario.id, name: usuario.name });
     return { atualizados: r.alterados.length, detalhes: (await podeVerDadosPessoais(request)) ? r : null, erro: null };
   } catch (err) {
-    return { atualizados: 0, detalhes: null, erro: (err as Error).message };
+    return { atualizados: 0, detalhes: null, erro: safeErrorMessage(err, "Erro desconhecido.") };
   }
 }
 
@@ -665,7 +666,7 @@ async function lancarAcertosAposFechar(request: Request, year: number, month: nu
     const r = await lancarAcertosDaLista(year, month, { id: usuario.id, name: usuario.name });
     return { ...acertosParaTela(r, await podeVerDadosPessoais(request)), erro: null };
   } catch (err) {
-    return { criados: 0, atualizados: 0, detalhes: null, erro: (err as Error).message, avisos: [] };
+    return { criados: 0, atualizados: 0, detalhes: null, erro: safeErrorMessage(err, "Erro desconhecido."), avisos: [] };
   }
 }
 
@@ -688,7 +689,7 @@ tipCommissionRouter.post("/periods/:year/:month/close", async (request, response
     const desligadosLimpos = await limparDesligadosAutomatico(request, user, "fechamento");
     response.json({ ...result, salariosCombinados, desligadosLimpos, acertosLista: await lancarAcertosAposFechar(request, year, month, usuario) });
   } catch (err) {
-    response.status(422).json({ message: (err as Error).message });
+    response.status(422).json({ message: safeErrorMessage(err, "Erro desconhecido.") });
   }
 });
 
@@ -723,7 +724,7 @@ tipCommissionRouter.post("/periods/:year/:month/acertos-lista", async (request, 
     const tela = acertosParaTela(r, await podeVerDadosPessoais(request));
     response.json({ criados: tela.criados, atualizados: tela.atualizados, semMudanca: r.semMudanca, detalhes: tela.detalhes, avisos: tela.avisos });
   } catch (err) {
-    response.status(409).json({ message: (err as Error).message });
+    response.status(409).json({ message: safeErrorMessage(err, "Erro desconhecido.") });
   }
 });
 
@@ -748,7 +749,7 @@ tipCommissionRouter.post("/periods/:year/:month/reopen", async (request, respons
     });
     response.json(result);
   } catch (err) {
-    response.status(422).json({ message: (err as Error).message });
+    response.status(422).json({ message: safeErrorMessage(err, "Erro desconhecido.") });
   }
 });
 

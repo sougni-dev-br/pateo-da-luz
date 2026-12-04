@@ -20,6 +20,7 @@ import {
 } from "./ifood.types.js";
 import { getPainelDonoInsights } from "./ifood-insights.service.js";
 import { testIfoodConnection } from "./ifood-http-client.js";
+import { safeErrorMessage } from "../../../../shared/http-error.js";
 
 export const ifoodDeliveryRouter = Router();
 
@@ -64,7 +65,7 @@ ifoodDeliveryRouter.put("/stores/:id", async (request, response) => {
     const updated = await updateStore(request.params.id, parsed.data);
     response.json(updated);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Erro ao atualizar loja";
+    const message = safeErrorMessage(error, "Erro ao atualizar loja");
     response.status(400).json({ message });
   }
 });
