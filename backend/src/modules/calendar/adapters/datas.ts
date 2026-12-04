@@ -14,7 +14,9 @@ export const datasAdapter: Adaptador = {
         id: `datas:${d.data}:${d.regraId ?? d.nome}`, origem: "datas", tipo: d.feriado ? "feriado" : "data", titulo: d.nome,
         inicio: d.data, fim: d.data, diaInteiro: true, turno: "DIA_TODO", ambiente: null, pessoas: null,
         status: d.altaDemanda ? "ALTA_DEMANDA" : null, cor: d.feriado ? COR_FERIADO : COR_DATA,
-        prioridade: d.altaDemanda ? "IMPORTANTE" : "NORMAL", linkOrigem: null, sensivel: false,
+        prioridade: d.altaDemanda ? "IMPORTANTE" : "NORMAL", linkOrigem: null,
+        // Data interna é assunto da casa; feriado de lei aparece sempre.
+        sensivel: d.escopo === "INTERNA" && !d.feriado,
       })),
     };
   },

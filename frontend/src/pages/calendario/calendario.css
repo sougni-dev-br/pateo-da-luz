@@ -83,6 +83,9 @@
 /* ── Anotações e cadastros ── */
 .cal-barra { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; justify-content: space-between; min-width: 0; }
 .cal-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.cal-link-botao { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-decoration: none; }
+.cal-link-botao:hover { background: var(--paper-soft); }
+.cal-link-botao:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .cal-busca { display: flex; align-items: flex-end; gap: 4px; flex: 1 1 200px; max-width: 360px; min-width: 0; }
 .cal-busca > :first-child { flex: 1; min-width: 0; }
 /* O botão "Limpar busca" vale em todo navegador; o "×" nativo ficaria ao lado dele. */
@@ -119,6 +122,28 @@ span.cal-dia-titulo { display: block; padding: 8px 0; }
 .cal-sete .cal-alerta, .cal-sete .cal-data-grande { padding: 6px; font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .cal-um-dia { display: flex; flex-direction: column; gap: 14px; max-width: 720px; min-width: 0; }
 .cal-dia-titulo:focus-visible, .cal-alerta-botao:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.cal-semana-inteira { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 0; }
+.cal-semana-inteira > .cal-sete { align-self: stretch; }
+
+/* ── Impressão da semana (A4 deitado) ── */
+.cal-impressao { display: none; }
+@media print {
+  body.imprimindo-calendario > *:not(.cal-impressao) { display: none !important; }
+  body.imprimindo-calendario { margin: 0 !important; background: #fff !important; }
+  body.imprimindo-calendario .cal-impressao { display: block; color: #000; font-size: 9pt; line-height: 1.25; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .cal-impressao h1 { margin: 0 0 3mm; font-size: 14pt; }
+  .cal-impressao-dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid #000; border-left: 1px solid #000; }
+  .cal-impressao section { min-width: 0; min-height: 150mm; padding: 1.5mm; border-right: 1px solid #000; border-bottom: 1px solid #000; overflow-wrap: anywhere; }
+  .cal-impressao h2 { margin: 0 0 1.5mm; font-size: 10pt; }
+  .cal-impressao h2::first-letter { text-transform: uppercase; }
+  .cal-impressao h3 { margin: 2mm 0 1mm; font-size: 8pt; text-transform: uppercase; }
+  .cal-impressao p { margin: 0 0 1mm; }
+  .cal-impressao ul { margin: 0; padding: 0; list-style: none; }
+  .cal-impressao li { margin-bottom: 1mm; padding-left: 1.5mm; border-left: 2px solid #999; break-inside: avoid; }
+  .cal-impressao-data, .cal-impressao-porte { font-weight: 700; }
+  .cal-impressao .cal-impressao-rodape { margin-top: 2mm; font-size: 7.5pt; }
+}
+
 /* Sete colunas só onde cabe texto. */
 @media (max-width: 1100px) { .cal-sete { grid-template-columns: minmax(0, 1fr); } }
 .cal-nova-no-dia { align-self: flex-start; }
@@ -144,6 +169,8 @@ span.cal-dia-titulo { display: block; padding: 8px 0; }
 .cal-cadastro li > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .cal-cadastro small { color: var(--muted); }
 .cal-inativo strong { color: var(--muted); }
+.cal-acessos { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
+.cal-acessos .cal-cadastro { align-self: stretch; margin-top: 0; }
 .cal-mais-opcoes:focus-visible, .cal-origem-botao:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 /* ── Celular ── */

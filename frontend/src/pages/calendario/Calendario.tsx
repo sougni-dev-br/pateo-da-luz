@@ -1,5 +1,6 @@
-import { Plus, Settings, X } from "lucide-react";
+import { MonitorPlay, Plus, Settings, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 
 import type { CalendarLayer, CalendarNoteInput } from "../../api/client";
 import { MonthHeader } from "../../components/MonthHeader";
@@ -15,7 +16,7 @@ import { DialogoDaAnotacao } from "./anotacoes/DialogoDaAnotacao";
 import { Atencao } from "./Atencao";
 import { Busca } from "./Busca";
 import { CabecalhoDePeriodo } from "./CabecalhoDePeriodo";
-import { Cadastros, type AbaDoCadastro } from "./cadastros/Cadastros";
+import { abasPermitidas, Cadastros, type AbaDoCadastro } from "./cadastros/Cadastros";
 import "./calendario.css";
 import { Camadas } from "./Camadas";
 import { ConteudoDoDia } from "./ConteudoDoDia";
@@ -35,7 +36,8 @@ export function Calendario() {
   const usuario = user?.id ?? "anonimo";
   const pode = {
     criar: hasPermission(user, "calendar", "create"), editar: hasPermission(user, "calendar", "edit"),
-    excluir: hasPermission(user, "calendar", "delete"), administrar: hasPermission(user, "calendar", "admin"),
+    excluir: hasPermission(user, "calendar", "delete"), verLousa: hasPermission(user, "calendar-board", "view"),
+    cadastros: abasPermitidas(hasPermission(user, "calendar", "admin"), hasPermission(user, "calendar-board", "admin")),
   };
   const estreito = useEstreito();
   // No celular a Agenda é a visão de partida; a escolha da pessoa vale mais. Vale a largura da entrada:
@@ -46,16 +48,16 @@ export function Calendario() {
   const cadastro = useRetidoAoVoltar<AbaDoCadastro>(config);
   const aba = cadastro.valor;
 
-  if (aba && pode.administrar) {
+  if (aba && pode.cadastros.includes(aba)) {
     const saida = { voltou: cadastro.voltou, continuar: () => endereco.trocarAba(aba), concluirVolta: endereco.fecharConfiguracao, aoMudarAPerder: cadastro.setAPerder };
-    return <Cadastros aba={aba} saida={saida} aoTrocar={endereco.trocarAba} aoVoltar={endereco.fecharConfiguracao} />;
+    return <Cadastros aba={aba} permitidas={pode.cadastros} saida={saida} aoTrocar={endereco.trocarAba} aoVoltar={endereco.fecharConfiguracao} />;
   }
   return <Tela usuario={usuario} pode={pode} endereco={endereco} />;
 }
 
 type PropsDaTela = {
   usuario: string;
-  pode: { criar: boolean; editar: boolean; excluir: boolean; administrar: boolean };
+  pode: { criar: boolean; editar: boolean; excluir: boolean; verLousa: boolean; cadastros: AbaDoCadastro[] };
   endereco: ReturnType<typeof useEndereco>;
 };
 
@@ -132,7 +134,8 @@ function Tela({ usuario, pode, endereco }: PropsDaTela) {
         </div>
         <div className="cal-botoes">
           {pode.criar && <Button size="sm" leadingIcon={<Plus size={16} />} onClick={() => endereco.abrirAnotacao(NOVA)}>Nova anotação</Button>}
-          {pode.administrar && <Button size="sm" variant="secondary" leadingIcon={<Settings size={16} />} onClick={() => endereco.trocarAba("categorias")}>Configurar</Button>}
+          {pode.verLousa && <Link to="/calendario/lousa" className="cal-link-botao"><MonitorPlay size={16} aria-hidden /> Modo Lousa</Link>}
+          {pode.cadastros.length > 0 && <Button size="sm" variant="secondary" leadingIcon={<Settings size={16} />} onClick={() => endereco.trocarAba(pode.cadastros[0])}>Configurar</Button>}
         </div>
       </div>
       {erro && <Alert tone="error" role="alert">{erro} <Button variant="secondary" size="sm" onClick={recarregar}>Tentar de novo</Button></Alert>}

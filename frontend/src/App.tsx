@@ -128,6 +128,7 @@ const Users = lazy(() => import("./pages/Users").then((module) => ({ default: mo
 const FichasTecnicas = lazy(() => import("./pages/cardapio/fichas/FichasTecnicas").then((module) => ({ default: module.FichasTecnicas })));
 const PainelEventos = lazy(() => import("./pages/operacao/eventos/PainelEventos").then((module) => ({ default: module.PainelEventos })));
 const Calendario = lazy(() => import("./pages/calendario/Calendario").then((module) => ({ default: module.Calendario })));
+const LousaDaEquipe = lazy(() => import("./pages/calendario/lousa/LousaDaEquipe").then((module) => ({ default: module.LousaDaEquipe })));
 const RadarInsumos = lazy(() => import("./pages/cardapio/radar/RadarInsumos").then((module) => ({ default: module.RadarInsumos })));
 const Plaquinhas = lazy(() => import("./pages/cardapio/plaquinhas/Plaquinhas").then((module) => ({ default: module.Plaquinhas })));
 const DRE = lazy(() => import("./pages/DRE").then((module) => ({ default: module.DRE })));
@@ -181,6 +182,7 @@ type SectionDefinition = {
 const sections = [
   { id: "dashboard", label: "Dashboard", icon: BarChart3, showInSidebar: true, group: "Visão geral", path: "/", matchers: ["/", "/dashboard"], hidePageHeader: true },
   { id: "calendar", label: "Calendário", icon: CalendarDays, showInSidebar: true, group: "Visão geral", path: "/calendario", matchers: ["/calendario"], description: "O mês do restaurante: eventos, folgas, anotações e datas comemorativas", hidePageHeader: true },
+  { id: "calendar-board", label: "Modo Lousa", icon: CalendarDays, showInSidebar: false, group: "Visão geral", path: "/calendario/lousa", matchers: ["/calendario/lousa"], hidePageHeader: true },
   { id: "purchases", label: "Compras", icon: ReceiptText, showInSidebar: true, group: "Operação", path: "/compras", matchers: ["/compras", "/compras/nova", "/compras/:id/editar"], description: "Registro e controle de compras do período", hidePageHeaderPaths: ["/compras"] },
   { id: "purchase-orders", label: "Pedidos de compra", icon: ClipboardList, showInSidebar: true, group: "Operação", path: "/compras/pedidos", matchers: ["/compras/pedidos"], description: "Do pedido gerado pela requisição ou pelo planejamento até a entrega: revisão, aprovação, envio ao fornecedor e recebimento." },
   { id: "events", label: "Painel de eventos", icon: CalendarDays, showInSidebar: true, group: "Operação", path: "/operacao/eventos", matchers: ["/operacao/eventos"], description: "Eventos do centro de convenções, do teatro e grupos: histórico de cada um e sugestão de buffet para cada dia" },
@@ -814,6 +816,7 @@ export function App() {
               <Route path="/cardapio/radar-insumos" element={<RadarInsumos />} />
               <Route path="/cardapio/plaquinhas" element={<Plaquinhas />} />
               <Route path="/calendario" element={<Calendario />} />
+              <Route path="/calendario/lousa" element={<LousaDaEquipe />} />
               <Route path="/operacao/eventos" element={<PainelEventos />} />
               <Route path="/financeiro/dre" element={<DRE />} />
               <Route path="/financeiro/impostos" element={<TaxPayments user={user} />} />

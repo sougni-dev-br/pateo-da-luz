@@ -168,3 +168,9 @@ export const regraDeDataSchema = z.object({
   };
 });
 export type DadosDaRegra = z.output<typeof regraDeDataSchema>;
+
+/** O nome serve para saber qual TV revogar. A validade não vem de fora. */
+export const acessoDaLousaSchema = z.object({
+  label: texto(60, "o nome tem no máximo 60 letras").refine((v) => v.length > 0, "informe um nome para o acesso"),
+}).strict();
+export const visaoDaLousaSchema = z.object({ visao: z.enum(["semana", "mes"]).default("semana") });

@@ -25,6 +25,8 @@ export type Item = {
   linkOrigem: string | null;
   /** Não pode ir para o Modo Lousa. */
   sensivel: boolean;
+  /** Título que o Modo Lousa usa no lugar do original, quando este pode identificar um cliente. */
+  tituloNaLousa?: string;
   /** Anotação de categoria que fecha o dia ou bloqueia um ambiente. */
   efeito?: "NENHUM" | "DIA_FECHADO" | "BLOQUEIO_AMBIENTE";
   /** Evento fechado que ocupa o ambiente inteiro. */

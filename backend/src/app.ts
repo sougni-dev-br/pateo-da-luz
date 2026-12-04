@@ -25,6 +25,7 @@ import { wasteRouter } from "./modules/waste/waste.routes.js";
 import { buffetPlatesRouter } from "./modules/buffet-plates/buffet-plates.routes.js";
 import { eventsRouter } from "./modules/events/eventos.routes.js";
 import { calendarioRouter } from "./modules/calendar/calendario.routes.js";
+import { lousaPublicaRouter } from "./modules/calendar/lousa-publica.routes.js";
 import { dreRouter } from "./modules/dre/dre.routes.js";
 import { monthlyRouter } from "./modules/monthly/monthly.routes.js";
 import { monthlyClosureRouter } from "./modules/monthly-closure/monthly-closure.routes.js";
@@ -169,6 +170,8 @@ app.use("/public/delivery/noventa-nove", noventaNovePublicRouter);
 // Link da ficha cadastral: quem abre é a pessoa sendo admitida, sem login. Acesso pelo
 // código do link (e pela data de nascimento/CPF depois do primeiro salvamento).
 app.use("/public/ficha-cadastral", fichaCadastralPublicoRouter);
+// Modo Lousa na TV: sem login, só leitura, com código de exibição revogável.
+app.use("/public/calendario", lousaPublicaRouter);
 // Notifications público (trigger via cron): autenticado por token próprio
 // (X-Daily-Summary-Token). Precisa ficar ANTES do requireMenuAccess.
 app.use("/notifications", notificationsPublicRouter);

@@ -4954,3 +4954,15 @@ model CalendarDate {
   createdAt  DateTime          @default(now())
   updatedAt  DateTime          @updatedAt
 }
+
+/// Link de exibição do Modo Lousa (TV): somente leitura. O código não é gravado, só o SHA-256 dele.
+model CalendarBoardAccess {
+  id          String    @id @default(cuid())
+  label       String
+  tokenHash   String    @unique
+  createdById String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  lastSeenAt  DateTime?
+  createdAt   DateTime  @default(now())
+}

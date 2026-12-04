@@ -10332,6 +10332,26 @@ export function getCalendar(inicio: string, fim: string, signal?: AbortSignal) {
   return request<CalendarView>(`/calendario?inicio=${inicio}&fim=${fim}`, { signal });
 }
 
+/* Modo Lousa: a resposta é própria e enxuta (sem links, ids, folgas ou alertas). */
+export type CalendarBoardView = "semana" | "mes";
+export type CalendarBoardItem = Pick<CalendarItem, "origem" | "tipo" | "titulo" | "inicio" | "fim" | "diaInteiro" | "turno" | "cor" | "prioridade" | "status">;
+export type CalendarBoard = {
+  visao: CalendarBoardView; inicio: string; fim: string; hoje: string; geradoEm: string;
+  itens: CalendarBoardItem[]; porte: CalendarDaySize[]; falhas: string[];
+};
+export type CalendarBoardAccess = {
+  id: string; label: string; createdAt: string; expiresAt: string; revokedAt: string | null; lastSeenAt: string | null;
+  situacao: "ativo" | "revogado" | "vencido" | "sem-responsavel";
+};
+export function getCalendarBoard(visao: CalendarBoardView, signal?: AbortSignal) {
+  return request<CalendarBoard>(`/calendario/lousa?visao=${visao}`, { signal });
+}
+export const getCalendarBoardAccesses = () => request<{ acessos: CalendarBoardAccess[] }>("/calendario/lousa/acessos");
+export const createCalendarBoardAccess = (label: string) =>
+  request<{ codigo: string; acesso: CalendarBoardAccess }>("/calendario/lousa/acessos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label }) });
+export const revokeCalendarBoardAccess = (id: string) =>
+  request<{ acesso: CalendarBoardAccess }>(`/calendario/lousa/acessos/${encodeURIComponent(id)}/revogar`, { method: "POST" });
+
 export type CalendarEffect = "NENHUM" | "DIA_FECHADO" | "BLOQUEIO_AMBIENTE";
 export type CalendarCategory = { id: string; name: string; color: string; icon: string; effect: CalendarEffect; isActive: boolean; sortOrder: number };
 export type CalendarCategoryInput = Omit<CalendarCategory, "id">;
