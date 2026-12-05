@@ -5,7 +5,7 @@ import { getSessionUser, requestIp, type SessionUser } from "../security/securit
 import type { Camada, Periodo } from "./adapters/tipos.js";
 import { agregar } from "./agregador.service.js";
 import { concluirAnotacao, criarAnotacao, editarAnotacao, excluirAnotacao, fichaDaAnotacao, listarAnotacoes } from "./anotacoes.service.js";
-import { listarCategorias, listarDatas, salvarCategoria, salvarData } from "./cadastros.service.js";
+import { listarAmbientes, listarCategorias, listarDatas, salvarCategoria, salvarData } from "./cadastros.service.js";
 import { listarGrupos, listarPessoas, salvarGrupo } from "./grupos.service.js";
 import { hojeEmSaoPaulo } from "./calendario.datas.js";
 import { ErroDoCalendario, type Autor } from "./calendario.erros.js";
@@ -70,7 +70,7 @@ calendarioRouter.get("/dia/:data", async (request, response) => {
 
 calendarioRouter.get("/opcoes", async (_request, response) => {
   response.json({
-    hoje: hojeEmSaoPaulo(), categorias: await listarCategorias(true),
+    hoje: hojeEmSaoPaulo(), categorias: await listarCategorias(true), ambientes: await listarAmbientes(),
     turnos: TURNOS, prioridades: PRIORIDADES, recorrencias: RECORRENCIAS, icones: ICONES,
   });
 });

@@ -159,6 +159,12 @@ async function conferirCategoria(categoryId: string, visibility: CalendarVisibil
   }
 }
 
+async function conferirAmbiente(areaId: string | null, atual?: string | null) {
+  if (!areaId) return;
+  const ambiente = await prisma.reservationArea.findUnique({ where: { id: areaId }, select: { id: true, isActive: true } });
+  if (!ambiente || (!ambiente.isActive && areaId !== atual)) throw new ErroDoCalendario(400, "Escolha um ambiente ativo.");
+}
+
 function conferirLousa(visibility: CalendarVisibility, showOnBoard: boolean) {
   if (showOnBoard && visibility !== "PUBLICA") throw new ErroDoCalendario(400, "Só a anotação pública pode ir para o Modo Lousa.");
 }
@@ -209,6 +215,7 @@ export async function criarAnotacao(dados: DadosDaAnotacao, autor: Autor, quem: 
   conferirLousa(visibility, dados.showOnBoard);
   const destinatarios = await conferirDestinatarios(visibility, { groupIds: dados.groupIds ?? [], userIds: dados.userIds ?? [] }, autor.userId);
   await conferirCategoria(dados.categoryId, visibility);
+  await conferirAmbiente(dados.areaId);
   if (visibility === "PRIVADA") await conferirTetoDePrivadas(autor.userId);
   if (dados.recurrence !== "NENHUMA") await conferirTetoDeSeries(visibility, autor.userId);
   const id = await prisma.$transaction(async (tx) => {
@@ -232,6 +239,7 @@ export async function editarAnotacao(id: string, dados: DadosDaAnotacao, autor: 
     visibility, { groupIds: dados.groupIds ?? mantidos.groupIds, userIds: dados.userIds ?? mantidos.userIds }, anterior.createdById, destinatariosDe(anterior),
   );
   await conferirCategoria(dados.categoryId, visibility, anterior.categoryId);
+  await conferirAmbiente(dados.areaId, anterior.areaId);
   const virouPrivada = visibility === "PRIVADA" && anterior.visibility !== "PRIVADA";
   const mudouDeTeto = (visibility === "PRIVADA") !== (anterior.visibility === "PRIVADA");
   if (virouPrivada) await conferirTetoDePrivadas(quem.userId);
