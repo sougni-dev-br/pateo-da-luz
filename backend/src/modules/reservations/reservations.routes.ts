@@ -10,7 +10,7 @@ import { ambienteSchema, configuracaoSchema, origemSchema, tipoSchema } from "./
 import { listarConfiguracao, salvarCadastro, salvarConfiguracao, type Cadastro } from "./reservations.config.service.js";
 import { indicadores } from "./indicators.queries.js";
 import { limitarConsultaPorTelefone, limitarReservaPorTelefone } from "./lookup-limit.js";
-import { ErroDeReserva, NAO_ENCONTRADA } from "./reservations.errors.js";
+import { ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "./reservations.errors.js";
 import { agenda, clientePeloTelefone, fichaDaReserva } from "./reservations.queries.js";
 import { agendaSchema, buscaPorTelefoneSchema, checkInSchema, desfazerSchema, edicaoDeReservaSchema, mudancaDeStatusSchema, novaReservaSchema, periodoSchema } from "./reservations.schema.js";
 import { criarReserva, editarReserva } from "./reservations.service.js";
@@ -24,7 +24,8 @@ async function responder(response: Response, status: number, acao: () => Promise
     response.status(status).json(await acao());
   } catch (erro) {
     if (!(erro instanceof ErroDeReserva) && !(erro instanceof ErroDeCliente)) throw erro;
-    response.status(erro.status).json({ message: erro.message });
+    // "stale": a tela está atrás do banco e recarregar resolve; os demais 409 são regra de negócio.
+    response.status(erro.status).json({ message: erro.message, ...(erro.message === MUDOU_NO_CAMINHO ? { stale: true } : {}) });
   }
 }
 

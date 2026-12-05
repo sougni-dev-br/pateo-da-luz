@@ -1,0 +1,60 @@
+/* Detalhe da reserva. Larguras medidas pela área da tela (.rs-tela é o container). */
+.rs-pagina .rs-detalhe { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.rs-colunas { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; align-items: start; }
+.rs-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.rs-botoes--fim { justify-content: flex-end; }
+
+/* ── Situação ── */
+.rs-chegada { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: stretch; }
+.rs-chegada .rs-chegou { min-height: 64px; justify-content: center; font-size: var(--fs-base); }
+
+/* ── Dados ── */
+.rs-ficha { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); gap: 10px 16px; margin: 0; }
+.rs-ficha div { min-width: 0; }
+.rs-ficha dt { color: var(--muted); font-size: var(--fs-xs); }
+.rs-ficha dd { display: flex; gap: 4px 8px; align-items: center; flex-wrap: wrap; margin: 2px 0 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+/* ── Consumo ── */
+.rs-consumo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.rs-busca { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.rs-achados { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-height: 260px; overflow-y: auto; }
+.rs-achados button { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.rs-achados button:hover { background: var(--gold-tint); border-color: var(--gold-dark); }
+.rs-achados button span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.rs-linhas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.rs-linhas:empty { display: none; }
+.rs-item-consumo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; gap: 8px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); }
+.rs-item-consumo > :first-child { grid-column: 1 / -1; }
+.rs-subtotal { display: grid; justify-items: end; min-width: 6.5rem; padding-bottom: 8px; font-variant-numeric: tabular-nums; }
+.rs-subtotal small { color: var(--muted); font-size: var(--fs-xs); }
+.rs-pagamento-linha { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 8px; align-items: end; }
+.rs-subtitulo { margin: 0; font-size: var(--fs-sm); }
+.rs-tela .rs-totais p { color: var(--ink); }
+.rs-totais { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); font-variant-numeric: tabular-nums; }
+.rs-totais p, .rs-recebidos li { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: var(--fs-sm); }
+.rs-totais .rs-total-final { padding-top: 6px; border-top: 1px solid var(--line); font-size: var(--fs-base); font-weight: var(--fw-semibold); }
+.rs-recebidos { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+
+/* ── Histórico ── */
+.rs-historico { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rs-historico li { display: grid; gap: 1px; padding-left: 10px; border-left: 3px solid var(--line-strong); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+/* ── Edição ── */
+.rs-form-edicao h3 { margin: 0; }
+
+@container (max-width: 900px) {
+  .rs-colunas { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 520px) {
+  .rs-chegada { grid-template-columns: minmax(0, 1fr); }
+  .rs-item-consumo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .rs-subtotal { justify-items: start; padding-bottom: 0; }
+  .rs-pagamento-linha { grid-template-columns: minmax(0, 1fr) auto; }
+  .rs-pagamento-linha > :first-child { grid-column: 1 / -1; }
+  .rs-item-consumo > :last-child { justify-self: end; }
+  .rs-botoes > * { flex: 1 1 140px; min-height: 46px; justify-content: center; }
+}
+
+/* Grupos usados só para travar os campos durante a gravação: sem a moldura do navegador. */
+fieldset.rs-consumo, fieldset.rs-campos { margin: 0; padding: 0; border: 0; min-width: 0; }
+.rs-campos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }

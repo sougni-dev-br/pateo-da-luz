@@ -84,6 +84,7 @@ import { ROTAS_RH, rotaNovaDe } from "./pages/rh/rotasRh";
 
 const AgendaReservas = lazy(() => import("./pages/reservas/AgendaReservas").then((module) => ({ default: module.AgendaReservas })));
 const NovaReserva = lazy(() => import("./pages/reservas/NovaReserva").then((module) => ({ default: module.NovaReserva })));
+const DetalheDaReserva = lazy(() => import("./pages/reservas/DetalheDaReserva").then((module) => ({ default: module.DetalheDaReserva })));
 const Audit = lazy(() => import("./pages/Audit").then((module) => ({ default: module.Audit })));
 const CatalogImports = lazy(() => import("./pages/CatalogImports").then((module) => ({ default: module.CatalogImports })));
 const Cards = lazy(() => import("./pages/Cards").then((module) => ({ default: module.Cards })));
@@ -198,6 +199,8 @@ const sections = [
   { id: "reservations", label: "Agenda", icon: CalendarCheck, showInSidebar: true, group: "Reservas & Eventos", path: "/reservas/agenda", matchers: ["/reservas/agenda"], description: "Reservas por dia, semana e mês, com a lotação de cada turno", hidePageHeader: true },
   // Cadastro rápido: tela da própria Agenda; quem não pode criar recebe a explicação na tela.
   { id: "reservations-new", label: "Nova reserva", icon: CalendarCheck, showInSidebar: false, group: "Reservas & Eventos", path: "/reservas/nova", matchers: ["/reservas/nova"], permissionId: "reservations", description: "Telefone, tipo, data, turno e pessoas; o restante é opcional", hidePageHeader: true },
+  // Depois de "reservations-new": a primeira rota que casar é a usada, e "/reservas/nova" também casaria aqui.
+  { id: "reservations-detail", label: "Reserva", icon: CalendarCheck, showInSidebar: false, group: "Reservas & Eventos", path: "/reservas/agenda", matchers: ["/reservas/:id"], permissionId: "reservations", description: "Dados, chegada, consumo e histórico da reserva", hidePageHeader: true },
   { id: "payables", label: "Contas a pagar", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/contas-a-pagar", matchers: ["/financeiro/contas-a-pagar"] },
   { id: "installment-plans", label: "Parcelamentos", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/parcelamentos", matchers: ["/financeiro/parcelamentos"], description: "Dívidas parceladas com fornecedores: cada parcela vira uma conta a pagar" },
   { id: "receivables", label: "Contas a receber", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/contas-a-receber", matchers: ["/financeiro/contas-a-receber"], description: "Repasses do iFood, 99 Food e Keeta, eventos, coleta de óleo e outros valores a receber" },
@@ -855,6 +858,7 @@ export function App() {
               <Route path="/operacao/eventos" element={<PainelEventos />} />
               <Route path="/reservas/agenda" element={<AgendaReservas />} />
               <Route path="/reservas/nova" element={<NovaReserva />} />
+              <Route path="/reservas/:id" element={<DetalheDaReserva />} />
               <Route path="/financeiro/dre" element={<DRE />} />
               <Route path="/financeiro/impostos" element={<TaxPayments user={user} />} />
               <Route path="/financeiro/ciclos-fornecedor" element={<SupplierCycles />} />

@@ -57,6 +57,40 @@ export type NovaReserva = {
 export type ReservaCriada = { id: string; code: string; date: string; customer?: { name: string } };
 export type ClienteDoTelefone = { phone: string; customer: { id: string; name: string; isWhatsapp: boolean } | null };
 
+export const MOTIVOS_DE_PERDA = ["PRECO", "DATA", "CONCORRENTE", "DESISTENCIA", "OUTRO"] as const;
+export type MotivoDePerda = (typeof MOTIVOS_DE_PERDA)[number];
+export type EtapaDoEvento = "ORCAMENTO" | "PROPOSTA_ENVIADA" | "NEGOCIACAO" | "FECHADO" | "PERDIDO";
+
+export type ItemConsumido = { dishId: string | null; description: string; quantity: number; unitPrice: number; subtotal: number };
+export type PagamentoDoConsumo = { paymentMethodId: string | null; methodLabel: string; amount: number };
+export type ConsumoDaMesa = {
+  items: ItemConsumido[]; payments: PagamentoDoConsumo[]; total: number;
+  /** Sinal já recebido: abate o que falta receber, sem ser pagamento do fechamento. */
+  deposit: number; paidTotal: number; difference: number; perPerson: number | null; pdvSaleRef: string | null;
+};
+export type PassagemDeStatus = { fromStatus: StatusDaReserva | null; toStatus: StatusDaReserva; reason: string | null; userName: string | null; createdAt: string };
+export type FichaDaReserva = ReservaDaAgenda & {
+  channel: Canal | null; onSiteContactName: string | null; onSiteContactPhone: string | null;
+  arrivedAt: string | null; confirmedAt: string | null; cancelReason: string | null; createdAt: string; updatedAt: string;
+  eventStatus: EtapaDoEvento | null; consumption: ConsumoDaMesa; createdByName: string | null; confirmedByName: string | null;
+  nextStatuses: StatusDaReserva[]; undoTo: StatusDaReserva | null; history: PassagemDeStatus[];
+};
+
+export type MudancaDeStatus = { status: "CONFIRMADA" | "CONCLUIDA" | "CANCELADA" | "NO_SHOW"; reason?: string; lostReason?: MotivoDePerda };
+export type EdicaoDeReserva = {
+  typeId: string; date: string; shift: Turno; arrivalTime: string | null; adults: number; childrenPaid: number; childrenFree: number;
+  areaId: string | null; tables: string | null; channel: Canal | null; occasion: string | null;
+  onSiteContactName: string | null; onSiteContactPhone: string | null; dietaryRestrictions: string | null;
+  needsHighChair: boolean; needsAccessibility: boolean; bringsCake: boolean; needsDecoration: boolean; notes: string | null;
+  billingMode: Comanda | null; courtesyPeople: number; courtesyNotes: string | null; deposit: Sinal | null; updatedAt: string;
+};
+export type ConsumoParaSalvar = {
+  updatedAt: string; pdvSaleRef: string | null;
+  items: Array<{ dishId: string | null; description: string | null; quantity: number; unitPrice: number }>;
+  payments: Array<{ paymentMethodId: string | null; methodLabel: string | null; amount: number }>;
+};
+export type PratoEncontrado = { id: string; name: string; price: number | null };
+
 export type Cadastro = "types" | "areas" | "sources";
 export type ItemDeCadastro = {
   name: string; isActive: boolean; sortOrder: number;
@@ -90,3 +124,15 @@ export const buscarClientePeloTelefone = (phone: string) =>
   request<ClienteDoTelefone>("/reservations/customer-lookup", comoJson("POST", { phone }));
 
 export const criarReserva = (dados: NovaReserva) => request<ReservaCriada>("/reservations", comoJson("POST", dados));
+
+const daReserva = (id: string, resto = "") => `/reservations/${encodeURIComponent(id)}${resto}`;
+
+export const getReserva = (id: string, signal?: AbortSignal) => request<FichaDaReserva>(daReserva(id), { signal });
+export const mudarStatus = (id: string, dados: MudancaDeStatus) => request<FichaDaReserva>(daReserva(id, "/status"), comoJson("POST", dados));
+export const fazerCheckIn = (id: string, dados: { actualPeople?: number }) => request<FichaDaReserva>(daReserva(id, "/check-in"), comoJson("POST", dados));
+export const desfazerStatus = (id: string, dados: { from: StatusDaReserva; reason: string }) =>
+  request<FichaDaReserva>(daReserva(id, "/undo-status"), comoJson("POST", dados));
+export const editarReserva = (id: string, dados: EdicaoDeReserva) => request<FichaDaReserva>(daReserva(id), comoJson("PUT", dados));
+export const salvarConsumo = (id: string, dados: ConsumoParaSalvar) => request<FichaDaReserva>(daReserva(id, "/consumption"), comoJson("PUT", dados));
+export const buscarPratos = (q: string, signal?: AbortSignal) =>
+  request<{ items: PratoEncontrado[] }>(`/reservations/dish-search?${new URLSearchParams({ q })}`, { signal });

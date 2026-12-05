@@ -1,6 +1,6 @@
 // Reservas → cadastro rápido, pensado para o celular durante o atendimento: telefone, tipo, data,
 // turno e pessoas. O resto é opcional.
-import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiError } from "../../api/client";
@@ -10,6 +10,7 @@ import { Alert, Button, Select, Textarea, TextField } from "../../design-system"
 import { hojeLocalIso } from "../../lib/datas";
 import { hasPermission } from "../../lib/permissions";
 import { useNavigationGuard } from "../../lib/navigationGuard";
+import { useAvisoAoFechar } from "./avisoAoFechar";
 import { Cabecalho } from "./Cabecalho";
 import { CamposDeCobranca } from "./CamposDeCobranca";
 import { COBRANCA_VAZIA, cobrancaParaEnvio, oQueFaltaNaCobranca, type Cobranca } from "./cobranca";
@@ -37,16 +38,6 @@ export function NovaReserva() {
 const Painel = ({ children, ocupado }: { children: ReactNode; ocupado?: boolean }) => (
   <section className="panel rs-tela rs-form" aria-busy={ocupado}>{children}</section>
 );
-
-/** Avisa antes de fechar ou recarregar a página com o formulário preenchido. */
-function useAvisoAoFechar(ativo: boolean) {
-  useEffect(() => {
-    if (!ativo) return;
-    const avisar = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
-    window.addEventListener("beforeunload", avisar);
-    return () => window.removeEventListener("beforeunload", avisar);
-  }, [ativo]);
-}
 
 function CarregarOpcoes() {
   const carregar = useCallback(() => getOpcoesDeReserva(), []);

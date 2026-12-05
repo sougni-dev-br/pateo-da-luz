@@ -189,3 +189,9 @@
   .rs-tela :is(input, select, textarea), .rs-pagina .dash-stepper-field input { font-size: 16px; }
   .rs-contador-controle input { font-size: 26px; }
 }
+
+/* O nome abre o detalhe da reserva. */
+.rs-abrir { color: inherit; text-decoration: underline; text-decoration-color: var(--gold-dark); text-underline-offset: 3px; }
+.rs-abrir:hover { color: var(--gold-dark); }
+.rs-cartao-nome .rs-abrir { display: inline-block; padding: 6px 0; }
+fieldset.rs-sinal { margin: 0; }
