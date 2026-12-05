@@ -202,7 +202,7 @@ describe("anotação com ambiente", () => {
   const nota = {
     id: "n1", title: "Dedetização", description: null, categoryId: "c1", category: { id: "c1", name: "Bloqueio", color: "#2F5F98", icon: "bell", effect: "BLOQUEIO_AMBIENTE" },
     startDate: dia("2026-12-10"), endDate: dia("2026-12-10"), allDay: true, startTime: null, endTime: null, shift: "DIA_TODO", areaId: "a1",
-    priority: "NORMAL", recurrence: "NENHUMA", weekdays: [], recurrenceUntil: null, showOnBoard: false, doneAt: null, completions: [], createdByName: null, updatedByName: null,
+    priority: "NORMAL", recurrence: "NENHUMA", weekdays: [], recurrenceUntil: null, showOnBoard: false, doneAt: null, completions: [], createdById: "u1", visibility: "PUBLICA",
   };
   beforeEach(() => db.calendarNote.findMany.mockResolvedValue([nota]));
 

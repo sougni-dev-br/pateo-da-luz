@@ -27,6 +27,7 @@ import {
   Layers,
   LogOut,
   MessageCircle,
+  Megaphone,
   Menu,
   Package,
   ReceiptText,
@@ -57,6 +58,9 @@ import { SessionContext } from "./context/SessionContext";
 import { MockUserBadge } from "./components/MockUserBadge";
 import { Saudacao } from "./design-system/shell/Saudacao";
 import { IdleSessionGuard } from "./components/IdleSessionGuard";
+import { AvisosNaTela } from "./components/avisos/AvisosNaTela";
+import { SinoDeAvisos } from "./components/avisos/SinoDeAvisos";
+import { useCentralDeAvisos } from "./components/avisos/useCentralDeAvisos";
 import {
   Alert,
   AppShell,
@@ -147,6 +151,7 @@ const ColetaOleo = lazy(() => import("./pages/ColetaOleo").then((module) => ({ d
 const Planejamento = lazy(() => import("./pages/Planejamento").then((module) => ({ default: module.Planejamento })));
 const TaxPayments = lazy(() => import("./pages/TaxPayments").then((module) => ({ default: module.TaxPayments })));
 const Notifications = lazy(() => import("./pages/Notifications").then((module) => ({ default: module.Notifications })));
+const Comunicados = lazy(() => import("./pages/comunicados/Comunicados").then((module) => ({ default: module.Comunicados })));
 // Rota /design-system: dev-only (isLocal). Em prod, o ternario resolve para null
 // no build e Vite tree-shake o chunk. Nao aparece na sidebar (nao esta em sections).
 const DesignSystem = isLocal
@@ -278,6 +283,7 @@ const sections = [
   { id: "master-data", label: "Cadastros base", icon: Layers, showInSidebar: true, group: "Configurações", path: "/configuracoes/cadastros-base", matchers: ["/configuracoes/cadastros-base"] },
   { id: "users", label: "Usuários", icon: Shield, showInSidebar: true, group: "Configurações", path: "/configuracoes/usuarios", matchers: ["/configuracoes/usuarios"] },
   { id: "audit", label: "Auditoria", icon: ScrollText, showInSidebar: true, group: "Configurações", path: "/configuracoes/auditoria", matchers: ["/configuracoes/auditoria"] },
+  { id: "announcements", label: "Comunicados", icon: Megaphone, showInSidebar: true, group: "Configurações", path: "/configuracoes/comunicados", matchers: ["/configuracoes/comunicados"], description: "Avisos do administrador para a equipe: quem recebeu e quem já leu" },
   { id: "notifications", label: "Notificações WhatsApp", icon: MessageCircle, showInSidebar: true, group: "Configurações", path: "/configuracoes/notificacoes", matchers: ["/configuracoes/notificacoes"], description: "Destinatários e status do resumo diário via WhatsApp" },
   { id: "integracao-delivery", label: "Integrações Delivery", icon: FileCog, showInSidebar: true, group: "Integrações", path: "/configuracoes/integracoes/delivery", matchers: ["/configuracoes/integracoes/delivery", "/configuracoes/integracoes/ifood"], permissionAnyOf: ["integracao-ifood", "integracao-noventa-nove"], description: "Credenciais e cadastro de lojas iFood e 99 Food" }
 ] as const satisfies readonly SectionDefinition[];
@@ -291,7 +297,7 @@ function fallbackSectionAllowedForUser(permissionId: string, user: AppUser) {
   }
 
   if (user.role === "VISUALIZACAO") {
-    return !["import", "catalog-imports", "cash", "users", "audit"].includes(permissionId);
+    return !["import", "catalog-imports", "cash", "users", "audit", "announcements"].includes(permissionId);
   }
 
   return true;
@@ -425,6 +431,8 @@ export function App() {
   // Guard global de navegação: páginas com edições não salvas (ex.: Escala)
   // registram um confirm aqui, e handleNavigate o consulta antes de sair.
   const navGuardRef = useRef<NavGuardFn | null>(null);
+  // O aviso de inatividade na frente suspende painel, toast e modal.
+  const [avisoDeInatividade, setAvisoDeInatividade] = useState(false);
 
   const visibleSections = user
     ? sections.filter((section) => section.showInSidebar && sectionAllowedForUser(section.id, user))
@@ -455,6 +463,22 @@ export function App() {
       .catch(() => setUser(null))
       .finally(() => setCheckingSession(false));
   }, [mockMode]);
+
+  const centralDeAvisos = useCentralDeAvisos({
+    user,
+    setUser,
+    ativo: !mockMode && !checkingSession,
+    telas: sections,
+    telaAtual: user && matchedSection && sectionAllowedForUser(matchedSection.id, user) ? matchedSection : null,
+    caminho: location.pathname,
+    podeVer: (telaId, alvo) => sectionAllowedForUser(telaId as SectionId, alvo),
+    guarda: navGuardRef,
+    navegar: (caminho) => {
+      setMobileMenuOpen(false);
+      navigate(caminho);
+      scrollToPageTop();
+    }
+  });
 
   useEffect(() => {
     if (!user || checkingSession) return;
@@ -610,6 +634,7 @@ export function App() {
         <Menu size={22} />
       </button>
       <strong>{activeLabel}</strong>
+      <SinoDeAvisos total={centralDeAvisos.avisos.total} onClick={() => centralDeAvisos.abrirPainel()} />
     </header>
   );
 
@@ -663,6 +688,7 @@ export function App() {
                 onNavigate={(id) => handleNavigate(id as SectionId)}
                 onToggleFavorite={(id) => toggleFavorite(id as SectionId)}
                 badges={sidebarBadges}
+                novos={centralDeAvisos.novosNoMenu}
               />
               <div className="ds-sidebar-footer mobile-drawer-user">
                 <div className="ds-sidebar-footer-meta">
@@ -709,6 +735,7 @@ export function App() {
       onNavigate={(id) => handleNavigate(id as SectionId)}
       onToggleFavorite={(id) => toggleFavorite(id as SectionId)}
       badges={sidebarBadges}
+      novos={centralDeAvisos.novosNoMenu}
       hideValues={hideSensitiveValues}
       onToggleValues={toggleSensitiveValues}
       onLogout={() => {
@@ -729,8 +756,9 @@ export function App() {
       <HideValuesProvider>
         <MockUserBadge />
         {!mockMode && (
-          <IdleSessionGuard timeoutMinutes={user.inactivityTimeoutMinutes} onExpired={() => setUser(null)} />
+          <IdleSessionGuard timeoutMinutes={user.inactivityTimeoutMinutes} onExpired={() => setUser(null)} onWarningChange={setAvisoDeInatividade} />
         )}
+        <AvisosNaTela central={centralDeAvisos} suspenso={avisoDeInatividade} />
         <AppShell
           ref={contentRef}
           mobileHeader={mobileHeaderNode}
@@ -743,6 +771,7 @@ export function App() {
               hideValues={hideSensitiveValues}
               onToggleValues={toggleSensitiveValues}
               extras={<Saudacao nome={user.name} />}
+              ferramentas={<SinoDeAvisos total={centralDeAvisos.avisos.total} onClick={() => centralDeAvisos.abrirPainel()} className="ds-topbar-icon-pill" />}
             />
           )}
         >
@@ -874,6 +903,7 @@ export function App() {
               <Route path="/configuracoes/usuarios" element={<Users />} />
               <Route path="/configuracoes/auditoria" element={<Audit />} />
               <Route path="/configuracoes/notificacoes" element={<Notifications />} />
+              <Route path="/configuracoes/comunicados" element={<Comunicados telas={sections.filter((tela) => tela.showInSidebar)} />} />
               <Route path="*" element={<Navigate to={fallbackSection.path} replace />} />
             </Routes>
             </ContentErrorBoundary>

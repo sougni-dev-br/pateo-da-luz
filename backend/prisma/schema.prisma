@@ -305,6 +305,8 @@ model User {
   sessions            UserSession[]
   menuPermissions     UserMenuPermission[]
   menuFavorites       UserMenuFavorite[]
+  notifications       NotificationRecipient[]
+  moduleBadges        UserModuleBadge[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
@@ -5250,6 +5252,13 @@ enum CalendarCategoryEffect {
   BLOQUEIO_AMBIENTE
 }
 
+/// Quem enxerga a anotação. Só a pública vai para o Modo Lousa e para a semana impressa.
+enum CalendarVisibility {
+  PUBLICA
+  GRUPO
+  PRIVADA
+}
+
 enum CalendarDateScope {
   NACIONAL
   ESTADUAL
@@ -5306,6 +5315,10 @@ model CalendarNote {
   doneAt          DateTime?
   doneById        String?
   showOnBoard     Boolean                  @default(false)
+  visibility      CalendarVisibility       @default(PUBLICA)
+  /// Só valem quando visibility = GRUPO; o autor sempre vê.
+  sharedGroups    CalendarNoteGroup[]
+  sharedUsers     CalendarNoteUser[]
   createdById     String
   updatedById     String?
   deletedAt       DateTime?
@@ -5317,6 +5330,48 @@ model CalendarNote {
   @@index([startDate, endDate])
   @@index([recurrence])
   @@index([categoryId])
+  @@index([createdById, visibility])
+}
+
+/// Grupo de usuários criado no Calendário para compartilhar anotações. Não tem relação com permissões.
+model CalendarGroup {
+  id        String                @id @default(cuid())
+  name      String
+  nameKey   String                @unique
+  isActive  Boolean               @default(true)
+  members   CalendarGroupMember[]
+  notes     CalendarNoteGroup[]
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+}
+
+/// userId sem chave estrangeira, como createdById: o cadastro de usuários não é alterado.
+model CalendarGroupMember {
+  groupId String
+  group   CalendarGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId  String
+
+  @@id([groupId, userId])
+  @@index([userId])
+}
+
+model CalendarNoteGroup {
+  noteId  String
+  note    CalendarNote  @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  groupId String
+  group   CalendarGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  @@id([noteId, groupId])
+  @@index([groupId])
+}
+
+model CalendarNoteUser {
+  noteId String
+  note   CalendarNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  userId String
+
+  @@id([noteId, userId])
+  @@index([userId])
 }
 
 /// Só a conclusão de uma ocorrência; as ocorrências em si são calculadas na consulta.
@@ -5364,4 +5419,72 @@ model CalendarBoardAccess {
   revokedAt   DateTime?
   lastSeenAt  DateTime?
   createdAt   DateTime  @default(now())
+}
+
+enum NotificationType {
+  PERMISSION_GRANTED
+  PERMISSION_REVOKED
+  MODULE_RELEASED
+  PROFILE_CHANGED
+  ANNOUNCEMENT
+}
+
+enum NotificationPriority {
+  NORMAL
+  HIGHLIGHT
+  CRITICAL
+}
+
+/// Aviso a usuários: mudança de acesso, módulo liberado ou comunicado.
+model Notification {
+  id          String                  @id @default(cuid())
+  type        NotificationType
+  priority    NotificationPriority    @default(NORMAL)
+  title       String
+  body        String
+  /// Rota interna do ERP aberta ao clicar. Nulo quando não há tela para abrir.
+  link        String?
+  moduleKey   String?
+  /// Nulo quando o próprio sistema gera (módulo novo detectado no boot).
+  createdById String?
+  createdAt   DateTime                @default(now())
+  expiresAt   DateTime?
+  dedupeKey   String?                 @unique
+  recipients  NotificationRecipient[]
+
+  @@index([type, createdAt(sort: Desc)])
+}
+
+model NotificationRecipient {
+  id             String       @id @default(cuid())
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt         DateTime?
+  /// Já apareceu em aviso no canto ou em janela.
+  seenAt         DateTime?
+  dismissedAt    DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@unique([notificationId, userId])
+  @@index([userId, readAt])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+/// Selo "NOVO" no menu: só existe para o que foi liberado, até o primeiro acesso à tela.
+model UserModuleBadge {
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  moduleKey  String
+  releasedAt DateTime  @default(now())
+  visitedAt  DateTime?
+
+  @@id([userId, moduleKey])
+}
+
+/// Módulos do catálogo já conhecidos pelo banco: o que aparece de novo num deploy gera aviso.
+model SystemModule {
+  menuId       String   @id
+  registeredAt DateTime @default(now())
 }

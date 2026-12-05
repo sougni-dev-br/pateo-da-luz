@@ -22,7 +22,7 @@ type Resultado = { fonte: Fonte; carga: Carga };
 
 type Permissoes = Awaited<ReturnType<typeof getEffectiveModulePermissions>>;
 
-async function consultar(adaptador: Adaptador, periodo: Periodo, permissoes: Permissoes): Promise<Resultado> {
+async function consultar(adaptador: Adaptador, periodo: Periodo, permissoes: Permissoes, usuarioId: string): Promise<Resultado> {
   const { camada, permissao } = adaptador;
   const sem = (estado: Fonte["estado"], motivo: string): Resultado => ({ fonte: { camada, estado, motivo }, carga: { itens: [] } });
   if (adaptador.indisponivel) return sem("indisponivel", adaptador.indisponivel);
@@ -30,7 +30,7 @@ async function consultar(adaptador: Adaptador, periodo: Periodo, permissoes: Per
   try {
     const pode = (menu: keyof Permissoes) => hasModulePermission(permissoes[menu], "view");
     const motivo = adaptador.ressalva?.(pode);
-    return { fonte: { camada, estado: "ok", ...(motivo ? { motivo } : {}) }, carga: await adaptador.carregar(periodo, pode) };
+    return { fonte: { camada, estado: "ok", ...(motivo ? { motivo } : {}) }, carga: await adaptador.carregar(periodo, { usuarioId, pode }) };
   } catch (erro) {
     // O detalhe fica no log: pode trazer nomes internos do banco.
     console.error(`[calendario] falha na camada ${camada}`, erro);
@@ -56,7 +56,7 @@ async function comNomeDoAmbiente(itens: Item[]): Promise<Item[]> {
 export async function agregar(periodo: Periodo, camadas: readonly Camada[], user: Pick<SessionUser, "id" | "role">) {
   const hoje = hojeEmSaoPaulo();
   const permissoes = await getEffectiveModulePermissions(user);
-  const resultados = await Promise.all(ADAPTADORES.filter((a) => camadas.includes(a.camada)).map((a) => consultar(a, periodo, permissoes)));
+  const resultados = await Promise.all(ADAPTADORES.filter((a) => camadas.includes(a.camada)).map((a) => consultar(a, periodo, permissoes, user.id)));
   const itens = await comNomeDoAmbiente(resultados.flatMap((r) => r.carga.itens).sort((a, b) => a.inicio.localeCompare(b.inicio)));
   return {
     ...periodo,

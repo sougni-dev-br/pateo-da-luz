@@ -50,7 +50,8 @@ export const prazosAdapter: Adaptador = {
   camada: "prazos",
   permissao: "reservation-events",
   ressalva: (pode) => (pode("reservation-events-values") ? undefined : "Parcelas não exibidas: sem permissão para ver os valores de eventos."),
-  async carregar(periodo, pode: Pode = () => false) {
+  async carregar(periodo, contexto) {
+    const pode: Pode = contexto?.pode ?? (() => false);
     const hoje = hojeEmSaoPaulo();
     const prazos = await carregarPrazos(periodo, pode("reservation-events-values"));
     // O detalhe do evento fica na tela da reserva: sem acesso a ela, o item não vira link.
