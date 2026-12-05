@@ -65,6 +65,8 @@ export type SidebarNavProps = {
   onToggleFavorite: (id: string) => void;
   /** Contadores opcionais por section.id (ex.: pendingCountSessionCount). */
   badges?: Record<string, number>;
+  /** Sections liberadas que o usuario ainda nao abriu: ganham o selo "NOVO". */
+  novos?: ReadonlySet<string>;
   /** Modo compacto: so icones, sem rotulo visivel e sem estrela. */
   collapsed?: boolean;
 };
@@ -74,12 +76,13 @@ type ItemProps = {
   active: boolean;
   favorite: boolean;
   badge?: number;
+  novo: boolean;
   collapsed: boolean;
   onNavigate: () => void;
   onToggleFavorite: () => void;
 };
 
-function SidebarNavItem({ section, active, favorite, badge, collapsed, onNavigate, onToggleFavorite }: ItemProps) {
+function SidebarNavItem({ section, active, favorite, badge, novo, collapsed, onNavigate, onToggleFavorite }: ItemProps) {
   const Icon = section.icon;
   const rootClass = active ? "ds-sidebar-nav-item ds-sidebar-nav-item-active" : "ds-sidebar-nav-item";
   const starClass = favorite ? "ds-sidebar-nav-star ds-sidebar-nav-star-active" : "ds-sidebar-nav-star";
@@ -91,12 +94,13 @@ function SidebarNavItem({ section, active, favorite, badge, collapsed, onNavigat
         title={section.label}
         // Recolhida, o rotulo sai do DOM: sem aria-label o botao viraria um
         // icone sem nome para o leitor de tela.
-        aria-label={collapsed ? section.label : undefined}
+        aria-label={collapsed ? (novo ? `${section.label} (novo)` : section.label) : undefined}
         aria-current={active ? "page" : undefined}
         onClick={onNavigate}
       >
         <Icon size={18} strokeWidth={2} aria-hidden />
         {!collapsed && <span className="ds-sidebar-nav-item-label">{section.label}</span>}
+        {novo && <span className="ds-sidebar-nav-novo">{collapsed ? "" : "NOVO"}</span>}
         {badge != null && badge > 0 && (
           <span
             className="ds-sidebar-nav-item-badge"
@@ -126,7 +130,7 @@ function SidebarNavItem({ section, active, favorite, badge, collapsed, onNavigat
   );
 }
 
-export function SidebarNav({ groups, activeId, favorites, onNavigate, onToggleFavorite, badges = {}, collapsed = false }: SidebarNavProps) {
+export function SidebarNav({ groups, activeId, favorites, onNavigate, onToggleFavorite, badges = {}, novos, collapsed = false }: SidebarNavProps) {
   const [closedGroups, setClosedGroups] = useState<string[]>(readClosedGroups);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -212,6 +216,7 @@ export function SidebarNav({ groups, activeId, favorites, onNavigate, onToggleFa
         // Recolhida a so icones nao ha acordeao; buscando, tudo que casou aparece.
         const open = collapsed || searching || !closedGroups.includes(group.group);
         const closedPending = open ? 0 : group.items.reduce((sum, item) => sum + (badges[item.id] ?? 0), 0);
+        const closedNew = !open && group.items.some((item) => novos?.has(item.id));
         const panelId = `ds-sidebar-group-${group.group.replace(/\s+/g, "-")}`;
         return (
           <div className="ds-sidebar-nav-group" key={group.group}>
@@ -230,6 +235,7 @@ export function SidebarNav({ groups, activeId, favorites, onNavigate, onToggleFa
                 onClick={() => toggleGroup(group.group)}
               >
                 <span>{group.group}</span>
+                {closedNew && <span className="ds-sidebar-nav-novo">NOVO</span>}
                 {closedPending > 0 && (
                   <span className="ds-sidebar-nav-item-badge" aria-label={`${closedPending} pendencia(s)`}>
                     {closedPending}
@@ -247,6 +253,7 @@ export function SidebarNav({ groups, activeId, favorites, onNavigate, onToggleFa
                     active={section.id === activeId}
                     favorite={favorites.includes(section.id)}
                     badge={badges[section.id]}
+                    novo={novos?.has(section.id) ?? false}
                     collapsed={collapsed}
                     onNavigate={() => onNavigate(section.id)}
                     onToggleFavorite={() => onToggleFavorite(section.id)}

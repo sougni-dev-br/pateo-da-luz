@@ -18,6 +18,8 @@ export type SidebarProps = {
   onToggleFavorite: (id: string) => void;
   /** Badges numericos por section.id. */
   badges?: Record<string, number>;
+  /** Sections com o selo "NOVO". */
+  novos?: ReadonlySet<string>;
   hideValues: boolean;
   onToggleValues: () => void;
   onLogout: () => void;
@@ -41,6 +43,7 @@ export function Sidebar({
   onNavigate,
   onToggleFavorite,
   badges,
+  novos,
   hideValues,
   onToggleValues,
   onLogout,
@@ -95,6 +98,7 @@ export function Sidebar({
         onNavigate={onNavigate}
         onToggleFavorite={onToggleFavorite}
         badges={badges}
+        novos={novos}
         collapsed={collapsed}
       />
 
