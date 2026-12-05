@@ -4823,6 +4823,78 @@ model Ocorrencia {
   @@index([data])
 }
 
+// ── Reservas & Eventos: clientes ──
+
+enum ContactChannel {
+  TELEFONE
+  WHATSAPP
+  INSTAGRAM
+  PRESENCIAL
+  SITE
+  OUTRO
+}
+
+model CustomerSource {
+  id        String     @id @default(cuid())
+  name      String
+  nameKey   String     @unique
+  isActive  Boolean    @default(true)
+  sortOrder Int        @default(0)
+  customers Customer[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model Customer {
+  id                 String                 @id @default(cuid())
+  name               String
+  /// Nome sem acento e em minúsculas, para a busca.
+  nameKey            String
+  /// E.164. Obrigatório pela aplicação; nulo apenas depois da anonimização.
+  phone              String?                @unique
+  isWhatsapp         Boolean                @default(true)
+  secondaryPhone     String?
+  email              String?
+  birthDay           Int?
+  birthMonth         Int?
+  birthYear          Int?
+  city               String?
+  neighborhood       String?
+  sourceId           String?
+  source             CustomerSource?        @relation(fields: [sourceId], references: [id])
+  tags               String[]               @default([])
+  companyName        String?
+  /// Estado atual do consentimento. A prova (cada concessão e revogação) fica em consentLog.
+  marketingConsent   Boolean                @default(false)
+  consentAt          DateTime?
+  consentChannel     ContactChannel?
+  consentByUserId    String?
+  notes              String?
+  anonymizedAt       DateTime?
+  createdById        String
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  consentLog         CustomerConsentEvent[]
+
+  @@index([nameKey])
+  @@index([birthMonth, birthDay])
+  @@index([sourceId])
+  @@index([marketingConsent])
+  @@index([tags], type: Gin)
+}
+
+model CustomerConsentEvent {
+  id         String         @id @default(cuid())
+  customerId String
+  customer   Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  granted    Boolean
+  channel    ContactChannel
+  userId     String
+  createdAt  DateTime       @default(now())
+
+  @@index([customerId, createdAt])
+}
+
 // ── Calendário ──
 // Só o que é do próprio Calendário. Eventos, reservas e escala são lidos na origem, nunca copiados.
 
