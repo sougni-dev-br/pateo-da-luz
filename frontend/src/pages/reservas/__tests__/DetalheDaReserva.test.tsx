@@ -52,6 +52,25 @@ describe("Detalhe da reserva: dados", () => {
     expect(historico).toHaveTextContent("Operador Dois");
   });
 
+  test("reserva de tipo evento leva ao orçamento, para quem pode ver eventos", async () => {
+    sessao.user.modulePermissions = { reservations: tudo, "reservation-events": tudo };
+    comFicha({ type: { id: "t3", name: "Corporativo", color: "#276749", isEvent: true } });
+    abrirDetalhe();
+    await esperarFicha();
+    expect(screen.getByRole("link", { name: "Orçamento do evento" })).toHaveAttribute("href", "/reservas/eventos/r1");
+  });
+
+  test.each([
+    ["sem permissão de eventos", true, { reservations: tudo }],
+    ["em reserva que não é evento", false, { reservations: tudo, "reservation-events": tudo }],
+  ])("não oferece o orçamento %s", async (_caso, isEvent, permissoes) => {
+    sessao.user.modulePermissions = permissoes;
+    comFicha({ type: { id: "t3", name: "Corporativo", color: "#276749", isEvent } });
+    abrirDetalhe();
+    await esperarFicha();
+    expect(screen.queryByRole("link", { name: "Orçamento do evento" })).not.toBeInTheDocument();
+  });
+
   test("telefone que não é WhatsApp não ganha o atalho", async () => {
     comFicha({ customer: { id: "c1", name: "Cliente Teste", phone: "+5511900000001", isWhatsapp: false, anonymized: false } });
     abrirDetalhe();
@@ -161,7 +180,7 @@ describe("Detalhe da reserva: situação", () => {
 
   test("com evento em aberto, o cancelamento pede o motivo da perda", async () => {
     sessao.user.modulePermissions = { reservations: tudo, "reservation-events": tudo };
-    comFicha({ eventStatus: "NEGOCIACAO" });
+    comFicha({ eventStatus: "ORCAMENTO_ENVIADO" });
     vi.mocked(mudarStatus).mockResolvedValue(ficha({ status: "CANCELADA" }));
     abrirDetalhe();
     await esperarFicha();
@@ -174,7 +193,7 @@ describe("Detalhe da reserva: situação", () => {
   });
 
   test("com evento em aberto e sem editar Eventos, explica quem pode cancelar", async () => {
-    comFicha({ eventStatus: "NEGOCIACAO" });
+    comFicha({ eventStatus: "ORCAMENTO_ENVIADO" });
     abrirDetalhe();
     await esperarFicha();
     fireEvent.click(botao("Cancelar reserva"));

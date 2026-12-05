@@ -79,7 +79,7 @@ describe("Editar a reserva", () => {
   });
 
   test("em evento, sem permissão de valores, sinal e cortesias ficam travados", async () => {
-    vi.mocked(getReserva).mockResolvedValue(ficha({ eventStatus: "FECHADO" }));
+    vi.mocked(getReserva).mockResolvedValue(ficha({ eventStatus: "CONTRATO_ASSINADO" }));
     await editar();
     expect(screen.getByLabelText("Sinal pago")).toBeDisabled();
     expect(screen.getByLabelText("Cortesias (pessoas que não pagam)")).toBeDisabled();
@@ -88,7 +88,7 @@ describe("Editar a reserva", () => {
 
   test("em evento, com permissão de valores, o sinal pode mudar", async () => {
     sessao.user.modulePermissions = { reservations: tudo, "reservation-events-values": tudo };
-    vi.mocked(getReserva).mockResolvedValue(ficha({ eventStatus: "FECHADO" }));
+    vi.mocked(getReserva).mockResolvedValue(ficha({ eventStatus: "CONTRATO_ASSINADO" }));
     await editar();
     expect(screen.getByLabelText("Sinal pago")).toBeEnabled();
   });
