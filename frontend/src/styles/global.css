@@ -6236,7 +6236,7 @@ details[open] .modal-section-summary::before {
     color: var(--ink);
     display: grid;
     gap: 10px;
-    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
     min-height: calc(58px + env(safe-area-inset-top));
     padding:
       calc(8px + env(safe-area-inset-top))

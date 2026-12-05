@@ -24,6 +24,8 @@ export type TopbarProps = {
   onPeriodClick?: () => void;
   /** Slot extra a esquerda das ferramentas (ex.: link "Ajuda"). */
   extras?: ReactNode;
+  /** Botoes extras dentro da barra de ferramentas (ex.: sino de avisos). */
+  ferramentas?: ReactNode;
 };
 
 export function Topbar({
@@ -35,7 +37,8 @@ export function Topbar({
   onSearchChange,
   searchPlaceholder = "Buscar fornecedor, NF, produto…",
   onPeriodClick,
-  extras
+  extras,
+  ferramentas
 }: TopbarProps) {
   const isSearchControlled = searchValue !== undefined;
   const handleSearchChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -115,6 +118,7 @@ export function Topbar({
           )}
         </button>
 
+        {ferramentas}
       </div>
     </div>
   );

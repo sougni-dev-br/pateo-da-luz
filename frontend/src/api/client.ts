@@ -89,7 +89,7 @@ async function fetchWithTimeout(url: string, options?: RequestInit, timeoutMs = 
 }
 
 // aoResponder: só para quem precisa ler cabeçalho da resposta bem-sucedida (ex.: X-Payables-Truncado).
-async function request<T>(path: string, options?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS, aoResponder?: (response: Response) => void): Promise<T> {
+export async function request<T>(path: string, options?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS, aoResponder?: (response: Response) => void): Promise<T> {
   const token = sessionToken();
   const headers = new Headers(options?.headers);
   if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
@@ -10315,6 +10315,8 @@ export type CalendarItem = {
   prioridade: "NORMAL" | "IMPORTANTE" | "URGENTE";
   linkOrigem: string | null;
   sensivel: boolean;
+  /** Só nas anotações. */
+  visibilidade?: CalendarVisibility; minha?: boolean;
 };
 export type CalendarSource = { camada: CalendarLayer; estado: "ok" | "sem_permissao" | "indisponivel" | "erro"; motivo?: string };
 export type CalendarAlert = { data: string; turno?: CalendarShift; tipo: string; gravidade: "conflito" | "atencao" | "info"; mensagem: string; itens: string[] };
@@ -10358,12 +10360,16 @@ export type CalendarCategoryInput = Omit<CalendarCategory, "id">;
 export type CalendarOptions = { hoje: string; categorias: CalendarCategory[] };
 export type CalendarPriority = "NORMAL" | "IMPORTANTE" | "URGENTE";
 export type CalendarRecurrence = "NENHUMA" | "SEMANAL" | "MENSAL" | "ANUAL";
+export type CalendarVisibility = "PUBLICA" | "GRUPO" | "PRIVADA";
 export type CalendarNoteInput = {
+  visibility: CalendarVisibility; groupIds: string[]; userIds: string[];
   title: string; description: string | null; categoryId: string; startDate: string; endDate: string; allDay: boolean;
   startTime: string | null; endTime: string | null; shift: CalendarShift; areaId: string | null; priority: CalendarPriority;
   recurrence: CalendarRecurrence; weekdays: number[]; recurrenceUntil: string | null; showOnBoard: boolean;
 };
-export type CalendarNote = CalendarNoteInput & {
+export type CalendarNote = Omit<CalendarNoteInput, "groupIds" | "userIds"> & {
+  mine: boolean; can: { edit: boolean; remove: boolean; complete: boolean };
+  sharedGroups: Array<{ id: string; name: string }>; sharedUsers: Array<{ id: string; name: string | null }>;
   id: string; category: Pick<CalendarCategory, "id" | "name" | "color" | "icon" | "effect">;
   done: boolean; completedDates: string[]; createdByName: string | null; updatedByName: string | null;
 };
@@ -10391,6 +10397,13 @@ export const setCalendarNoteDone = (id: string, dados: { done: boolean; date?: s
 export const getCalendarCategories = () => request<{ categorias: CalendarCategory[] }>("/calendario/categorias");
 export const saveCalendarCategory = (dados: CalendarCategoryInput, id?: string) =>
   gravarNoCalendario<CalendarCategory>(id ? `/categorias/${noEndereco(id)}` : "/categorias", id ? "PUT" : "POST", dados);
+export type CalendarGroupInput = { name: string; isActive: boolean; userIds: string[] };
+export type CalendarGroup = CalendarGroupInput & { id: string };
+export type CalendarPerson = { id: string; name: string };
+export const getCalendarGroups = () => request<{ grupos: CalendarGroup[] }>("/calendario/grupos");
+export const getCalendarPeople = () => request<{ pessoas: CalendarPerson[] }>("/calendario/pessoas");
+export const saveCalendarGroup = (dados: CalendarGroupInput, id?: string) =>
+  gravarNoCalendario<CalendarGroup>(id ? `/grupos/${noEndereco(id)}` : "/grupos", id ? "PUT" : "POST", dados);
 export const getCalendarDates = () => request<{ regras: CalendarDateRule[] }>("/calendario/datas");
 export const saveCalendarDate = (dados: CalendarDateInput, id?: string) =>
   gravarNoCalendario<CalendarDateRule>(id ? `/datas/${noEndereco(id)}` : "/datas", id ? "PUT" : "POST", dados);

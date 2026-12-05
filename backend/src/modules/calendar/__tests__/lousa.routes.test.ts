@@ -159,11 +159,10 @@ describe("o que a lousa mostra", () => {
     expect(db.payrollItem.findMany).not.toHaveBeenCalled();
   });
 
-  test("grupo com pacote aparece sem o nome, que pode ser o do cliente", async () => {
-    db.eventEdition.findMany.mockResolvedValue([{ ...edicao, series: { id: "s2", name: "Aniversário do Cliente Fictício", origin: "GRUPO" } }]);
+  test("grupo com pacote aparece com o nome cadastrado, como no Calendário", async () => {
+    db.eventEdition.findMany.mockResolvedValue([{ ...edicao, series: { id: "s2", name: "Associação Fictícia", origin: "GRUPO" } }]);
     const { body } = await daTv().expect(200);
-    expect(body.itens.map((i: { titulo: string }) => i.titulo)).toEqual(["Entrega liberada", "Grupo com pacote"]);
-    expect(JSON.stringify(body)).not.toContain("Cliente");
+    expect(body.itens.map((i: { titulo: string }) => i.titulo)).toEqual(["Entrega liberada", "Associação Fictícia"]);
   });
 
   test("data interna não vai para a TV; as comemorativas vão", async () => {
