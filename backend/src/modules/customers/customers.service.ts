@@ -47,6 +47,11 @@ async function semTelefoneRepetido<T>(gravar: () => Promise<T>): Promise<T> {
   }
 }
 
+export async function conferirExistencia(id: string) {
+  const cliente = await prisma.customer.findUnique({ where: { id }, select: { id: true } });
+  if (!cliente) throw new ErroDeCliente(404, "Cliente não encontrado.");
+}
+
 async function clienteEditavel(id: string) {
   const cliente = await prisma.customer.findUnique({ where: { id } });
   if (!cliente) throw new ErroDeCliente(404, "Cliente não encontrado.");
