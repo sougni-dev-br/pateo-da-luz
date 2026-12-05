@@ -1,0 +1,206 @@
+.comunicados {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.comunicados-so-historico { grid-template-columns: minmax(0, 1fr); }
+
+@media (max-width: 1200px) {
+  .comunicados { grid-template-columns: minmax(0, 1fr); }
+}
+
+.comunicados-painel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-5);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+}
+
+.comunicados-painel h2 {
+  margin: 0;
+  font-size: var(--fs-h2);
+}
+
+.comunicados-grupo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.comunicados-grupo legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.comunicados-prioridades {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+@media (max-width: 640px) {
+  .comunicados-prioridades { grid-template-columns: minmax(0, 1fr); }
+}
+
+.comunicados-cartao {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 4px var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.comunicados-cartao small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-snug);
+}
+
+.comunicados-cartao:has(input:checked),
+.comunicados-chip:has(input:checked) {
+  border-color: var(--gold);
+  background: var(--gold-tint);
+}
+
+.comunicados-linha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.comunicados-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.comunicados input[type="checkbox"],
+.comunicados input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.comunicados-perfis {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.comunicados-opcao {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.comunicados-opcao small { color: var(--muted); font-size: var(--fs-xs); }
+
+.comunicados-usuarios {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.comunicados-usuarios ul {
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.comunicados-nota {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.comunicados-lista {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  max-height: 70dvh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comunicados-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.comunicados-item-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.comunicados-item p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+  white-space: pre-line;
+}
+
+.comunicados-item small { color: var(--muted); font-size: var(--fs-xs); }
+
+.comunicados-leitura {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.comunicados-barra {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--paper-soft);
+  overflow: hidden;
+}
+
+.comunicados-barra > span {
+  display: block;
+  height: 100%;
+  background: var(--success);
+}

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { ApiError, getMe, logout, sessionActivityKey } from "../api/client";
 import { useIdleLogout } from "../lib/useIdleLogout";
 
@@ -13,11 +14,13 @@ function formatCountdown(totalSeconds: number) {
 type Props = {
   timeoutMinutes?: number;
   onExpired: () => void;
+  /** Avisa quando o diálogo de inatividade entra ou sai: quem mais abre janelas dá passagem. */
+  onWarningChange?: (visivel: boolean) => void;
 };
 
 // Derruba a sessão após o prazo sem uso e avisa 1 minuto antes. O servidor também
 // expira a sessão (com folga), então este componente é a experiência, não a segurança.
-export function IdleSessionGuard({ timeoutMinutes, onExpired }: Props) {
+export function IdleSessionGuard({ timeoutMinutes, onExpired, onWarningChange }: Props) {
   const timeoutMs = (timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES) * 60 * 1000;
 
   const { secondsLeft, stayActive } = useIdleLogout({
@@ -39,6 +42,12 @@ export function IdleSessionGuard({ timeoutMinutes, onExpired }: Props) {
       });
     }
   });
+
+  const avisando = secondsLeft !== null;
+  useEffect(() => {
+    onWarningChange?.(avisando);
+    return () => onWarningChange?.(false);
+  }, [avisando, onWarningChange]);
 
   if (secondsLeft === null) return null;
 

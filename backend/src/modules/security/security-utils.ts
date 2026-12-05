@@ -213,7 +213,11 @@ export async function requireRole(
   return user as SessionUser;
 }
 
-export async function getSessionUser(request: { headers: Record<string, unknown> }) {
+export async function getSessionUser(
+  request: { headers: Record<string, unknown> },
+  // `renovarAtividade: false` é para consultas automáticas da tela: elas não podem manter viva uma sessão parada.
+  { renovarAtividade = true }: { renovarAtividade?: boolean } = {}
+) {
   const authorization = String(request.headers.authorization ?? "");
   const token = authorization.startsWith("Bearer ") ? authorization.slice("Bearer ".length).trim() : "";
   if (!token) return null;
@@ -277,7 +281,7 @@ export async function getSessionUser(request: { headers: Record<string, unknown>
   }
 
   // Atualizar lastActivityAt de forma lazy — no máximo uma vez por minuto
-  if (Date.now() - lastActivity > ACTIVITY_WRITE_INTERVAL_MS) {
+  if (renovarAtividade && Date.now() - lastActivity > ACTIVITY_WRITE_INTERVAL_MS) {
     prisma.$executeRaw`
       UPDATE "UserSession" SET "lastActivityAt" = CURRENT_TIMESTAMP WHERE "tokenHash" = ${tokenHash}
     `.catch(() => undefined);
