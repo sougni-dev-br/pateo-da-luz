@@ -56,7 +56,7 @@ export function Acessos({ saida }: { saida: Saida }) {
 
   return (
     <section aria-label="Lousa (TV)" className="cal-acessos">
-      <p className="cal-nota">Cada TV usa um link próprio, só para olhar: não entra no sistema nem mostra clientes, valores ou folgas. O link vale 90 dias.</p>
+      <p className="cal-nota">Cada TV usa um link próprio, só para olhar: não entra no sistema nem mostra valores ou folgas. Eventos de grupo aparecem com o nome cadastrado. O link vale 90 dias.</p>
       <Button size="sm" leadingIcon={<Plus size={16} />} onClick={() => setNome("")}>Novo acesso</Button>
       {falha && <Alert tone="error" role="alert">{falha} <Button variant="secondary" size="sm" onClick={recarregar}>Tentar de novo</Button></Alert>}
       {recusa && <Alert tone="error" role="alert">{recusa}</Alert>}

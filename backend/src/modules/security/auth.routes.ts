@@ -30,6 +30,7 @@ import {
   type ModulePermissionMap
 } from "./menu-permissions.js";
 import { safeErrorMessage } from "../../shared/http-error.js";
+import { OPCOES_DA_TRANSACAO, idsAtivosDoPerfil, observarAcesso } from "../avisos/gatilhos.service.js";
 
 export const authRouter = Router();
 export const userRouter = Router();
@@ -945,19 +946,21 @@ userRouter.put("/:id", async (request, response) => {
     if (!(await assertDelegableRole(admin, request.params.id, atual, role as SessionUser["role"], response))) return;
   }
 
-  await prisma.$executeRaw`
-    UPDATE "User"
-    SET "name" = ${name},
-        "email" = ${email},
-        "role" = CAST(${role} AS "UserRole"),
-        "isActive" = COALESCE(${isActive}, "isActive"),
-        "mustChangePassword" = ${mustChangePassword},
-        -- Desmarcar a troca obrigatoria torna a senha definitiva.
-        "temporaryPasswordExpiresAt" = CASE WHEN ${mustChangePassword} THEN "temporaryPasswordExpiresAt" END,
-        "updatedAt" = CURRENT_TIMESTAMP
-    WHERE "id" = ${request.params.id}
-  `;
-  if (isActive === false) await prisma.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${request.params.id}`;
+  await prisma.$transaction((tx) => observarAcesso(tx, { selecionar: async () => [request.params.id], autorId: admin.id }, async () => {
+    await tx.$executeRaw`
+      UPDATE "User"
+      SET "name" = ${name},
+          "email" = ${email},
+          "role" = CAST(${role} AS "UserRole"),
+          "isActive" = COALESCE(${isActive}, "isActive"),
+          "mustChangePassword" = ${mustChangePassword},
+          -- Desmarcar a troca obrigatoria torna a senha definitiva.
+          "temporaryPasswordExpiresAt" = CASE WHEN ${mustChangePassword} THEN "temporaryPasswordExpiresAt" END,
+          "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "id" = ${request.params.id}
+    `;
+    if (isActive === false) await tx.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${request.params.id}`;
+  }), OPCOES_DA_TRANSACAO);
   await auditLog({
     userId: admin.id,
     action: "UPDATE_USER",
@@ -1009,7 +1012,11 @@ userRouter.put("/:id/menu-permissions", async (request, response) => {
     ? Object.fromEntries(menuCatalog.map((menu) => [menu.id, normalizePermission({ admin: true })])) as Partial<Record<MenuId, ModulePermission>>
     : parsePermissions(request.body.permissions);
   if (!(await assertDelegablePermissions(admin, permissions, response))) return;
-  await replaceUserModulePermissions(request.params.id, permissions);
+  await prisma.$transaction((tx) => observarAcesso(
+    tx,
+    { selecionar: async () => [request.params.id], autorId: admin.id },
+    () => replaceUserModulePermissions(request.params.id, permissions, tx)
+  ), OPCOES_DA_TRANSACAO);
   const effectivePermissions = await getEffectiveMenuPermissions(target);
   const effectiveModulePermissions = await getEffectiveModulePermissions(target);
   const changes = diffPermissions(previous, permissions);
@@ -1047,7 +1054,11 @@ userRouter.put("/roles/:role/menu-permissions", async (request, response) => {
   const permissions = role === "ADMIN"
     ? Object.fromEntries(menuCatalog.map((menu) => [menu.id, normalizePermission({ admin: true })])) as Partial<Record<MenuId, ModulePermission>>
     : parsePermissions(request.body.permissions);
-  await replaceRoleModulePermissions(role, permissions);
+  await prisma.$transaction((tx) => observarAcesso(
+    tx,
+    { selecionar: () => idsAtivosDoPerfil(tx, role), autorId: admin.id },
+    () => replaceRoleModulePermissions(role, permissions, tx)
+  ), OPCOES_DA_TRANSACAO);
   const changes = diffPermissions(previous, permissions);
   await auditLog({
     userId: admin.id,
