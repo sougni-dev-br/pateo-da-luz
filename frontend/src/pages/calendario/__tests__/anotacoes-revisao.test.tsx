@@ -22,6 +22,7 @@ const serie: CalendarNote = {
   startDate: "2026-03-06", endDate: "2026-03-06", allDay: true, startTime: null, endTime: null, shift: "DIA_TODO", areaId: null,
   priority: "NORMAL", recurrence: "SEMANAL", weekdays: [5], recurrenceUntil: null, showOnBoard: false, done: false, completedDates: [],
   createdByName: "Operador", updatedByName: null,
+  visibility: "PUBLICA", mine: true, can: { edit: true, remove: true, complete: true }, sharedGroups: [], sharedUsers: [],
 };
 const visao: CalendarView = { inicio: "2026-11-29", fim: "2027-01-02", hoje: "2026-12-04", fontes: [{ camada: "anotacoes", estado: "ok" }], itens: [], previsao: [], alertas: [] };
 
