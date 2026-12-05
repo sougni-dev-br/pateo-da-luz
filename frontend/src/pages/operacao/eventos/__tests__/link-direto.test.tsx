@@ -38,8 +38,12 @@ describe("link direto", () => {
     expect(painel).toHaveTextContent("15/03/2027");
     expect(getEventsAgenda).toHaveBeenCalledWith(2027, 3);
     expect(screen.getByTestId("url")).toHaveTextContent("");
-    fireEvent.keyDown(painel, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // O Radix só atende o Esc depois de registrar a camada num efeito; com a máquina carregada a
+    // primeira tecla chega antes disso e se perde, então é preciso apertar de novo.
+    await waitFor(() => {
+      fireEvent.keyDown(painel, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
     expect(getEventsAgenda).toHaveBeenCalledTimes(1);
   });
 

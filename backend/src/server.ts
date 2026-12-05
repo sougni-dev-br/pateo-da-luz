@@ -1,5 +1,6 @@
 import { app } from "./app.js";
 import { env } from "./config/env.js";
+import { registrarModulosNovos } from "./modules/avisos/modulos-novos.service.js";
 import { initBaileys } from "./modules/notifications/baileys.service.js";
 import { startNoventaNoveCronScheduler } from "./modules/integrations/delivery/noventa-nove/noventa-nove-cron.service.js";
 import { iniciarExpurgoFichas } from "./modules/payroll/ficha-cadastral-expurgo.js";
@@ -27,6 +28,11 @@ app.listen(env.port, () => {
   // deploy. Nunca queremos que uma falha do WA quebre o restaurante.
   initBaileys().catch((error) => {
     console.error("[baileys] boot falhou (WhatsApp offline):", error);
+  });
+
+  // Módulo que chegou neste deploy já liberado para alguém: avisa quem passou a vê-lo.
+  registrarModulosNovos().catch((error) => {
+    console.error("[avisos] registro de módulos novos falhou:", error);
   });
 
   // Sync diário do 99 Food (in-process, 04:00 BRT). Guarda contra

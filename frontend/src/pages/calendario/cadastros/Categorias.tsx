@@ -7,7 +7,7 @@ import { CampoNumero } from "./CampoNumero";
 import { useDialogoAcessivel } from "../../planejamento/useDialogoAcessivel";
 import type { Saida } from "../useRetidoAoVoltar";
 import { DialogoDoCadastro } from "./DialogoDoCadastro";
-import { EFEITOS } from "./regras";
+import { descricaoDoEfeito, EFEITOS } from "./regras";
 import { useLista } from "./useLista";
 
 const ICONES = [
@@ -34,7 +34,7 @@ export function Categorias({ saida }: { saida: Saida }) {
       <ul className="cal-cadastro">
         {itens?.map((c) => (
           <li key={c.id} style={{ borderLeftColor: c.color }} className={c.isActive ? undefined : "cal-inativo"}>
-            <span><strong>{c.name}</strong><small>{[EFEITOS.find((e) => e.value === c.effect)?.label, c.isActive ? null : "Inativa"].filter(Boolean).join(" · ")}</small></span>
+            <span><strong>{c.name}</strong><small>{[descricaoDoEfeito(c.effect), c.isActive ? null : "Inativa"].filter(Boolean).join(" · ")}</small></span>
             <IconButton label={`Editar ${c.name}`} icon={<Pencil size={16} />} onClick={() => editar(c)} />
           </li>
         ))}
