@@ -9,7 +9,8 @@ import { Button } from "../../../design-system";
 import { hasPermission } from "../../../lib/permissions";
 import { FalhaDeCarga } from "../FalhaDeCarga";
 import { useCarga } from "../useCarga";
-import { corpoDaBusca, enderecoDeClientes, lerFiltros, temFiltro, type FiltrosDeClientes } from "./filtros";
+import { ExportarClientes } from "./ExportarClientes";
+import { corpoDaBusca, corpoDaExportacao, enderecoDeClientes, lerFiltros, temFiltro, type FiltrosDeClientes } from "./filtros";
 import { FiltrosDaLista } from "./FiltrosDaLista";
 import { ListaDeClientes } from "./ListaDeClientes";
 import { Moldura, SEM_VER_CLIENTES, SemPermissao } from "./PaginaDeClientes";
@@ -56,6 +57,10 @@ function Base() {
       )}
     >
       <FiltrosDaLista filtros={filtros} origens={opcoes.dados?.sources ?? []} podeVerReservas={podeVerReservas} onMudar={mudar} />
+      {hasPermission(user, "customers-export", "view") && (
+        <ExportarClientes filtro={corpoDaExportacao(filtros, podeVerReservas)}
+          semAutorizados={filtros.aceite === "nao"} vazia={!total} />
+      )}
       {opcoes.erro && <FalhaDeCarga mensagem={opcoes.erro} onTentar={opcoes.recarregar} />}
       {lista.erro && <FalhaDeCarga mensagem={lista.erro} onTentar={lista.recarregar} />}
       {!lista.dados && !lista.erro && <p className="rs-sub">Carregando…</p>}

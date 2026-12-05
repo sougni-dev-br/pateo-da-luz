@@ -1,12 +1,13 @@
 // Reservas → Eventos: o que pede atenção, o funil comercial e a lista.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { getEventos, getResponsaveis, type ListaDeEventos } from "../../../api/reservationEvents";
 import type { EtapaDoEvento } from "../../../api/reservations";
 import { useSession } from "../../../context/SessionContext";
-import { Select, TextField } from "../../../design-system";
+import { Select } from "../../../design-system";
 import { hasPermission } from "../../../lib/permissions";
+import { CampoDeDia } from "../CampoDeDia";
 import { FalhaDeCarga } from "../FalhaDeCarga";
 import { diaValido } from "../formato";
 import { useCarga } from "../useCarga";
@@ -64,17 +65,6 @@ function Funil() {
       {lista.dados && <Conteudo dados={lista.dados} etapa={filtros.etapa} porResponsavel={responsavel !== ""} onEtapa={(etapa) => mudar({ etapa })} />}
     </Moldura>
   );
-}
-
-/** O navegador emite anos incompletos (0002) enquanto se digita: ficam no campo, sem ir para a consulta. */
-function CampoDeDia({ rotulo, valor, onMudar }: { rotulo: string; valor: string; onMudar: (dia: string) => void }) {
-  const [texto, setTexto] = useState(valor);
-  useEffect(() => setTexto(valor), [valor]);
-  const mudar = (dia: string) => {
-    setTexto(dia);
-    if (dia === "" || diaValido(dia)) onMudar(dia);
-  };
-  return <TextField label={rotulo} type="date" value={texto} onChange={(e) => mudar(e.target.value)} />;
 }
 
 const contagem = (dados: ListaDeEventos | null) => {
