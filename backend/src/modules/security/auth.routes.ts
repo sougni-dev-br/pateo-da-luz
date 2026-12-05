@@ -683,7 +683,8 @@ authRouter.patch("/menu-favorites/order", async (request, response) => {
 });
 
 authRouter.get("/me", async (request, response) => {
-  const user = await getSessionUser(request);
+  // `?automatica=1`: a tela relendo o acesso sozinha (chegou um aviso) não mantém viva uma sessão parada.
+  const user = await getSessionUser(request, { renovarAtividade: request.query.automatica !== "1" });
   if (!user) {
     response.status(401).json({ message: "Sessao invalida." });
     return;

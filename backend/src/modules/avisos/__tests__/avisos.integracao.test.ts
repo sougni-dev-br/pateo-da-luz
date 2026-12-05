@@ -149,6 +149,87 @@ describe.skipIf(!urlDeTeste)("avisos com PostgreSQL", { timeout: 30_000 }, () =>
     });
   });
 
+  describe("aviso pendente de módulo retirado", () => {
+    const doTipo = async (pessoa: Pessoa, tipo: string) => (await avisosDe(pessoa)).find((l) => l.notification.type === tipo)!;
+    const resumo = async (pessoa: Pessoa) => (await como(pessoa).get("/avisos/unread-count").expect(200)).body;
+
+    test("revogar o módulo encerra a liberação que ainda não foi lida", async () => {
+      await salvar(admin, operador, com({ inventory: {}, purchases: {} })).expect(200);
+      await salvar(admin, operador, com({ inventory: {} })).expect(200);
+
+      const liberado = await doTipo(operador, "MODULE_RELEASED");
+      expect(liberado.readAt).not.toBeNull();
+      expect(liberado.seenAt).not.toBeNull();
+      expect(liberado.dismissedAt).toBeNull(); // dispensar é ação do usuário
+      expect(await resumo(operador)).toMatchObject({ total: 1, criticos: [] });
+    });
+
+    test("revogar parte de uma liberação em grupo tira só a interrupção; revogar o resto encerra", async () => {
+      await salvar(admin, operador, com({ inventory: {}, purchases: {}, revenue: {} })).expect(200);
+      await salvar(admin, operador, com({ inventory: {}, purchases: {} })).expect(200);
+
+      let liberado = await doTipo(operador, "MODULE_RELEASED");
+      expect(liberado.seenAt).not.toBeNull();
+      expect(liberado.readAt).toBeNull();
+      expect((await resumo(operador)).criticos).toEqual([]);
+
+      await salvar(admin, operador, com({ inventory: {} })).expect(200);
+      liberado = await doTipo(operador, "MODULE_RELEASED");
+      expect(liberado.readAt).not.toBeNull();
+    });
+
+    test("permissão concedida também é encerrada quando o módulo sai", async () => {
+      await salvar(admin, operador, com({ inventory: { edit: true } })).expect(200);
+      await salvar(admin, operador, com({})).expect(200);
+
+      expect((await doTipo(operador, "PERMISSION_GRANTED")).readAt).not.toBeNull();
+      expect((await resumo(operador)).destaques).toEqual([]);
+    });
+
+    test("não mexe em aviso de outro módulo nem de outra pessoa", async () => {
+      await replaceUserModulePermissions(outro.id, com({ inventory: {} }));
+      await salvar(admin, operador, com({ inventory: {}, purchases: {} })).expect(200);
+      await salvar(admin, outro, com({ inventory: {}, purchases: {} })).expect(200);
+      await salvar(admin, operador, com({ purchases: {} })).expect(200);
+      await salvar(admin, outro, com({ inventory: {} })).expect(200);
+
+      expect((await doTipo(operador, "MODULE_RELEASED")).seenAt).toBeNull();
+      expect((await doTipo(outro, "MODULE_RELEASED")).readAt).not.toBeNull();
+    });
+
+    test("o aviso de troca de perfil usa o nome que a tela de usuários mostra", async () => {
+      const novo = await criar("renomeado", "VISUALIZACAO");
+      await como(admin).put(`/users/${novo.id}`, { name: "renomeado", email: novo.email, role: "ESTOQUISTA" }).expect(200);
+
+      expect((await doTipo(novo, "PROFILE_CHANGED")).notification.body).toContain("Estoque e compras");
+    });
+
+    test("módulo retirado logo após a troca de perfil: some o destaque, a troca continua não lida", async () => {
+      const novo = await criar("rebaixado", "ESTOQUISTA");
+      await como(admin).put(`/users/${novo.id}`, { name: "rebaixado", email: novo.email, role: "GESTAO_COMPLETA" }).expect(200);
+      const troca = await doTipo(novo, "PROFILE_CHANGED");
+      expect(troca.notification.moduleKeys.length).toBeGreaterThan(0);
+
+      await salvar(admin, novo, com({})).expect(200);
+
+      const depois = await doTipo(novo, "PROFILE_CHANGED");
+      expect(depois.seenAt).not.toBeNull();
+      expect(depois.readAt).toBeNull();
+      expect((await resumo(novo)).destaques).toEqual([]);
+    });
+
+    test("o resumo informa o não lido mais recente mesmo quando o total não muda", async () => {
+      expect((await resumo(operador)).ultimoEm).toBeNull();
+      await salvar(admin, operador, com({ inventory: {}, purchases: {} })).expect(200);
+      const antes = await resumo(operador);
+      await salvar(admin, operador, com({ inventory: {} })).expect(200);
+      const depois = await resumo(operador);
+
+      expect(depois.total).toBe(antes.total);
+      expect(depois.ultimoEm > antes.ultimoEm).toBe(true);
+    });
+  });
+
   describe("transação", () => {
     const liberarCompras = (depois: () => Promise<void>) => prisma.$transaction((tx) => observarAcesso(
       tx,
@@ -294,6 +375,18 @@ describe.skipIf(!urlDeTeste)("avisos com PostgreSQL", { timeout: 30_000 }, () =>
       await new Promise((r) => setTimeout(r, 150));
       expect(await atividade()).toEqual(antiga);
 
+      // Releituras que a tela faz sozinha quando chega um aviso.
+      await como(operador).get("/auth/me?automatica=1").expect(200);
+      await como(operador).get("/avisos?automatica=1").expect(200);
+      await como(operador).post("/avisos/modulos/purchases/visit").expect(200);
+      await new Promise((r) => setTimeout(r, 150));
+      expect(await atividade()).toEqual(antiga);
+
+      await como(operador).get("/auth/me").expect(200);
+      await new Promise((r) => setTimeout(r, 150));
+      expect((await atividade())!.getTime()).toBeGreaterThan(antiga.getTime());
+
+      await prisma.userSession.updateMany({ where: { userId: operador.id }, data: { lastActivityAt: antiga } });
       await como(operador).get("/avisos").expect(200);
       await new Promise((r) => setTimeout(r, 150));
       expect((await atividade())!.getTime()).toBeGreaterThan(antiga.getTime());
