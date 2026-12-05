@@ -71,6 +71,15 @@ describe("useCentralDeAvisos", () => {
     expect(navegar).toHaveBeenCalledWith("/estoque/produtos");
   });
 
+  test("destino que a pessoa já não vê: mostra o texto no painel em vez de navegar", async () => {
+    vi.mocked(getMe).mockResolvedValue(usuario(["purchases"]));
+    const { result, navegar } = await montar();
+    await act(() => result.current.central.abrir(aviso()));
+    expect(navegar).not.toHaveBeenCalled();
+    expect(result.current.central.painel).toEqual({ expandido: "a" });
+    expect(api.marcarAvisoComoLido).toHaveBeenCalledWith("a");
+  });
+
   test("com edição não salva e o usuário desistindo, nada muda", async () => {
     const { result, navegar } = await montar({ guarda: () => false });
     await act(() => result.current.central.abrir(aviso()));
@@ -93,6 +102,13 @@ describe("useCentralDeAvisos", () => {
     expect(result.current.user?.menuPermissions).toHaveProperty("purchases");
     rerender({ caminho: "/estoque/produtos" });
     expect(result.current.user?.menuPermissions).not.toHaveProperty("purchases");
+  });
+
+  test("a releitura do acesso disparada por um aviso não conta como atividade", async () => {
+    await montar();
+    resposta = { total: 1, criticos: [], destaques: [] };
+    await avancar(INTERVALO_DE_CONSULTA_MS);
+    expect(getMe).toHaveBeenCalledWith({ automatica: true });
   });
 
   test("comunicado que não mexe no acesso não troca o objeto do usuário", async () => {

@@ -3544,8 +3544,9 @@ export function getActiveSessions() {
   return request<UserSessionInfo[]>("/auth/sessions");
 }
 
-export function getMe() {
-  return request<AppUser>("/auth/me");
+/** `automatica`: releitura que a tela faz sozinha e que não conta como atividade na sessão. */
+export function getMe({ automatica = false } = {}) {
+  return request<AppUser>(automatica ? "/auth/me?automatica=1" : "/auth/me");
 }
 
 export function getUsers() {
