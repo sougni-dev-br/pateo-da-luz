@@ -110,8 +110,13 @@ function Tela({ usuario, pode, endereco }: PropsDaTela) {
     endereco.fecharAnotacao();
   };
   // No Mês a grade mostra dias vizinhos: só vale "hoje" se o mês olhado for o dele.
-  const noPeriodo = hoje !== null && (vista === "mes" ? hoje.startsWith(competencia) : periodo.dias.includes(hoje));
-  const dataDaNova = data ?? (vista === "dia" ? referencia : noPeriodo ? hoje : porData ? periodo.inicio : `${competencia}-01`);
+  // "Nova anotação" não espera o calendário: sem a resposta dele (carregando ou falhou), o "hoje" é o
+  // que vem com as opções do formulário. Sempre o do servidor, nunca o relógio do aparelho.
+  const dataDaNova = (hojeDasOpcoes: string) => {
+    const agora = hoje ?? hojeDasOpcoes;
+    const noPeriodo = vista === "mes" ? agora.startsWith(competencia) : periodo.dias.includes(agora);
+    return data ?? (vista === "dia" ? referencia : noPeriodo ? agora : porData ? periodo.inicio : `${competencia}-01`);
+  };
   const trocarVista = (nova: string) => { gravarVista(usuario, nova as Vista); endereco.trocarVista(nova as Vista); };
   const abertura = { aoAbrirDia: endereco.abrirDia, aoAbrirAnotacao: endereco.abrirAnotacao };
   // Na visão do Dia a tela já é o dia: nada ali "abre o dia".
@@ -160,8 +165,8 @@ function Tela({ usuario, pode, endereco }: PropsDaTela) {
         </>
       ) : !erro && <p className="cal-carregando" role="status">Carregando o calendário…</p>}
       <PainelDoDia data={notaId ? null : data} visao={carga?.visao ?? null} escondidas={escondidas} aoFechar={endereco.fecharDia}
-        aoNova={() => endereco.abrirAnotacao(NOVA)} aoAbrirAnotacao={endereco.abrirAnotacao} />
-      {notaId && (!nova || data !== null || hoje !== null) && (
+        aoNova={() => endereco.abrirAnotacao(NOVA)} aoAbrirAnotacao={endereco.abrirAnotacao} falha={erro} aoRecarregar={recarregar} />
+      {notaId && (
         <DialogoDaAnotacao key={notaId} id={nova ? null : notaId} dataInicial={dataDaNova} ocorrencia={diaDaNota || null} pode={pode} euId={usuario}
           saida={{ voltou: retida.voltou, continuar: () => endereco.abrirAnotacao(notaId, diaDaNota || undefined), aoMudarAPerder: retida.setAPerder }}
           aoFechar={fecharNota} aoGravar={gravou} aoConcluir={recarregar} />

@@ -41,9 +41,13 @@ const destinatariosDe = (r: ComDestinatarios): Destinatarios => ({
   groupIds: (r.sharedGroups ?? []).map((g) => g.groupId), userIds: (r.sharedUsers ?? []).map((u) => u.userId),
 });
 
-/** O texto livre da descrição fica fora do log de auditoria; da anotação privada, fica tudo. */
+/**
+ * Quem lê a Auditoria não é necessariamente quem vê a anotação: do que não é público vai só a
+ * identificação e, no grupo, quem vê. O texto livre da descrição fica fora sempre.
+ */
 function paraAuditoria(r: ComDestinatarios) {
   if (r.visibility === "PRIVADA") return { id: r.id, visibility: r.visibility };
+  if (r.visibility === "GRUPO") return { id: r.id, visibility: r.visibility, ...destinatariosDe(r) };
   const { description: _texto, category: _categoria, ...dados } = paraTela(r);
   return { ...dados, ...destinatariosDe(r) };
 }
@@ -287,7 +291,7 @@ export async function concluirAnotacao(id: string, { done, date }: { done: boole
     } else {
       await tx.calendarNoteCompletion.deleteMany({ where: { noteId: id, date: dataDoDia(date!) } });
     }
-    const registrado = r.visibility === "PRIVADA" ? { done } : { done, date: date ?? null };
+    const registrado = r.visibility === "PRIVADA" || r.visibility === "GRUPO" ? { done } : { done, date: date ?? null };
     await auditLog({ ...autor, action: "COMPLETE_CALENDAR_NOTE", entity: "CalendarNote", entityId: id, newValue: registrado }, tx);
   });
   return fichaDaAnotacao(id, quem, date);
