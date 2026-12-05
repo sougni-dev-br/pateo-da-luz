@@ -119,6 +119,8 @@ button.cal-dia-titulo { cursor: pointer; }
 button.cal-dia-titulo:hover { text-decoration: underline; }
 span.cal-dia-titulo { display: block; padding: 8px 0; }
 .cal-sete .cal-ficha { padding: 6px 8px; font-size: var(--fs-xs); }
+/* Em sete colunas o nome da tela já está na linha de cima do cartão; o link fica numa linha só. */
+@media (min-width: 1101px) { .cal-sete .cal-onde { display: none; } }
 .cal-sete .cal-alerta, .cal-sete .cal-data-grande { padding: 6px; font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .cal-um-dia { display: flex; flex-direction: column; gap: 14px; max-width: 720px; min-width: 0; }
 .cal-dia-titulo:focus-visible, .cal-alerta-botao:focus-visible { outline: none; box-shadow: var(--focus-ring); }
@@ -172,6 +174,18 @@ span.cal-dia-titulo { display: block; padding: 8px 0; }
 .cal-acessos { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
 .cal-acessos .cal-cadastro { align-self: stretch; margin-top: 0; }
 .cal-mais-opcoes:focus-visible, .cal-origem-botao:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* ── Quem vê ── */
+.cal-quem { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cal-quem-ve { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; white-space: nowrap; }
+.cal-item .cal-quem-ve { margin-right: 4px; }
+.cal-marcas { min-width: 0; margin: 0; padding: 0; border: 0; }
+.cal-marcas legend { margin-bottom: 6px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.cal-marcas ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 0 12px; max-height: 220px; margin: 0; padding: 4px 10px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); list-style: none; }
+.cal-marcas li { min-width: 0; }
+.cal-marcas li label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: var(--fs-sm); overflow-wrap: anywhere; cursor: pointer; }
+.cal-marcas input[type="checkbox"] { flex-shrink: 0; width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
+.cal-explica { margin-top: 10px; }
 
 /* ── Celular ── */
 @media (max-width: 640px) {
