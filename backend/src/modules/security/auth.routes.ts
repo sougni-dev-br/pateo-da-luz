@@ -193,17 +193,39 @@ async function assertDelegablePermissions(actor: SessionUser, permissions: Parti
   return true;
 }
 
+// So o que passa a valer e nao valia antes.
+function permissoesGanhas(antes: Partial<Record<MenuId, ModulePermission>>, depois: Partial<Record<MenuId, ModulePermission>>) {
+  return Object.fromEntries(menuCatalog.map((menu) => {
+    const passaATer = normalizePermission(depois[menu.id]);
+    const tinha = normalizePermission(antes[menu.id]);
+    return [menu.id, Object.fromEntries(permissionActions.map((action) => [action, passaATer[action] && !tinha[action]]))];
+  })) as Partial<Record<MenuId, ModulePermission>>;
+}
+
 // Modelo de acesso novo ou trocado: quem nao e Admin Geral so acrescenta o que tem. Retirar pode.
 async function assertDelegableRole(actor: SessionUser, userId: string | null, antes: Partial<Record<MenuId, ModulePermission>>, role: SessionUser["role"], response: Parameters<typeof assertDelegablePermissions>[2]) {
   if (actor.role === "ADMIN") return true;
 
   const modelo = await getRoleModulePermissions(role);
   const individuais: Partial<Record<MenuId, ModulePermission>> = userId ? await getUserModuleOverrides(userId) : {};
-  const ganhos = Object.fromEntries(menuCatalog.map((menu) => {
-    const depois = normalizePermission(individuais[menu.id] ?? modelo[menu.id]);
-    const tinha = normalizePermission(antes[menu.id]);
-    return [menu.id, Object.fromEntries(permissionActions.map((action) => [action, depois[action] && !tinha[action]]))];
-  })) as Partial<Record<MenuId, ModulePermission>>;
+  return assertDelegablePermissions(actor, permissoesGanhas(antes, { ...modelo, ...individuais }), response);
+}
+
+// Mudanca no padrao de um perfil: alcanca todos que o usam, inclusive quem esta mudando.
+async function assertDelegableRoleDefault(actor: SessionUser, role: SessionUser["role"], antes: Partial<Record<MenuId, ModulePermission>>, depois: Partial<Record<MenuId, ModulePermission>>, response: Parameters<typeof assertDelegablePermissions>[2]) {
+  if (actor.role === "ADMIN") return true;
+
+  if (role === "ADMIN") {
+    response.status(403).json({ message: "Somente o Admin Geral pode alterar o perfil ADMIN." });
+    return false;
+  }
+
+  const ganhos = permissoesGanhas(antes, depois);
+  if (role === actor.role && Object.values(ganhos).some((permission) => permissionActions.some((action) => permission?.[action]))) {
+    response.status(403).json({ message: "Voce nao pode ampliar o proprio perfil." });
+    return false;
+  }
+
   return assertDelegablePermissions(actor, ganhos, response);
 }
 
@@ -1055,6 +1077,7 @@ userRouter.put("/roles/:role/menu-permissions", async (request, response) => {
   const permissions = role === "ADMIN"
     ? Object.fromEntries(menuCatalog.map((menu) => [menu.id, normalizePermission({ admin: true })])) as Partial<Record<MenuId, ModulePermission>>
     : parsePermissions(request.body.permissions);
+  if (!(await assertDelegableRoleDefault(admin, role, previous, permissions, response))) return;
   await prisma.$transaction((tx) => observarAcesso(
     tx,
     { selecionar: () => idsAtivosDoPerfil(tx, role), autorId: admin.id },
