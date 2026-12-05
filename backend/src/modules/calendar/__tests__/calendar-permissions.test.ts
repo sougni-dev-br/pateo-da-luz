@@ -17,9 +17,15 @@ describe("permissões do Calendário", () => {
     ["GET", "/calendario/opcoes", "calendar", "view"],
     ["GET", "/calendario/anotacoes", "calendar", "view"],
     ["POST", "/calendario/anotacoes", "calendar", "create"],
-    ["PUT", "/calendario/anotacoes/abc", "calendar", "edit"],
-    ["DELETE", "/calendario/anotacoes/abc", "calendar", "delete"],
-    ["POST", "/calendario/anotacoes/abc/conclusao", "calendar", "edit"],
+    // A anotação privada é de quem só vê: o resto é conferido no serviço, pelo registro.
+    ["PUT", "/calendario/anotacoes/abc", "calendar", "view"],
+    ["DELETE", "/calendario/anotacoes/abc", "calendar", "view"],
+    ["POST", "/calendario/anotacoes/abc/conclusao", "calendar", "view"],
+    ["GET", "/calendario/grupos", "calendar", "create"],
+    ["GET", "/calendario/pessoas", "calendar", "create"],
+    ["POST", "/calendario/grupos", "calendar", "admin"],
+    ["PUT", "/calendario/grupos/abc", "calendar", "admin"],
+    ["PUT", "/CALENDARIO//Grupos/abc/", "calendar", "admin"],
     ["GET", "/calendario/categorias", "calendar", "view"],
     ["POST", "/calendario/categorias", "calendar", "admin"],
     ["PUT", "/calendario/categorias/abc", "calendar", "admin"],
@@ -32,6 +38,11 @@ describe("permissões do Calendário", () => {
     ["POST", "/calendario/lousa/acessos/abc/revogar", "calendar-board", "admin"],
   ])("%s %s pede %s: %s", async (method, path, menuId, action) => {
     await expect(contexto(method, path)).resolves.toMatchObject({ menuId, action });
+  });
+
+  test("criar anotação só minha pede apenas ver", async () => {
+    const pedido = { method: "POST", path: "/calendario/anotacoes", body: { visibility: "PRIVADA" } } as Request;
+    await expect(resolvePermissionContext(pedido)).resolves.toMatchObject({ menuId: "calendar", action: "view" });
   });
 
   // O Express roteia sem diferenciar caixa e aceita barra no fim ou duplicada.

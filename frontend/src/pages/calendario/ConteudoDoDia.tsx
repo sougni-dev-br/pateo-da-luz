@@ -2,6 +2,7 @@ import { AlertTriangle, ExternalLink, Info, OctagonAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import type { CalendarItem, CalendarView } from "../../api/client";
+import { MarcaDeQuemVe } from "./MarcaDeQuemVe";
 import { CAMADAS, escalaDoMes, fontesEm, horaNoDia, NOME_DO_PORTE, rotuloDaData, TURNOS, type ResumoDoDia } from "./logica";
 
 export type AbrirAnotacao = (id: string, ocorrencia: string) => void;
@@ -30,7 +31,7 @@ export function Ficha({ item, data, aoAbrirAnotacao }: { item: CalendarItem; dat
   return (
     <li className="cal-ficha" style={{ borderLeftColor: item.cor }}>
       <strong className={item.status === "CONCLUIDA" ? "cal-feito" : undefined}>{item.titulo}</strong>
-      <small>{detalhes.filter(Boolean).join(" · ")}</small>
+      <small>{detalhes.filter(Boolean).join(" · ")}{item.visibilidade && <> · <MarcaDeQuemVe tipo={item.visibilidade} /></>}</small>
       {anotacao && (
         <button type="button" className="cal-origem cal-origem-botao" aria-label={`Abrir anotação: ${item.titulo}`} onClick={() => aoAbrirAnotacao(anotacao, ocorrencia)}>
           Abrir anotação

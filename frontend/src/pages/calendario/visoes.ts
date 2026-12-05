@@ -86,6 +86,21 @@ export function buscar(visao: CalendarView, dias: string[], escondidas: Calendar
 }
 
 const PESO: Record<CalendarAlert["gravidade"], number> = { conflito: 0, atencao: 1, info: 2 };
+const DIAS_DE_AVISO = 7;
+
+/**
+ * Lembretes para o painel Atenção: de hoje a sete dias, ainda não concluídos, que sejam dirigidos a quem olha
+ * (só dele ou do grupo) ou marcados como importantes. O público comum fica só no calendário, para não afogar o painel.
+ */
+export function lembretesEmAberto(visao: CalendarView) {
+  const limite = somarDias(visao.hoje, DIAS_DE_AVISO);
+  return visao.itens
+    .filter((i) => i.origem === "anotacoes" && i.status !== "CONCLUIDA" && i.fim.slice(0, 10) >= visao.hoje && i.inicio.slice(0, 10) <= limite
+      && ((i.visibilidade !== undefined && i.visibilidade !== "PUBLICA") || i.prioridade !== "NORMAL"))
+    // O que começou antes e ainda está em curso aparece em hoje.
+    .map((item) => ({ item, data: item.inicio.slice(0, 10) < visao.hoje ? visao.hoje : item.inicio.slice(0, 10) }))
+    .sort((a, b) => a.data.localeCompare(b.data) || a.item.inicio.slice(11).localeCompare(b.item.inicio.slice(11)));
+}
 
 /** O que ainda pede atenção: de hoje em diante, o mais grave primeiro. */
 export function alertasEmAberto(visao: CalendarView): CalendarAlert[] {

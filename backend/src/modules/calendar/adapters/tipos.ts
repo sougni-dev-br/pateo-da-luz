@@ -27,6 +27,10 @@ export type Item = {
   sensivel: boolean;
   /** Anotação de categoria que fecha o dia ou bloqueia um ambiente. */
   efeito?: "NENHUM" | "DIA_FECHADO" | "BLOQUEIO_AMBIENTE";
+  /** Quem vê a anotação. As outras fontes não têm. */
+  visibilidade?: "PUBLICA" | "GRUPO" | "PRIVADA";
+  /** Anotação criada por quem está consultando. */
+  minha?: boolean;
   /** Evento fechado que ocupa o ambiente inteiro. */
   bloqueiaAmbiente?: boolean;
 };
@@ -34,6 +38,9 @@ export type Item = {
 export type PrevisaoDoDia = { data: string; almoco: number; tamanho: string; poucaBase: boolean };
 
 export type Periodo = { inicio: string; fim: string };
+
+/** Quem consulta. Sem contexto (a TV), o adaptador devolve só o que é público. */
+export type Contexto = { usuarioId: string | null };
 
 /** Porte do buffet marcado no cabeçalho da data na Escala. */
 export type PorteDoDia = { data: string; tamanho: "PEQUENO" | "MEDIO" | "GRANDE" };
@@ -46,7 +53,7 @@ export type Adaptador = {
   permissao: MenuId | null;
   /** Preenchido quando a fonte ainda não existe no sistema. */
   indisponivel?: string;
-  carregar(periodo: Periodo): Promise<Carga>;
+  carregar(periodo: Periodo, contexto?: Contexto): Promise<Carga>;
 };
 
 export const comHora = (data: string, hora: string | null) => (hora ? `${data}T${hora}` : data);
