@@ -287,6 +287,23 @@ describe("auditoria", () => {
     expect(tudo).not.toContain("cat1");
     expect(tudo).not.toContain("2026-12-07");
   });
+  test("anotação de grupo: o histórico guarda só quem vê, sem título, categoria nem datas", async () => {
+    const reservada = () => doGrupo({ title: "Assunto do grupo" });
+    db.calendarNote.create.mockImplementation(async () => reservada());
+    db.calendarNote.findFirst.mockResolvedValue(reservada());
+    db.calendarNote.update.mockImplementation(async () => reservada());
+    const envio = corpo({ visibility: "GRUPO", groupIds: ["g1"], title: "Assunto do grupo" });
+    await request(app).post("/calendario/anotacoes").send(envio).expect(201);
+    await request(app).put("/calendario/anotacoes/n1").send(envio).expect(200);
+    await request(app).post("/calendario/anotacoes/n1/conclusao").send({ done: true }).expect(200);
+    await request(app).delete("/calendario/anotacoes/n1").expect(200);
+    const chamadas = vi.mocked(auditLog).mock.calls.map((c) => c[0]);
+    expect(chamadas).toHaveLength(4);
+    const tudo = JSON.stringify(chamadas);
+    for (const texto of ["Assunto do grupo", "cat1", "2026-12-07"]) expect(tudo).not.toContain(texto);
+    expect(chamadas[0].newValue).toEqual({ id: "n1", visibility: "GRUPO", groupIds: ["g1"], userIds: [] });
+    expect(chamadas[2].newValue).toEqual({ done: true });
+  });
 });
 
 describe("grupos e pessoas", () => {
