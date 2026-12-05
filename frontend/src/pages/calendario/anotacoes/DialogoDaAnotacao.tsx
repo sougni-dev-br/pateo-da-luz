@@ -17,7 +17,8 @@ type Permissoes = { criar: boolean; editar: boolean; excluir: boolean };
 type Props = {
   /** null = anotação nova. */
   id: string | null;
-  dataInicial: string;
+  /** Data de uma anotação nova, a partir do "hoje" que o servidor manda com as opções. */
+  dataInicial: (hojeDoServidor: string) => string;
   /** Dia em que a ocorrência aberta começa (só importa para concluir uma série). */
   ocorrencia: string | null;
   pode: Permissoes;
@@ -30,7 +31,7 @@ type Props = {
   aoConcluir: () => void;
 };
 
-type Carga = { nota: CalendarNote | null; categorias: CalendarCategory[]; ambientes: CalendarArea[] };
+type Carga = { nota: CalendarNote | null; categorias: CalendarCategory[]; ambientes: CalendarArea[]; hoje: string };
 
 function useCarga(id: string | null, ocorrencia: string | null) {
   const [carga, setCarga] = useState<Carga | null>(null);
@@ -42,7 +43,8 @@ function useCarga(id: string | null, ocorrencia: string | null) {
         if (!vale) return;
         // A categoria da anotação pode ter sido desativada depois: continua escolhida.
         const falta = nota && !opcoes.categorias.some((c) => c.id === nota.categoryId);
-        setCarga({ nota, ambientes: opcoes.ambientes, categorias: falta ? [...opcoes.categorias, { ...nota.category, isActive: false, sortOrder: 999 }] : opcoes.categorias });
+        const categorias = falta ? [...opcoes.categorias, { ...nota.category, isActive: false, sortOrder: 999 }] : opcoes.categorias;
+        setCarga({ nota, categorias, ambientes: opcoes.ambientes, hoje: opcoes.hoje });
       })
       .catch((x) => { if (vale) setFalha(mensagemDe(x, "Não foi possível carregar a anotação.")); });
     return () => { vale = false; };
@@ -70,7 +72,7 @@ type EditorProps = Props & { carga: Carga; ocupado: boolean; aoOcupar: (ocupado:
 
 function Editor({ id, dataInicial, ocorrencia, pode, euId, carga, ocupado, aoOcupar: setOcupado, aoSujar, aoLimpar, aoCancelar, aoGravar, aoConcluir }: EditorProps) {
   const [nota, setNota] = useState(carga.nota);
-  const [valor, setValor] = useState<Formulario>(() => (carga.nota ? formularioDe(carga.nota) : formularioNovo(dataInicial, pode.criar ? "PUBLICA" : "PRIVADA")));
+  const [valor, setValor] = useState<Formulario>(() => (carga.nota ? formularioDe(carga.nota) : formularioNovo(dataInicial(carga.hoje), pode.criar ? "PUBLICA" : "PRIVADA")));
   const [erros, setErros] = useState<Erros>({});
   const [falha, setFalha] = useState<string | null>(null);
   const [excluindo, setExcluindo] = useState(false);
