@@ -195,3 +195,20 @@ describe("erros", () => {
     expect((await request(app).get(base)).body.totals.total).toBeNull();
   });
 });
+
+describe("tela atrasada", () => {
+  const antiga = "2020-01-01T00:00:00.000Z";
+
+  test("baixa em parcela que outra pessoa já pagou avisa que a tela está atrasada", async () => {
+    db.reservationEventInstallment.findUnique.mockResolvedValue(paga);
+    const r = await request(app).post(`${base}/pa1/payment`).send({ ...pagamento, updatedAt: antiga });
+    expect(r.status).toBe(409);
+    expect(r.body.stale).toBe(true);
+  });
+
+  test("lançar com versão antiga num evento já perdido também", async () => {
+    db.reservationEvent.findUnique.mockResolvedValue({ ...eventoCompleto, commercialStatus: "PERDIDO" });
+    const r = await request(app).post(base).send({ ...nova, eventUpdatedAt: antiga });
+    expect(r.body.stale).toBe(true);
+  });
+});

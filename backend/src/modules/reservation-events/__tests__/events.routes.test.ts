@@ -370,3 +370,39 @@ describe("etapa comercial", () => {
     expect((await mudar({ status: "APROVADO" })).status).toBe(409);
   });
 });
+
+describe("conflito de versão", () => {
+  test("versão antiga avisa que a tela está desatualizada", async () => {
+    db.reservationEvent.findUnique.mockResolvedValue(eventoCompleto);
+    const resposta = await salvar({ ...dados, updatedAt: "2020-01-01T00:00:00.000Z" });
+    expect(resposta.status).toBe(409);
+    expect(resposta.body.stale).toBe(true);
+  });
+
+  test("recusa por regra não é tela desatualizada", async () => {
+    db.reservationEvent.findUnique.mockResolvedValue({ ...eventoCompleto, commercialStatus: "PERDIDO" });
+    const resposta = await salvar();
+    expect(resposta.status).toBe(409);
+    expect(resposta.body.stale).toBeUndefined();
+  });
+});
+
+describe("tela atrasada num evento perdido por outra pessoa", () => {
+  test("versão antiga é avisada antes da regra", async () => {
+    db.reservationEvent.findUnique.mockResolvedValue({ ...eventoCompleto, commercialStatus: "PERDIDO" });
+    const resposta = await salvar({ ...dados, updatedAt: "2020-01-01T00:00:00.000Z" });
+    expect(resposta.status).toBe(409);
+    expect(resposta.body.stale).toBe(true);
+  });
+});
+
+describe("período só com data final", () => {
+  test("o início recua junto, para o intervalo não inverter", async () => {
+    db.reservationEvent.findMany.mockResolvedValue([]);
+    db.reservation.findMany.mockResolvedValue([]);
+    expect((await request(app).get("/reservation-events?to=2020-06-30")).status).toBe(200);
+    const { gte, lte } = db.reservationEvent.findMany.mock.calls[0][0].where.reservation.date;
+    expect(lte.toISOString().slice(0, 10)).toBe("2020-06-30");
+    expect(gte.toISOString().slice(0, 10)).toBe("2020-04-01");
+  });
+});

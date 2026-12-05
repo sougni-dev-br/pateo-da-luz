@@ -2,9 +2,10 @@ import { Router, type Request, type Response } from "express";
 
 import { parseBody } from "../../shared/validate-body.js";
 import type { Autor } from "../customers/customers.service.js";
-import { ErroDeReserva, NAO_ENCONTRADA } from "../reservations/reservations.errors.js";
+import { ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "../reservations/reservations.errors.js";
 import { userHasPermission } from "../security/menu-permissions.js";
 import { getSessionUser, requestIp, type SessionUser } from "../security/security-utils.js";
+import { EVENTO_MUDOU, PARCELA_MUDOU } from "./events.load.js";
 import { alertasDeEventos, fichaDoEvento, listarEventos, responsaveisPossiveis } from "./events.queries.js";
 import { edicaoDeParcelaSchema, etapaSchema, eventoSchema, itensSchema, listaDeEventosSchema, novaParcelaSchema, pagamentoDeParcelaSchema, programacaoSchema, versaoSchema } from "./events.schema.js";
 import { salvarEvento, salvarItens, salvarProgramacao, type Valores } from "./events.service.js";
@@ -16,6 +17,9 @@ import { alterarParcela, cancelarParcela, estornarParcela, lancarParcela, listar
 export const reservationEventsRouter = Router();
 
 type Contexto = { autor: Autor; user: SessionUser; params: Record<string, string> };
+
+// "stale": a tela está atrás do banco e recarregar resolve; os demais 409 são regra de negócio.
+const DESATUALIZADA = [EVENTO_MUDOU, PARCELA_MUDOU, MUDOU_NO_CAMINHO];
 
 const pode = (user: SessionUser, menu: "reservations" | "reservation-events-values", acao: "view" | "edit") => userHasPermission(user, menu, acao);
 
@@ -29,7 +33,7 @@ async function responder(response: Response, status: number, acao: () => Promise
     response.status(status).json(await acao());
   } catch (erro) {
     if (!(erro instanceof ErroDeReserva)) throw erro;
-    response.status(erro.status).json({ message: erro.message });
+    response.status(erro.status).json({ message: erro.message, ...(DESATUALIZADA.includes(erro.message) ? { stale: true } : {}) });
   }
 }
 
