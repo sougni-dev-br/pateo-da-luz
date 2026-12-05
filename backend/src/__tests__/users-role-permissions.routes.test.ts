@@ -177,3 +177,99 @@ describe("PUT /users/roles/:role/menu-permissions pelo Admin Geral", () => {
     expect(gravou()).toBe(false)
   })
 })
+
+describe("PUT /users/roles/:role/menu-permissions com alteração simultânea", () => {
+  const perfilDoGestor = { users: ADMINISTRAR, products: EDITAR }
+
+  /** A outra gravação termina enquanto o pedido espera a trava: só depois dela o estado vale. */
+  function concorrer(mudar: () => void) {
+    vi.mocked(observarAcesso).mockImplementationOnce((async (_tx: unknown, _opcoes: unknown, alterar: () => Promise<unknown>) => {
+      mudar()
+      return alterar()
+    }) as never)
+  }
+
+  it("recusa o envio antigo que devolveria ao próprio perfil uma permissão recém-retirada", async () => {
+    const perfis: Record<string, Permissoes> = { GESTAO_COMPLETA: { ...perfilDoGestor, dre: VER } }
+    const auth = cenario(GESTOR, perfis)
+    concorrer(() => { perfis.GESTAO_COMPLETA = perfilDoGestor })
+    const res = await gravar(auth, "GESTAO_COMPLETA", { ...perfilDoGestor, dre: VER })
+    expect(res.status).toBe(403)
+    expect(res.body.message).toContain("proprio perfil")
+    expect(gravou()).toBe(false)
+    expect(auditou()).toBe(false)
+  })
+
+  it("recusa o envio antigo que devolveria a outro perfil o que quem envia não tem", async () => {
+    const perfis: Record<string, Permissoes> = { GESTAO_COMPLETA: perfilDoGestor, ESTOQUISTA: { dre: VER } }
+    const auth = cenario(GESTOR, perfis)
+    concorrer(() => { perfis.ESTOQUISTA = {} })
+    const res = await gravar(auth, "ESTOQUISTA", { dre: VER })
+    expect(res.status).toBe(403)
+    expect(res.body.message).toContain("delegar")
+    expect(gravou()).toBe(false)
+  })
+
+  it("confere o acesso de quem envia como está depois da trava", async () => {
+    const perfis: Record<string, Permissoes> = { GESTAO_COMPLETA: perfilDoGestor }
+    const auth = cenario(GESTOR, perfis)
+    concorrer(() => { perfis.GESTAO_COMPLETA = { users: ADMINISTRAR } })
+    const res = await gravar(auth, "ESTOQUISTA", { products: EDITAR })
+    expect(res.status).toBe(403)
+    expect(gravou()).toBe(false)
+  })
+
+  it("lê e confere pela própria transação, sem pedir outra conexão", async () => {
+    const auth = cenario(GESTOR, { GESTAO_COMPLETA: perfilDoGestor })
+    const doBanco = vi.mocked(prisma.$queryRaw).getMockImplementation()!
+    let aberta = false
+    let porFora = 0
+    vi.mocked(prisma.$queryRaw).mockImplementation(((...call: unknown[]) => {
+      if (aberta) porFora += 1
+      return (doBanco as (...args: unknown[]) => unknown)(...call)
+    }) as never)
+    const tx = { $queryRaw: vi.fn(doBanco as never), $executeRaw: prisma.$executeRaw }
+    vi.mocked(prisma.$transaction).mockImplementationOnce((async (run: (t: unknown) => unknown) => {
+      aberta = true
+      try { return await run(tx) } finally { aberta = false }
+    }) as never)
+    const res = await gravar(auth, "ESTOQUISTA", { products: EDITAR })
+    expect(res.status).toBe(200)
+    expect(porFora).toBe(0)
+    expect(tx.$queryRaw).toHaveBeenCalled()
+  })
+
+  it("registra como anterior o estado lido depois da trava", async () => {
+    const perfis: Record<string, Permissoes> = { ESTOQUISTA: { dre: VER } }
+    const auth = cenario(ADMIN, perfis)
+    concorrer(() => { perfis.ESTOQUISTA = {} })
+    const res = await gravar(auth, "ESTOQUISTA", {})
+    expect(res.status).toBe(200)
+    const auditoria = vi.mocked(prisma.$executeRaw).mock.calls.find((call) => sqlDe(call as unknown[]).includes('INSERT INTO "AuditLog"')) as unknown[]
+    const anterior = auditoria.slice(1).find((valor) => typeof valor === "string" && valor.startsWith("{\"")) as string
+    expect(JSON.parse(anterior).dre.view).toBe(false)
+  })
+})
+
+describe("PUT /users/roles/:role/menu-permissions sem a lista de permissões", () => {
+  it.each([
+    ["corpo vazio", {}],
+    ["nulo", { permissions: null }],
+    ["lista", { permissions: [] }],
+    ["texto", { permissions: "tudo" }],
+    ["número", { permissions: 0 }],
+  ])("responde 400 e não grava: %s", async (_caso, corpo) => {
+    const auth = cenario(ADMIN, { ESTOQUISTA: { dre: VER } })
+    const res = await request(app).put("/users/roles/ESTOQUISTA/menu-permissions").set("Authorization", auth).send(corpo)
+    expect(res.status).toBe(400)
+    expect(gravou()).toBe(false)
+    expect(auditou()).toBe(false)
+  })
+
+  it("responde 400 sem corpo algum", async () => {
+    const auth = cenario(ADMIN)
+    const res = await request(app).put("/users/roles/ESTOQUISTA/menu-permissions").set("Authorization", auth)
+    expect(res.status).toBe(400)
+    expect(gravou()).toBe(false)
+  })
+})

@@ -335,14 +335,14 @@ export async function getUserMenuOverrides(userId: string) {
   ])) as Partial<Record<MenuId, MenuAccessLevel>>;
 }
 
-export async function getEffectiveModulePermissions(user: Pick<SessionUser, "id" | "role">) {
+export async function getEffectiveModulePermissions(user: Pick<SessionUser, "id" | "role">, db: ClienteDoBanco = prisma) {
   if (user.role === "ADMIN") {
     return Object.fromEntries(menuCatalog.map((menu) => [menu.id, fullPermission()])) as ModulePermissionMap;
   }
 
   const [rolePermissions, overrides] = await Promise.all([
-    getRoleModulePermissions(user.role),
-    getUserModuleOverrides(user.id)
+    getRoleModulePermissions(user.role, db),
+    getUserModuleOverrides(user.id, db)
   ]);
   return combinarPermissoes(user.role, rolePermissions, overrides);
 }
