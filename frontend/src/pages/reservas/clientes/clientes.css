@@ -30,3 +30,8 @@
   .cl-consentir > button { flex: 1 1 100%; min-height: 46px; justify-content: center; }
   .cl-reservas { max-height: none; }
 }
+
+/* ── Exportação ── */
+.cl-exportar { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.cl-exportar .rs-sub { flex: 1 1 220px; }
+.cl-exportar > [role] { flex: 1 0 100%; }

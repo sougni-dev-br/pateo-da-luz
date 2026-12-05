@@ -1,5 +1,5 @@
 // Reservas & Eventos: base de clientes (dados pessoais, LGPD).
-import { request } from "./client";
+import { request, requestBlob } from "./client";
 import type { Canal, StatusDaReserva, Turno } from "./reservations";
 
 export type OrigemDoCliente = { id: string; name: string };
@@ -30,6 +30,8 @@ export type BuscaDeClientes = {
   q?: string; tag?: string; sourceId?: string; birthMonth?: number; consent?: boolean; inactiveDays?: number; withNoShow?: boolean;
   page: number; pageSize: number;
 };
+/** Sem consentimento (o servidor só exporta quem autorizou) e sem paginação. */
+export type FiltroDaExportacao = Omit<BuscaDeClientes, "consent" | "page" | "pageSize">;
 export type PaginaDeClientes = { total: number; page: number; pageSize: number; items: ClienteDaLista[] };
 
 export type DadosDoCliente = {
@@ -48,6 +50,8 @@ export const getOpcoesDeCliente = () => request<OpcoesDeCliente>("/customers/opt
 /** Em POST: nome e telefone buscados não podem ficar no log de endereços. */
 export const buscarClientes = (busca: BuscaDeClientes, signal?: AbortSignal) =>
   request<PaginaDeClientes>("/customers/search", { ...comoJson("POST", busca), signal });
+/** Em POST pelo mesmo motivo da busca. */
+export const exportarClientes = (filtro: FiltroDaExportacao) => requestBlob("/customers/export", comoJson("POST", filtro));
 export const getCliente = (id: string, signal?: AbortSignal) => request<ClienteCompleto>(doCliente(id), { signal });
 export const getAtividadeDoCliente = (id: string, signal?: AbortSignal) => request<AtividadeDoCliente>(doCliente(id, "/activity"), { signal });
 export const criarCliente = (dados: NovoCliente) => request<CadastroDoCliente>("/customers", comoJson("POST", dados));
