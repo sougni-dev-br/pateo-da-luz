@@ -277,6 +277,35 @@
   color: var(--danger);
 }
 
+/* Selo "NOVO": tela liberada e ainda não aberta. */
+.ds-sidebar-nav-novo {
+  margin-left: auto;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  background: var(--gold);
+  color: var(--coal);
+  font-size: 9.5px;
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--ls-eyebrow);
+}
+
+.ds-sidebar-nav-group-toggle .ds-sidebar-nav-novo {
+  margin-left: 0;
+}
+
+.ds-sidebar-nav--collapsed .ds-sidebar-nav-novo {
+  position: absolute;
+  top: 6px;
+  left: 12px;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+}
+
 /* ── Navegacao recolhida ──
    O rotulo do grupo sai, mas a separacao entre grupos continua legivel: vira
    um filete. Sem ele, 30 icones viram uma coluna indistinta. */

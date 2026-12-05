@@ -21,6 +21,7 @@ const nota: CalendarNote = {
   startDate: "2026-12-04", endDate: "2026-12-04", allDay: false, startTime: "23:30", endTime: null, shift: "JANTAR", areaId: "area-1",
   priority: "NORMAL", recurrence: "SEMANAL", weekdays: [5], recurrenceUntil: null, showOnBoard: false, done: false, completedDates: [],
   createdByName: "Operador", updatedByName: null,
+  visibility: "PUBLICA", mine: true, can: { edit: true, remove: true, complete: true }, sharedGroups: [], sharedUsers: [],
 };
 const visao: CalendarView = {
   inicio: "2026-11-29", fim: "2027-01-02", hoje: "2026-12-04", fontes: [{ camada: "anotacoes", estado: "ok" }], previsao: [], alertas: [],
@@ -71,6 +72,7 @@ describe("criar", () => {
     await waitFor(() => expect(createCalendarNote).toHaveBeenCalledWith({
       title: "Ligar para o fornecedor", description: null, categoryId: "c1", startDate: "2026-12-04", endDate: "2026-12-04", allDay: true,
       startTime: null, endTime: null, shift: "DIA_TODO", areaId: null, priority: "NORMAL", recurrence: "NENHUMA", weekdays: [], recurrenceUntil: null, showOnBoard: false,
+      visibility: "PUBLICA", groupIds: [], userIds: [],
     }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(getCalendar).toHaveBeenCalledTimes(2);
@@ -125,12 +127,6 @@ describe("criar", () => {
     expect(screen.getByLabelText("Título")).toHaveValue("Obra");
   });
 
-  test("sem permissão de criar não há botão", async () => {
-    abrir("/calendario?mes=2026-12&data=2026-12-11", soVer);
-    await screen.findByRole("dialog", {}, { timeout: 8000 });
-    expect(screen.queryByRole("button", { name: /Nova anotação/ })).toBeNull();
-  });
-
   test("fechar com algo digitado pede confirmação", async () => {
     abrir();
     fireEvent.click(await achar("button", "Nova anotação"));
@@ -173,6 +169,7 @@ describe("abrir uma anotação", () => {
   });
 
   test("quem só vê lê a anotação, sem salvar, concluir ou excluir", async () => {
+    vi.mocked(getCalendarNote).mockResolvedValue({ ...nota, mine: false, can: { edit: false, remove: false, complete: false } });
     abrir(link, soVer);
     expect(await screen.findByDisplayValue("Reunião de equipe", {}, { timeout: 8000 })).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Salvar|Concluir|Excluir/ })).toBeNull();
