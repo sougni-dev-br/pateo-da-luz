@@ -6,6 +6,7 @@ import { abasPermitidas, ABAS, type AbaDoCadastro } from "./abas";
 import { Acessos } from "./Acessos";
 import { Categorias } from "./Categorias";
 import { Datas } from "./Datas";
+import { Grupos } from "./Grupos";
 
 export { abasPermitidas, type AbaDoCadastro };
 
@@ -22,7 +23,7 @@ export function Cadastros({ aba, permitidas, saida, aoTrocar, aoVoltar }: Props)
         <Button variant="secondary" size="sm" leadingIcon={<ArrowLeft size={16} />} onClick={aoVoltar}>Voltar ao mês</Button>
       </header>
       <Tabs tabs={ABAS.filter((a) => permitidas.includes(a.value))} value={aba} onChange={(v) => aoTrocar(v as AbaDoCadastro)} />
-      {aba === "categorias" ? <Categorias saida={saida} /> : aba === "datas" ? <Datas saida={saida} /> : <Acessos saida={saida} />}
+      {aba === "categorias" ? <Categorias saida={saida} /> : aba === "datas" ? <Datas saida={saida} /> : aba === "grupos" ? <Grupos saida={saida} /> : <Acessos saida={saida} />}
     </div>
   );
 }

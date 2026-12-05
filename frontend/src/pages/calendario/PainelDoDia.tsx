@@ -10,8 +10,7 @@ import { porExtenso, resumoDoDia } from "./logica";
 
 type Props = {
   data: string | null; visao: CalendarView | null; escondidas: CalendarLayer[]; aoFechar: () => void;
-  /** Ausente quando a pessoa não pode criar. */
-  aoNova?: () => void;
+  aoNova: () => void;
   aoAbrirAnotacao: AbrirAnotacao;
 };
 
@@ -31,7 +30,7 @@ export function PainelDoDia({ data, visao, escondidas, aoFechar, aoNova, aoAbrir
             <Dialogo.Close className="cal-fechar" aria-label="Fechar"><X size={20} aria-hidden /></Dialogo.Close>
           </header>
           <div className="cal-gaveta-corpo">
-            {aoNova && <Button size="sm" className="cal-nova-no-dia" leadingIcon={<Plus size={16} />} onClick={aoNova}>Nova anotação neste dia</Button>}
+            <Button size="sm" className="cal-nova-no-dia" leadingIcon={<Plus size={16} />} onClick={aoNova}>Nova anotação neste dia</Button>
             <ConteudoDoDia data={data} resumo={resumoDoDia(visao, data, escondidas)} fontes={visao.fontes} aoAbrirAnotacao={aoAbrirAnotacao} />
             <Ausencias fontes={visao.fontes} />
           </div>

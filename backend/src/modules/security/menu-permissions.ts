@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { getSessionUser, type SessionUser, type UserRole } from "./security-utils.js";
 
@@ -70,6 +71,8 @@ export const menuCatalog = [
   { id: "master-data", label: "Pequenos gastos e cadastros base", group: "Configuracoes" },
   { id: "users", label: "Usuarios", group: "Configuracoes" },
   { id: "audit", label: "Auditoria", group: "Configuracoes" },
+  // Comunicados aos usuários: ver o histórico pede "ver"; publicar pede "criar".
+  { id: "announcements", label: "Comunicados", group: "Configuracoes" },
   { id: "tax-payments", label: "Impostos e Guias", group: "Financeiro" },
   { id: "supplier-cycles", label: "Ciclos de fornecedor", group: "Financeiro" },
   // Compras pagas do bolso de um funcionario: conferir os comprovantes e fechar o titulo da pessoa.
@@ -260,8 +263,11 @@ export function canAccessLevel(current: MenuAccessLevel | undefined, required: M
   return levelWeight[current ?? "NONE"] >= levelWeight[required];
 }
 
-async function queryRolePermissionRows(role: UserRole) {
-  return prisma.$queryRaw<PermissionRow[]>`
+/** Cliente do banco: o global ou o de uma transação em andamento. */
+export type ClienteDoBanco = Pick<Prisma.TransactionClient, "$queryRaw">;
+
+async function queryRolePermissionRows(role: UserRole, db: ClienteDoBanco) {
+  return db.$queryRaw<PermissionRow[]>`
     SELECT
       "menuId",
       "accessLevel"::text AS "accessLevel",
@@ -276,8 +282,8 @@ async function queryRolePermissionRows(role: UserRole) {
   `;
 }
 
-async function queryUserPermissionRows(userId: string) {
-  return prisma.$queryRaw<PermissionRow[]>`
+async function queryUserPermissionRows(userId: string, db: ClienteDoBanco) {
+  return db.$queryRaw<PermissionRow[]>`
     SELECT
       "menuId",
       "accessLevel"::text AS "accessLevel",
@@ -292,8 +298,8 @@ async function queryUserPermissionRows(userId: string) {
   `;
 }
 
-export async function getRoleModulePermissions(role: UserRole) {
-  const rows = await queryRolePermissionRows(role);
+export async function getRoleModulePermissions(role: UserRole, db: ClienteDoBanco = prisma) {
+  const rows = await queryRolePermissionRows(role, db);
   return Object.fromEntries(menuCatalog.map((menu) => {
     const row = rows.find((item) => item.menuId === menu.id);
     return [menu.id, permissionFromRow(row)];
@@ -308,11 +314,24 @@ export async function getRoleMenuPermissions(role: UserRole) {
   ])) as Record<MenuId, MenuAccessLevel>;
 }
 
-export async function getUserModuleOverrides(userId: string) {
-  const rows = await queryUserPermissionRows(userId);
+function overridesFromRows(rows: PermissionRow[]) {
   return Object.fromEntries(rows
     .filter((row) => isMenuId(row.menuId))
     .map((row) => [row.menuId, permissionFromRow(row)])) as Partial<ModulePermissionMap>;
+}
+
+export async function getUserModuleOverrides(userId: string, db: ClienteDoBanco = prisma) {
+  return overridesFromRows(await queryUserPermissionRows(userId, db));
+}
+
+/** Ajustes individuais de vários usuários numa consulta só. */
+export async function getModuleOverridesDeUsuarios(userIds: string[], db: ClienteDoBanco = prisma) {
+  const rows = userIds.length === 0 ? [] : await db.$queryRaw<Array<PermissionRow & { userId: string }>>`
+    SELECT "userId", "menuId", "accessLevel"::text AS "accessLevel", "canView", "canCreate", "canEdit", "canDelete", "canApprove", "canAdmin"
+    FROM "UserMenuPermission"
+    WHERE "userId" IN (${Prisma.join(userIds)})
+  `;
+  return new Map(userIds.map((userId) => [userId, overridesFromRows(rows.filter((row) => row.userId === userId))]));
 }
 
 export async function getUserMenuOverrides(userId: string) {
@@ -332,9 +351,18 @@ export async function getEffectiveModulePermissions(user: Pick<SessionUser, "id"
     getRoleModulePermissions(user.role),
     getUserModuleOverrides(user.id)
   ]);
+  return combinarPermissoes(user.role, rolePermissions, overrides);
+}
+
+/** Acesso efetivo: ADMIN tem tudo; os demais usam o ajuste individual e, sem ele, o padrão do perfil. */
+export function combinarPermissoes(
+  role: UserRole,
+  rolePermissions: Partial<ModulePermissionMap>,
+  overrides: Partial<ModulePermissionMap>
+) {
   return Object.fromEntries(menuCatalog.map((menu) => [
     menu.id,
-    normalizePermission(overrides[menu.id] ?? rolePermissions[menu.id] ?? emptyPermission())
+    role === "ADMIN" ? fullPermission() : normalizePermission(overrides[menu.id] ?? rolePermissions[menu.id] ?? emptyPermission())
   ])) as ModulePermissionMap;
 }
 
@@ -367,9 +395,10 @@ async function replacePermissionsTable(
   tableName: "RoleMenuPermission" | "UserMenuPermission",
   ownerKey: "role" | "userId",
   ownerValue: string,
-  permissions: Partial<Record<MenuId, Partial<ModulePermission>>>
+  permissions: Partial<Record<MenuId, Partial<ModulePermission>>>,
+  transacao?: Prisma.TransactionClient
 ) {
-  await prisma.$transaction(async (tx) => {
+  const gravar = async (tx: Prisma.TransactionClient) => {
     if (tableName === "UserMenuPermission") {
       await tx.$executeRaw`DELETE FROM "UserMenuPermission" WHERE "userId" = ${ownerValue}`;
     } else {
@@ -424,15 +453,17 @@ async function replacePermissionsTable(
         )
       `;
     }
-  });
+  };
+  if (transacao) await gravar(transacao);
+  else await prisma.$transaction(gravar);
 }
 
-export async function replaceUserModulePermissions(userId: string, permissions: Partial<Record<MenuId, Partial<ModulePermission>>>) {
-  await replacePermissionsTable("UserMenuPermission", "userId", userId, permissions);
+export async function replaceUserModulePermissions(userId: string, permissions: Partial<Record<MenuId, Partial<ModulePermission>>>, transacao?: Prisma.TransactionClient) {
+  await replacePermissionsTable("UserMenuPermission", "userId", userId, permissions, transacao);
 }
 
-export async function replaceRoleModulePermissions(role: UserRole, permissions: Partial<Record<MenuId, Partial<ModulePermission>>>) {
-  await replacePermissionsTable("RoleMenuPermission", "role", role, permissions);
+export async function replaceRoleModulePermissions(role: UserRole, permissions: Partial<Record<MenuId, Partial<ModulePermission>>>, transacao?: Prisma.TransactionClient) {
+  await replacePermissionsTable("RoleMenuPermission", "role", role, permissions, transacao);
 }
 
 export async function replaceUserMenuPermissions(userId: string, permissions: Partial<Record<MenuId, MenuAccessLevel>>) {
@@ -471,6 +502,8 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/auth")) return null;
   if (path.startsWith("/users")) return "users";
   if (path.startsWith("/audit")) return "audit";
+  // Só os comunicados são um módulo. O restante de /avisos é de cada usuário e o próprio roteador exige a sessão.
+  if (/^\/avisos\/comunicados(\/|$)/.test(path)) return "announcements";
   if (path.startsWith("/dashboard")) return "dashboard";
   if (/^\/calendario\/lousa(\/|$)/.test(path)) return "calendar-board";
   if (path.startsWith("/calendario")) return "calendar";
@@ -584,6 +617,8 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   const path = caminhoDaPermissao(request);
   const method = request.method.toUpperCase();
 
+  // A lista de destinatários só serve a quem publica.
+  if (menuId === "announcements" && path.startsWith("/avisos/comunicados/destinatarios")) return "create";
   if (menuId === "users" && path.includes("/menu-permissions")) return "admin";
   if (menuId === "users" && path.endsWith("/password")) return "admin";
   if (menuId === "users" && method === "POST") return "create";
@@ -603,8 +638,13 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   // Os links de exibição da TV valem sem login: gerar, listar e revogar é administrar.
   if (menuId === "calendar-board" && /^\/calendario\/lousa\/acessos(\/|$)/.test(path)) return "admin";
   if (menuId === "calendar" && /^\/calendario\/(categorias|datas)(\/|$)/.test(path) && method !== "GET" && method !== "HEAD") return "admin";
-  // Concluir um lembrete muda um registro que já existe.
-  if (menuId === "calendar" && method === "POST" && /^\/calendario\/anotacoes\/[^/]+\/conclusao$/.test(path)) return "edit";
+  // Anotação "só minha" é de quem vê o Calendário. Como a permissão depende do registro, as escritas numa anotação
+  // pedem só "ver" aqui e são conferidas em calendar/visibilidade.ts; criar pública ou de grupo continua pedindo "criar".
+  if (menuId === "calendar" && (method === "PUT" || method === "DELETE") && /^\/calendario\/anotacoes\/[^/]+$/.test(path)) return "view";
+  if (menuId === "calendar" && method === "POST" && /^\/calendario\/anotacoes\/[^/]+\/conclusao$/.test(path)) return "view";
+  if (menuId === "calendar" && method === "POST" && path === "/calendario/anotacoes" && request.body?.visibility === "PRIVADA") return "view";
+  // Grupos e nomes de pessoas: escolher é de quem compartilha; montar grupo é administrar.
+  if (menuId === "calendar" && /^\/calendario\/(grupos|pessoas)(\/|$)/.test(path)) return method === "GET" || method === "HEAD" ? "create" : "admin";
 
   // O limite do aviso de desperdício e configuração do módulo: administrar, não lançar.
   if (menuId === "inventory-waste" && path.startsWith("/waste/settings")) return "admin";
