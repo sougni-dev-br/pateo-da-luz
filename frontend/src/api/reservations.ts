@@ -59,7 +59,8 @@ export type ClienteDoTelefone = { phone: string; customer: { id: string; name: s
 
 export const MOTIVOS_DE_PERDA = ["PRECO", "DATA", "CONCORRENTE", "DESISTENCIA", "OUTRO"] as const;
 export type MotivoDePerda = (typeof MOTIVOS_DE_PERDA)[number];
-export type EtapaDoEvento = "ORCAMENTO" | "PROPOSTA_ENVIADA" | "NEGOCIACAO" | "FECHADO" | "PERDIDO";
+export const ETAPAS_DO_EVENTO = ["ORCAMENTO", "ORCAMENTO_ENVIADO", "APROVADO", "CONTRATO_ASSINADO", "REALIZADO", "PERDIDO"] as const;
+export type EtapaDoEvento = (typeof ETAPAS_DO_EVENTO)[number];
 
 export type ItemConsumido = { dishId: string | null; description: string; quantity: number; unitPrice: number; subtotal: number };
 export type PagamentoDoConsumo = { paymentMethodId: string | null; methodLabel: string; amount: number };

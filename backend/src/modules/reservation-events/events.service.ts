@@ -86,8 +86,9 @@ export async function salvarEvento(reservationId: string, { updatedAt, guestConf
   if (reserva.customer.anonymizedAt) throw new ErroDeReserva(409, ANONIMIZADO);
   const atual = await prisma.reservationEvent.findUnique({ where: { reservationId } });
   if (atual) {
-    conferirAberto(reserva, atual);
+    // Versão antes da regra: com a tela atrasada, a saída é recarregar.
     conferirVersao(atual, updatedAt);
+    conferirAberto(reserva, atual);
   } else if (updatedAt !== null) {
     throw new ErroDeReserva(409, EVENTO_MUDOU);
   }
@@ -116,8 +117,8 @@ async function trocarFilhos(
 async function eventoParaAlterar(reservationId: string, updatedAt: string) {
   const reserva = await reservaDoEvento(reservationId);
   const evento = await eventoDaReserva(reservationId);
-  conferirAberto(reserva, evento);
   conferirVersao(evento, updatedAt);
+  conferirAberto(reserva, evento);
   return evento;
 }
 

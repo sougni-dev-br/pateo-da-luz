@@ -10,7 +10,9 @@ const MINIMO_DE_LETRAS = 2;
 
 type Resultado = { termo: string; pratos: PratoEncontrado[]; erro: string | null };
 
-export function BuscaDePrato({ onEscolher }: { onEscolher: (prato: PratoEncontrado) => void }) {
+type Props = { onEscolher: (prato: PratoEncontrado) => void; semPreco?: boolean; vazio?: string };
+
+export function BuscaDePrato({ onEscolher, semPreco = false, vazio = "Nenhum prato encontrado. Use “Item avulso”." }: Props) {
   const [texto, setTexto] = useState("");
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const termo = texto.trim();
@@ -40,14 +42,14 @@ export function BuscaDePrato({ onEscolher }: { onEscolher: (prato: PratoEncontra
         value={texto} onChange={(e) => setTexto(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
       {atual?.erro && <p className="rs-aviso" role="alert">{atual.erro}</p>}
-      {atual && !atual.erro && atual.pratos.length === 0 && <p className="rs-sub">Nenhum prato encontrado. Use “Item avulso”.</p>}
+      {atual && !atual.erro && atual.pratos.length === 0 && <p className="rs-sub">{vazio}</p>}
       {atual && atual.pratos.length > 0 && (
         <ul className="rs-achados">
           {atual.pratos.map((prato) => (
             <li key={prato.id}>
               <button type="button" onClick={() => escolher(prato)}>
                 <span>{prato.name}</span>
-                {prato.price === null ? <small>sem preço</small> : <Money value={prato.price} />}
+                {!semPreco && (prato.price === null ? <small>sem preço</small> : <Money value={prato.price} />)}
               </button>
             </li>
           ))}

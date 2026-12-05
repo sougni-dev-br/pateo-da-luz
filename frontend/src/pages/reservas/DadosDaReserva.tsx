@@ -1,9 +1,12 @@
 // O que se sabe da reserva, para consulta rápida no atendimento.
 import { MessageCircle, Pencil } from "lucide-react";
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 
 import type { FichaDaReserva } from "../../api/reservations";
+import { useSession } from "../../context/SessionContext";
 import { Alert, Button, Money } from "../../design-system";
+import { hasPermission } from "../../lib/permissions";
 import { ROTULO_DA_COMANDA, textoDeCortesias } from "./cobranca";
 import { ROTULO_DO_CANAL, ROTULO_DO_TURNO, composicaoDasPessoas, diaBr, digitosDoTelefone, telefoneLegivel, textoDePessoas } from "./formato";
 
@@ -14,6 +17,8 @@ const trazerParaATela = (elemento: HTMLElement | null) => elemento?.scrollIntoVi
 
 export function DadosDaReserva({ ficha, aviso, podeEditar, bloqueado, onEditar }: Props) {
   const { customer, deposit } = ficha;
+  const { user } = useSession();
+  const temOrcamento = ficha.type.isEvent && hasPermission(user, "reservation-events", "view");
   const marcas = [
     ficha.needsHighChair && "Cadeirão", ficha.needsAccessibility && "Acessibilidade",
     ficha.bringsCake && "Traz bolo", ficha.needsDecoration && "Precisa de decoração",
@@ -61,6 +66,11 @@ export function DadosDaReserva({ ficha, aviso, podeEditar, bloqueado, onEditar }
         <Dado rotulo="Registrada por">{ficha.createdByName}</Dado>
         <Dado rotulo="Confirmada por">{ficha.confirmedByName}</Dado>
       </dl>
+      {temOrcamento && (
+        <div className="rs-botoes">
+          <Link className="ds-button ds-button-secondary ds-button-md rs-link" to={`/reservas/eventos/${encodeURIComponent(ficha.id)}`}>Orçamento do evento</Link>
+        </div>
+      )}
     </section>
   );
 }

@@ -32,6 +32,8 @@
 .rs-tela .rs-totais p { color: var(--ink); }
 .rs-totais { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); font-variant-numeric: tabular-nums; }
 .rs-totais p, .rs-recebidos li { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: var(--fs-sm); }
+/* No celular quem quebra linha é o rótulo: valor cortado com reticências não serve. */
+.rs-totais p > :last-child { flex: none; }
 .rs-totais .rs-total-final { padding-top: 6px; border-top: 1px solid var(--line); font-size: var(--fs-base); font-weight: var(--fw-semibold); }
 .rs-recebidos { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 
