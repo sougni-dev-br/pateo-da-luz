@@ -1,0 +1,32 @@
+/* Reservas → Clientes — prefixo cl-. Larguras medidas pela área da tela (.rs-tela é o container). */
+.cl-filtros { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.cl-busca { max-width: 520px; }
+.cl-mais .rs-linha { margin-bottom: 10px; }
+/* O Enter no campo de busca envia o formulário; o botão não precisa aparecer. */
+.cl-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.cl-tela .rs-tabela :is(th, td):last-child { text-align: left; }
+.cl-numero { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cl-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.cl-tags:empty { display: none; }
+.cl-tag { padding: 0 8px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--paper-soft); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.cl-paginas { display: flex; justify-content: center; align-items: center; gap: 12px; }
+.cl-aniversario { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: 10px; align-items: end; max-width: 520px; }
+.cl-colunas { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.cl-coluna { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.cl-consentir { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.cl-consentir > :first-child { flex: 1 1 220px; min-width: 0; }
+.cl-numeros { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr)); gap: 8px; margin: 0; }
+.cl-numeros div { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); min-width: 0; }
+.cl-numeros dt { color: var(--muted); font-size: var(--fs-xs); }
+.cl-numeros dd { margin: 2px 0 0; font-size: var(--fs-base); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cl-reservas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-height: 420px; overflow-y: auto; }
+.cl-reservas li { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); }
+
+@container (max-width: 900px) {
+  .cl-colunas { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 520px) {
+  .cl-paginas { justify-content: space-between; }
+  .cl-consentir > button { flex: 1 1 100%; min-height: 46px; justify-content: center; }
+  .cl-reservas { max-height: none; }
+}
