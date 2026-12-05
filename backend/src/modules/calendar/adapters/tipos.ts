@@ -27,10 +27,12 @@ export type Item = {
   linkOrigem: string | null;
   /** Não pode ir para o Modo Lousa. */
   sensivel: boolean;
-  /** Título que o Modo Lousa usa no lugar do original, quando este pode identificar um cliente. */
-  tituloNaLousa?: string;
   /** Anotação de categoria que fecha o dia ou bloqueia um ambiente. */
   efeito?: "NENHUM" | "DIA_FECHADO" | "BLOQUEIO_AMBIENTE";
+  /** Quem vê a anotação. As outras fontes não têm. */
+  visibilidade?: "PUBLICA" | "GRUPO" | "PRIVADA";
+  /** Anotação criada por quem está consultando. */
+  minha?: boolean;
   /** Evento fechado que ocupa o ambiente inteiro. */
   bloqueiaAmbiente?: boolean;
   /** Reserva com evento: `status` leva a etapa comercial e a situação da reserva fica aqui. */
@@ -43,13 +45,16 @@ export type PrevisaoDoDia = { data: string; almoco: number; tamanho: string; pou
 
 export type Periodo = { inicio: string; fim: string };
 
+/** O usuário da consulta pode ver este módulo? */
+export type Pode = (menu: MenuId) => boolean;
+
+/** Quem consulta. Sem contexto (a TV), o adaptador devolve só o que é público e o mínimo. */
+export type Contexto = { usuarioId: string | null; pode?: Pode };
+
 /** Porte do buffet marcado no cabeçalho da data na Escala. */
 export type PorteDoDia = { data: string; tamanho: "PEQUENO" | "MEDIO" | "GRANDE" };
 
 export type Carga = { itens: Item[]; previsao?: PrevisaoDoDia[]; porte?: PorteDoDia[] };
-
-/** O usuário da consulta pode ver este módulo? */
-export type Pode = (menu: MenuId) => boolean;
 
 export type Adaptador = {
   camada: Camada;
@@ -59,8 +64,7 @@ export type Adaptador = {
   indisponivel?: string;
   /** O que a camada carregada deixou de fora, para a tela dizer. */
   ressalva?(pode: Pode): string | undefined;
-  /** Sem `pode`, o adaptador entrega o mínimo. */
-  carregar(periodo: Periodo, pode?: Pode): Promise<Carga>;
+  carregar(periodo: Periodo, contexto?: Contexto): Promise<Carga>;
 };
 
 export const comHora = (data: string, hora: string | null) => (hora ? `${data}T${hora}` : data);

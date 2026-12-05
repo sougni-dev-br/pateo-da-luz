@@ -11,6 +11,7 @@ export const TURNOS = ["ALMOCO", "HAPPY_HOUR", "JANTAR", "DIA_TODO"] as const;
 export const PRIORIDADES = ["NORMAL", "IMPORTANTE", "URGENTE"] as const;
 export const RECORRENCIAS = ["NENHUMA", "SEMANAL", "MENSAL", "ANUAL"] as const;
 export const EFEITOS = ["NENHUM", "DIA_FECHADO", "BLOQUEIO_AMBIENTE"] as const;
+export const VISIBILIDADES = ["PUBLICA", "GRUPO", "PRIVADA"] as const;
 export const ESCOPOS = ["NACIONAL", "ESTADUAL", "MUNICIPAL", "INTERNA", "COMEMORATIVA"] as const;
 export const REGRAS = ["FIXA", "DIA_DA_SEMANA_NO_MES", "PASCOA", "UNICA"] as const;
 /** Lista fechada: a tela só desenha o que conhece. */
@@ -36,6 +37,10 @@ const nome = (max: number) => texto(max, "texto muito longo")
   .refine((v) => v.length >= 2, "informe o nome")
   .refine((v) => normalizeText(v) !== "", "use letras ou números no nome");
 
+const listaDeIds = (max: number, longa: string) => z.array(id).max(max, longa);
+const gruposEscolhidos = listaDeIds(20, "escolha no máximo 20 grupos");
+const pessoasEscolhidas = listaDeIds(100, "escolha no máximo 100 pessoas");
+
 const camposDaAnotacao = {
   title: texto(160, "título muito longo").refine((v) => v.length >= 2, "informe o título"),
   description: texto(4000, "descrição muito longa").nullable().transform((v) => v || null),
@@ -52,6 +57,10 @@ const camposDaAnotacao = {
   weekdays: z.array(z.number().int().min(0).max(6)).max(7).transform((v) => [...new Set(v)].sort()),
   recurrenceUntil: dia.nullable(),
   showOnBoard: z.boolean(),
+  // Opcionais: quem não manda (a tela anterior) não muda quem vê.
+  visibility: z.enum(VISIBILIDADES).optional(),
+  groupIds: gruposEscolhidos.optional(),
+  userIds: pessoasEscolhidas.optional(),
 };
 
 const anotacaoCompleta = z.object(camposDaAnotacao).strict();
@@ -118,6 +127,9 @@ const camadas = z.string().max(200).optional()
 
 export const agregadoSchema = z.object({ inicio: dia, fim: dia, camadas }).superRefine(periodoValido);
 export const doDiaSchema = z.object({ data: dia, camadas });
+
+export const grupoSchema = z.object({ name: nome(60), isActive: z.boolean(), userIds: pessoasEscolhidas }).strict();
+export type DadosDoGrupo = z.output<typeof grupoSchema>;
 
 export const categoriaSchema = z.object({
   name: nome(60),

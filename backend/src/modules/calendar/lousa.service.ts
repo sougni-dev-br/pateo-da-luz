@@ -1,5 +1,6 @@
-// Modo Lousa: a resposta é montada aqui, campo a campo. Quem olha a TV não vê cliente, valor,
-// quem está de folga, prazo nem anotação que não foi marcada para a lousa.
+// Modo Lousa: a resposta é montada aqui, campo a campo. Quem olha a TV não vê valor, quem está
+// de folga, prazo nem anotação que não foi marcada para a lousa. Evento de grupo aparece com o
+// nome cadastrado no Painel de eventos.
 import { anotacoesAdapter } from "./adapters/anotacoes.js";
 import { datasAdapter } from "./adapters/datas.js";
 import { eventosAdapter } from "./adapters/eventos.js";
@@ -30,8 +31,8 @@ const FONTES = [
   { nome: "Painel de eventos", adaptador: eventosAdapter },
 ];
 
-const paraLousa = ({ origem, tipo, titulo, tituloNaLousa, inicio, fim, diaInteiro, turno, cor, prioridade, status }: Item) =>
-  ({ origem, tipo, titulo: tituloNaLousa ?? titulo, inicio, fim, diaInteiro, turno, cor, prioridade, status });
+const paraLousa = ({ origem, tipo, titulo, inicio, fim, diaInteiro, turno, cor, prioridade, status }: Item) =>
+  ({ origem, tipo, titulo, inicio, fim, diaInteiro, turno, cor, prioridade, status });
 
 async function tentar<T>(nome: string, acao: () => Promise<T>, vazio: T) {
   try {

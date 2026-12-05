@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 import type { CalendarBoard, CalendarBoardItem } from "../../../api/client";
 import { DIAS_DA_SEMANA, diaEMes, doDia, horaNoDia, NOME_DO_PORTE, nomeDoDia, rotuloDaData } from "../logica";
@@ -7,6 +7,9 @@ import { useCabem, useTamanho } from "./useCabem";
 
 /** Quantos itens cabem numa célula do mês; o resto vira "+N". */
 const NA_CELULA_DO_MES = 3;
+
+/** Linhas por nome na semana, da mais folgada à mais apertada: só reduz enquanto algum item não couber. */
+const LINHAS_DO_TITULO = [8, 4, 3, 2];
 
 function Linha({ item, data }: { item: CalendarBoardItem; data: string }) {
   const hora = horaNoDia(item, data).texto;
@@ -26,8 +29,16 @@ function Dia({ dados, data, tamanho }: { dados: CalendarBoard; data: string; tam
   const porte = dados.porte.find((p) => p.data === data)?.tamanho;
   const noMes = dados.visao === "mes";
   const candidatos = noMes ? itens.slice(0, NA_CELULA_DO_MES) : itens;
-  const conteudo = JSON.stringify([tamanho, dados.visao, porte, datas.map((d) => d.titulo), candidatos.map((i) => [i.titulo, i.inicio])]);
-  const { ref, cabem } = useCabem(datas.length + candidatos.length, conteudo);
+  const base = JSON.stringify([tamanho, dados.visao, porte, datas.map((d) => d.titulo), candidatos.map((i) => [i.titulo, i.inicio])]);
+  const [reducao, setReducao] = useState({ de: "", passo: 0 });
+  const passo = reducao.de === base ? reducao.passo : 0;
+  const linhas = LINHAS_DO_TITULO[passo];
+  const total = datas.length + candidatos.length;
+  const { ref, cabem } = useCabem(total, `${linhas}:${base}`);
+  // Célula baixa: antes de esconder um item atrás do "+N", encurta os nomes e mede de novo.
+  useLayoutEffect(() => {
+    if (!noMes && cabem < total && passo < LINHAS_DO_TITULO.length - 1) setReducao({ de: base, passo: passo + 1 });
+  }, [noMes, cabem, total, passo, base]);
   const datasNaTela = datas.slice(0, cabem);
   const visiveis = candidatos.slice(0, Math.max(0, cabem - datas.length));
   const escondidos = datas.length - datasNaTela.length + itens.length - visiveis.length;
@@ -37,7 +48,7 @@ function Dia({ dados, data, tamanho }: { dados: CalendarBoard; data: string; tam
     noMes && !data.startsWith(dados.hoje.slice(0, 7)) && "lousa-fora", vazio && "lousa-vazio",
   ].filter(Boolean).join(" ");
   return (
-    <section ref={ref} className={classes} aria-label={`${diaEMes(data)}, ${nomeDoDia(data)}`} aria-current={data === dados.hoje ? "date" : undefined}>
+    <section ref={ref} className={classes} style={noMes ? undefined : ({ "--linhas-do-titulo": linhas } as CSSProperties)} aria-label={`${diaEMes(data)}, ${nomeDoDia(data)}`} aria-current={data === dados.hoje ? "date" : undefined}>
       <div className="lousa-topo">
         <h2><span className="lousa-numero">{Number(data.slice(8))}</span> <span className="lousa-nome-do-dia">{nomeDoDia(data)}</span></h2>
         {porte && <p className={`cal-porte cal-porte-${porte.toLowerCase()}`}>Buffet {NOME_DO_PORTE[porte]}</p>}

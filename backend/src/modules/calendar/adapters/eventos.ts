@@ -20,8 +20,6 @@ export const eventosAdapter: Adaptador = {
     const itens: Item[] = dias.flatMap(([data, eventos]) => eventos.map((e): Item => ({
       id: `eventos:${e.editionId}:${data}`, origem: "eventos", tipo: "evento_externo",
       titulo: comDia(e.seriesName, e),
-      // O nome de um grupo é texto livre e costuma ser o do cliente: a TV mostra só o tipo.
-      ...(e.origin === "GRUPO" ? { tituloNaLousa: comDia("Grupo com pacote", e) } : {}),
       // Fim sem início não diz nada; fim menor que o início é depois da meia-noite: fica sem hora.
       inicio: comHora(data, e.startTime), fim: comHora(data, e.startTime && e.endTime && e.endTime >= e.startTime ? e.endTime : null), diaInteiro: !e.startTime, turno: "DIA_TODO",
       ambiente: null, pessoas: null, status: null, cor: COR, prioridade: "NORMAL",
