@@ -1,10 +1,10 @@
 import { prisma } from "../../config/database.js";
-import { ErroDeReserva, NAO_ENCONTRADA } from "../reservations/reservations.errors.js";
+import { ANONIMIZADA, ErroDeReserva, NAO_ENCONTRADA } from "../reservations/reservations.errors.js";
 
 export const SEM_EVENTO = "Esta reserva ainda não tem orçamento de evento.";
 export const EVENTO_MUDOU = "Este evento foi alterado por outra pessoa. Atualize a tela e tente de novo.";
 export const EVENTO_PERDIDO = "Evento perdido não é alterado. Para reabrir, desfaça o cancelamento da reserva.";
-export const ANONIMIZADO = "O cliente desta reserva foi anonimizado: ela não pode ser alterada.";
+export const ANONIMIZADO = ANONIMIZADA;
 
 export async function reservaDoEvento(reservationId: string) {
   const reserva = await prisma.reservation.findUnique({ where: { id: reservationId }, include: { type: true, customer: true, area: true } });

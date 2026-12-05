@@ -3,7 +3,8 @@ import { Prisma, type Customer } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { normalizeText } from "../../shared/utils/normalize-text.js";
 import { auditLog } from "../security/security-utils.js";
-import { normalizarTag, type Busca, type Consentimento, type EdicaoDeCliente, type NovoCliente } from "./customers.schema.js";
+import { filtroDeClientes } from "./customers.filters.js";
+import type { Busca, Consentimento, EdicaoDeCliente, NovoCliente } from "./customers.schema.js";
 
 /** Quem fez a mudança, para a auditoria. */
 export type Autor = { userId: string; ipAddress: string; userAgent: string };
@@ -16,8 +17,6 @@ export class ErroDeCliente extends Error {
 
 const TELEFONE_EM_USO = "Já existe um cliente com este telefone.";
 const ANONIMIZADO = "Este cliente foi anonimizado e não pode ser alterado.";
-/** Menos dígitos que isto casaria com a base inteira. */
-const MIN_DIGITOS_NA_BUSCA = 4;
 
 const comOrigem = { source: { select: { id: true, name: true } } } as const;
 type ClienteComOrigem = Customer & { source: { id: string; name: string } | null };
@@ -139,35 +138,14 @@ export async function fichaDoCliente(id: string) {
   };
 }
 
-function filtroPorTexto(q: string): Prisma.CustomerWhereInput[] {
-  const filtros: Prisma.CustomerWhereInput[] = [];
-  const nome = normalizeText(q);
-  if (nome) filtros.push({ nameKey: { contains: nome } }, { companyName: { contains: q, mode: "insensitive" } });
-  // O zero de discagem não existe no número gravado (E.164).
-  const digitos = q.replace(/\D/g, "").replace(/^0+/, "");
-  if (digitos.length >= MIN_DIGITOS_NA_BUSCA && /^[+\d\s().-]+$/.test(q)) {
-    filtros.push({ phone: { contains: digitos } }, { secondaryPhone: { contains: digitos } });
-  }
-  return filtros;
-}
-
 /** Só o que a lista mostra: o restante da ficha sai um cliente por vez. */
 const NA_LISTA = {
   id: true, name: true, phone: true, isWhatsapp: true, city: true, neighborhood: true, companyName: true,
   birthDay: true, birthMonth: true, tags: true, marketingConsent: true, ...comOrigem,
 } satisfies Prisma.CustomerSelect;
 
-export async function buscarClientes({ q, tag, sourceId, birthMonth, consent, page, pageSize }: Busca) {
-  const porTexto = q ? filtroPorTexto(q) : [];
-  const where: Prisma.CustomerWhereInput = {
-    anonymizedAt: null,
-    // Texto que não vira nenhum filtro (só pontuação) não pode devolver a base inteira.
-    ...(q ? { OR: porTexto } : {}),
-    ...(tag ? { tags: { has: normalizarTag(tag) } } : {}),
-    ...(sourceId ? { sourceId } : {}),
-    ...(birthMonth ? { birthMonth } : {}),
-    ...(consent === undefined ? {} : { marketingConsent: consent }),
-  };
+export async function buscarClientes({ consent, page, pageSize, ...filtro }: Busca) {
+  const where: Prisma.CustomerWhereInput = { ...filtroDeClientes(filtro), ...(consent === undefined ? {} : { marketingConsent: consent }) };
   const [total, clientes] = await Promise.all([
     prisma.customer.count({ where }),
     prisma.customer.findMany({ where, select: NA_LISTA, orderBy: [{ nameKey: "asc" }, { id: "asc" }], skip: (page - 1) * pageSize, take: pageSize }),

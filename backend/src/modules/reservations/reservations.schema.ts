@@ -122,3 +122,15 @@ export type MudancaDeStatus = z.output<typeof mudancaDeStatusSchema>;
 export type CheckIn = z.output<typeof checkInSchema>;
 export type Desfazer = z.output<typeof desfazerSchema>;
 export type FiltroDaAgenda = z.output<typeof agendaSchema>;
+
+const MAX_DIAS_NOS_INDICADORES = 731;
+const diasEntre = (de: string, ate: string) => (dataDoDia(ate).getTime() - dataDoDia(de).getTime()) / 86_400_000;
+
+export const periodoSchema = z
+  .object({ from: dia.optional(), to: dia.optional() })
+  .strict()
+  .refine(({ from, to }) => Boolean(from) === Boolean(to), "Informe o início e o fim do período.")
+  .refine(({ from, to }) => !from || !to || diasEntre(from, to) >= 0, "O início do período vem antes do fim.")
+  .refine(({ from, to }) => !from || !to || diasEntre(from, to) < MAX_DIAS_NOS_INDICADORES, "O período máximo é de dois anos.");
+
+export type Periodo = z.output<typeof periodoSchema>;
