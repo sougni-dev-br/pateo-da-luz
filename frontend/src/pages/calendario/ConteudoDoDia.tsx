@@ -2,7 +2,7 @@ import { AlertTriangle, ExternalLink, Info, OctagonAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import type { CalendarItem, CalendarView } from "../../api/client";
-import { CAMADAS, escalaDoMes, fontesEm, horaNoDia, NOME_DO_PORTE, rotuloDaData, TURNOS, type ResumoDoDia } from "./logica";
+import { CAMADAS, escalaDoMes, fontesEm, horaNoDia, NOME_DO_PORTE, ressalvasDe, rotuloDaData, situacaoDe, TURNOS, type ResumoDoDia } from "./logica";
 
 export type AbrirAnotacao = (id: string, ocorrencia: string) => void;
 
@@ -26,7 +26,7 @@ function grupos(itens: CalendarItem[], fixos: boolean) {
 export function Ficha({ item, data, aoAbrirAnotacao }: { item: CalendarItem; data: string; aoAbrirAnotacao: AbrirAnotacao }) {
   // "anotacoes:<id>:<dia em que a ocorrência começa>"
   const [, anotacao, ocorrencia] = item.origem === "anotacoes" ? item.id.split(":") : [];
-  const detalhes = [horaNoDia(item, data).texto, CAMADAS[item.origem].nome, item.prioridade === "NORMAL" ? null : item.prioridade === "URGENTE" ? "Urgente" : "Importante", item.status === "CONCLUIDA" ? "Concluída" : null];
+  const detalhes = [horaNoDia(item, data).texto, CAMADAS[item.origem].nome, item.ambienteNome, item.prioridade === "NORMAL" ? null : item.prioridade === "URGENTE" ? "Urgente" : "Importante", situacaoDe(item)];
   return (
     <li className="cal-ficha" style={{ borderLeftColor: item.cor }}>
       <strong className={item.status === "CONCLUIDA" ? "cal-feito" : undefined}>{item.titulo}</strong>
@@ -55,6 +55,7 @@ export function Ausencias({ fontes }: { fontes: CalendarView["fontes"] }) {
       {comErro && <p className="cal-alerta cal-alerta-atencao"><AlertTriangle size={16} aria-hidden /><span>Não carregou: {comErro}. Pode haver itens que não aparecem aqui.</span></p>}
       {semPermissao && <p className="cal-nota">Sem permissão para ver: {semPermissao}.</p>}
       {indisponiveis && <p className="cal-nota">Ainda indisponível: {indisponiveis}.</p>}
+      {ressalvasDe(fontes).map((r) => <p key={r} className="cal-nota">{r}</p>)}
     </>
   );
 }

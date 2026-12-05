@@ -117,6 +117,12 @@ async function conferirCategoria(categoryId: string, atual?: string) {
   }
 }
 
+async function conferirAmbiente(areaId: string | null, atual?: string | null) {
+  if (!areaId) return;
+  const ambiente = await prisma.reservationArea.findUnique({ where: { id: areaId }, select: { id: true, isActive: true } });
+  if (!ambiente || (!ambiente.isActive && areaId !== atual)) throw new ErroDoCalendario(400, "Escolha um ambiente ativo.");
+}
+
 async function conferirTetoDeSeries() {
   const ativas = await prisma.calendarNote.count({
     where: { deletedAt: null, recurrence: { not: "NENHUMA" }, OR: [{ recurrenceUntil: null }, { recurrenceUntil: { gte: dataDoDia(hojeEmSaoPaulo()) } }] },
@@ -128,6 +134,7 @@ async function conferirTetoDeSeries() {
 
 export async function criarAnotacao(dados: DadosDaAnotacao, autor: Autor) {
   await conferirCategoria(dados.categoryId);
+  await conferirAmbiente(dados.areaId);
   if (dados.recurrence !== "NENHUMA") await conferirTetoDeSeries();
   const id = await prisma.$transaction(async (tx) => {
     const criada = await tx.calendarNote.create({ data: { ...paraGravar(dados), createdById: autor.userId }, include: comCategoria });
@@ -140,6 +147,7 @@ export async function criarAnotacao(dados: DadosDaAnotacao, autor: Autor) {
 export async function editarAnotacao(id: string, dados: DadosDaAnotacao, autor: Autor) {
   const anterior = await buscar(id);
   await conferirCategoria(dados.categoryId, anterior.categoryId);
+  await conferirAmbiente(dados.areaId, anterior.areaId);
   if (dados.recurrence !== "NENHUMA" && anterior.recurrence === "NENHUMA") await conferirTetoDeSeries();
   await prisma.$transaction(async (tx) => {
     const gravada = await tx.calendarNote.update({

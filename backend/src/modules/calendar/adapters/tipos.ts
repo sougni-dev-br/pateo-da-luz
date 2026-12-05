@@ -10,14 +10,16 @@ export type Turno = "ALMOCO" | "HAPPY_HOUR" | "JANTAR" | "DIA_TODO";
 export type Item = {
   id: string;
   origem: Camada;
-  tipo: "anotacao" | "feriado" | "data" | "evento_externo" | "folga" | "ferias" | "ausencia" | "reserva" | "evento_fechado";
+  tipo: "anotacao" | "feriado" | "data" | "evento_externo" | "folga" | "ferias" | "ausencia" | "reserva" | "evento_fechado" | "prazo";
   titulo: string;
   /** Texto local "AAAA-MM-DD" ou "AAAA-MM-DDTHH:MM"; nunca um instante em UTC. */
   inicio: string;
   fim: string;
   diaInteiro: boolean;
   turno: Turno;
+  /** Código do ambiente: é o que os cruzamentos comparam. */
   ambiente: string | null;
+  ambienteNome?: string | null;
   pessoas: number | null;
   status: string | null;
   cor: string;
@@ -31,6 +33,10 @@ export type Item = {
   efeito?: "NENHUM" | "DIA_FECHADO" | "BLOQUEIO_AMBIENTE";
   /** Evento fechado que ocupa o ambiente inteiro. */
   bloqueiaAmbiente?: boolean;
+  /** Reserva com evento: `status` leva a etapa comercial e a situação da reserva fica aqui. */
+  situacaoDaReserva?: string;
+  /** Prazo: com quantos dias de antecedência vira alerta. */
+  avisoDias?: number;
 };
 
 export type PrevisaoDoDia = { data: string; almoco: number; tamanho: string; poucaBase: boolean };
@@ -42,13 +48,19 @@ export type PorteDoDia = { data: string; tamanho: "PEQUENO" | "MEDIO" | "GRANDE"
 
 export type Carga = { itens: Item[]; previsao?: PrevisaoDoDia[]; porte?: PorteDoDia[] };
 
+/** O usuário da consulta pode ver este módulo? */
+export type Pode = (menu: MenuId) => boolean;
+
 export type Adaptador = {
   camada: Camada;
   /** Módulo de origem cuja permissão de ver é exigida; null quando basta ver o Calendário. */
   permissao: MenuId | null;
   /** Preenchido quando a fonte ainda não existe no sistema. */
   indisponivel?: string;
-  carregar(periodo: Periodo): Promise<Carga>;
+  /** O que a camada carregada deixou de fora, para a tela dizer. */
+  ressalva?(pode: Pode): string | undefined;
+  /** Sem `pode`, o adaptador entrega o mínimo. */
+  carregar(periodo: Periodo, pode?: Pode): Promise<Carga>;
 };
 
 export const comHora = (data: string, hora: string | null) => (hora ? `${data}T${hora}` : data);

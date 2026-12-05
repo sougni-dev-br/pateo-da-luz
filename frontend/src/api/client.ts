@@ -10301,7 +10301,7 @@ export type CalendarShift = "ALMOCO" | "HAPPY_HOUR" | "JANTAR" | "DIA_TODO";
 export type CalendarItem = {
   id: string;
   origem: CalendarLayer;
-  tipo: "anotacao" | "feriado" | "data" | "evento_externo" | "folga" | "ferias" | "ausencia" | "reserva" | "evento_fechado";
+  tipo: "anotacao" | "feriado" | "data" | "evento_externo" | "folga" | "ferias" | "ausencia" | "reserva" | "evento_fechado" | "prazo";
   titulo: string;
   /** Texto local "AAAA-MM-DD" ou "AAAA-MM-DDTHH:MM". */
   inicio: string;
@@ -10309,6 +10309,7 @@ export type CalendarItem = {
   diaInteiro: boolean;
   turno: CalendarShift;
   ambiente: string | null;
+  ambienteNome?: string | null;
   pessoas: number | null;
   status: string | null;
   cor: string;
@@ -10355,7 +10356,8 @@ export const revokeCalendarBoardAccess = (id: string) =>
 export type CalendarEffect = "NENHUM" | "DIA_FECHADO" | "BLOQUEIO_AMBIENTE";
 export type CalendarCategory = { id: string; name: string; color: string; icon: string; effect: CalendarEffect; isActive: boolean; sortOrder: number };
 export type CalendarCategoryInput = Omit<CalendarCategory, "id">;
-export type CalendarOptions = { hoje: string; categorias: CalendarCategory[] };
+export type CalendarArea = { id: string; name: string; isActive: boolean };
+export type CalendarOptions = { hoje: string; categorias: CalendarCategory[]; ambientes: CalendarArea[] };
 export type CalendarPriority = "NORMAL" | "IMPORTANTE" | "URGENTE";
 export type CalendarRecurrence = "NENHUMA" | "SEMANAL" | "MENSAL" | "ANUAL";
 export type CalendarNoteInput = {

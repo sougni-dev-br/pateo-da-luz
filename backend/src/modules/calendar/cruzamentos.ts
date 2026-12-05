@@ -7,7 +7,7 @@ export type Gravidade = "conflito" | "atencao" | "info";
 
 export type Alerta = {
   data: string; turno?: Turno;
-  tipo: "evento_x_reserva" | "eventos_mesmo_ambiente" | "evento_sem_ambiente" | "dia_fechado" | "ambiente_bloqueado" | "bloqueio_sem_ambiente" | "pre_reserva_proxima" | "dia_fechado_com_evento";
+  tipo: "evento_x_reserva" | "eventos_mesmo_ambiente" | "evento_sem_ambiente" | "dia_fechado" | "ambiente_bloqueado" | "bloqueio_sem_ambiente" | "pre_reserva_proxima" | "dia_fechado_com_evento" | "prazo_proximo" | "prazo_vencido";
   gravidade: Gravidade; mensagem: string; itens: string[];
 };
 
@@ -18,7 +18,12 @@ const ORDEM: Record<Gravidade, number> = { conflito: 0, atencao: 1, info: 2 };
 
 const cruzaTurno = (a: Item, b: Item) => a.turno === "DIA_TODO" || b.turno === "DIA_TODO" || a.turno === b.turno;
 const mesmoAmbiente = (a: Item, b: Item) => a.ambiente !== null && a.ambiente === b.ambiente;
-const ocupa = (i: Item) => i.origem === "reservas" && (i.tipo === "evento_fechado" ? EVENTO_FECHADO_ATIVO : RESERVA_ATIVA).includes(i.status ?? "");
+/** Um evento ainda não aprovado continua valendo como a reserva que é. */
+const ocupa = (i: Item) => {
+  if (i.origem !== "reservas") return false;
+  if (i.situacaoDaReserva) return RESERVA_ATIVA.includes(i.situacaoDaReserva);
+  return (i.tipo === "evento_fechado" ? EVENTO_FECHADO_ATIVO : RESERVA_ATIVA).includes(i.status ?? "");
+};
 const ids = (principal: Item, outros: Item[]) => [principal.id, ...outros.map((o) => o.id)];
 const quantos = (n: number) => (n === 1 ? "1 reserva" : `${n} reservas`);
 
@@ -28,7 +33,7 @@ function doEventoQueBloqueia(evento: Item, { itens: doDia, ocupantes }: Dia, dat
   if (!evento.ambiente) {
     return [{ data, turno: evento.turno, tipo: "evento_sem_ambiente", gravidade: "info", mensagem: `${evento.titulo}: evento fechado sem ambiente informado.`, itens: [evento.id] }];
   }
-  const reservas = ocupantes.filter((r) => r.tipo === "reserva" && mesmoAmbiente(evento, r) && cruzaTurno(evento, r));
+  const reservas = ocupantes.filter((r) => r !== evento && !r.bloqueiaAmbiente && mesmoAmbiente(evento, r) && cruzaTurno(evento, r));
   // Cada par de eventos é visto uma vez só.
   const outros = doDia.slice(doDia.indexOf(evento) + 1).filter((o) => o.bloqueiaAmbiente && mesmoAmbiente(evento, o) && cruzaTurno(evento, o));
   const alertas: Alerta[] = [];
@@ -64,8 +69,21 @@ function daAnotacao(nota: Item, { ocupantes, externos }: Dia, data: string): Ale
 
 function dePreReserva(item: Item, data: string, hoje: string): Alerta[] {
   const faltam = diasEntre(hoje, data);
-  if (item.status !== "PRE_RESERVA" || faltam < 0 || faltam > DIAS_PARA_CONFIRMAR) return [];
+  if ((item.situacaoDaReserva ?? item.status) !== "PRE_RESERVA" || faltam < 0 || faltam > DIAS_PARA_CONFIRMAR) return [];
   return [{ data, turno: item.turno, tipo: "pre_reserva_proxima", gravidade: "atencao", mensagem: `${item.titulo}: pré-reserva ainda não confirmada.`, itens: [item.id] }];
+}
+
+const quandoVence = (faltam: number) => {
+  if (faltam === 0) return "vence hoje";
+  if (faltam === 1) return "vence amanhã";
+  if (faltam > 1) return `vence em ${faltam} dias`;
+  return faltam === -1 ? "venceu ontem" : `venceu há ${-faltam} dias`;
+};
+
+function dePrazo(item: Item, data: string, hoje: string): Alerta[] {
+  const faltam = diasEntre(hoje, data);
+  if (item.avisoDias === undefined || faltam > item.avisoDias) return [];
+  return [{ data, tipo: faltam < 0 ? "prazo_vencido" : "prazo_proximo", gravidade: "atencao", mensagem: `${item.titulo}: ${quandoVence(faltam)}.`, itens: [item.id] }];
 }
 
 function itensPorDia(itens: Item[], { inicio, fim }: Periodo) {
@@ -89,6 +107,7 @@ export function cruzar(itens: Item[], { inicio, fim, hoje }: Periodo & { hoje: s
       ...(item.bloqueiaAmbiente ? doEventoQueBloqueia(item, dia, data) : []),
       ...daAnotacao(item, dia, data),
       ...dePreReserva(item, data, hoje),
+      ...dePrazo(item, data, hoje),
     ]);
   });
   return alertas.sort((a, b) => a.data.localeCompare(b.data) || ORDEM[a.gravidade] - ORDEM[b.gravidade]);
