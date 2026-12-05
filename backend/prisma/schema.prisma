@@ -4853,6 +4853,13 @@ enum CalendarCategoryEffect {
   BLOQUEIO_AMBIENTE
 }
 
+/// Quem enxerga a anotação. Só a pública vai para o Modo Lousa e para a semana impressa.
+enum CalendarVisibility {
+  PUBLICA
+  GRUPO
+  PRIVADA
+}
+
 enum CalendarDateScope {
   NACIONAL
   ESTADUAL
@@ -4909,6 +4916,10 @@ model CalendarNote {
   doneAt          DateTime?
   doneById        String?
   showOnBoard     Boolean                  @default(false)
+  visibility      CalendarVisibility       @default(PUBLICA)
+  /// Só valem quando visibility = GRUPO; o autor sempre vê.
+  sharedGroups    CalendarNoteGroup[]
+  sharedUsers     CalendarNoteUser[]
   createdById     String
   updatedById     String?
   deletedAt       DateTime?
@@ -4920,6 +4931,48 @@ model CalendarNote {
   @@index([startDate, endDate])
   @@index([recurrence])
   @@index([categoryId])
+  @@index([createdById, visibility])
+}
+
+/// Grupo de usuários criado no Calendário para compartilhar anotações. Não tem relação com permissões.
+model CalendarGroup {
+  id        String                @id @default(cuid())
+  name      String
+  nameKey   String                @unique
+  isActive  Boolean               @default(true)
+  members   CalendarGroupMember[]
+  notes     CalendarNoteGroup[]
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+}
+
+/// userId sem chave estrangeira, como createdById: o cadastro de usuários não é alterado.
+model CalendarGroupMember {
+  groupId String
+  group   CalendarGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId  String
+
+  @@id([groupId, userId])
+  @@index([userId])
+}
+
+model CalendarNoteGroup {
+  noteId  String
+  note    CalendarNote  @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  groupId String
+  group   CalendarGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  @@id([noteId, groupId])
+  @@index([groupId])
+}
+
+model CalendarNoteUser {
+  noteId String
+  note   CalendarNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  userId String
+
+  @@id([noteId, userId])
+  @@index([userId])
 }
 
 /// Só a conclusão de uma ocorrência; as ocorrências em si são calculadas na consulta.

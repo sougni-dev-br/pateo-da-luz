@@ -614,8 +614,13 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   // Os links de exibição da TV valem sem login: gerar, listar e revogar é administrar.
   if (menuId === "calendar-board" && /^\/calendario\/lousa\/acessos(\/|$)/.test(path)) return "admin";
   if (menuId === "calendar" && /^\/calendario\/(categorias|datas)(\/|$)/.test(path) && method !== "GET" && method !== "HEAD") return "admin";
-  // Concluir um lembrete muda um registro que já existe.
-  if (menuId === "calendar" && method === "POST" && /^\/calendario\/anotacoes\/[^/]+\/conclusao$/.test(path)) return "edit";
+  // Anotação "só minha" é de quem vê o Calendário. Como a permissão depende do registro, as escritas numa anotação
+  // pedem só "ver" aqui e são conferidas em calendar/visibilidade.ts; criar pública ou de grupo continua pedindo "criar".
+  if (menuId === "calendar" && (method === "PUT" || method === "DELETE") && /^\/calendario\/anotacoes\/[^/]+$/.test(path)) return "view";
+  if (menuId === "calendar" && method === "POST" && /^\/calendario\/anotacoes\/[^/]+\/conclusao$/.test(path)) return "view";
+  if (menuId === "calendar" && method === "POST" && path === "/calendario/anotacoes" && request.body?.visibility === "PRIVADA") return "view";
+  // Grupos e nomes de pessoas: escolher é de quem compartilha; montar grupo é administrar.
+  if (menuId === "calendar" && /^\/calendario\/(grupos|pessoas)(\/|$)/.test(path)) return method === "GET" || method === "HEAD" ? "create" : "admin";
 
   // O limite do aviso de desperdício e configuração do módulo: administrar, não lançar.
   if (menuId === "inventory-waste" && path.startsWith("/waste/settings")) return "admin";

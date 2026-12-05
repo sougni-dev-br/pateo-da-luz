@@ -11,7 +11,10 @@ const CLASSE = "imprimindo-calendario";
 type Props = { visao: CalendarView; dias: string[]; escondidas: CalendarLayer[] };
 
 function DiaNoPapel({ visao, data, escondidas }: Omit<Props, "dias"> & { data: string }) {
-  const { datas, itens, folgas, porte } = resumoDoDia(visao, data, escondidas);
+  const resumo = resumoDoDia(visao, data, escondidas);
+  const { datas, folgas, porte } = resumo;
+  // O papel fica na parede: anotação de grupo ou "só eu" não vai.
+  const itens = resumo.itens.filter((i) => !i.visibilidade || i.visibilidade === "PUBLICA");
   return (
     <section>
       <h2>{nomeDoDia(data)}<br />{diaEMes(data)}</h2>

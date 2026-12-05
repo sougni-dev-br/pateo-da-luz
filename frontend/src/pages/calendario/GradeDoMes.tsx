@@ -1,17 +1,21 @@
 import { AlertTriangle, Info, OctagonAlert, Star, Users } from "lucide-react";
 
 import type { CalendarItem, CalendarLayer, CalendarView } from "../../api/client";
+import { MarcaDeQuemVe } from "./MarcaDeQuemVe";
 import { DIAS_DA_SEMANA, diaEMes, gradeDoMes, horaNoDia, NOME_DA_GRAVIDADE, NOME_DO_PORTE, nomeDoDia, quantidade, resumoDoDia, type ResumoDoDia } from "./logica";
 
 const ITENS_NA_CELULA = 3;
 
 type Props = { competencia: string; visao: CalendarView; escondidas: CalendarLayer[]; aoAbrir: (data: string) => void };
 
+const restritas = (r: ResumoDoDia) => r.itens.filter((i) => i.visibilidade && i.visibilidade !== "PUBLICA").length;
+
 function rotulo(data: string, r: ResumoDoDia) {
   const partes = [
     ...r.datas.map((d) => (d.tipo === "feriado" ? `feriado: ${d.titulo}` : d.titulo)),
     r.porte ? `buffet ${NOME_DO_PORTE[r.porte]}` : "",
     r.itens.length ? quantidade(r.itens.length, "item", "itens") : "",
+    restritas(r) ? quantidade(restritas(r), "anotação restrita", "anotações restritas") : "",
     r.folgas.length ? `${r.folgas.length} fora da escala` : "",
     r.gravidade ? `${quantidade(r.alertas.length, "alerta", "alertas")} de ${NOME_DA_GRAVIDADE[r.gravidade]}` : "",
     r.previsao ? `previsão de almoço ${r.previsao.almoco}` : "",
@@ -25,6 +29,7 @@ function Linha({ item, data }: { item: CalendarItem; data: string }) {
   const hora = horaNoDia(item, data).curto;
   return (
     <span className={`cal-item${item.status === "CONCLUIDA" ? " cal-feito" : ""}`} style={{ borderLeftColor: item.cor }}>
+      {item.visibilidade && item.visibilidade !== "PUBLICA" && <MarcaDeQuemVe tipo={item.visibilidade} soIcone />}
       {hora && <b>{hora}</b>} {item.titulo}
     </span>
   );
