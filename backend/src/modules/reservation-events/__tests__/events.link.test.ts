@@ -121,7 +121,8 @@ describe("desfazer na reserva", () => {
 
 describe("edição e ficha da reserva", () => {
   const edicao = { ...Object.fromEntries(["arrivalTime", "areaId", "tables", "channel", "occasion", "onSiteContactName", "onSiteContactPhone", "dietaryRestrictions", "notes"].map((c) => [c, null])),
-    date: "2026-11-20", shift: "ALMOCO", adults: 20, childrenPaid: 2, childrenFree: 1, needsHighChair: false, needsAccessibility: false, bringsCake: false, needsDecoration: false, updatedAt: VERSAO };
+    date: "2026-11-20", shift: "ALMOCO", adults: 20, childrenPaid: 2, childrenFree: 1, needsHighChair: false, needsAccessibility: false, bringsCake: false, needsDecoration: false, updatedAt: VERSAO,
+    billingMode: null, deposit: null, courtesyPeople: 0, courtesyNotes: null };
 
   test("reserva com orçamento não vira tipo comum", async () => {
     db.reservationType.findUnique.mockResolvedValue(tipo);

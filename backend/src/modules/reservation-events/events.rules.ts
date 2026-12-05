@@ -46,12 +46,13 @@ export const somaDosExtras = (itens: ItemComPreco[]) =>
 
 type ParaTotal = {
   pricePerPerson: Prisma.Decimal | null; discountAmount: Prisma.Decimal; minGuests: number | null; finalGuests: number | null;
-  items: ItemComPreco[]; reservation: { adults: number; childrenPaid: number };
+  items: ItemComPreco[]; reservation: { adults: number; childrenPaid: number; courtesyPeople: number };
 };
 
-/** Pacote por pessoa (nunca abaixo do mínimo garantido) mais extras, menos o desconto. */
+/** Pacote por pessoa que paga (nunca abaixo do mínimo garantido) mais extras, menos o desconto. */
 export function totaisDoEvento({ pricePerPerson, discountAmount, minGuests, finalGuests, items, reservation }: ParaTotal) {
-  const billableGuests = Math.max(minGuests ?? 0, finalGuests ?? reservation.adults + reservation.childrenPaid);
+  const pagantes = (finalGuests ?? reservation.adults + reservation.childrenPaid) - reservation.courtesyPeople;
+  const billableGuests = Math.max(0, minGuests ?? 0, pagantes);
   const pacote = (pricePerPerson ?? new Prisma.Decimal(0)).times(billableGuests);
   const extras = somaDosExtras(items);
   const semNada = pricePerPerson === null && !items.some((i) => i.unitPrice !== null);

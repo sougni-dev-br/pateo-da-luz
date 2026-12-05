@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { resumoDoConsumo } from "./reservations.consumption.js";
+import { sinalParaTela } from "./reservations.deposit.js";
 import { ErroDeReserva, NAO_ENCONTRADA } from "./reservations.errors.js";
 import { dataDoDia, DESFAZER, diaDe, lotacao, PROXIMOS, totalPrevisto } from "./reservations.rules.js";
 import type { FiltroDaAgenda } from "./reservations.schema.js";
@@ -17,9 +18,11 @@ type ComRelacoes = Prisma.ReservationGetPayload<{ include: typeof comRelacoes }>
 function paraTela(reserva: ComRelacoes) {
   const {
     clientRequestId: _pedido, customerId: _cliente, typeId: _tipo, areaId: _area, createdById: _criou, confirmedById: _confirmou,
-    pdvSaleRef: _pdv, customer: { anonymizedAt, ...cliente }, date, ...dados
+    pdvSaleRef: _pdv, customer: { anonymizedAt, ...cliente }, date,
+    depositAmount, depositDate, depositMethodId, depositMethodLabel, depositNotes, ...dados
   } = reserva;
-  return { ...dados, date: diaDe(date), expectedPeople: totalPrevisto(reserva), customer: { ...cliente, anonymized: anonymizedAt !== null } };
+  const deposit = sinalParaTela({ depositAmount, depositDate, depositMethodId, depositMethodLabel, depositNotes });
+  return { ...dados, deposit, date: diaDe(date), expectedPeople: totalPrevisto(reserva), customer: { ...cliente, anonymized: anonymizedAt !== null } };
 }
 
 export async function fichaDaReserva(id: string) {

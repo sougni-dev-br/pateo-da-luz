@@ -34,6 +34,9 @@ type Schema<T> = Parameters<typeof parseBody<T>>[0];
 const podeEditarEvento = (request: Request) => async () =>
   userHasPermission((await getSessionUser(request)) as SessionUser, "reservation-events", "edit");
 
+const podeEditarValores = (request: Request) => async () =>
+  userHasPermission((await getSessionUser(request)) as SessionUser, "reservation-events-values", "edit");
+
 /** Escrita: identifica o autor, valida o corpo e executa. */
 function escrita<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, request: Request) => Promise<unknown>, status = 200) {
   return async (request: Request, response: Response) => {
@@ -117,7 +120,7 @@ reservationsRouter.get("/:id", async (request, response) => {
 });
 
 reservationsRouter.put("/:id/consumption", escrita(consumoSchema, (dados, autor, request) => salvarConsumo(request.params.id, dados, autor)));
-reservationsRouter.put("/:id", escrita(edicaoDeReservaSchema, (dados, autor, request) => editarReserva(request.params.id, dados, autor)));
+reservationsRouter.put("/:id", escrita(edicaoDeReservaSchema, (dados, autor, request) => editarReserva(request.params.id, dados, autor, podeEditarValores(request))));
 reservationsRouter.post("/:id/status", escrita(mudancaDeStatusSchema, (dados, autor, request) => mudarStatus(request.params.id, dados, autor, podeEditarEvento(request))));
 reservationsRouter.post("/:id/check-in", escrita(checkInSchema, (dados, autor, request) => fazerCheckIn(request.params.id, dados, autor)));
 reservationsRouter.post("/:id/undo-status", escrita(desfazerSchema, (dados, autor, request) => desfazerStatus(request.params.id, dados, autor, podeEditarEvento(request))));

@@ -616,6 +616,7 @@ model PaymentMethod {
   installments     PaymentInstallment[] @relation("InstallmentPaymentMethod")
   paidInstallments PaymentInstallment[] @relation("InstallmentPaidPaymentMethod")
   reservationPayments ReservationPayment[]
+  reservationDeposits Reservation[]
   reservationInstallments ReservationEventInstallment[]
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
@@ -4902,6 +4903,11 @@ model CustomerConsentEvent {
 
 // ── Reservas & Eventos: configuração e reserva ──
 
+enum ReservationBillingMode {
+  INDIVIDUAL
+  UNICA
+}
+
 enum ReservationShift {
   ALMOCO
   HAPPY_HOUR
@@ -5008,6 +5014,18 @@ model Reservation {
   notes               String?
   /// Texto livre; a integração com o PDV fica para outra etapa.
   pdvSaleRef          String?
+  billingMode         ReservationBillingMode?
+  /// Pessoas que entram sem pagar (entre adultos e crianças pagantes).
+  courtesyPeople      Int                          @default(0)
+  courtesyNotes       String?
+  /// Sinal recebido: só registro (não vira título, Caixa nem DRE). Valor, data e forma andam juntos.
+  depositAmount       Decimal?                     @db.Decimal(14, 2)
+  depositDate         DateTime?                    @db.Date
+  depositMethodId     String?
+  depositMethod       PaymentMethod?               @relation(fields: [depositMethodId], references: [id], onDelete: SetNull)
+  /// Nome da forma na época do lançamento.
+  depositMethodLabel  String?
+  depositNotes        String?
   createdById         String
   confirmedById       String?
   confirmedAt         DateTime?
@@ -5022,6 +5040,7 @@ model Reservation {
   @@index([status, date])
   @@index([customerId, date])
   @@index([typeId, date])
+  @@index([depositMethodId])
 }
 
 model ReservationStatusHistory {

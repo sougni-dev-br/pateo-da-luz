@@ -11,7 +11,7 @@ const CONTRATADOS: Etapa[] = ["CONTRATO_ASSINADO", "REALIZADO"];
 
 type ItemComPreco = { quantity: Prisma.Decimal; unitPrice: Prisma.Decimal | null };
 export type ReservaComEvento = {
-  date: Date; adults: number; childrenPaid: number;
+  date: Date; adults: number; childrenPaid: number; courtesyPeople: number;
   event: null | {
     commercialStatus: Etapa; lostReason: MotivoDePerda | null;
     /** Os campos de preço só são lidos para quem pode ver valores. */
@@ -21,9 +21,9 @@ export type ReservaComEvento = {
 
 type ComEvento = ReservaComEvento & { event: NonNullable<ReservaComEvento["event"]> };
 
-const totalDe = ({ event, adults, childrenPaid }: ComEvento) => totaisDoEvento({
+const totalDe = ({ event, adults, childrenPaid, courtesyPeople }: ComEvento) => totaisDoEvento({
   pricePerPerson: event.pricePerPerson!, discountAmount: event.discountAmount!, minGuests: event.minGuests!, finalGuests: event.finalGuests!,
-  items: event.items!, reservation: { adults, childrenPaid },
+  items: event.items!, reservation: { adults, childrenPaid, courtesyPeople },
 }).total;
 
 function receita(lista: ComEvento[]) {

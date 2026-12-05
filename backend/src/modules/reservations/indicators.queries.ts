@@ -16,7 +16,7 @@ const PRECOS = { pricePerPerson: true, discountAmount: true, minGuests: true, fi
 
 /** O que a pessoa não pode ver nem é lido do banco. */
 const campos = ({ eventos, valores }: Alcance) => ({
-  date: true, status: true, adults: true, childrenPaid: true, childrenFree: true, actualPeople: true, channel: true,
+  date: true, status: true, adults: true, childrenPaid: true, childrenFree: true, courtesyPeople: true, actualPeople: true, channel: true,
   type: { select: { id: true, name: true } },
   customer: { select: { source: { select: { id: true, name: true } } } },
   consumptionItems: { select: { subtotal: true } },
