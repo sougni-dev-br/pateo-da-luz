@@ -61,6 +61,7 @@ function cenario(ator: typeof ADMIN, perfis: Record<string, Permissoes> = {}, in
     if (sql.includes('"UserSession"')) return [{ ...ator, mustChangePassword: false, lastActivityAt: new Date(), sessionCreatedAt: new Date() }]
     if (sql.includes('FROM "RoleMenuPermission"')) return linhas(perfis[String(call[1])] ?? {})
     if (sql.includes('FROM "UserMenuPermission"')) return linhas(individuais)
+    if (sql.includes('FROM "User"')) return [{ role: ator.role }]
     return []
   }) as never)
   return `Bearer ${createToken(ator as never)}`

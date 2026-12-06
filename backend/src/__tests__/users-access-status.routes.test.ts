@@ -143,7 +143,13 @@ describe("modelo de acesso: quem não é Admin Geral só acrescenta o que tem", 
     .send({ name: "Novo Teste", email: "novo@exemplo.local", password: "Senha-Nova-123", role: "VISUALIZACAO" })
   const trocar = (role: string, previousRole = "ESTOQUISTA") => {
     const auth = sessaoDe(GESTOR)
-    qRaw().mockResolvedValueOnce([{ id: "alvo", name: "Alvo", email: "alvo@exemplo.local", role: previousRole, isActive: true }])
+    const doAlvo = { id: "alvo", name: "Alvo", email: "alvo@exemplo.local", role: previousRole, isActive: true }
+    qRaw().mockResolvedValueOnce([doAlvo])
+    // Já dentro da transação, quem envia e o alvo são relidos.
+    qRaw().mockImplementation((async (...call: unknown[]) => [call[1] === GESTOR.id ? { role: GESTOR.role } : doAlvo]) as never)
+    const administra = vi.mocked(getEffectiveModulePermissions).getMockImplementation()
+    vi.mocked(getEffectiveModulePermissions).mockImplementation((async (u: { id: string }) =>
+      u.id === GESTOR.id ? { users: { view: true, admin: true } } : (await administra?.(u as never)) ?? {}) as never)
     return request(app).put("/users/alvo").set("Authorization", auth).send({ name: "Alvo", email: "alvo@exemplo.local", role })
   }
 
@@ -161,7 +167,7 @@ describe("modelo de acesso: quem não é Admin Geral só acrescenta o que tem", 
   it("recusa trocar o modelo quando a troca dá permissão que falta a quem troca", async () => {
     modeloComDre()
     expect((await trocar("VISUALIZACAO")).status).toBe(403)
-    expect(escritas()).toEqual([])
+    expect(escritas().filter((sql) => sql.includes('UPDATE "User"') || sql.includes('INSERT INTO "AuditLog"'))).toEqual([])
   })
 
   it("aceita trocar para um modelo que só retira acesso", async () => {
