@@ -73,8 +73,9 @@ function lockedMessage(lockedUntil: Date) {
 }
 
 // Quem ainda está com senha temporária não conta: ela pode vencer antes de a pessoa entrar.
-async function hasOtherActiveAdmin(userId: string) {
-  const [others] = await prisma.$queryRaw<Array<{ count: bigint }>>`
+// So vale dentro da transacao que grava, depois da trava: fora dela, duas saidas simultaneas passam juntas.
+async function hasOtherActiveAdmin(userId: string, db: Prisma.TransactionClient) {
+  const [others] = await db.$queryRaw<Array<{ count: bigint }>>`
     SELECT COUNT(*)::bigint AS count
     FROM "User"
     WHERE "role" = 'ADMIN'
@@ -927,38 +928,47 @@ userRouter.patch("/:id/status", async (request, response) => {
     response.status(403).json({ message: "Somente o Admin Geral pode alterar um usuario ADMIN." });
     return;
   }
-  if (!isActive && previous.role === "ADMIN" && !(await hasOtherActiveAdmin(request.params.id))) {
-    response.status(400).json({ message: "Nao e permitido inativar o unico Administrador ativo." });
-    return;
-  }
   // Pedido repetido nao muda nada nem entra no historico (um "reativar" falso apagaria o alerta).
   if (previous.isActive === isActive) {
     response.json({ id: request.params.id, isActive });
     return;
   }
-  const gravarStatus = (db: Prisma.TransactionClient) => db.$executeRaw`
-    UPDATE "User" SET "isActive" = ${isActive}, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ${request.params.id}
-  `;
-  if (isActive) {
-    const gravado = await gravarSeAutorizado(response, () => prisma.$transaction((tx) => observarAcesso(tx, { selecionar: async () => [request.params.id], autorId: admin.id }, async () => {
-      // Conferido depois da trava, com a linha presa: o acesso do alvo pode ter mudado durante a espera.
-      const [atual] = await tx.$queryRaw<Array<{ role: SessionUser["role"] }>>`
-        SELECT "role"::text AS "role" FROM "User" WHERE "id" = ${request.params.id} FOR UPDATE
-      `;
-      await assertDelegableReactivation(admin, { id: request.params.id, role: atual.role }, recusaNaTransacao, tx);
-      await gravarStatus(tx);
-    }), OPCOES_DA_TRANSACAO));
-    if (!gravado) return;
-  } else {
-    await gravarStatus(prisma);
+  let anterior = previous;
+  let mudou = false;
+  const gravado = await gravarSeAutorizado(response, () => prisma.$transaction((tx) => observarAcesso(tx, { selecionar: async () => [request.params.id], autorId: admin.id }, async () => {
+    // Lido e conferido depois da trava, com a linha presa: o alvo e quem envia podem ter mudado durante a espera.
+    const quemEnvia = await reconferirQuemEnvia(admin, tx);
+    const [atual] = await tx.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT "id", "name", "email", "role"::text AS "role", "isActive" FROM "User" WHERE "id" = ${request.params.id} FOR NO KEY UPDATE
+    `;
+    if (!atual) throw new Recusa(404, { message: "Usuario nao encontrado." });
+    const perfilAtual = atual.role as SessionUser["role"];
+    if (quemEnvia.role !== "ADMIN" && perfilAtual === "ADMIN") {
+      throw new Recusa(403, { message: "Somente o Admin Geral pode alterar um usuario ADMIN." });
+    }
+    if (atual.isActive === isActive) return;
+    if (!isActive && perfilAtual === "ADMIN" && !(await hasOtherActiveAdmin(request.params.id, tx))) {
+      throw new Recusa(400, { message: "Nao e permitido inativar o unico Administrador ativo." });
+    }
+    if (isActive) await assertDelegableReactivation(quemEnvia, { id: request.params.id, role: perfilAtual }, recusaNaTransacao, tx);
+    await tx.$executeRaw`
+      UPDATE "User" SET "isActive" = ${isActive}, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ${request.params.id}
+    `;
     // Sem isto, a sessao aberta antes voltaria a valer numa reativacao dentro do prazo.
-    await prisma.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${request.params.id}`;
+    if (!isActive) await tx.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${request.params.id}`;
+    anterior = atual;
+    mudou = true;
+  }), OPCOES_DA_TRANSACAO));
+  if (!gravado) return;
+  if (!mudou) {
+    response.json({ id: request.params.id, isActive });
+    return;
   }
   await auditLog({
     action: isActive ? "REACTIVATE" : "INACTIVATE",
     entity: "User",
     entityId: request.params.id,
-    previousValue: previous,
+    previousValue: anterior,
     newValue: { isActive },
     userId: admin.id,
     ipAddress: requestIp(request),
@@ -1017,22 +1027,13 @@ userRouter.put("/:id", async (request, response) => {
       return;
     }
   }
-  if (previous.role === "ADMIN" && (isActive === false || role !== "ADMIN") && !(await hasOtherActiveAdmin(request.params.id))) {
-    response.status(400).json({
-      message: isActive === false
-        ? "Nao e permitido inativar o unico Administrador ativo."
-        : "Nao e permitido mudar o perfil do unico Administrador ativo."
-    });
-    return;
-  }
-
   let anterior = previous;
   let reativou = false;
   const gravado = await gravarSeAutorizado(response, () => prisma.$transaction((tx) => observarAcesso(tx, { selecionar: async () => [request.params.id], autorId: admin.id }, async () => {
     const quemEnvia = await reconferirQuemEnvia(admin, tx);
     // Relido aqui, com a linha presa: o formulario pode ter sido aberto antes de outra alteracao.
     const [atual] = await tx.$queryRaw<Array<Record<string, unknown>>>`
-      SELECT "id", "name", "email", "role"::text AS "role", "mustChangePassword", "isActive" FROM "User" WHERE "id" = ${request.params.id} FOR UPDATE
+      SELECT "id", "name", "email", "role"::text AS "role", "mustChangePassword", "isActive" FROM "User" WHERE "id" = ${request.params.id} FOR NO KEY UPDATE
     `;
     if (!atual) throw new Recusa(404, { message: "Usuario nao encontrado." });
     anterior = atual;
@@ -1045,6 +1046,13 @@ userRouter.put("/:id", async (request, response) => {
         const acessoAtual = await getEffectiveModulePermissions({ id: request.params.id, role: perfilAtual }, tx);
         await assertDelegableRole(quemEnvia, request.params.id, acessoAtual, role as SessionUser["role"], recusaNaTransacao, tx);
       }
+    }
+    if (perfilAtual === "ADMIN" && (isActive === false || role !== "ADMIN") && !(await hasOtherActiveAdmin(request.params.id, tx))) {
+      throw new Recusa(400, {
+        message: isActive === false
+          ? "Nao e permitido inativar o unico Administrador ativo."
+          : "Nao e permitido mudar o perfil do unico Administrador ativo."
+      });
     }
     reativou = isActive === true && atual.isActive === false;
     if (reativou) await assertDelegableReactivation(quemEnvia, { id: request.params.id, role: role as SessionUser["role"] }, recusaNaTransacao, tx);
@@ -1129,7 +1137,7 @@ userRouter.put("/:id/menu-permissions", async (request, response) => {
         throw new Recusa(403, { message: "Voce nao pode alterar as proprias permissoes." });
       }
       const [atual] = await tx.$queryRaw<Array<typeof target>>`
-        SELECT "id", "name", "email", "role"::text AS "role" FROM "User" WHERE "id" = ${request.params.id} FOR UPDATE
+        SELECT "id", "name", "email", "role"::text AS "role" FROM "User" WHERE "id" = ${request.params.id} FOR NO KEY UPDATE
       `;
       if (!atual) throw new Recusa(404, { message: "Usuario nao encontrado." });
       if (quemEnvia.role !== "ADMIN" && atual.role === "ADMIN") {
