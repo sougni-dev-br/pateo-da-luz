@@ -1086,6 +1086,10 @@ userRouter.put("/:id", async (request, response) => {
     }
     reativou = isActive === true && atual.isActive === false;
     if (reativou) await assertDelegableReactivation(quemEnvia, { id: request.params.id, role: role as SessionUser["role"] }, recusaNaTransacao, tx);
+    // Senha temporaria vencida nao entra; torna-la definitiva devolve o acesso inteiro, como reativar.
+    if (atual.mustChangePassword === true && !mustChangePassword && quemEnvia.role !== "ADMIN") {
+      await assertDelegablePermissions(quemEnvia, await getEffectiveModulePermissions({ id: request.params.id, role: role as SessionUser["role"] }, tx), recusaNaTransacao, "Voce nao pode tornar definitiva a senha de quem acessa", tx);
+    }
     await tx.$executeRaw`
       UPDATE "User"
       SET "name" = ${name},
