@@ -156,34 +156,28 @@ describe("POST /users duplicando um usuário", () => {
 describe("último administrador", () => {
   const edicao = { name: ADMIN.name, email: ADMIN.email, role: "VISUALIZACAO", mustChangePassword: false }
 
-  it("não deixa o único ADMIN ativo mudar de perfil", async () => {
+  /** Dentro da transação, quem envia e o alvo são relidos antes da contagem. */
+  const editarComOutros = (outrosAdmins: bigint) => {
     const auth = sessao(ADMIN)
-    qRaw()
-      .mockResolvedValueOnce([{ ...ADMIN, mustChangePassword: false }])
-      .mockResolvedValueOnce([{ count: 0n }])
-    const res = await request(app).put(`/users/${ADMIN.id}`).set("Authorization", auth).send(edicao)
+    qRaw().mockResolvedValueOnce([{ ...ADMIN, mustChangePassword: false }])
+    qRaw().mockImplementation((async (...call: unknown[]) =>
+      sqlDe(call).includes("COUNT(*)") ? [{ count: outrosAdmins }] : [{ ...ADMIN, isActive: true, mustChangePassword: false }]) as never)
+    return request(app).put(`/users/${ADMIN.id}`).set("Authorization", auth).send(edicao)
+  }
+
+  it("não deixa o único ADMIN ativo mudar de perfil", async () => {
+    const res = await editarComOutros(0n)
     expect(res.status).toBe(400)
-    expect(eRaw()).not.toHaveBeenCalled()
+    expect(comandos().filter((sql) => sql.includes('UPDATE "User"') || sql.includes('INSERT INTO "AuditLog"'))).toEqual([])
   })
 
   it("ADMIN que ainda está com senha temporária não conta como segundo", async () => {
-    const auth = sessao(ADMIN)
-    qRaw()
-      .mockResolvedValueOnce([{ ...ADMIN, mustChangePassword: false }])
-      .mockResolvedValueOnce([{ count: 0n }])
-    await request(app).put(`/users/${ADMIN.id}`).set("Authorization", auth).send(edicao)
+    await editarComOutros(0n)
     expect(qRaw().mock.calls.map((call) => sqlDe(call as unknown[])).join(" ")).toContain('"temporaryPasswordExpiresAt" IS NULL')
   })
 
   it("permite mudar o perfil quando há outro ADMIN ativo", async () => {
-    const auth = sessao(ADMIN)
-    qRaw()
-      .mockResolvedValueOnce([{ ...ADMIN, mustChangePassword: false }])
-      .mockResolvedValueOnce([{ count: 1n }])
-    // Já dentro da transação, quem envia e o alvo são relidos.
-    qRaw().mockImplementation((async () => [{ ...ADMIN, isActive: true }]) as never)
-    const res = await request(app).put(`/users/${ADMIN.id}`).set("Authorization", auth).send(edicao)
-    expect(res.status).toBe(200)
+    expect((await editarComOutros(1n)).status).toBe(200)
   })
 })
 
