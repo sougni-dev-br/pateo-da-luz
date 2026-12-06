@@ -81,7 +81,8 @@
 }
 
 @media (max-width: 720px) {
-  .fatsalao-filtros > .ds-text-field,
-  .fatsalao-filtros > .ds-select { flex-basis: calc(50% - 6px); max-width: none; }
+  .fatsalao-filtros > .ds-text-field { flex-basis: calc(50% - 6px); max-width: none; }
+  /* Meia linha cortava o texto escolhido ("Mês do cab…"): a lista só divide a linha se couber. */
+  .fatsalao-filtros > .ds-select { flex-basis: 240px; max-width: none; }
   .fatsalao-barra { flex-basis: 64px; }
 }
