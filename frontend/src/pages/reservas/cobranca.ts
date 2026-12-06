@@ -34,3 +34,5 @@ export function cobrancaParaEnvio(c: Cobranca): NoPedido {
       : null,
   };
 }
+
+export const SINAL_OCULTO = "O sinal desta reserva com evento só aparece para quem tem a permissão de valores de eventos.";

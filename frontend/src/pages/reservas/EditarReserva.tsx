@@ -7,6 +7,7 @@ import { Alert, Button, Select, Textarea, TextField } from "../../design-system"
 import { hojeLocalIso } from "../../lib/datas";
 import { hasPermission } from "../../lib/permissions";
 import { CamposDeCobranca } from "./CamposDeCobranca";
+import { SINAL_OCULTO } from "./cobranca";
 import { Contador } from "./Contador";
 import { edicaoParaEnvio, formasComADoSinal, oQueFaltaNaEdicao, valoresDaFicha, type ValoresDaEdicao } from "./edicao";
 import { ROTULO_DO_CANAL, ROTULO_DO_TURNO } from "./formato";
@@ -34,6 +35,8 @@ export function EditarReserva({ ficha, opcoes, onPendente, onSalvou, onFechar, o
   const { user } = useSession();
   const [inicial] = useState(() => valoresDaFicha(ficha));
   const [valores, setValores] = useState(inicial);
+  // Vale o que a ficha trouxe quando o formulário abriu: é dela que os campos saíram.
+  const [semSinal] = useState(() => ficha.depositHidden === true);
   const { gravando, falha, setFalha, gravar } = useGravacao();
   const hoje = hojeLocalIso();
   const pendente = JSON.stringify(valores) !== JSON.stringify(inicial);
@@ -60,7 +63,7 @@ export function EditarReserva({ ficha, opcoes, onPendente, onSalvou, onFechar, o
       setFalha({ mensagem: falta, desatualizada: false });
       return;
     }
-    void gravar(() => editarReserva(ficha.id, edicaoParaEnvio(valores, ficha.updatedAt)), onSalvou);
+    void gravar(() => editarReserva(ficha.id, edicaoParaEnvio(valores, ficha.updatedAt, semSinal)), onSalvou);
   };
   const fechar = () => {
     if (!pendente || window.confirm("Fechar e perder o que foi alterado?")) onFechar();
@@ -102,7 +105,8 @@ export function EditarReserva({ ficha, opcoes, onPendente, onSalvou, onFechar, o
       </div>
       <Textarea label="Observações" rows={3} maxLength={2000} {...texto("observacao")} />
       {travarValores && <Alert tone="info">Esta reserva tem evento: sinal e cortesias só quem edita os valores de Eventos altera.</Alert>}
-      <CamposDeCobranca valores={valores} hoje={hoje} formas={formasComADoSinal(opcoes.paymentMethods, ficha)} onMudar={mudar} travarValores={travarValores} />
+      {semSinal && <Alert tone="info">{SINAL_OCULTO} O que está registrado é mantido ao salvar.</Alert>}
+      <CamposDeCobranca valores={valores} hoje={hoje} formas={formasComADoSinal(opcoes.paymentMethods, ficha)} onMudar={mudar} travarValores={travarValores} semSinal={semSinal} />
       </fieldset>
       {falha && <Alert tone="error" role="alert">{falha.mensagem}</Alert>}
       <div className="rs-botoes rs-botoes--fim">
