@@ -61,6 +61,18 @@ function sessaoDe(user: typeof ADMIN | typeof GESTOR) {
   qRaw().mockResolvedValueOnce([{ ...user, mustChangePassword: false, lastActivityAt: new Date(), sessionCreatedAt: new Date() }])
   return `Bearer ${createToken(user)}`
 }
+/** Banco de mentira da rota de senha: quem envia, o alvo e a contagem de outros ADMIN, lidos dentro da transação. */
+function bancoDaSenha(ator: { id: string; role: string }, alvo: { id: string; role: string }) {
+  qRaw().mockImplementation((async (...call: unknown[]) => {
+    const sql = sqlDe(call)
+    if (sql.includes('"UserSession"')) return [{ ...ator, mustChangePassword: false, lastActivityAt: new Date(), sessionCreatedAt: new Date() }]
+    if (sql.includes("COUNT(*)")) return [{ count: 1n }]
+    if (sql.includes('"isActive" = true')) return [{ role: ator.role }]
+    if (sql.includes('FROM "User"')) return [{ ...alvo, isActive: true, temporaryPasswordExpiresAt: null }]
+    return []
+  }) as never)
+  return `Bearer ${createToken(ator as never)}`
+}
 const escritas = () => vi.mocked(prisma.$executeRaw).mock.calls.map((call) => sqlDe(call as unknown[]))
 
 describe("GET /users: situação de acesso", () => {
@@ -110,18 +122,16 @@ describe("GET /users: situação de acesso", () => {
 
 describe("PATCH /users/:id/password: quem pode definir a senha de quem", () => {
   const pedir = async (doAlvo: object) => {
-    vi.mocked(getEffectiveModulePermissions).mockImplementation(async (u: { id: string }) => (u.id === "alvo" ? doAlvo : {}) as never)
-    qRaw()
-      .mockResolvedValueOnce([{ ...GESTOR, mustChangePassword: false, lastActivityAt: new Date(), sessionCreatedAt: new Date() }])
-      .mockResolvedValueOnce([{ id: "alvo", role: "ESTOQUISTA" }])
-    return request(app).patch("/users/alvo/password").set("Authorization", `Bearer ${createToken(GESTOR)}`).send({ password: "Senha-Nova-123", mustChangePassword: true })
+    vi.mocked(getEffectiveModulePermissions).mockImplementation(async (u: { id: string }) => (u.id === "alvo" ? doAlvo : { users: { admin: true } }) as never)
+    const auth = bancoDaSenha(GESTOR, { id: "alvo", role: "ESTOQUISTA" })
+    return request(app).patch("/users/alvo/password").set("Authorization", auth).send({ password: "Senha-Nova-123", mustChangePassword: true })
   }
 
   it("recusa quando o alvo tem permissão que quem pede não tem", async () => {
-    const res = await pedir({ users: { view: true } })
+    const res = await pedir({ dre: { view: true } })
     expect(res.status).toBe(403)
     expect(res.body.message).toContain("definir a senha")
-    expect(prisma.$executeRaw).not.toHaveBeenCalled()
+    expect(escritas().some((sql) => sql.includes('"passwordHash"'))).toBe(false)
   })
 
   it("aceita quando o alvo não tem nada além", async () => {
@@ -255,10 +265,9 @@ describe("senha temporária com prazo", () => {
   })
 
   const redefinir = async (mustChangePassword: boolean) => {
-    const auth = sessaoDe(ADMIN)
-    qRaw().mockResolvedValueOnce([{ id: "alvo", role: "ESTOQUISTA" }])
+    const auth = bancoDaSenha(ADMIN, { id: "alvo", role: "ESTOQUISTA" })
     await request(app).patch("/users/alvo/password").set("Authorization", auth).send({ password: SENHA, mustChangePassword })
-    const update = vi.mocked(prisma.$executeRaw).mock.calls[0] as unknown[]
+    const update = vi.mocked(prisma.$executeRaw).mock.calls.find((call) => sqlDe(call as unknown[]).includes('"passwordHash"')) as unknown[]
     expect(sqlDe(update)).toContain('"temporaryPasswordExpiresAt" = ?')
     return update[3]
   }

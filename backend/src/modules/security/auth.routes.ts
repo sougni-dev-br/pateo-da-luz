@@ -1226,11 +1226,6 @@ userRouter.patch("/:id/password", async (request, response) => {
     response.status(400).json({ message: "Para trocar a propria senha, use Alterar minha senha, informando a senha atual." });
     return;
   }
-  const target = await assertUserAdministrationTarget(admin, request.params.id, response);
-  if (!target) return;
-  // Definir a senha de alguem permite entrar como essa pessoa: vale a mesma regra de conceder o acesso dela.
-  if (admin.role !== "ADMIN" && !(await assertDelegablePermissions(admin, await getEffectiveModulePermissions(target), response, "Voce nao pode definir a senha de quem acessa"))) return;
-
   const password = String(request.body.password ?? "");
   const mustChangePassword = Boolean(request.body.mustChangePassword);
   try {
@@ -1239,19 +1234,40 @@ userRouter.patch("/:id/password", async (request, response) => {
     response.status(400).json({ message: safeErrorMessage(error, "Senha invalida.") });
     return;
   }
+  const passwordHash = hashPassword(password);
 
-  await prisma.$executeRaw`
-    UPDATE "User"
-    SET "passwordHash" = ${hashPassword(password)},
-        "mustChangePassword" = ${mustChangePassword},
-        "temporaryPasswordExpiresAt" = ${temporaryPasswordDeadline(mustChangePassword)},
-        "passwordChangedAt" = CURRENT_TIMESTAMP,
-        "failedLoginAttempts" = 0,
-        "lockedUntil" = NULL,
-        "updatedAt" = CURRENT_TIMESTAMP
-    WHERE "id" = ${request.params.id}
-  `;
-  await prisma.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${request.params.id}`;
+  const gravado = await gravarSeAutorizado(response, () => prisma.$transaction((tx) => observarAcesso(tx, { selecionar: async () => [request.params.id], autorId: admin.id }, async () => {
+    // Lido e conferido depois da trava, com a linha presa: quem envia e o alvo podem ter mudado durante a espera.
+    const quemEnvia = await reconferirQuemEnvia(admin, tx);
+    const [alvo] = await tx.$queryRaw<Array<{ id: string; role: SessionUser["role"]; isActive: boolean; temporaryPasswordExpiresAt: Date | null }>>`
+      SELECT "id", "role"::text AS "role", "isActive", "temporaryPasswordExpiresAt" FROM "User" WHERE "id" = ${request.params.id} FOR NO KEY UPDATE
+    `;
+    if (!alvo) throw new Recusa(404, { message: "Usuario nao encontrado." });
+    if (quemEnvia.role !== "ADMIN" && alvo.role === "ADMIN") {
+      throw new Recusa(403, { message: "Somente o Admin Geral pode alterar outro usuario ADMIN." });
+    }
+    // Definir a senha de alguem permite entrar como essa pessoa: vale a mesma regra de conceder o acesso dela.
+    if (quemEnvia.role !== "ADMIN") {
+      await assertDelegablePermissions(quemEnvia, await getEffectiveModulePermissions({ id: alvo.id, role: alvo.role }, tx), recusaNaTransacao, "Voce nao pode definir a senha de quem acessa", tx);
+    }
+    // Senha temporaria vence e tira o ADMIN da conta dos que podem entrar: so quem hoje conta precisa de outro.
+    if (mustChangePassword && alvo.role === "ADMIN" && alvo.isActive && alvo.temporaryPasswordExpiresAt === null && !(await hasOtherActiveAdmin(alvo.id, tx))) {
+      throw new Recusa(400, { message: "Nao e permitido definir senha temporaria para o unico Administrador ativo." });
+    }
+    await tx.$executeRaw`
+      UPDATE "User"
+      SET "passwordHash" = ${passwordHash},
+          "mustChangePassword" = ${mustChangePassword},
+          "temporaryPasswordExpiresAt" = ${temporaryPasswordDeadline(mustChangePassword)},
+          "passwordChangedAt" = CURRENT_TIMESTAMP,
+          "failedLoginAttempts" = 0,
+          "lockedUntil" = NULL,
+          "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "id" = ${alvo.id}
+    `;
+    await tx.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${alvo.id}`;
+  }), OPCOES_DA_TRANSACAO));
+  if (!gravado) return;
   await auditLog({
     userId: admin.id,
     action: mustChangePassword ? "APPLY_TEMPORARY_PASSWORD" : "RESET_PASSWORD",
