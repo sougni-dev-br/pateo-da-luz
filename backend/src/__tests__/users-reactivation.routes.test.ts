@@ -67,6 +67,7 @@ function cenario(ator: typeof ADMIN, pessoa: Alvo, ajustesDoAlvo: Permissoes = {
     if (sql.includes('"UserSession"')) return [{ ...ator, mustChangePassword: false, lastActivityAt: new Date(), sessionCreatedAt: new Date() }]
     if (sql.includes('FROM "RoleMenuPermission"')) return linhas(PERFIS[String(call[1])] ?? {})
     if (sql.includes('FROM "UserMenuPermission"')) return call[1] === pessoa.id ? linhas(ajustesDoAlvo) : []
+    if (sql.includes('FROM "User"') && call[1] === ator.id) return [{ role: ator.role }]
     if (sql.includes('FROM "User"') && !sql.includes('lower("email")')) return [{ ...pessoa }]
     return []
   }) as never)

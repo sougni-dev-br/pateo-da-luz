@@ -180,6 +180,8 @@ describe("último administrador", () => {
     qRaw()
       .mockResolvedValueOnce([{ ...ADMIN, mustChangePassword: false }])
       .mockResolvedValueOnce([{ count: 1n }])
+    // Já dentro da transação, quem envia e o alvo são relidos.
+    qRaw().mockImplementation((async () => [{ ...ADMIN, isActive: true }]) as never)
     const res = await request(app).put(`/users/${ADMIN.id}`).set("Authorization", auth).send(edicao)
     expect(res.status).toBe(200)
   })
