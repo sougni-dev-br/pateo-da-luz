@@ -105,7 +105,7 @@ describe("PUT /users/roles/:role/menu-permissions por quem administra usuários 
 
   it("não deixa alterar o perfil ADMIN", async () => {
     const auth = cenario(GESTOR, { GESTAO_COMPLETA: perfilDoGestor })
-    const res = await gravar(auth, "ADMIN", {})
+    const res = await gravar(auth, "ADMIN", { products: VER })
     expect(res.status).toBe(403)
     expect(res.body.message).toContain("Admin Geral")
     expect(gravou()).toBe(false)
@@ -150,13 +150,13 @@ describe("PUT /users/roles/:role/menu-permissions por quem administra usuários 
 
   it("deixa retirar de outro perfil permissão que não tem", async () => {
     const auth = cenario(GESTOR, { GESTAO_COMPLETA: perfilDoGestor, ESTOQUISTA: { dre: VER } })
-    const res = await gravar(auth, "ESTOQUISTA", {})
+    const res = await gravar(auth, "ESTOQUISTA", { products: {} })
     expect(res.status).toBe(200)
   })
 
   it("sem administrar usuários, continua negado", async () => {
     const auth = cenario(GESTOR, { GESTAO_COMPLETA: { users: EDITAR } })
-    const res = await gravar(auth, "ESTOQUISTA", {})
+    const res = await gravar(auth, "ESTOQUISTA", { products: {} })
     expect(res.status).toBe(403)
     expect(gravou()).toBe(false)
   })
@@ -244,7 +244,7 @@ describe("PUT /users/roles/:role/menu-permissions com alteração simultânea", 
     const perfis: Record<string, Permissoes> = { ESTOQUISTA: { dre: VER } }
     const auth = cenario(ADMIN, perfis)
     concorrer(() => { perfis.ESTOQUISTA = {} })
-    const res = await gravar(auth, "ESTOQUISTA", {})
+    const res = await gravar(auth, "ESTOQUISTA", { products: {} })
     expect(res.status).toBe(200)
     const auditoria = vi.mocked(prisma.$executeRaw).mock.calls.find((call) => sqlDe(call as unknown[]).includes('INSERT INTO "AuditLog"')) as unknown[]
     const anterior = auditoria.slice(1).find((valor) => typeof valor === "string" && valor.startsWith("{\"")) as string
@@ -259,6 +259,8 @@ describe("PUT /users/roles/:role/menu-permissions sem a lista de permissões", (
     ["lista", { permissions: [] }],
     ["texto", { permissions: "tudo" }],
     ["número", { permissions: 0 }],
+    ["objeto vazio", { permissions: {} }],
+    ["só módulo desconhecido", { permissions: { modulo_que_nao_existe: { view: true } } }],
   ])("responde 400 e não grava: %s", async (_caso, corpo) => {
     const auth = cenario(ADMIN, { ESTOQUISTA: { dre: VER } })
     const res = await request(app).put("/users/roles/ESTOQUISTA/menu-permissions").set("Authorization", auth).send(corpo)
