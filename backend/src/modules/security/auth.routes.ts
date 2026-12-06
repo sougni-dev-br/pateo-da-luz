@@ -252,6 +252,16 @@ class Recusa extends Error {
   }
 }
 
+const EMAIL_EM_USO = "Ja existe usuario cadastrado com este email.";
+
+// Indice unico do e-mail estourou: gravacao concorrente que nao passou pela conferencia.
+function emailRepetido(error: unknown): Recusa | null {
+  const codigo = (error as { code?: unknown; meta?: { code?: unknown } } | null)?.code;
+  const doBanco = (error as { meta?: { code?: unknown } } | null)?.meta?.code;
+  if (codigo !== "P2002" && !(codigo === "P2010" && doBanco === "23505")) return null;
+  return new Recusa(400, { message: EMAIL_EM_USO });
+}
+
 const recusaNaTransacao: Parameters<typeof assertDelegablePermissions>[2] = {
   status: (status) => ({ json: (corpo) => { throw new Recusa(status, corpo); } })
 };
@@ -261,8 +271,9 @@ async function gravarSeAutorizado(response: Parameters<typeof assertDelegablePer
     await gravar();
     return true;
   } catch (error) {
-    if (!(error instanceof Recusa)) throw error;
-    response.status(error.status).json(error.corpo);
+    const recusa = error instanceof Recusa ? error : emailRepetido(error);
+    if (!recusa) throw error;
+    response.status(recusa.status).json(recusa.corpo);
     return false;
   }
 }
@@ -1005,7 +1016,8 @@ userRouter.put("/:id", async (request, response) => {
 
   const name = asText(request.body.name);
   const email = asText(request.body.email)?.toLowerCase();
-  const role = asText(request.body.role) ?? "VISUALIZACAO";
+  // Sem perfil no pedido, vale o perfil que a pessoa ja tem (resolvido depois da trava).
+  const perfilPedido = asText(request.body.role) ?? undefined;
   const mustChangePassword = Boolean(request.body.mustChangePassword);
   const isActive = typeof request.body.isActive === "boolean" ? request.body.isActive : undefined;
 
@@ -1013,11 +1025,11 @@ userRouter.put("/:id", async (request, response) => {
     response.status(400).json({ message: "Nome e email sao obrigatorios." });
     return;
   }
-  if (!(allowedRoles as readonly string[]).includes(role)) {
+  if (perfilPedido !== undefined && !(allowedRoles as readonly string[]).includes(perfilPedido)) {
     response.status(400).json({ message: "Perfil de usuario invalido." });
     return;
   }
-  if (admin.role !== "ADMIN" && role === "ADMIN") {
+  if (admin.role !== "ADMIN" && perfilPedido === "ADMIN") {
     response.status(403).json({ message: "Somente o Admin Geral pode promover usuarios para ADMIN." });
     return;
   }
@@ -1032,25 +1044,13 @@ userRouter.put("/:id", async (request, response) => {
     response.status(403).json({ message: "Somente o Admin Geral pode alterar um usuario ADMIN." });
     return;
   }
-  if (admin.role !== "ADMIN" && request.params.id === admin.id && role !== previous.role) {
+  if (admin.role !== "ADMIN" && request.params.id === admin.id && perfilPedido !== undefined && perfilPedido !== previous.role) {
     response.status(403).json({ message: "Voce nao pode alterar o proprio perfil base." });
     return;
   }
-  if (email !== String(previous.email).toLowerCase()) {
-    const [existingUser] = await prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT "id"
-      FROM "User"
-      WHERE lower("email") = ${email}
-        AND "id" <> ${request.params.id}
-      LIMIT 1
-    `;
-    if (existingUser) {
-      response.status(400).json({ message: "Ja existe usuario cadastrado com este email." });
-      return;
-    }
-  }
   let anterior = previous;
   let reativou = false;
+  let role = perfilPedido ?? String(previous.role);
   const gravado = await gravarSeAutorizado(response, () => prisma.$transaction((tx) => observarAcesso(tx, { selecionar: async () => [request.params.id], autorId: admin.id }, async () => {
     const quemEnvia = await reconferirQuemEnvia(admin, tx);
     // Relido aqui, com a linha presa: o formulario pode ter sido aberto antes de outra alteracao.
@@ -1060,6 +1060,7 @@ userRouter.put("/:id", async (request, response) => {
     if (!atual) throw new Recusa(404, { message: "Usuario nao encontrado." });
     anterior = atual;
     const perfilAtual = atual.role as SessionUser["role"];
+    role = perfilPedido ?? perfilAtual;
     if (quemEnvia.role !== "ADMIN") {
       if (perfilAtual === "ADMIN") throw new Recusa(403, { message: "Somente o Admin Geral pode alterar um usuario ADMIN." });
       if (role === "ADMIN") throw new Recusa(403, { message: "Somente o Admin Geral pode promover usuarios para ADMIN." });
@@ -1075,6 +1076,13 @@ userRouter.put("/:id", async (request, response) => {
           ? "Nao e permitido inativar o unico Administrador ativo."
           : "Nao e permitido mudar o perfil do unico Administrador ativo."
       });
+    }
+    // Conferido atras da trava; o indice unico do banco ainda cobre quem grava o mesmo e-mail sem passar por aqui.
+    if (email !== String(atual.email).toLowerCase()) {
+      const [existingUser] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "User" WHERE lower("email") = ${email} AND "id" <> ${request.params.id} LIMIT 1
+      `;
+      if (existingUser) throw new Recusa(400, { message: EMAIL_EM_USO });
     }
     reativou = isActive === true && atual.isActive === false;
     if (reativou) await assertDelegableReactivation(quemEnvia, { id: request.params.id, role: role as SessionUser["role"] }, recusaNaTransacao, tx);
