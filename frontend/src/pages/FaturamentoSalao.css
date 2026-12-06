@@ -13,8 +13,9 @@
   gap: 12px;
   align-items: flex-end;
 }
-.fatsalao-filtros > .ds-text-field,
-.fatsalao-filtros > .ds-select { flex: 1 1 160px; max-width: 240px; min-width: 0; }
+.fatsalao-filtros > .ds-text-field { flex: 1 1 160px; max-width: 240px; min-width: 0; }
+/* A lista pede 240 px para mostrar o texto escolhido ("Fim de semana (sex a dom)"); sem espaço, quebra a linha. */
+.fatsalao-filtros > .ds-select { flex: 1 1 240px; max-width: 280px; min-width: 0; }
 .fatsalao-filtros .ds-text-field-input,
 .fatsalao-filtros .ds-select-native { min-height: 40px; }
 .fatsalao-comparar {
@@ -82,7 +83,9 @@
 
 @media (max-width: 720px) {
   .fatsalao-filtros > .ds-text-field { flex-basis: calc(50% - 6px); max-width: none; }
-  /* Meia linha cortava o texto escolhido ("Mês do cab…"): a lista só divide a linha se couber. */
-  .fatsalao-filtros > .ds-select { flex-basis: 240px; max-width: none; }
+  /* A lista só divide a linha com outra se couberem 240 px de cada; senão ocupa a linha inteira. */
+  .fatsalao-filtros > .ds-select { max-width: none; }
+  /* Período sozinho na primeira linha: assim De e Até ficam lado a lado na linha de baixo. */
+  .fatsalao-filtros > .ds-select:first-child { flex-basis: 100%; }
   .fatsalao-barra { flex-basis: 64px; }
 }
