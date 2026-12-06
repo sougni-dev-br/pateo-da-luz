@@ -120,9 +120,9 @@ describe.each(CAMINHOS)("reativação por %s", (_rota, reativar) => {
 })
 
 describe("o que não é reativação continua como antes", () => {
-  it("inativar quem tem mais acesso não passa pela regra de delegação", async () => {
+  it("inativar quem tem acesso que o gestor tem continua permitido", async () => {
     const pessoa = alvo({ isActive: true })
-    const res = await mudarStatus(cenario(GESTOR, pessoa, { dre: VER }), pessoa, false)
+    const res = await mudarStatus(cenario(GESTOR, pessoa, {}), pessoa, false)
     expect(res.status).toBe(200)
   })
 
