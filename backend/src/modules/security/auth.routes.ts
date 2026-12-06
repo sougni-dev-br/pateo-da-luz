@@ -984,6 +984,7 @@ userRouter.patch("/:id/status", async (request, response) => {
       throw new Recusa(400, { message: "Nao e permitido inativar o unico Administrador ativo." });
     }
     if (isActive) await assertDelegableReactivation(quemEnvia, { id: request.params.id, role: perfilAtual }, recusaNaTransacao, tx);
+    else await assertDelegablePermissions(quemEnvia, await getEffectiveModulePermissions({ id: request.params.id, role: perfilAtual }, tx), recusaNaTransacao, "Voce nao pode inativar quem acessa", tx);
     await tx.$executeRaw`
       UPDATE "User" SET "isActive" = ${isActive}, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ${request.params.id}
     `;
@@ -1087,9 +1088,10 @@ userRouter.put("/:id", async (request, response) => {
     }
     reativou = isActive === true && atual.isActive === false;
     if (reativou) await assertDelegableReactivation(quemEnvia, { id: request.params.id, role: role as SessionUser["role"] }, recusaNaTransacao, tx);
-    // Trocar o e-mail de quem tem mais acesso que quem envia vale a mesma regra de conceder esse acesso.
-    if (emailMudou && quemEnvia.role !== "ADMIN") {
-      await assertDelegablePermissions(quemEnvia, await getEffectiveModulePermissions({ id: request.params.id, role: perfilAtual }, tx), recusaNaTransacao, "Voce nao pode trocar o email de quem acessa", tx);
+    // Inativar ou trocar o e-mail de quem tem mais acesso que quem envia vale a mesma regra de conceder esse acesso.
+    const inativou = isActive === false && atual.isActive !== false;
+    if ((emailMudou || inativou) && quemEnvia.role !== "ADMIN") {
+      await assertDelegablePermissions(quemEnvia, await getEffectiveModulePermissions({ id: request.params.id, role: perfilAtual }, tx), recusaNaTransacao, `Voce nao pode ${inativou ? "inativar" : "trocar o email de"} quem acessa`, tx);
     }
     // Senha temporaria vencida nao entra; torna-la definitiva devolve o acesso inteiro, como reativar.
     if (atual.mustChangePassword === true && !mustChangePassword && quemEnvia.role !== "ADMIN") {

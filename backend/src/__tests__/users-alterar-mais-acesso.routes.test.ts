@@ -67,7 +67,7 @@ beforeEach(() => {
   vi.mocked(prisma.$transaction).mockReset()
 })
 
-describe("trocar o e-mail de quem tem mais acesso do que quem envia", () => {
+describe("alterar quem tem mais acesso do que quem envia", () => {
   it("PUT: recusa trocar o e-mail", async () => {
     const c = cenario()
     const res = await editar(c.auth, c.alvo, { email: "novo@exemplo.local" })
@@ -75,10 +75,19 @@ describe("trocar o e-mail de quem tem mais acesso do que quem envia", () => {
     expect(gravouUsuario()).toBe(false)
   })
 
-  it("inativar continua permitido: é retirar acesso, não concedê-lo", async () => {
+  it("PATCH status: recusa inativar", async () => {
     const c = cenario()
-    expect((await status(c.auth, c.alvo, false)).status).toBe(200)
-    expect((await editar(c.auth, c.alvo, { isActive: false })).status).toBe(200)
+    const res = await status(c.auth, c.alvo, false)
+    expect(res.status).toBe(403)
+    expect(res.body.message).toContain("inativar")
+    expect(gravouUsuario()).toBe(false)
+  })
+
+  it("PUT: recusa inativar", async () => {
+    const c = cenario()
+    const res = await editar(c.auth, c.alvo, { isActive: false })
+    expect(res.status).toBe(403)
+    expect(gravouUsuario()).toBe(false)
   })
 
   it("PUT: editar só o nome, sem mexer em e-mail nem situação, continua valendo", async () => {
@@ -87,7 +96,7 @@ describe("trocar o e-mail de quem tem mais acesso do que quem envia", () => {
     expect(res.status).toBe(200)
   })
 
-  it("alvo sem acesso além do de quem envia: e-mail e inativação continuam valendo", async () => {
+  it("alvo sem acesso além do de quem envia: e-mail e inativação valem", async () => {
     const c = cenario(false, [])
     expect((await status(c.auth, c.alvo, false)).status).toBe(200)
     expect((await editar(c.auth, c.alvo, { email: "novo@exemplo.local" })).status).toBe(200)
