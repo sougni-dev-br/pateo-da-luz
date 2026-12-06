@@ -488,24 +488,46 @@ authRouter.post("/login", async (request, response) => {
     return;
   }
   const expiresAt = sessionExpiresAt();
-  await prisma.$executeRaw`
-    INSERT INTO "UserSession" ("id", "userId", "tokenHash", "ipAddress", "userAgent", "expiresAt")
-    VALUES (
-      ${crypto.randomUUID()},
-      ${user.id},
-      ${hashToken(token)},
-      ${requestIp(request)},
-      ${String(request.headers["user-agent"] ?? "")},
-      ${expiresAt}
-    )
-  `;
-  await prisma.$executeRaw`
-    UPDATE "User"
-    SET "lastLoginAt" = CURRENT_TIMESTAMP,
-        "failedLoginAttempts" = 0,
-        "lockedUntil" = NULL
-    WHERE "id" = ${user.id}
-  `;
+  // A sessao nasce atras da trava do usuario: uma inativacao que termine entre a conferencia da senha e este ponto
+  // encerraria as sessoes sem ver esta, que voltaria a valer numa reativacao dentro do prazo.
+  const sessaoCriada = await prisma.$transaction(async (tx) => {
+    const [atual] = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+      SELECT "isActive" FROM "User" WHERE "id" = ${user.id} FOR NO KEY UPDATE
+    `;
+    if (!atual?.isActive) return false;
+    await tx.$executeRaw`
+      INSERT INTO "UserSession" ("id", "userId", "tokenHash", "ipAddress", "userAgent", "expiresAt")
+      VALUES (
+        ${crypto.randomUUID()},
+        ${user.id},
+        ${hashToken(token)},
+        ${requestIp(request)},
+        ${String(request.headers["user-agent"] ?? "")},
+        ${expiresAt}
+      )
+    `;
+    await tx.$executeRaw`
+      UPDATE "User"
+      SET "lastLoginAt" = CURRENT_TIMESTAMP,
+          "failedLoginAttempts" = 0,
+          "lockedUntil" = NULL
+      WHERE "id" = ${user.id}
+    `;
+    return true;
+  });
+  if (!sessaoCriada) {
+    await auditLog({
+      userId: user.id,
+      action: "LOGIN_INVALID",
+      entity: "Auth",
+      entityId: user.id,
+      newValue: { email, reason: "user_inactive" },
+      ipAddress: requestIp(request),
+      userAgent: String(request.headers["user-agent"] ?? "")
+    });
+    response.status(401).json({ message: "Credenciais invalidas." });
+    return;
+  }
   await auditLog({
     userId: user.id,
     action: "LOGIN",

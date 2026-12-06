@@ -8,6 +8,7 @@ vi.mock("../config/database.js", () => ({
   prisma: {
     $queryRaw: vi.fn(),
     $executeRaw: vi.fn(),
+    $transaction: vi.fn(),
   },
 }))
 
@@ -60,6 +61,7 @@ const eRaw = () => vi.mocked(prisma.$executeRaw)
 function resetMocks() {
   vi.resetAllMocks()
   eRaw().mockResolvedValue(1n)
+  vi.mocked(prisma.$transaction).mockImplementation((async (run: (tx: typeof prisma) => unknown) => run(prisma)) as never)
 }
 
 // ── POST /auth/login ──────────────────────────────────────────────────────────
@@ -71,6 +73,7 @@ describe("POST /auth/login", () => {
     qRaw()
       .mockResolvedValueOnce([BASE_USER]) // SELECT User WHERE email
       .mockResolvedValueOnce([])          // SELECT UserSession (sem sessão existente)
+      .mockResolvedValueOnce([{ isActive: true }]) // releitura atrás da trava
 
     const res = await request(testApp)
       .post("/auth/login")
