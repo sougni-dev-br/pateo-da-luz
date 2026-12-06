@@ -1078,7 +1078,8 @@ userRouter.put("/:id", async (request, response) => {
       });
     }
     // Conferido atras da trava; o indice unico do banco ainda cobre quem grava o mesmo e-mail sem passar por aqui.
-    if (email !== String(atual.email).toLowerCase()) {
+    const emailMudou = email !== String(atual.email).toLowerCase();
+    if (emailMudou) {
       const [existingUser] = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "User" WHERE lower("email") = ${email} AND "id" <> ${request.params.id} LIMIT 1
       `;
@@ -1086,6 +1087,10 @@ userRouter.put("/:id", async (request, response) => {
     }
     reativou = isActive === true && atual.isActive === false;
     if (reativou) await assertDelegableReactivation(quemEnvia, { id: request.params.id, role: role as SessionUser["role"] }, recusaNaTransacao, tx);
+    // Trocar o e-mail de quem tem mais acesso que quem envia vale a mesma regra de conceder esse acesso.
+    if (emailMudou && quemEnvia.role !== "ADMIN") {
+      await assertDelegablePermissions(quemEnvia, await getEffectiveModulePermissions({ id: request.params.id, role: perfilAtual }, tx), recusaNaTransacao, "Voce nao pode trocar o email de quem acessa", tx);
+    }
     // Senha temporaria vencida nao entra; torna-la definitiva devolve o acesso inteiro, como reativar.
     if (atual.mustChangePassword === true && !mustChangePassword && quemEnvia.role !== "ADMIN") {
       await assertDelegablePermissions(quemEnvia, await getEffectiveModulePermissions({ id: request.params.id, role: role as SessionUser["role"] }, tx), recusaNaTransacao, "Voce nao pode tornar definitiva a senha de quem acessa", tx);
