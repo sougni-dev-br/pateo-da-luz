@@ -33,6 +33,8 @@ type Pessoa = { id: string; name: string; email: string; role: string; isActive:
 
 const VER = { view: true }
 const EDITAR = { view: true, edit: true }
+/** Retira tudo de um módulo conhecido: nada é concedido. */
+const RETIRAR = { products: {} }
 const ADMINISTRAR = { view: true, create: true, edit: true, delete: true, approve: true, admin: true }
 
 const pessoa = (id: string, role: string): Pessoa => ({ id, name: `Teste ${id}`, email: `${id}@exemplo.local`, role, isActive: true, mustChangePassword: false })
@@ -141,6 +143,8 @@ describe("PUT /users/:id/menu-permissions sem o objeto de permissões", () => {
     ["lista", { permissions: [] }],
     ["texto", { permissions: "tudo" }],
     ["número", { permissions: 0 }],
+    ["objeto vazio", { permissions: {} }],
+    ["só módulo desconhecido", { permissions: { modulo_que_nao_existe: { view: true } } }],
     ["sem corpo algum", undefined],
   ])("responde 400 e não grava: %s", async (_caso, corpo) => {
     const { auth, alvo } = cenario("ADMIN")
@@ -173,7 +177,7 @@ describe("PUT /users/:id/menu-permissions com alteração simultânea", () => {
   it("recusa quando o alvo vira ADMIN durante a espera", async () => {
     const { auth, alvo } = cenario()
     concorrer(() => { alvo.role = "ADMIN" })
-    const res = await ajustar(auth, alvo.id, { permissions: {} })
+    const res = await ajustar(auth, alvo.id, { permissions: RETIRAR })
     expect(res.status).toBe(403)
     expect(res.body.message).toContain("ADMIN")
     expect(gravouAjustes()).toBe(false)
@@ -192,7 +196,7 @@ describe("PUT /users/:id/menu-permissions com alteração simultânea", () => {
     const { auth, alvo, ajustes } = cenario("ADMIN")
     ajustes[alvo.id] = { dre: VER }
     concorrer(() => { ajustes[alvo.id] = {} })
-    const res = await ajustar(auth, alvo.id, { permissions: {} })
+    const res = await ajustar(auth, alvo.id, { permissions: RETIRAR })
     expect(res.status).toBe(200)
     expect(anteriorAuditado()).toEqual({})
   })
@@ -273,8 +277,8 @@ type Cena = ReturnType<typeof cenario>
 
 // Só retiradas: nada é concedido, então quem barra é o direito de administrar usuários.
 const ROTAS = [
-  ["PUT /users/roles/:role/menu-permissions", (c: Cena) => gravarPerfil(c.auth, "ESTOQUISTA", {}), gravouPerfil],
-  ["PUT /users/:id/menu-permissions", (c: Cena) => ajustar(c.auth, c.alvo.id, { permissions: {} }), gravouAjustes],
+  ["PUT /users/roles/:role/menu-permissions", (c: Cena) => gravarPerfil(c.auth, "ESTOQUISTA", RETIRAR), gravouPerfil],
+  ["PUT /users/:id/menu-permissions", (c: Cena) => ajustar(c.auth, c.alvo.id, { permissions: RETIRAR }), gravouAjustes],
   ["PUT /users/:id", (c: Cena) => editar(c.auth, c.formulario, { role: "VISUALIZACAO" }), alterouUsuario],
 ] as const
 

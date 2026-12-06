@@ -466,4 +466,40 @@ describe.skipIf(!urlDeTeste)("avisos com PostgreSQL", { timeout: 30_000 }, () =>
       expect(await tipos(admin)).toEqual([]);
     });
   });
+
+  describe("alterações simultâneas de usuários", () => {
+    const rebaixar = (pessoa: Pessoa) => como(pessoa).put(`/users/${pessoa.id}`, { name: pessoa.email, email: pessoa.email, role: "VISUALIZACAO", mustChangePassword: false });
+    const adminsAtivos = () => prisma.user.count({ where: { role: "ADMIN", isActive: true, temporaryPasswordExpiresAt: null } });
+
+    test("dois ADMIN que rebaixam a si mesmos juntos: um passa e sobra um ADMIN ativo", async () => {
+      const segundo = await criar("segundo-admin", "ADMIN");
+      const respostas = await Promise.all([rebaixar(admin), rebaixar(segundo)]);
+      expect(respostas.map((resposta) => resposta.status).sort()).toEqual([200, 400]);
+      expect(await adminsAtivos()).toBe(1);
+    });
+
+    test("dois ADMIN que se inativam juntos: um passa e sobra um ADMIN ativo", async () => {
+      const segundo = await criar("segundo-admin", "ADMIN");
+      const respostas = await Promise.all([
+        como(admin).patch(`/users/${segundo.id}/status`, { isActive: false }),
+        como(segundo).patch(`/users/${admin.id}/status`, { isActive: false }),
+      ]);
+      expect(respostas.filter((resposta) => resposta.status === 200)).toHaveLength(1);
+      expect(await adminsAtivos()).toBe(1);
+    });
+
+    test("reativações simultâneas pelo botão entram uma só vez no histórico", async () => {
+      await prisma.user.update({ where: { id: operador.id }, data: { isActive: false } });
+      const respostas = await Promise.all(Array.from({ length: 6 }, () => como(admin).patch(`/users/${operador.id}/status`, { isActive: true })));
+      expect(respostas.every((resposta) => resposta.status === 200)).toBe(true);
+      expect(await prisma.auditLog.count({ where: { action: "REACTIVATE", entityId: operador.id } })).toBe(1);
+    });
+
+    test("objeto de permissões vazio é recusado e não retira o acesso", async () => {
+      const antes = await prisma.userMenuPermission.count({ where: { userId: operador.id } });
+      await como(admin).put(`/users/${operador.id}/menu-permissions`, { permissions: {} }).expect(400);
+      await como(admin).put("/users/roles/ESTOQUISTA/menu-permissions", { permissions: {} }).expect(400);
+      expect(await prisma.userMenuPermission.count({ where: { userId: operador.id } })).toBe(antes);
+    });
+  });
 });
