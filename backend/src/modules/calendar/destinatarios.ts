@@ -16,6 +16,17 @@ async function conferirNovos(ids: string[], jaEstavam: string[], ativos: (novos:
   if (!novos.every((id) => achados.has(id))) throw new ErroDoCalendario(400, mensagem);
 }
 
+/** Alguém além do autor enxerga? Grupo desativado ou sem membros e usuário inativo não contam. */
+export async function alcancaOutros({ groupIds, userIds }: Destinatarios, autorId: string) {
+  const grupos = groupIds.length
+    ? await prisma.calendarGroup.findMany({ where: { id: { in: groupIds }, isActive: true }, select: { members: { select: { userId: true } } } })
+    : [];
+  const candidatos = [...new Set([...userIds, ...grupos.flatMap((g) => g.members.map((m) => m.userId))])].filter((id) => id !== autorId);
+  if (!candidatos.length) return false;
+  const ativos = await prisma.user.findMany({ where: { id: { in: candidatos }, isActive: true }, select: { id: true }, take: 1 });
+  return ativos.length > 0;
+}
+
 export async function conferirDestinatarios(
   visibility: CalendarVisibility, pedidos: Destinatarios, autorId: string, anteriores: Destinatarios = SEM_DESTINATARIOS,
 ): Promise<Destinatarios> {
