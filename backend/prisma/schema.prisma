@@ -5426,6 +5426,7 @@ model Notification {
   /// Rota interna do ERP aberta ao clicar. Nulo quando não há tela para abrir.
   link        String?
   moduleKey   String?
+  moduleKeys  String[]             @default([])
   /// Nulo quando o próprio sistema gera (módulo novo detectado no boot).
   createdById String?
   createdAt   DateTime                @default(now())
