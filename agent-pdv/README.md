@@ -2,6 +2,33 @@
 
 Agente local que roda na máquina **PDVTOUCH** (onde está instalado o Agile PDV) e sincroniza o faturamento do salão com o ERP Pateo da Luz.
 
+## Versão versionada = versão da máquina (0.3.0)
+
+Até 07/12/2026 este diretório estava mais antigo que o agente instalado (0.1.0 × 0.3.0): não mandava `modo_venda`, `hora`, `func_*`, `desconto` nem heartbeat. **Reinstalar aquela versão faria vendas de viagem/balcão/delivery entrarem no Salão** (o backend trata `modo_venda` ausente como mesa), repetindo a dupla contagem de abril/maio de 2026.
+
+Em 07/12/2026 o código foi copiado da PDVTOUCH (só leitura, SHA-256 conferido arquivo a arquivo). Conteúdo idêntico ao da máquina, com quebra de linha LF:
+
+| Arquivo | SHA-256 (8 primeiros) |
+|---|---|
+| `package.json` | `FD1B76DC` |
+| `HEARTBEAT-SPEC.md` | `5EB6E3A5` |
+| `src/agile-client.js` | `3D0249CD` |
+| `src/backend-client.js` | `04325075` |
+| `src/backfill.js` | `528502FD` |
+| `src/config.js` | `73430C47` |
+| `src/csv-parser.js` | `AAE4DF43` |
+| `src/logger.js` | `6AF000ED` |
+| `src/sync-core.js` | `4563D04F` |
+| `src/sync.js` | `3B8A2097` |
+
+**Única diferença proposital:** `src/sonda-historico.js`. Na máquina ele traz números reais de faturamento no código; aqui eles saem do código e são lidos de `C:\PateoAgent\referencia-sonda.json` (fora do git). Sem esse arquivo a sonda roda igual, só não compara.
+
+Ficam **fora** do repositório: `config.json` (senha do AgileReport e token), cópias `config.json.bak*`, `status.json` (estado da última execução), `referencia-sonda.json` e `logs/`. Também não foi versionado o `habilitar-autologon.ps1` que existe na máquina.
+
+**Garantia:** `backend/src/modules/integrations/agile/__tests__/agent-pdv-contrato.test.ts` roda o `csv-parser.js` daqui contra o schema do backend e quebra se o agente deixar de mandar `modo_venda`.
+
+**Regra:** toda mudança no agente nasce aqui, com teste, e só é instalada na PDVTOUCH com autorização. Antes de instalar, conferir os SHA-256 do que está na máquina contra a tabela acima.
+
 ## Como funciona
 
 A Tarefa Agendada `PateoAgentSync` dispara em **três momentos**:
@@ -97,5 +124,8 @@ agent-pdv/
     ├── backend-client.js # POST /integrations/agile/sync com retry
     ├── sync-core.js    # orquestrador reutilizado por sync/backfill
     ├── sync.js         # entry: D-1 (ao logon) ou D corrente (22:00)
-    └── backfill.js     # entry: N meses (one-off)
+    ├── backfill.js     # entry: N meses (one-off)
+    └── sonda-historico.js # leitura do histórico do AgileReport, sem gravar nada
 ```
+
+Heartbeat: ver `HEARTBEAT-SPEC.md`. Cada execução grava `status.json` local e avisa o backend em `POST /integrations/agile/heartbeat`, com `agenteVersion` (o `version` do `package.json`) e `agenteHost`.
