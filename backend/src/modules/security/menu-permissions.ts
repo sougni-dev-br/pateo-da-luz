@@ -88,7 +88,13 @@ export const menuCatalog = [
   // Mudar os limites do P/M/G e a capacidade do salão é configuração do módulo: pede admin.
   { id: "events", label: "Painel de eventos", group: "Operacao" },
   { id: "notifications", label: "Notificações WhatsApp", group: "Configuracoes" },
-  { id: "doc-intake", label: "Leitura de documentos", group: "Dados" }
+  { id: "doc-intake", label: "Leitura de documentos", group: "Dados" },
+  // PDV nativo (salão). Cancelar item, estornar, desconto e remover taxa pedem também o PIN de quem tem
+  // "aprovar" em pdv-supervisao, conferido no serviço. Nada do PDV grava em faturamento, Caixa, estoque ou DRE.
+  { id: "pdv", label: "PDV: vender (mesas e contas)", group: "PDV" },
+  { id: "pdv-turno", label: "PDV: turno do caixa (abrir, sangria, fechar)", group: "PDV" },
+  { id: "pdv-supervisao", label: "PDV: supervisão (PIN para cancelar e dar desconto)", group: "PDV" },
+  { id: "pdv-cadastros", label: "PDV: cadastros (produtos, mesas, preços, terminais)", group: "PDV" }
 ] as const;
 
 export type MenuId = (typeof menuCatalog)[number]["id"];
@@ -500,6 +506,10 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/dashboard")) return "dashboard";
   if (/^\/calendario\/lousa(\/|$)/.test(path)) return "calendar-board";
   if (path.startsWith("/calendario")) return "calendar";
+  if (/^\/pdv\/turno(\/|$)/.test(path)) return "pdv-turno";
+  if (/^\/pdv\/cadastros(\/|$)/.test(path)) return "pdv-cadastros";
+  if (/^\/pdv\/supervisao(\/|$)/.test(path)) return "pdv-supervisao";
+  if (/^\/pdv(\/|$)/.test(path)) return "pdv";
   if (path.startsWith("/supplier-cycles")) return "supplier-cycles";
   if (path.startsWith("/reimbursements")) return "reimbursements";
   if (path.startsWith("/oil-collections")) return "oil-collections";
@@ -621,6 +631,15 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   if (menuId === "calendar" && method === "POST" && path === "/calendario/anotacoes" && request.body?.visibility === "PRIVADA") return "view";
   // Grupos e nomes de pessoas: escolher é de quem compartilha; montar grupo é administrar.
   if (menuId === "calendar" && /^\/calendario\/(grupos|pessoas)(\/|$)/.test(path)) return method === "GET" || method === "HEAD" ? "create" : "admin";
+
+  // PDV: cancelar e estornar são iniciados pelo operador; quem autoriza é o supervisor, pelo PIN conferido no serviço.
+  if (menuId === "pdv" && method === "POST" && /\/(cancelar|estornar)$/.test(path)) return "create";
+  // Cadastrar o próprio PIN é de quem pode aprovar (o serviço confere de novo). Ver se tem PIN é só "ver".
+  if (menuId === "pdv-supervisao" && method === "POST") return "approve";
+  // Fechar o turno fecha o caixa do PDV: aprovar, como os demais fechamentos.
+  if (menuId === "pdv-turno" && /^\/pdv\/turno\/[^/]+\/fechar$/.test(path)) return "approve";
+  // Taxa de serviço e desconto sem supervisor mudam o que todo pedido cobra: configuração do módulo.
+  if (menuId === "pdv-cadastros" && path === "/pdv/cadastros/configuracao" && method !== "GET" && method !== "HEAD") return "admin";
 
   // O limite do aviso de desperdício e configuração do módulo: administrar, não lançar.
   if (menuId === "inventory-waste" && path.startsWith("/waste/settings")) return "admin";

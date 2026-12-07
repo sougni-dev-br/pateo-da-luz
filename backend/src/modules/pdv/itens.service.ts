@@ -1,0 +1,138 @@
+// Itens da conta: lançar (com modificadores e observação), cancelar com PIN, transferir e marcar como enviado.
+import type { PdvProdutoTipo, PdvUnidade } from "@prisma/client";
+
+import { prisma } from "../../config/database.js";
+import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
+import { precoVigente } from "./catalogo.service.js";
+import { valorBrutoDoItem } from "./calculo.js";
+import { conflito, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
+import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, type Tx } from "./pedido.base.js";
+import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
+import { configuracao } from "./turno.service.js";
+
+const UNIDADE: Record<PdvProdutoTipo, PdvUnidade> = { UNITARIO: "UN", FAIXA_HORARIO: "UN", POR_PESSOA: "PESSOA", PESO: "KG" };
+
+export type NovoItem = { clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string };
+
+export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Autor) {
+  if (new Set(itens.map((i) => i.clientId)).size !== itens.length) throw invalido("clientId repetido no mesmo envio.");
+  await prisma.$transaction(async (tx) => {
+    const pedido = await travarPedidoAberto(tx, pedidoId);
+    const jaGravados = await tx.pdvItemPedido.findMany({ where: { clientId: { in: itens.map((i) => i.clientId) } }, select: { clientId: true, pedidoId: true } });
+    if (jaGravados.some((g) => g.pedidoId !== pedidoId)) throw conflito("Este lançamento já foi gravado em outra conta.");
+    const novos = itens.filter((i) => !jaGravados.some((g) => g.clientId === i.clientId));
+    if (novos.length === 0) return;
+
+    const config = await configuracao(tx);
+    const produtos = await tx.pdvProduto.findMany({ where: { id: { in: novos.map((i) => i.produtoId) } } });
+    const opcoes = await tx.pdvModificadorOpcao.findMany({ where: { id: { in: novos.flatMap((i) => i.modificadorIds) }, ativo: true } });
+    const agora = new Date();
+
+    for (const item of novos) {
+      const produto = produtos.find((p) => p.id === item.produtoId);
+      if (!produto?.ativo) throw invalido("Produto inexistente ou inativo.");
+      if (produto.tipo === "PESO" && !config.vendaPorPesoAtiva) throw invalido("Venda por peso desligada na configuração do PDV.");
+      if (produto.tipo !== "PESO" && !Number.isInteger(Number(item.quantidade))) throw invalido(`"${produto.nome}" é vendido por unidade: use quantidade inteira.`);
+      const mods = item.modificadorIds.map((id) => {
+        const opcao = opcoes.find((o) => o.id === id);
+        if (!opcao || (opcao.produtoId !== produto.id && opcao.categoriaId !== produto.categoriaId)) throw invalido(`Modificador não pertence a "${produto.nome}".`);
+        return opcao;
+      });
+      const preco = await precoVigente(tx, produto, agora);
+      await tx.pdvItemPedido.create({
+        data: {
+          clientId: item.clientId, pedidoId, produtoId: produto.id,
+          codigoVendido: produto.codigo, descricaoVendida: produto.nome, unidade: UNIDADE[produto.tipo],
+          quantidade: item.quantidade, precoUnitario: preco,
+          valorBruto: valorBrutoDoItem(item.quantidade, preco, mods.map((m) => m.precoAdicional)),
+          observacao: item.observacao || null, lancadoPorId: autor.userId,
+          modificadores: { create: mods.map((m) => ({ descricao: m.descricao, precoAdicional: m.precoAdicional })) },
+        },
+      });
+    }
+    if (pedido.comanda.status === "CONTA_PEDIDA") await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { status: "ABERTA" } });
+    await recalcular(tx, pedidoId);
+  });
+  return pedidoSerializado(pedidoId);
+}
+
+async function itemDoPedido(tx: Tx, itemId: string) {
+  const item = await tx.pdvItemPedido.findUnique({ where: { id: itemId }, select: { id: true, pedidoId: true } });
+  if (!item) throw naoEncontrado("Item");
+  const pedido = await travarPedidoAberto(tx, item.pedidoId);
+  const completo = pedido.itens.find((i) => i.id === itemId);
+  if (!completo) throw naoEncontrado("Item");
+  return { pedido, item: completo };
+}
+
+export async function cancelarItem(itemId: string, dados: { clientId: string; motivo: string; autorizacao: Autorizacao }, autor: Autor) {
+  const feito = await ajusteJaFeito(prisma, dados.clientId);
+  if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
+  const supervisorId = await validarSupervisor(dados.autorizacao);
+  const pedidoId = await prisma.$transaction(async (tx) => {
+    const { pedido, item } = await itemDoPedido(tx, itemId);
+    if (item.status !== "ATIVO") throw conflito("Este item já foi cancelado.");
+    const status = item.enviadoProducaoEm ? "PERDA" : "CANCELADO";
+    await tx.pdvItemPedido.update({ where: { id: itemId }, data: { status } });
+    const depois = await recalcular(tx, pedido.id);
+    await registrarAjuste(tx, {
+      clientId: dados.clientId, tipo: "CANCELAMENTO_ITEM", pedidoId: pedido.id, itemId, turnoId: pedido.turnoId,
+      motivo: dados.motivo, supervisorId, valorAntes: item.valorBruto, valorDepois: 0,
+      detalhe: { status, descricao: item.descricaoVendida, quantidade: item.quantidade.toString(), totalDaContaDepois: depois.total.toFixed(2) },
+    }, autor);
+    return pedido.id;
+  });
+  return pedidoSerializado(pedidoId);
+}
+
+export async function transferirItem(itemId: string, dados: { clientId: string; comandaDestinoId: string; motivo: string }, autor: Autor) {
+  const feito = await ajusteJaFeito(prisma, dados.clientId);
+  if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
+  const destino = await prisma.pdvPedido.findFirst({ where: { comandaId: dados.comandaDestinoId, status: "ABERTO" }, select: { id: true } });
+  if (!destino) throw naoEncontrado("Conta de destino aberta");
+  const origemId = await prisma.$transaction(async (tx) => {
+    const item0 = await tx.pdvItemPedido.findUnique({ where: { id: itemId }, select: { pedidoId: true } });
+    if (!item0) throw naoEncontrado("Item");
+    if (item0.pedidoId === destino.id) throw invalido("O item já está nesta conta.");
+    // Trava os dois pedidos sempre na mesma ordem, para duas transferências cruzadas não se travarem.
+    const [primeiro, segundo] = [item0.pedidoId, destino.id].sort();
+    await travarPedidoAberto(tx, primeiro);
+    await travarPedidoAberto(tx, segundo);
+    const { pedido, item } = await itemDoPedido(tx, itemId);
+    if (item.status !== "ATIVO") throw conflito("Só item ativo pode ser transferido.");
+    if (pagamentosAprovados(pedido.pagamentos).length > 0) throw conflito("A conta de origem já tem pagamento. Estorne antes de transferir itens.");
+    await tx.pdvItemPedido.update({ where: { id: itemId }, data: { pedidoId: destino.id } });
+    await recalcular(tx, pedido.id);
+    await recalcular(tx, destino.id);
+    await registrarAjuste(tx, {
+      clientId: dados.clientId, tipo: "TRANSFERENCIA_ITEM", pedidoId: pedido.id, itemId, turnoId: pedido.turnoId,
+      motivo: dados.motivo, valorAntes: item.valorBruto, valorDepois: item.valorBruto,
+      detalhe: { deComanda: pedido.comandaId, paraComanda: dados.comandaDestinoId, paraPedido: destino.id },
+    }, autor);
+    return pedido.id;
+  });
+  return pedidoSerializado(origemId);
+}
+
+export async function editarObservacao(itemId: string, observacao: string) {
+  const pedidoId = await prisma.$transaction(async (tx) => {
+    const { pedido, item } = await itemDoPedido(tx, itemId);
+    if (item.status !== "ATIVO") throw conflito("Item cancelado não aceita observação.");
+    await tx.pdvItemPedido.update({ where: { id: itemId }, data: { observacao: observacao || null } });
+    return pedido.id;
+  });
+  return pedidoSerializado(pedidoId);
+}
+
+/** Fase 1 ainda não tem praça (KDS): "enviar" só marca a hora. Item enviado e cancelado vira perda. */
+export async function enviarParaProducao(pedidoId: string, itemIds: string[]) {
+  await prisma.$transaction(async (tx) => {
+    await travarPedidoAberto(tx, pedidoId);
+    await tx.pdvItemPedido.updateMany({
+      where: { id: { in: itemIds }, pedidoId, status: "ATIVO", enviadoProducaoEm: null },
+      data: { enviadoProducaoEm: new Date() },
+    });
+  });
+  return pedidoSerializado(pedidoId);
+}
+

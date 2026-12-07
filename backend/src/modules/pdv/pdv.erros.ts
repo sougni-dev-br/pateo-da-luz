@@ -1,0 +1,33 @@
+import { Prisma } from "@prisma/client";
+
+export class ErroDoPdv extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export type Autor = { userId: string; ipAddress: string | null; userAgent: string };
+
+export const naoEncontrado = (oque: string) => new ErroDoPdv(404, `${oque} não encontrado(a).`);
+export const conflito = (mensagem: string) => new ErroDoPdv(409, mensagem);
+export const invalido = (mensagem: string) => new ErroDoPdv(422, mensagem);
+
+export const violouUnico = (erro: unknown) =>
+  erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === "P2002";
+
+/**
+ * Escrita idempotente: se o clientId já foi gravado, devolve o que existe; senão cria.
+ * Duas requisições iguais ao mesmo tempo: a segunda bate no índice único e relê.
+ */
+export async function idempotente<T>(buscar: () => Promise<T | null>, criar: () => Promise<T>): Promise<T> {
+  const existente = await buscar();
+  if (existente) return existente;
+  try {
+    return await criar();
+  } catch (erro) {
+    if (!violouUnico(erro)) throw erro;
+    const depois = await buscar();
+    if (depois) return depois;
+    throw erro;
+  }
+}
