@@ -2,7 +2,7 @@ import { CalendarHeart, CalendarClock, StickyNote, Ticket, Users, UtensilsCrosse
 
 import type { CalendarLayer, CalendarSource } from "../../api/client";
 import { Alert, Button } from "../../design-system";
-import { CAMADAS, fontesEm } from "./logica";
+import { CAMADAS, fontesEm, ressalvasDe } from "./logica";
 
 const ICONES: Record<CalendarLayer, LucideIcon> = {
   anotacoes: StickyNote, datas: CalendarHeart, eventos: Ticket, folgas: Users, reservas: UtensilsCrossed, prazos: CalendarClock,
@@ -30,6 +30,7 @@ export function Camadas({ fontes, escondidas, aoAlternar, aoRecarregar }: Props)
       </div>
       {semPermissao && <p className="cal-nota">Sem permissão para ver: {semPermissao}.</p>}
       {indisponiveis && <p className="cal-nota">Ainda indisponível: {indisponiveis}.</p>}
+      {ressalvasDe(fontes).map((r) => <p key={r} className="cal-nota">{r}</p>)}
       {comErro && (
         <Alert tone="warning">
           Não carregou: {comErro}. O restante está completo. <Button variant="secondary" size="sm" onClick={aoRecarregar}>Tentar de novo</Button>

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { comTodasAsChaves, limpar, opcional, SEM_CONTROLE, telefone, telefoneOpcional, texto } from "../../shared/zod-texto.js";
+import { comTodasAsChaves, instante, limpar, opcional, SEM_CONTROLE, telefone, telefoneOpcional, texto } from "../../shared/zod-texto.js";
 
 export const CANAIS_DE_CONTATO = ["TELEFONE", "WHATSAPP", "INSTAGRAM", "PRESENCIAL", "SITE", "OUTRO"] as const;
 
@@ -61,8 +61,11 @@ export const novoClienteSchema = z
     }
   });
 
+/** `updatedAt` é a versão que a tela leu: sem ela, uma tela antiga apagaria a edição de outra pessoa. */
+const camposDaEdicao = { ...campos, updatedAt: instante("versão da ficha inválida") };
+
 /** `strict`: o consentimento só muda pela rota própria, que grava a prova. */
-export const edicaoDeClienteSchema = comTodasAsChaves(Object.keys(campos), "a ficha completa").pipe(z.object(campos).strict().superRefine(conferirAniversario));
+export const edicaoDeClienteSchema = comTodasAsChaves(Object.keys(camposDaEdicao), "a ficha completa").pipe(z.object(camposDaEdicao).strict().superRefine(conferirAniversario));
 
 /** A anonimização não tem volta: o corpo precisa dizer que é isso mesmo. */
 export const anonimizacaoSchema = z.object({ confirm: z.literal(true) }).strict();

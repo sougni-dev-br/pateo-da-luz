@@ -33,6 +33,8 @@ export function useCarga<T>(carregar: (signal: AbortSignal) => Promise<T>) {
   }, [carregar, versao]);
 
   const recarregar = useCallback(() => setVersao((v) => v + 1), []);
+  /** Para quando a gravação já devolveu o registro novo: evita reler e piscar a tela. */
+  const substituir = useCallback((dados: T) => setResultado((r) => ({ ...r, dados, erro: null, lidoEm: new Date() })), []);
   const atual = resultado.de === carregar;
   return {
     dados: atual ? resultado.dados : null,
@@ -40,5 +42,6 @@ export function useCarga<T>(carregar: (signal: AbortSignal) => Promise<T>) {
     lidoEm: atual ? resultado.lidoEm : null,
     carregando: !atual || resultado.versao !== versao,
     recarregar,
+    substituir,
   };
 }

@@ -54,6 +54,7 @@ const ROTAS: Array<[string, string, string, string]> = [
   ["POST", "/reservation-events/abc/installments/p1/payment", "reservation-events-values", "create"],
   ["POST", "/reservation-events/abc/installments/p1/reverse", "reservation-events-values", "delete"],
   ["DELETE", "/reservation-events/abc/installments/p1", "reservation-events-values", "delete"],
+  ["PUT", "/reservation-events/abc/refund", "reservation-events-values", "edit"],
 ];
 
 beforeEach(() => {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { comTodasAsChaves, limpar, opcional, telefone, telefoneOpcional, texto } from "../../shared/zod-texto.js";
+import { comTodasAsChaves, instante, limpar, opcional, telefone, telefoneOpcional, texto } from "../../shared/zod-texto.js";
 import { CANAIS_DE_CONTATO } from "../customers/customers.schema.js";
 import { MOTIVOS_DE_PERDA } from "../reservation-events/events.rules.js";
 import { valorPago } from "./reservations.consumption.schema.js";
@@ -20,8 +20,7 @@ export const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data inválida").ref
 
 export const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "hora inválida (use HH:MM)");
 const horaOpcional = z.union([hora, z.literal("")]).nullish().transform((v) => v || null);
-/** O formato sozinho aceita fuso impossível ("+99:99"), que vira data inválida. */
-export const instante = (mensagem: string) => z.string().datetime({ offset: true, message: mensagem }).refine((v) => !Number.isNaN(Date.parse(v)), mensagem);
+export { instante };
 const pessoas = z.number().int().min(0).max(MAX_PESSOAS);
 const id = texto(40).pipe(z.string().min(1, "obrigatório"));
 const motivo = texto(300).transform((v) => v.trim());
@@ -100,7 +99,13 @@ const camposDaEdicao = { ...campos, updatedAt: instante("versão da reserva inv�
 
 /** Cliente e status não mudam por aqui. */
 export const edicaoDeReservaSchema = comTodasAsChaves(Object.keys(camposDaEdicao), "a reserva completa")
-  .pipe(z.object(camposDaEdicao).strict().superRefine(comAlguem));
+  .pipe(
+    z.object({
+      ...camposDaEdicao,
+      /** O formulário não recebeu o sinal: o gravado fica como está. */
+      keepDeposit: z.literal(true).optional(),
+    }).strict().superRefine(comAlguem).refine((d) => !d.keepDeposit || d.deposit === null, { message: "Para manter o sinal gravado, não envie outro." }),
+  );
 
 export const buscaPorTelefoneSchema = z.object({ phone: telefone }).strict();
 
