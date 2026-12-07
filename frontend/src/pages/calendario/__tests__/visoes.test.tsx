@@ -62,7 +62,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-04T12:00:00"));
   vi.mocked(getCalendar).mockResolvedValue(visao);
   vi.mocked(getCalendarNote).mockReturnValue(new Promise(() => {}));
-  vi.mocked(getCalendarOptions).mockResolvedValue({ hoje: "2026-12-04", categorias: [{ id: "c1", name: "Lembrete", color: "#2F5F98", icon: "bell", effect: "NENHUM", isActive: true, sortOrder: 1 }] });
+  vi.mocked(getCalendarOptions).mockResolvedValue({ hoje: "2026-12-04", ambientes: [], categorias: [{ id: "c1", name: "Lembrete", color: "#2F5F98", icon: "bell", effect: "NENHUM", isActive: true, sortOrder: 1 }] });
 });
 afterEach(() => { vi.useRealTimers(); window.matchMedia = originalMatchMedia; });
 

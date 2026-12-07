@@ -4,7 +4,7 @@ import { ApiError } from "../../api/client";
 import { mensagemDe } from "./useCarga";
 
 /** `desatualizada`: a tela está atrás do banco, e carregar a versão atual resolve. */
-export type FalhaDeGravacao = { mensagem: string; desatualizada: boolean };
+export type FalhaDeGravacao = { mensagem: string; desatualizada: boolean; existente?: { id: string; name: string } };
 
 const CONFLITO = 409;
 
@@ -23,7 +23,8 @@ export function useGravacao() {
       aoGravar(await acao());
     } catch (erro) {
       const conflito = erro instanceof ApiError && erro.status === CONFLITO;
-      setFalha({ mensagem: mensagemDe(erro, "Não consegui salvar."), desatualizada: conflito && erro.body?.stale === true });
+      const existente = conflito ? (erro.body?.existing as FalhaDeGravacao["existente"]) : undefined;
+      setFalha({ mensagem: mensagemDe(erro, "Não consegui salvar."), desatualizada: conflito && erro.body?.stale === true, existente });
       if (conflito) aoConflitar?.();
     } finally {
       ocupado.current = false;

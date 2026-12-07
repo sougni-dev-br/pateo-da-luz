@@ -80,7 +80,7 @@ export function EditorDeConsumo({ ficha, formas, travado, onPendente, onSalvou, 
 
       <PagamentosDoConsumo linhas={rascunho.pagamentos} formas={formas}
         onMudar={(pagamentos: LinhaDePagamento[]) => mudar({ pagamentos })}
-        onIncluir={() => mudar((r) => ({ pagamentos: [...r.pagamentos, pagamentoNovo(totais.difference)] }))} />
+        onIncluir={() => mudar((r) => ({ pagamentos: [...r.pagamentos, pagamentoNovo(totais.difference ?? 0)] }))} />
       <TextField label="Número da venda no PDV (opcional)" maxLength={60} value={rascunho.pdv} onChange={(e) => mudar({ pdv: e.target.value })} />
 
       <TotaisDaMesa totais={totais} />

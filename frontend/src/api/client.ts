@@ -155,9 +155,9 @@ export async function request<T>(path: string, options?: RequestInit, timeoutMs 
   throw lastError ?? new Error(NETWORK_ERROR_MESSAGE);
 }
 
-async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Blob> {
+async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS, options?: RequestInit): Promise<Blob> {
   const token = sessionToken();
-  const headers = new Headers();
+  const headers = new Headers(options?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const candidates = [`${API_BASE_URL}${path}`];
   if (API_BASE_URL.startsWith("/")) {
@@ -170,7 +170,7 @@ async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<
   for (let index = 0; index < candidates.length; index += 1) {
     const url = candidates[index];
     try {
-      response = await fetchWithTimeout(url, { headers }, timeoutMs);
+      response = await fetchWithTimeout(url, { ...options, headers }, timeoutMs);
       if (response.ok) break;
 
       if (response.status === 401) {
@@ -191,8 +191,13 @@ async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<
         lastError = new Error(errorBody?.message ?? `Erro HTTP ${response.status}`);
         continue;
       }
-      throw new Error(errorBody?.message ?? `Erro HTTP ${response.status}`);
+      throw new ApiError(errorBody?.message ?? `Erro HTTP ${response.status}`, response.status);
     } catch (error) {
+      // Recusa do servidor é resposta: repetir no endereço reserva só perderia a mensagem.
+      if (error instanceof ApiError) {
+        lastError = error;
+        break;
+      }
       lastError = error instanceof Error ? error : new Error("Backend nao encontrado.");
       const shouldFallback = index === 0 && API_BASE_URL.startsWith("/") && candidates.length > 1;
       if (shouldFallback) continue;
@@ -207,8 +212,16 @@ async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<
   return response.blob();
 }
 
-async function download(path: string, filename: string, timeoutMs = REQUEST_TIMEOUT_MS) {
-  const blob = await fetchBlob(path, timeoutMs);
+/** Arquivo gerado por um pedido com corpo (ex.: exportação em POST). Falha de rede sai em português. */
+export async function requestBlob(path: string, options: RequestInit): Promise<Blob> {
+  try {
+    return await fetchBlob(path, REQUEST_TIMEOUT_MS, options);
+  } catch (error) {
+    throw normalizeRequestError(error, path);
+  }
+}
+
+export function salvarArquivo(blob: Blob, filename: string) {
   const url = window.URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -217,6 +230,10 @@ async function download(path: string, filename: string, timeoutMs = REQUEST_TIME
   link.click();
   link.remove();
   window.URL.revokeObjectURL(url);
+}
+
+async function download(path: string, filename: string, timeoutMs = REQUEST_TIMEOUT_MS) {
+  salvarArquivo(await fetchBlob(path, timeoutMs), filename);
 }
 
 export async function checkBackendHealth() {
@@ -10302,7 +10319,7 @@ export type CalendarShift = "ALMOCO" | "HAPPY_HOUR" | "JANTAR" | "DIA_TODO";
 export type CalendarItem = {
   id: string;
   origem: CalendarLayer;
-  tipo: "anotacao" | "feriado" | "data" | "evento_externo" | "folga" | "ferias" | "ausencia" | "reserva" | "evento_fechado";
+  tipo: "anotacao" | "feriado" | "data" | "evento_externo" | "folga" | "ferias" | "ausencia" | "reserva" | "evento_fechado" | "prazo";
   titulo: string;
   /** Texto local "AAAA-MM-DD" ou "AAAA-MM-DDTHH:MM". */
   inicio: string;
@@ -10310,6 +10327,7 @@ export type CalendarItem = {
   diaInteiro: boolean;
   turno: CalendarShift;
   ambiente: string | null;
+  ambienteNome?: string | null;
   pessoas: number | null;
   status: string | null;
   cor: string;
@@ -10358,7 +10376,8 @@ export const revokeCalendarBoardAccess = (id: string) =>
 export type CalendarEffect = "NENHUM" | "DIA_FECHADO" | "BLOQUEIO_AMBIENTE";
 export type CalendarCategory = { id: string; name: string; color: string; icon: string; effect: CalendarEffect; isActive: boolean; sortOrder: number };
 export type CalendarCategoryInput = Omit<CalendarCategory, "id">;
-export type CalendarOptions = { hoje: string; categorias: CalendarCategory[] };
+export type CalendarArea = { id: string; name: string; isActive: boolean };
+export type CalendarOptions = { hoje: string; categorias: CalendarCategory[]; ambientes: CalendarArea[] };
 export type CalendarPriority = "NORMAL" | "IMPORTANTE" | "URGENTE";
 export type CalendarRecurrence = "NENHUMA" | "SEMANAL" | "MENSAL" | "ANUAL";
 export type CalendarVisibility = "PUBLICA" | "GRUPO" | "PRIVADA";

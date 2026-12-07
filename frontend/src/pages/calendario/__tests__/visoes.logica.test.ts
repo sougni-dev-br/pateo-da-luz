@@ -55,7 +55,7 @@ const visao: CalendarView = {
   porte: [{ data: "2026-12-12", tamanho: "GRANDE" }],
   itens: [
     item("a", "Manutenção da coifa", "2026-12-10"),
-    item("b", "Entrega", "2026-12-02", { ambiente: "Salão de Eventos" }),
+    item("b", "Entrega", "2026-12-02", { ambiente: "a1", ambienteNome: "Salão de Eventos" }),
     item("c", "Feira Exemplo", "2026-12-11", { origem: "eventos" as const }),
   ],
   alertas: [alerta("2026-12-02", "conflito", "já passou"), alerta("2026-12-20", "info", "aviso"), alerta("2026-12-30", "conflito", "grave"), alerta("2026-12-10", "atencao", "meio")],
