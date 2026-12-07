@@ -26,6 +26,7 @@ export type Ajuste = {
   pedidoId?: string | null;
   itemId?: string | null;
   turnoId?: string | null;
+  caixaId?: string | null;
   supervisorId?: string | null;
   valorAntes?: Prisma.Decimal.Value | null;
   valorDepois?: Prisma.Decimal.Value | null;
@@ -56,7 +57,7 @@ export async function registrarAjuste(tx: Prisma.TransactionClient, ajuste: Ajus
   const tipoEvento = EVENTO_DO_AJUSTE[ajuste.tipo];
   if (tipoEvento) {
     await registrarEvento(tx, autor, {
-      chave: chaveDoEvento(ajuste.clientId), tipo: tipoEvento, turnoId: ajuste.turnoId, pedidoId: ajuste.pedidoId, itemId: ajuste.itemId,
+      chave: chaveDoEvento(ajuste.clientId), tipo: tipoEvento, turnoId: ajuste.turnoId, caixaId: ajuste.caixaId, pedidoId: ajuste.pedidoId, itemId: ajuste.itemId,
       supervisorId: ajuste.supervisorId, motivo: ajuste.motivo,
       antes: ajuste.valorAntes != null ? { valor: String(ajuste.valorAntes) } : undefined,
       depois: { ...(ajuste.valorDepois != null ? { valor: String(ajuste.valorDepois) } : {}), ...(ajuste.detalhe && typeof ajuste.detalhe === "object" ? { detalhe: ajuste.detalhe } : {}) },

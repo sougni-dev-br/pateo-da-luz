@@ -8,10 +8,15 @@ export const ROTULO_FORMA: Record<Forma, string> = {
 };
 
 export type ModoTerminal = "PESSOAL" | "COMPARTILHADO";
+export type ModoCaixa = "FIXO" | "POR_PESSOA";
 export type Terminal = { id: string; nome: string; tipo: "CAIXA" | "GARCOM" };
 export type EstadoPdv = {
   hoje: string;
-  turno: { id: string; numero: number; dataOperacional: string; fundoTroco: string; abertoEm: string } | null;
+  turno: { id: string; numero: number; dataOperacional: string; modoCaixa: ModoCaixa; abertoEm: string } | null;
+  /** Vendas encerradas, caixas por conferir. */
+  turnosEmConferencia: Array<{ id: string; numero: number; dataOperacional: string }>;
+  modoCaixa: ModoCaixa;
+  pontosCaixa: Array<{ id: string; nome: string }>;
   sessao: { id: string; terminalId: string; abertaEm: string; terminal: { nome: string; tipo: string } } | null;
   terminais: Terminal[];
   configuracao: { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean };
@@ -48,13 +53,34 @@ export type PreConta = Pedido & { divisao: { pessoas: number; porPessoa: string[
 export type Autorizacao = { supervisorId: string; pin: string };
 export type Supervisor = { id: string; nome: string };
 
+export type StatusDoTurno = "ABERTO" | "EM_CONFERENCIA" | "FECHADO";
+export type Movimento = { id: string; caixaId: string; tipo: "SANGRIA" | "SUPRIMENTO"; valor: string; motivo: string; em: string };
+
 export type ResumoDoTurno = {
-  turno: { id: string; numero: number; status: "ABERTO" | "FECHADO"; dataOperacional: string; fundoTroco: string; abertoEm: string; fechadoEm: string | null };
-  esperado: Record<string, string>; vendasPorForma: Record<string, string>;
-  trocoTotal: string; suprimentos: string; sangrias: string; totalVendido: string;
-  pedidosFechados: number; pedidosAbertos: number;
-  movimentos: Array<{ id: string; tipo: "SANGRIA" | "SUPRIMENTO"; valor: string; motivo: string; em: string }>;
-  contagens: Array<{ forma: Forma; esperado: string; contado: string; diferenca: string }>;
+  turno: {
+    id: string; numero: number; status: StatusDoTurno; modoCaixa: ModoCaixa; dataOperacional: string; abertoEm: string; fechadoEm: string | null;
+    liberadoComDiaAberto: boolean; motivoLiberacao: string | null;
+  };
+  totalVendido: string; pedidosFechados: number; pedidosAbertos: number; caixasAbertos: number;
+  /** Só para quem confere e só sem caixa aberto (senão revelaria o esperado de quem ainda vai contar). */
+  porForma: { vendasPorForma: Record<string, string>; troco: string } | null;
+  movimentos: Movimento[];
+};
+
+export type ContagemConferida = { forma: Forma; esperado: string; contado: string; contadoConferencia: string | null; diferenca: string };
+export type CaixaDoTurno = {
+  id: string; turnoId: string; modo: ModoCaixa; nome: string; pontoCaixaId: string | null; responsavelId: string; responsavel: string | null;
+  fundoTroco: string; status: "ABERTO" | "ENTREGUE" | "CONFERIDO"; abertoEm: string; entregueEm: string | null; entreguePorId: string | null;
+  entreguePor: string | null; conferidoEm: string | null; conferidoPorId: string | null; conferidoPor: string | null;
+  justificativaDiferenca: string | null; observacao: string | null; legado: boolean; meu: boolean;
+  /** Só de caixa entregue ou conferido e para quem confere. */
+  conferencia: { contagens: ContagemConferida[]; movimentos: Array<Movimento & { acimaDoEsperado: boolean }> } | null;
+};
+export type CaixasDoTurno = { turno: { id: string; modoCaixa: ModoCaixa; status: StatusDoTurno }; podeConferir: boolean; caixas: CaixaDoTurno[] };
+export type Contagem = { forma: Forma; contado: string };
+export type AbrirTurno = {
+  numero: 1 | 2; fundos?: Array<{ pontoCaixaId: string; fundoTroco: string }>; observacao?: string;
+  liberacao?: { supervisorId: string; pin: string; motivo: string };
 };
 
 export type CadastrosDoPdv = {
@@ -62,9 +88,10 @@ export type CadastrosDoPdv = {
   mesas: Array<{ id: string; numero: number; nome: string | null; capacidade: number | null; ativa: boolean }>;
   modificadores: Array<{ id: string; produtoId: string | null; categoriaId: string | null; descricao: string; precoAdicional: string; ativo: boolean }>;
   tabelas: Array<{ id: string; nome: string; diasSemana: number[]; horaInicio: string; horaFim: string; ativa: boolean; itens: Array<{ produtoId: string; preco: string }> }>;
-  terminais: Array<{ id: string; nome: string; tipo: "CAIXA" | "GARCOM"; ativo: boolean; modo: ModoTerminal; janelaSegundos: number }>;
+  terminais: Array<{ id: string; nome: string; tipo: "CAIXA" | "GARCOM"; ativo: boolean; modo: ModoTerminal; janelaSegundos: number; pontoCaixaId: string | null }>;
   categorias: Array<{ id: string; name: string }>;
-  configuracao: EstadoPdv["configuracao"] | null;
+  pontosCaixa: Array<{ id: string; nome: string; ativo: boolean }>;
+  configuracao: (EstadoPdv["configuracao"] & { modoCaixa: ModoCaixa }) | null;
 };
 
 /**
@@ -135,12 +162,16 @@ export const pdv = {
   catalogo: () => chamar<Catalogo>("/pdv/catalogo"),
   supervisores: () => chamar<Supervisor[]>("/pdv/supervisores"),
 
-  abrirTurno: (numero: 1 | 2, fundoTroco: string, observacao?: string) => post<{ id: string }>("/pdv/turno/abrir", { numero, fundoTroco, observacao }),
+  abrirTurno: (dados: AbrirTurno) => post<{ id: string }>("/pdv/turno/abrir", dados),
   resumoDoTurno: (turnoId: string) => chamar<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/resumo`),
-  movimento: (clientId: string, turnoId: string, tipo: "SANGRIA" | "SUPRIMENTO", valor: string, motivo: string) =>
-    post(`/pdv/turno/${id(turnoId)}/movimentos`, { clientId, tipo, valor, motivo }),
-  fecharTurno: (turnoId: string, contagens: Array<{ forma: Forma; contado: string }>, observacao?: string) =>
-    post<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/fechar`, { contagens, observacao }),
+  encerrarVendas: (turnoId: string, observacao?: string) => post<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/encerrar`, { observacao }),
+  caixas: (turnoId: string) => chamar<CaixasDoTurno>(`/pdv/turno/${id(turnoId)}/caixas`),
+  abrirMeuCaixa: (turnoId: string, fundoTroco: string) => post<CaixaDoTurno>(`/pdv/turno/${id(turnoId)}/caixas`, { fundoTroco }),
+  movimento: (clientId: string, turnoId: string, tipo: "SANGRIA" | "SUPRIMENTO", valor: string, motivo: string, caixaId?: string) =>
+    post(`/pdv/turno/${id(turnoId)}/movimentos`, { clientId, tipo, valor, motivo, caixaId }),
+  /** Às cegas: a resposta não traz o esperado. */
+  entregarCaixa: (caixaId: string, contagens: Contagem[], observacao?: string) => post<CaixaDoTurno>(`/pdv/turno/caixas/${id(caixaId)}/entregar`, { contagens, observacao }),
+  conferirCaixa: (caixaId: string, recontagens: Contagem[], justificativa?: string, senha?: string) => post<CaixaDoTurno>(`/pdv/turno/caixas/${id(caixaId)}/conferir`, { recontagens, justificativa, senha }),
   abrirSessao: async (terminalId: string) => {
     const sessao = await post<{ id: string }>("/pdv/sessoes", { terminalId });
     guardarSessao(sessao.id);
@@ -186,9 +217,9 @@ export const pdv = {
   definirSenha: (senha: string) => post("/pdv/senha", { senha }),
 
   cadastros: () => chamar<CadastrosDoPdv>("/pdv/cadastros"),
-  salvar: (tipo: "produtos" | "mesas" | "modificadores" | "tabelas" | "terminais", registroId: string | null, dados: unknown) =>
+  salvar: (tipo: "produtos" | "mesas" | "modificadores" | "tabelas" | "terminais" | "pontos-caixa", registroId: string | null, dados: unknown) =>
     chamar(`/pdv/cadastros/${tipo}${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
-  salvarConfiguracao: (dados: EstadoPdv["configuracao"]) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),
+  salvarConfiguracao: (dados: EstadoPdv["configuracao"] & { modoCaixa?: ModoCaixa }) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),
 
   pessoasDoPdv: () => chamar<PessoaDoPdv[]>("/pdv/cadastros/pessoas"),
   gerirSenha: (userId: string, acao: "liberar" | "bloquear" | "zerar", motivo: string) => post(`/pdv/cadastros/pessoas/${id(userId)}/senha`, { acao, motivo }),

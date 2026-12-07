@@ -167,3 +167,82 @@ COMMIT;
 
 Depois da reversão, os aparelhos pareados perdem o acesso (o token não existe mais) e as senhas do PDV voltam a ser
 os PINs de supervisor de antes. Reverta esta antes da Fase 1B (a).
+
+## Fase 1B (c): migration `20261213090000_pdv_caixas`
+
+Cria os caixas do turno: `PdvPontoCaixa` (semeado com "Caixa principal"), `PdvCaixa` (um por ponto no modo fixo, um
+por pessoa no modo por pessoa), o status `EM_CONFERENCIA` do turno, o troco por pagamento (`PdvPagamento.trocoValor`),
+`caixaId` em pagamentos, movimentos, contagens e eventos, e a liberação do dia anterior em `TurnoCaixa`.
+
+**Backfill:** cada turno que já existia ganha um caixa legado `cxl_<turnoId>` (fixo, ponto "Caixa principal";
+`CONFERIDO` se o turno estava fechado) e todos os pagamentos, movimentos e contagens dele apontam para esse caixa. O
+troco antigo do pedido é distribuído pelos pagamentos em dinheiro aprovados, do último para o primeiro, sem passar do
+valor de cada um (mesma regra do código).
+
+**Antes do deploy, em produção (somente leitura):** confirme que nenhum pedido tem troco maior que o total pago em
+dinheiro aprovado (senão a CHECK do troco recusa e a migration inteira falha):
+
+```sql
+SELECT pe."id", pe."trocoValor", COALESCE(SUM(pg."valor"), 0) AS "dinheiro"
+FROM "PdvPedido" pe
+LEFT JOIN "PdvPagamento" pg ON pg."pedidoId" = pe."id" AND pg."forma" = 'DINHEIRO' AND pg."status" = 'APROVADO'
+WHERE pe."trocoValor" > 0
+GROUP BY pe."id", pe."trocoValor"
+HAVING pe."trocoValor" > COALESCE(SUM(pg."valor"), 0);
+```
+
+Deve voltar vazio.
+
+### Reverter
+
+1. Reverta o código para a Fase 1B (b).
+2. Preferível: restaure o `pg_dump` tirado antes do deploy. O SQL abaixo funciona enquanto não houver caixa por pessoa
+   nem mais de um caixa por turno (a contagem volta a ser única por turno e forma). Os valores novos dos enums ficam
+   sobrando, sem efeito; turno em `EM_CONFERENCIA` precisa voltar a `ABERTO` ou `FECHADO` antes.
+
+```sql
+BEGIN;
+
+UPDATE "TurnoCaixa" SET "status" = 'FECHADO' WHERE "status" = 'EM_CONFERENCIA';  -- decida turno a turno, se houver
+
+ALTER TABLE "TurnoCaixaContagem" DROP CONSTRAINT IF EXISTS "TurnoCaixaContagem_valores_check";
+ALTER TABLE "TurnoCaixaContagem" ADD CONSTRAINT "TurnoCaixaContagem_valores_check" CHECK ("esperado" >= 0 AND "contado" >= 0);  -- falha com esperado negativo: restaure o dump
+DROP INDEX IF EXISTS "TurnoCaixaContagem_caixaId_forma_key";
+DROP INDEX IF EXISTS "TurnoCaixaContagem_turnoId_idx";
+CREATE UNIQUE INDEX "TurnoCaixaContagem_turnoId_forma_key" ON "TurnoCaixaContagem"("turnoId", "forma");  -- falha com 2 caixas no turno: restaure o dump
+ALTER TABLE "TurnoCaixaContagem" DROP COLUMN IF EXISTS "contadoConferencia";
+ALTER TABLE "TurnoCaixaContagem" DROP COLUMN IF EXISTS "caixaId";
+
+ALTER TABLE "TurnoCaixaMovimento" DROP COLUMN IF EXISTS "acimaDoEsperado";
+ALTER TABLE "TurnoCaixaMovimento" DROP COLUMN IF EXISTS "caixaId";
+
+-- O troco volta a ser do pedido: soma do troco dos pagamentos.
+UPDATE "PdvPedido" pe SET "trocoValor" = t."troco"
+FROM (SELECT "pedidoId", SUM("trocoValor") AS "troco" FROM "PdvPagamento" GROUP BY "pedidoId") t
+WHERE t."pedidoId" = pe."id";
+ALTER TABLE "PdvPagamento" DROP CONSTRAINT IF EXISTS "PdvPagamento_troco_check";
+ALTER TABLE "PdvPagamento" DROP COLUMN IF EXISTS "trocoValor";
+ALTER TABLE "PdvPagamento" DROP COLUMN IF EXISTS "caixaId";
+
+ALTER TABLE "PdvEvento" DROP COLUMN IF EXISTS "caixaId";
+
+ALTER TABLE "TurnoCaixa" DROP CONSTRAINT IF EXISTS "TurnoCaixa_liberacao_check";
+ALTER TABLE "TurnoCaixa" DROP COLUMN IF EXISTS "motivoLiberacao";
+ALTER TABLE "TurnoCaixa" DROP COLUMN IF EXISTS "liberadoComDiaAbertoPorId";
+ALTER TABLE "TurnoCaixa" DROP COLUMN IF EXISTS "modoCaixa";
+ALTER TABLE "PdvConfiguracao" DROP COLUMN IF EXISTS "modoCaixa";
+ALTER TABLE "PdvTerminal" DROP COLUMN IF EXISTS "pontoCaixaId";
+
+DROP TRIGGER IF EXISTS "PdvCaixa_sem_delete" ON "PdvCaixa";
+DROP TRIGGER IF EXISTS "PdvCaixa_sem_truncate" ON "PdvCaixa";
+DROP TABLE IF EXISTS "PdvCaixa";
+DROP TABLE IF EXISTS "PdvPontoCaixa";
+DROP TYPE IF EXISTS "PdvCaixaStatus";
+DROP TYPE IF EXISTS "PdvModoCaixa";
+
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261213090000_pdv_caixas';
+
+COMMIT;
+```
+
+Reverta esta antes da Fase 1B (b).

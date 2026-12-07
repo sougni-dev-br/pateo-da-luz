@@ -34,7 +34,7 @@ export async function travarPedido(tx: Tx, pedidoId: string): Promise<PedidoComp
  */
 export async function travarTurnoAberto(tx: Tx, turnoId: string) {
   const linhas = await tx.$queryRaw<Array<{ status: string }>>`SELECT "status" FROM "TurnoCaixa" WHERE "id" = ${turnoId} FOR SHARE`;
-  if (linhas[0]?.status !== "ABERTO") throw conflito("O turno desta conta já foi fechado.");
+  if (linhas[0]?.status !== "ABERTO") throw conflito("As vendas do turno desta conta já foram encerradas.");
 }
 
 /** Pedido que ainda aceita mudança: aberto e com o turno aberto. */
@@ -44,7 +44,7 @@ export async function travarPedidoAberto(tx: Tx, pedidoId: string) {
   await travarTurnoAberto(tx, turno.turnoId);
   const pedido = await travarPedido(tx, pedidoId);
   if (pedido.status !== "ABERTO") throw conflito(pedido.status === "FECHADO" ? "Esta conta já foi fechada." : "Esta conta foi cancelada.");
-  if (pedido.turno.status !== "ABERTO") throw conflito("O turno desta conta já foi fechado.");
+  if (pedido.turno.status !== "ABERTO") throw conflito("As vendas do turno desta conta já foram encerradas.");
   return pedido;
 }
 

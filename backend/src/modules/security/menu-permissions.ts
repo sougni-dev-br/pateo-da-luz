@@ -636,8 +636,10 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   if (menuId === "pdv" && method === "POST" && /\/(cancelar|estornar)$/.test(path)) return "create";
   // Cadastrar o próprio PIN é de quem pode aprovar (o serviço confere de novo). Ver se tem PIN é só "ver".
   if (menuId === "pdv-supervisao" && method === "POST") return "approve";
-  // Fechar o turno fecha o caixa do PDV: aprovar, como os demais fechamentos.
-  if (menuId === "pdv-turno" && /^\/pdv\/turno\/[^/]+\/fechar$/.test(path)) return "approve";
+  // Encerrar as vendas do turno e conferir o caixa de outra pessoa: aprovar, como os demais fechamentos.
+  // Abrir caixa, sangria, suprimento e entregar a própria contagem ficam em "criar" (regra geral do POST).
+  if (menuId === "pdv-turno" && method === "POST" && /^\/pdv\/turno\/[^/]+\/encerrar$/.test(path)) return "approve";
+  if (menuId === "pdv-turno" && method === "POST" && /^\/pdv\/turno\/caixas\/[^/]+\/conferir$/.test(path)) return "approve";
   // Taxa de serviço e desconto sem supervisor mudam o que todo pedido cobra: configuração do módulo.
   if (menuId === "pdv-cadastros" && path === "/pdv/cadastros/configuracao" && method !== "GET" && method !== "HEAD") return "admin";
 

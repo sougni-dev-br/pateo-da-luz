@@ -9,7 +9,7 @@ import { prisma } from "../../config/database.js";
 import { autenticarAparelho, parear, type AparelhoAutenticado } from "./aparelho.service.js";
 import { autorDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
 import { ErroDoPdv, type SessaoDoAutor } from "./pdv.erros.js";
-import { registrarAtendimento, responder, validarId, type RequisicaoDoAparelho } from "./pdv.routes.js";
+import { registrarAtendimento, registrarCaixas, responder, validarId, type RequisicaoDoAparelho } from "./pdv.routes.js";
 import * as s from "./pdv.schema.js";
 import { parseBody } from "../../shared/validate-body.js";
 import { conferirSenha, definirSenha } from "./senha.service.js";
@@ -151,3 +151,4 @@ pdvAparelhoRouter.post("/senha", async (request, response) => {
 });
 
 registrarAtendimento(pdvAparelhoRouter);
+registrarCaixas(pdvAparelhoRouter);

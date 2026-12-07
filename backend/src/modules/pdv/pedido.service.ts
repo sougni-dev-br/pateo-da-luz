@@ -5,6 +5,7 @@ import { auditLog } from "../security/security-utils.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { descontoAplicado, PagamentoInvalido, ratearPorItens, situacaoDoPagamento } from "./calculo.js";
 import { documentoDoConsumidor } from "./documento.js";
+import { redistribuirTroco } from "./caixa.service.js";
 import { chaveDoEvento, documentoMascarado, eventoJaRegistrado, gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { conflito, invalido, type Autor } from "./pdv.erros.js";
 import {
@@ -147,6 +148,8 @@ export async function fecharPedido(pedidoId: string, clientId: string, autor: Au
         data: { descontoRateado: rateio[indice].desconto, acrescimoRateado: rateio[indice].acrescimo, taxaServicoRateada: rateio[indice].taxaServico },
       });
     }
+    // O troco fica gravado no último pagamento em dinheiro (é ele que entra no esperado do caixa).
+    await redistribuirTroco(tx, { id: pedidoId, total: totais.total });
     const agora = new Date();
     await tx.pdvPedido.update({
       where: { id: pedidoId },

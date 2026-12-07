@@ -4,6 +4,7 @@ import type { PdvFormaPagamento } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { arredondar } from "../../shared/dinheiro.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
+import { caixaParaReceber, redistribuirTroco } from "./caixa.service.js";
 import { PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
 import { chaveDoEvento, registrarEvento } from "./evento.service.js";
 import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
@@ -47,15 +48,18 @@ async function gravarPagamento(pedidoId: string, dados: NovoPagamento, autor: Au
       if (erro instanceof PagamentoInvalido) throw invalido(`${erro.message} Estorne o pagamento a mais antes de continuar.`);
       throw erro;
     }
+    // FIXO: o caixa do ponto do terminal; POR_PESSOA: o caixa aberto de quem recebe.
+    const caixa = await caixaParaReceber(tx, autor, pedido.turnoId);
     const pagamento = await tx.pdvPagamento.create({
       data: {
-        clientId: dados.clientId, pedidoId, forma: dados.forma, valor: arredondar(dados.valor),
+        caixaId: caixa.id, clientId: dados.clientId, pedidoId, forma: dados.forma, valor: arredondar(dados.valor),
         bandeira: dados.bandeira || null, autorizacao: dados.autorizacao || null, nsu: dados.nsu || null,
         pagadorRotulo: dados.pagadorRotulo || null, integrado: false, lancadoPorId: autor.userId, operadorId: autor.userId,
       },
     });
+    await redistribuirTroco(tx, { id: pedidoId, total });
     await registrarEvento(tx, autor, {
-      chave: chaveDoEvento(dados.clientId), tipo: "PAGAMENTO", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId, pagamentoId: pagamento.id,
+      chave: chaveDoEvento(dados.clientId), tipo: "PAGAMENTO", turnoId: pedido.turnoId, caixaId: caixa.id, pedidoId, comandaId: pedido.comandaId, pagamentoId: pagamento.id,
       depois: { forma: dados.forma, valor: pagamento.valor.toFixed(2), pagador: dados.pagadorRotulo || null },
     });
   });
@@ -71,10 +75,14 @@ export async function estornarPagamento(pagamentoId: string, dados: { clientId: 
     const pedido = await travarPedidoAberto(tx, pagamento.pedidoId);
     const atual = pedido.pagamentos.find((p) => p.id === pagamentoId);
     if (!atual || atual.status !== "APROVADO") throw conflito("Este pagamento já foi estornado.");
-    await tx.pdvPagamento.update({ where: { id: pagamentoId }, data: { status: "CANCELADO" } });
+    // Estornar muda o esperado do caixa: só com o caixa ainda aberto (a entrega espera esta transação).
+    const linhas = await tx.$queryRaw<Array<{ status: string }>>`SELECT "status"::text FROM "PdvCaixa" WHERE "id" = ${atual.caixaId} FOR SHARE`;
+    if (linhas[0]?.status !== "ABERTO") throw conflito("O caixa deste pagamento já foi entregue: o estorno não pode mais ser feito por aqui. Chame o gestor.");
+    await tx.pdvPagamento.update({ where: { id: pagamentoId }, data: { status: "CANCELADO", trocoValor: 0 } });
+    await redistribuirTroco(tx, { id: pedido.id, total: totaisDoPedido(pedido).total });
     await registrarAjuste(tx, {
       clientId: dados.clientId, tipo: "ESTORNO_PAGAMENTO", pedidoId: pedido.id, turnoId: pedido.turnoId, motivo: dados.motivo, supervisorId,
-      valorAntes: atual.valor, valorDepois: 0, detalhe: { pagamentoId, forma: atual.forma },
+      caixaId: atual.caixaId, valorAntes: atual.valor, valorDepois: 0, detalhe: { pagamentoId, forma: atual.forma, caixaId: atual.caixaId },
     }, autor);
   });
   return pedidoSerializado(pagamento.pedidoId);

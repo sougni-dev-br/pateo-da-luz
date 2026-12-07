@@ -68,7 +68,7 @@ function como(quem: Quem | null) {
 const TABELAS_PDV = [
   "PdvEvento", "PdvAjusteAuditoria", "PdvPagamento", "PdvItemModificador", "PdvItemPedido", "PdvPedido", "PdvComanda", "PdvSessao",
   "TurnoCaixaContagem", "TurnoCaixaMovimento", "TurnoCaixa", "PdvTabelaPrecoItem", "PdvTabelaPreco", "PdvModificadorOpcao",
-  "PdvProduto", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvAparelho", "PdvTerminal", "PdvSenha",
+  "PdvProduto", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
 ];
 
 // bcrypt custo 12 em cada senha: na suíte inteira, com outros arquivos em paralelo, 5 s não bastam.
@@ -81,7 +81,9 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
       prisma.$executeRawUnsafe("SET LOCAL pdv.limpeza_de_teste = 'on'"),
       prisma.$executeRawUnsafe(`TRUNCATE ${TABELAS_PDV.map((t) => `"${t}"`).join(", ")} CASCADE`),
     ]);
-    await prisma.pdvConfiguracao.update({ where: { id: "unica" }, data: { taxaServicoPercentual: 10, descontoMaximoSemSupervisor: 0, vendaPorPesoAtiva: false } });
+    await prisma.pdvConfiguracao.update({ where: { id: "unica" }, data: { taxaServicoPercentual: 10, descontoMaximoSemSupervisor: 0, vendaPorPesoAtiva: false, modoCaixa: "FIXO" } });
+    // O ponto que a migration cria para os dados da Fase 1: terminal novo sem ponto vai para o único ativo.
+    ids.ponto = (await prisma.pdvPontoCaixa.create({ data: { nome: "Caixa principal" } })).id;
     for (const u of Object.values(USUARIOS)) {
       await prisma.user.upsert({
         where: { id: u.id }, update: { role: u.role, isActive: true },
@@ -301,6 +303,10 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(fechado.body.status).toBe("FECHADO");
     expect(fechado.body.trocoValor).toBe("7.50");
     await c.post(`/pdv/pedidos/${ids.pedidoA}/fechar`, { clientId: uid() }).expect(200);
+    // O troco fica no pagamento em dinheiro, no caixa do ponto do terminal.
+    const pagos = await prisma.pdvPagamento.findMany({ where: { pedidoId: ids.pedidoA, status: "APROVADO" }, include: { caixa: true } });
+    expect(pagos.map((p) => [p.forma, p.trocoValor.toFixed(2)]).sort()).toEqual([["CREDITO", "0.00"], ["DINHEIRO", "7.50"]]);
+    expect(new Set(pagos.map((p) => p.caixa.pontoCaixaId))).toEqual(new Set([ids.ponto]));
 
     const itens = await prisma.pdvItemPedido.findMany({ where: { pedidoId: ids.pedidoA, status: "ATIVO" } });
     const soma = (campo: "descontoRateado" | "taxaServicoRateada") => itens.reduce((t, i) => t.plus(i[campo]), new Prisma.Decimal(0)).toFixed(2);
@@ -326,28 +332,66 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(JSON.stringify(await prisma.pdvEvento.findMany())).not.toContain("52998224725");
   });
 
-  test("fechar turno: recusa com conta aberta, calcula esperado e diferença", async () => {
-    const c = como("caixa");
-    await c.post(`/pdv/turno/${ids.turno}/movimentos`, { clientId: uid(), tipo: "SANGRIA", valor: "999.00", motivo: "teste de limite" }).expect(422);
+  test("caixa fixo: entrega às cegas, conferência por outra pessoa e turno fecha depois de encerrar as vendas", async () => {
     const sangria = uid();
-    await c.post(`/pdv/turno/${ids.turno}/movimentos`, { clientId: sangria, tipo: "SANGRIA", valor: "40.00", motivo: "depósito no cofre" }).expect(201);
-    await c.post(`/pdv/turno/${ids.turno}/movimentos`, { clientId: sangria, tipo: "SANGRIA", valor: "40.00", motivo: "depósito no cofre" }).expect(201);
+    const mov = await como("caixa").post(`/pdv/turno/${ids.turno}/movimentos`, { clientId: sangria, tipo: "SANGRIA", valor: "40.00", motivo: "depósito no cofre" }).expect(201);
+    await como("caixa").post(`/pdv/turno/${ids.turno}/movimentos`, { clientId: sangria, tipo: "SANGRIA", valor: "40.00", motivo: "depósito no cofre" }).expect(201);
+    expect(mov.body).not.toHaveProperty("acimaDoEsperado");
 
-    await c.post(`/pdv/turno/${ids.turno}/fechar`, { contagens: [{ forma: "DINHEIRO", contado: "200" }] }).expect(409);
-    await c.post(`/pdv/pedidos/${ids.pedidoBalcao}/cancelar`, { clientId: uid(), motivo: "aberta por engano", autorizacao: { supervisorId: USUARIOS.gerente.id, pin: PIN } }).expect(200);
+    // Com caixa aberto, ninguém vê o esperado: nem no resumo, nem na lista de caixas.
+    const resumo = await como("gerente").get(`/pdv/turno/${ids.turno}/resumo`).expect(200);
+    expect(resumo.body.porForma).toBeNull();
+    const lista = await como("gerente").get(`/pdv/turno/${ids.turno}/caixas`).expect(200);
+    expect(lista.body.caixas).toHaveLength(1);
+    const caixa = lista.body.caixas[0];
+    expect(caixa).toMatchObject({ status: "ABERTO", nome: "Caixa principal", fundoTroco: "200.00", conferencia: null });
+    expect(JSON.stringify(lista.body)).not.toMatch(/esperado|202\.50/);
 
-    const resumo = await c.get(`/pdv/turno/${ids.turno}/resumo`).expect(200);
-    // 200 de fundo + 50 em dinheiro − 7,50 de troco − 40 de sangria
-    expect(resumo.body.esperado).toEqual({ DINHEIRO: "202.50", CREDITO: "50.00" });
-    await c.post(`/pdv/turno/${ids.turno}/fechar`, { contagens: [{ forma: "DINHEIRO", contado: "200.00" }] }).expect(422);
-    const fechado = await c.post(`/pdv/turno/${ids.turno}/fechar`, { contagens: [{ forma: "DINHEIRO", contado: "200.00" }, { forma: "CREDITO", contado: "50.00" }] }).expect(200);
-    expect(fechado.body.turno.status).toBe("FECHADO");
-    expect(fechado.body.contagens).toEqual(expect.arrayContaining([
-      { forma: "DINHEIRO", esperado: "202.50", contado: "200.00", diferenca: "-2.50" },
-      { forma: "CREDITO", esperado: "50.00", contado: "50.00", diferenca: "0.00" },
+    // A gaveta do ponto não sai com o turno vendendo (prenderia as contas do salão).
+    await como("caixa").post(`/pdv/turno/caixas/${caixa.id}/entregar`, { contagens: [{ forma: "DINHEIRO", contado: "200.00" }] }).expect(409);
+
+    // Encerrar as vendas pede todas as contas fechadas; com o caixa ainda aberto, o turno vai para conferência.
+    await como("caixa").post(`/pdv/turno/${ids.turno}/encerrar`, {}).expect(409);
+    await como("caixa").post(`/pdv/pedidos/${ids.pedidoBalcao}/cancelar`, { clientId: uid(), motivo: "aberta por engano", autorizacao: { supervisorId: USUARIOS.gerente.id, pin: PIN } }).expect(200);
+    const encerrado = await como("caixa").post(`/pdv/turno/${ids.turno}/encerrar`, {}).expect(200);
+    expect(encerrado.body.turno.status).toBe("EM_CONFERENCIA");
+    expect(encerrado.body.porForma).toBeNull();
+    expect(await prisma.pdvSessao.count({ where: { turnoId: ids.turno, fechadaEm: null } })).toBe(0);
+    // Vendas encerradas: o caixa não recebe mais movimento.
+    await como("caixa").post(`/pdv/turno/${ids.turno}/movimentos`, { clientId: uid(), tipo: "SUPRIMENTO", valor: "10.00", motivo: "troco extra" }).expect(409);
+
+    // Entrega às cegas: só o dinheiro contado; a resposta não traz esperado nem diferença.
+    await como("caixa").post(`/pdv/turno/caixas/${caixa.id}/entregar`, { contagens: [{ forma: "CREDITO", contado: "50" }] }).expect(422);
+    const entregue = await como("caixa").post(`/pdv/turno/caixas/${caixa.id}/entregar`, { contagens: [{ forma: "DINHEIRO", contado: "200.00" }] }).expect(200);
+    expect(entregue.body).toMatchObject({ status: "ENTREGUE", conferencia: null });
+    expect(JSON.stringify(entregue.body)).not.toMatch(/esperado|diferenca|202\.50/);
+    // Clique repetido de quem entregou devolve o mesmo resultado.
+    await como("caixa").post(`/pdv/turno/caixas/${caixa.id}/entregar`, { contagens: [{ forma: "DINHEIRO", contado: "200.00" }] }).expect(200);
+
+    // Quem entregou não confere.
+    await como("caixa").post(`/pdv/turno/caixas/${caixa.id}/conferir`, {}).expect(403);
+    const paraConferir = await como("gerente").get(`/pdv/turno/${ids.turno}/caixas`).expect(200);
+    // 200 de fundo + 50 em dinheiro − 7,50 de troco − 40 de sangria; o crédito não contado vale zero.
+    expect(paraConferir.body.caixas[0].conferencia.contagens).toEqual(expect.arrayContaining([
+      { forma: "DINHEIRO", esperado: "202.50", contado: "200.00", contadoConferencia: null, diferenca: "-2.50" },
+      { forma: "CREDITO", esperado: "50.00", contado: "0.00", contadoConferencia: null, diferenca: "-50.00" },
     ]));
-    const sessoesAbertas = await prisma.pdvSessao.count({ where: { turnoId: ids.turno, fechadaEm: null } });
-    expect(sessoesAbertas).toBe(0);
+    await como("gerente").post(`/pdv/turno/caixas/${caixa.id}/conferir`, { recontagens: [{ forma: "CREDITO", contado: "50.00" }] }).expect(422);
+    // Recontar o dinheiro com o esperado zera a diferença, mas mudou o entregue: continua exigindo justificativa.
+    const semJustificar = await como("gerente").post(`/pdv/turno/caixas/${caixa.id}/conferir`, { recontagens: [{ forma: "CREDITO", contado: "50.00" }, { forma: "DINHEIRO", contado: "202.50" }] }).expect(422);
+    expect(semJustificar.body.message).toMatch(/recontagem/i);
+    const conferido = await como("gerente").post(`/pdv/turno/caixas/${caixa.id}/conferir`, { recontagens: [{ forma: "CREDITO", contado: "50.00" }], justificativa: "faltaram R$ 2,50 no troco" }).expect(200);
+    expect(conferido.body.status).toBe("CONFERIDO");
+    expect(conferido.body.conferencia.contagens).toEqual(expect.arrayContaining([
+      { forma: "CREDITO", esperado: "50.00", contado: "0.00", contadoConferencia: "50.00", diferenca: "0.00" },
+    ]));
+
+    // Último caixa conferido com as vendas encerradas: o turno fecha.
+    expect((await prisma.turnoCaixa.findUniqueOrThrow({ where: { id: ids.turno } })).status).toBe("FECHADO");
+    const resumoFinal = await como("gerente").get(`/pdv/turno/${ids.turno}/resumo`).expect(200);
+    expect(resumoFinal.body.porForma).toEqual({ vendasPorForma: { DINHEIRO: "50.00", CREDITO: "50.00" }, troco: "7.50" });
+    const tipos = (await prisma.pdvEvento.findMany({ where: { turnoId: ids.turno }, select: { tipo: true } })).map((e) => e.tipo);
+    for (const tipo of ["CAIXA_ABERTO", "CAIXA_ENTREGUE", "CAIXA_CONFERIDO", "VENDAS_ENCERRADAS", "TURNO_FECHADO"]) expect(tipos).toContain(tipo);
   });
 
   test("todo ajuste sensível ficou auditado", async () => {
@@ -572,6 +616,11 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(itens.map((i) => i.operadorId)).toEqual([USUARIOS.caixa.id, USUARIOS.gerente.id]);
     const trocada = await prisma.pdvIdentificacao.findFirst({ where: { operadorId: USUARIOS.caixa.id, aparelhoId: ids.aparelhoSalao } });
     expect(trocada?.motivoFim).toBe("TROCA");
+    // Conferir caixa no aparelho pede a senha de quem confere (a janela da identificação não basta).
+    const caixaDoTurno = await prisma.pdvCaixa.findFirstOrThrow({ where: { turno: { status: "ABERTO" } } });
+    const semSenha = await pc.post(`/turno/caixas/${caixaDoTurno.id}/conferir`, { justificativa: "teste" }).expect(403);
+    expect(semSenha.body.message).toMatch(/senha do PDV/);
+    await pc.post(`/turno/caixas/${caixaDoTurno.id}/conferir`, { justificativa: "teste", senha: PIN }).expect(409);
     ids.pedidoAparelho = pedido;
   });
 
@@ -743,4 +792,74 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(ipDoAparelho(req("1.1.1.1, 203.0.113.7"))).toBe("203.0.113.7");
     expect(ipDoAparelho(req())).toBe("127.0.0.1");
   });
+
+  // Fica por último: fecha o 2º turno direto no banco e muda o modo de caixa.
+  test("dia anterior por conferir trava a abertura, salvo liberação; caixa por pessoa", async () => {
+    await prisma.pdvSenha.update({ where: { userId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null, ativo: true } });
+    const anteriores = await prisma.turnoCaixa.findMany({ select: { id: true } });
+    const tresDiasAtras = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() - 3));
+    await prisma.turnoCaixa.updateMany({ where: { id: { in: anteriores.map((t) => t.id) } }, data: { status: "FECHADO", dataOperacional: tresDiasAtras } });
+    await como("gerente").put("/pdv/cadastros/configuracao", { taxaServicoPercentual: "10", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false, modoCaixa: "POR_PESSOA" }).expect(200);
+    const pendente = anteriores.find((t) => t.id !== ids.turno)!.id;
+    await prisma.turnoCaixa.update({ where: { id: pendente }, data: { status: "EM_CONFERENCIA" } });
+    // Modo de caixa não muda com turno em conferência.
+    await como("gerente").put("/pdv/cadastros/configuracao", { taxaServicoPercentual: "10", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false, modoCaixa: "FIXO" }).expect(409);
+
+    const recusado = await como("caixa").post("/pdv/turno/abrir", { numero: 1 }).expect(409);
+    expect(recusado.body.message).toMatch(/ainda não foi conferido/);
+    await como("caixa").post("/pdv/turno/abrir", { numero: 1, liberacao: { supervisorId: USUARIOS.leitor.id, pin: PIN, motivo: "contador confere amanhã" } }).expect(403);
+    // Quem abre não se libera, mesmo podendo conferir; a recusa não gasta tentativa da senha.
+    const autoliberacao = await como("gerente").post("/pdv/turno/abrir", { numero: 1, liberacao: { supervisorId: USUARIOS.gerente.id, pin: PIN, motivo: "eu mesmo" } }).expect(403);
+    expect(autoliberacao.body.message).toMatch(/outra pessoa/i);
+    expect((await prisma.pdvSenha.findUniqueOrThrow({ where: { userId: USUARIOS.gerente.id } })).tentativasFalhas).toBe(0);
+    const turno = await como("caixa").post("/pdv/turno/abrir", { numero: 1, liberacao: { supervisorId: USUARIOS.gerente.id, pin: PIN, motivo: "contador confere amanhã" } }).expect(201);
+    expect(turno.body).toMatchObject({ modoCaixa: "POR_PESSOA", liberadoComDiaAbertoPorId: USUARIOS.gerente.id, motivoLiberacao: "contador confere amanhã" });
+    expect(await prisma.pdvEvento.count({ where: { turnoId: turno.body.id, tipo: "DIA_ANTERIOR_LIBERADO", supervisorId: USUARIOS.gerente.id } })).toBe(1);
+    expect(await prisma.pdvCaixa.count({ where: { turnoId: turno.body.id } })).toBe(0);
+    const estadoAgora = await como("caixa").get("/pdv/estado").expect(200);
+    expect(estadoAgora.body.turnosEmConferencia.map((t: { id: string }) => t.id)).toEqual([pendente]);
+
+    sessoes.caixa = (await como("caixa").post("/pdv/sessoes", { terminalId: ids.terminal }).expect(201)).body.id;
+    const conta = (await como("caixa").post("/pdv/comandas", { clientId: uid(), pessoas: 1 }).expect(201)).body.id;
+    await como("caixa").post(`/pdv/pedidos/${conta}/itens`, { itens: [{ clientId: uid(), produtoId: ids.suco, quantidade: 1 }] }).expect(201);
+    // Só recebe quem tem caixa aberto.
+    const semCaixa = await como("caixa").post(`/pdv/pedidos/${conta}/pagamentos`, { clientId: uid(), forma: "DINHEIRO", valor: "20.00" }).expect(409);
+    expect(semCaixa.body.message).toMatch(/Abra o seu caixa/);
+    const meu = await como("caixa").post(`/pdv/turno/${turno.body.id}/caixas`, { fundoTroco: "50.00" }).expect(201);
+    const deNovo = await como("caixa").post(`/pdv/turno/${turno.body.id}/caixas`, { fundoTroco: "50.00" }).expect(201);
+    expect(deNovo.body.id).toBe(meu.body.id);
+    expect(meu.body).toMatchObject({ modo: "POR_PESSOA", meu: true, status: "ABERTO" });
+
+    // Suco 9,50 + 10% = 10,45; pagou 20 em dinheiro: troco 9,55 gravado no pagamento, com a conta ainda aberta.
+    await como("caixa").post(`/pdv/pedidos/${conta}/pagamentos`, { clientId: uid(), forma: "DINHEIRO", valor: "20.00" }).expect(201);
+    const pagamento = await prisma.pdvPagamento.findFirstOrThrow({ where: { pedidoId: conta } });
+    expect([pagamento.caixaId, pagamento.trocoValor.toFixed(2)]).toEqual([meu.body.id, "9.55"]);
+
+    // Sangria acima do esperado é aceita e marcada, sem a resposta revelar nada.
+    const acima = uid();
+    const resposta = await como("caixa").post(`/pdv/turno/${turno.body.id}/movimentos`, { clientId: acima, tipo: "SANGRIA", valor: "500.00", motivo: "depósito" }).expect(201);
+    expect(resposta.body).not.toHaveProperty("acimaDoEsperado");
+    expect((await prisma.turnoCaixaMovimento.findUniqueOrThrow({ where: { clientId: acima } })).acimaDoEsperado).toBe(true);
+    // Outra pessoa não lança no caixa de quem não é dela, sem poder conferir.
+    await como("leitor").post(`/pdv/turno/${turno.body.id}/movimentos`, { clientId: uid(), tipo: "SUPRIMENTO", valor: "1.00", motivo: "teste", caixaId: meu.body.id }).expect(403);
+
+    // Conta aberta com pagamento recebido aqui ainda pode mudar o troco: o caixa não sai antes de fechá-la.
+    const presa = await como("caixa").post(`/pdv/turno/caixas/${meu.body.id}/entregar`, { contagens: [{ forma: "DINHEIRO", contado: "0" }] }).expect(409);
+    expect(presa.body.message).toMatch(/conta aberta/i);
+    await como("caixa").post(`/pdv/pedidos/${conta}/fechar`, { clientId: uid() }).expect(200);
+    await como("caixa").post(`/pdv/turno/caixas/${meu.body.id}/entregar`, { contagens: [{ forma: "DINHEIRO", contado: "0" }] }).expect(200);
+    // 50 + 20 − 9,55 − 500 = −439,55: a sangria acima e a diferença pedem justificativa.
+    const lista = await como("gerente").get(`/pdv/turno/${turno.body.id}/caixas`).expect(200);
+    expect(lista.body.caixas[0].conferencia.contagens).toEqual([{ forma: "DINHEIRO", esperado: "-439.55", contado: "0.00", contadoConferencia: null, diferenca: "439.55" }]);
+    expect(lista.body.caixas[0].conferencia.movimentos[0]).toMatchObject({ acimaDoEsperado: true });
+    await como("gerente").post(`/pdv/turno/caixas/${meu.body.id}/conferir`, {}).expect(422);
+    // Quem responde pelo caixa por pessoa não confere o próprio, mesmo que outra pessoa o tenha entregue.
+    await prisma.pdvCaixa.update({ where: { id: meu.body.id }, data: { responsavelId: USUARIOS.gerente.id } });
+    await como("gerente").post(`/pdv/turno/caixas/${meu.body.id}/conferir`, { justificativa: "teste" }).expect(403);
+    await prisma.pdvCaixa.update({ where: { id: meu.body.id }, data: { responsavelId: USUARIOS.caixa.id } });
+    await como("gerente").post(`/pdv/turno/caixas/${meu.body.id}/conferir`, { justificativa: "sangria digitada com zero a mais" }).expect(200);
+    const fechado = await como("gerente").post(`/pdv/turno/${turno.body.id}/encerrar`, {}).expect(200);
+    expect(fechado.body.turno.status).toBe("FECHADO");
+    await prisma.pdvConfiguracao.update({ where: { id: "unica" }, data: { modoCaixa: "FIXO" } });
+  }, 60_000);
 });

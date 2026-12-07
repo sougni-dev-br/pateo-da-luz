@@ -1,11 +1,12 @@
-import { LogOut, RefreshCw, UserRound } from "lucide-react";
+import { ArrowLeft, LogOut, RefreshCw, UserRound, Wallet } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import {
   aparelhoPdv, esquecerAparelho, EVENTO_APARELHO_INVALIDO, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, tokenDoAparelho, usarAparelho,
-  type EstadoPdv, type EuDoAparelho, type Identificado,
+  type CaixasDoTurno as ListaDeCaixas, type EstadoPdv, type EuDoAparelho, type Identificado,
 } from "../../api/pdv";
 import { Alert, Button, TextField } from "../../design-system";
+import { CaixasDoTurno, Movimento } from "./CaixasDoTurno";
 import { GradeDeIdentificacao } from "./GradeDeIdentificacao";
 import { Lancamento } from "./Lancamento";
 import { MapaDeMesas } from "./MapaDeMesas";
@@ -125,6 +126,7 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
   const [pedeIdentificacao, setPedeIdentificacao] = useState(false);
   const [pessoas, setPessoas] = useState(eu.pessoas);
   const [erro, setErro] = useState<string | null>(null);
+  const [noCaixa, setNoCaixa] = useState(false);
   const compartilhado = eu.terminal.modo === "COMPARTILHADO";
 
   const [tentativa, setTentativa] = useState(0);
@@ -180,6 +182,13 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
           <strong>{estado.turno ? `${estado.turno.numero}º turno` : "Sem turno"}</strong>
           <span>{eu.terminal.nome}</span>
         </div>
+        {estado.turno && (
+          <Button size="sm" variant="secondary" aria-pressed={noCaixa}
+            leadingIcon={noCaixa ? <ArrowLeft size={16} aria-hidden /> : <Wallet size={16} aria-hidden />}
+            onClick={() => setNoCaixa((v) => !v)}>
+            {noCaixa ? "Voltar às mesas" : "Caixa"}
+          </Button>
+        )}
         <div className="pdvt-chip" role="status">
           <UserRound size={16} aria-hidden />
           <span>Lançando como <strong>{quem.nome}</strong></span>
@@ -189,10 +198,44 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
         </div>
       </header>
       {erro && <Alert tone="error">{erro}</Alert>}
-      {estado.sessao && (contaAberta
+      {noCaixa && estado.turno
+        ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} />
+        : estado.sessao && (contaAberta
         ? <Lancamento pedidoId={contaAberta} configuracao={estado.configuracao} aoVoltar={() => setContaAberta(null)} aoTrocarDeConta={setContaAberta} />
         : <MapaDeMesas sessaoId={estado.sessao.id} podeVender aoAbrirConta={setContaAberta} />)}
       {grade}
     </main>
+  );
+}
+
+/**
+ * Caixa no aparelho: abrir o próprio caixa (por pessoa), sangria e suprimento, entrega às cegas e conferência,
+ * sempre como a pessoa identificada. Abrir e encerrar o turno ficam no ERP. Quem pode o quê decide o servidor.
+ */
+function CaixaNoAparelho({ turnoId, euId }: { turnoId: string; euId: string }) {
+  const [lista, setLista] = useState<ListaDeCaixas | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const carregar = useCallback(async () => {
+    setErro(null);
+    try {
+      setLista(await pdv.caixas(turnoId));
+    } catch (falha) {
+      setErro(falha instanceof Error ? falha.message : "Não foi possível carregar os caixas.");
+    }
+  }, [turnoId]);
+  useEffect(() => { void carregar(); }, [carregar]);
+
+  if (!lista) {
+    return erro
+      ? <Alert tone="error">{erro} <Button size="sm" variant="secondary" onClick={() => void carregar()}>Tentar de novo</Button></Alert>
+      : <p className="pdv-muted">Carregando os caixas…</p>;
+  }
+  return (
+    <div className="pdvt-caixa">
+      {erro && <Alert tone="error">{erro}</Alert>}
+      <CaixasDoTurno lista={lista} euId={euId} podeEntregar pedeSenha aoMudar={() => void carregar()} />
+      {lista.turno.status === "ABERTO" && <Movimento turnoId={turnoId} caixas={lista} aoSalvar={() => void carregar()} />}
+    </div>
   );
 }
