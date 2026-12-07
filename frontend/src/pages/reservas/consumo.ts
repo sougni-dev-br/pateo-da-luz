@@ -54,14 +54,15 @@ const subtotalEmCentavos = (i: LinhaDeItem) => Math.round((Math.round(numeroBr(i
 
 export const subtotalDaLinha = (i: LinhaDeItem) => subtotalEmCentavos(i) / 100;
 
-export function totaisDoRascunho(r: Rascunho, sinal: number, pessoas: number | null): Totais {
+/** Sinal nulo é sinal oculto: sem ele não há como dizer o que falta receber. */
+export function totaisDoRascunho(r: Rascunho, sinal: number | null, pessoas: number | null): Totais {
   const total = r.itens.reduce((soma, i) => soma + subtotalEmCentavos(i), 0);
   const pago = r.pagamentos.reduce((soma, p) => soma + centavos(p.valor), 0);
   return {
     total: total / 100,
     deposit: sinal,
     paidTotal: pago / 100,
-    difference: (total - centavos(sinal) - pago) / 100,
+    difference: sinal === null ? null : (total - centavos(sinal) - pago) / 100,
     perPerson: r.itens.length && pessoas ? Math.round(total / pessoas) / 100 : null,
   };
 }

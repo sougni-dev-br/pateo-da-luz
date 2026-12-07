@@ -2,19 +2,31 @@ import { Printer } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
-import type { CalendarLayer, CalendarView } from "../../api/client";
+import type { CalendarItem, CalendarLayer, CalendarView } from "../../api/client";
 import { Button } from "../../design-system";
 import { diaEMes, fontesEm, horaNoDia, NOME_DO_PORTE, nomeDoDia, resumoDoDia, rotuloDaData } from "./logica";
 import { tituloDaSemana } from "./visoes";
 
 const CLASSE = "imprimindo-calendario";
+
+/** Papel na parede: prazos (cobrança) não vão, e a reserva sai só com tipo e pessoas, sem o nome do cliente. */
+function noPapel(i: CalendarItem): string | null {
+  if (i.origem === "prazos") return null;
+  if (i.origem === "reservas") return i.titulo.split(" · ").slice(-2).join(" · ");
+  return i.titulo;
+}
 type Props = { visao: CalendarView; dias: string[]; escondidas: CalendarLayer[] };
 
 function DiaNoPapel({ visao, data, escondidas }: Omit<Props, "dias"> & { data: string }) {
   const resumo = resumoDoDia(visao, data, escondidas);
   const { datas, folgas, porte } = resumo;
   // O papel fica na parede: anotação de grupo ou "só eu" não vai.
-  const itens = resumo.itens.filter((i) => !i.visibilidade || i.visibilidade === "PUBLICA");
+  const itens = resumo.itens
+    .filter((i) => !i.visibilidade || i.visibilidade === "PUBLICA")
+    .flatMap((i) => {
+      const titulo = noPapel(i);
+      return titulo === null ? [] : [{ ...i, titulo }];
+    });
   return (
     <section>
       <h2>{nomeDoDia(data)}<br />{diaEMes(data)}</h2>

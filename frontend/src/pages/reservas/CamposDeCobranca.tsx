@@ -12,11 +12,13 @@ type Props = {
   onMudar: (parte: Partial<Cobranca>) => void;
   /** Sinal e cortesias só para leitura (comanda e motivo continuam livres). */
   travarValores?: boolean;
+  /** Quem não pode ver o sinal não recebe os campos dele. */
+  semSinal?: boolean;
 };
 
 const COMANDAS = [["", "A definir"], ["INDIVIDUAL", "Individual"], ["UNICA", "Única"]] as const;
 
-export function CamposDeCobranca({ valores, hoje, formas, onMudar, travarValores = false }: Props) {
+export function CamposDeCobranca({ valores, hoje, formas, onMudar, travarValores = false, semSinal = false }: Props) {
   const marcarSinal = (tem: boolean) => {
     // A data sugerida não conta como preenchimento: desfazer o sinal não deixa o formulário "sujo".
     const sugerida = tem ? valores.dataDoSinal || hoje : valores.dataDoSinal === hoje ? "" : valores.dataDoSinal;
@@ -38,19 +40,21 @@ export function CamposDeCobranca({ valores, hoje, formas, onMudar, travarValores
               ))}
             </div>
           </fieldset>
-          <fieldset className="rs-grupo" disabled={travarValores}>
-            <legend>Sinal</legend>
-            <div className="rs-opcoes rs-opcoes--duas">
-              <label className="rs-opcao">
-                <input type="radio" name="sinal" checked={!valores.temSinal} onChange={() => marcarSinal(false)} />
-                Sem sinal
-              </label>
-              <label className="rs-opcao">
-                <input type="radio" name="sinal" checked={valores.temSinal} onChange={() => marcarSinal(true)} />
-                Sinal pago
-              </label>
-            </div>
-          </fieldset>
+          {!semSinal && (
+            <fieldset className="rs-grupo" disabled={travarValores}>
+              <legend>Sinal</legend>
+              <div className="rs-opcoes rs-opcoes--duas">
+                <label className="rs-opcao">
+                  <input type="radio" name="sinal" checked={!valores.temSinal} onChange={() => marcarSinal(false)} />
+                  Sem sinal
+                </label>
+                <label className="rs-opcao">
+                  <input type="radio" name="sinal" checked={valores.temSinal} onChange={() => marcarSinal(true)} />
+                  Sinal pago
+                </label>
+              </div>
+            </fieldset>
+          )}
         </div>
         <div className="rs-bloco">
           <Contador rotulo="Cortesias (pessoas que não pagam)" valor={valores.cortesias} desabilitado={travarValores} onChange={(n) => onMudar({ cortesias: n })} />
@@ -59,7 +63,7 @@ export function CamposDeCobranca({ valores, hoje, formas, onMudar, travarValores
         </div>
       </div>
 
-      {valores.temSinal && (
+      {!semSinal && valores.temSinal && (
         <fieldset className="rs-sinal" aria-label="Dados do sinal" disabled={travarValores}>
           <div className="rs-linha rs-linha--topo">
             <TextField label="Valor do sinal (R$)" type="text" inputMode="numeric" autoComplete="off" placeholder="0,00"

@@ -8,8 +8,22 @@ export const CAMADAS: Record<CalendarLayer, { nome: string; origem: string }> = 
   eventos: { nome: "Painel de eventos", origem: "no Painel de eventos" },
   folgas: { nome: "Folgas e férias", origem: "na Escala" },
   reservas: { nome: "Reservas", origem: "nas Reservas" },
-  prazos: { nome: "Prazos", origem: "nos Prazos" },
+  // O prazo se resolve na ficha da reserva.
+  prazos: { nome: "Prazos", origem: "nas Reservas" },
 };
+
+const SITUACAO_DA_RESERVA: Record<string, string> = {
+  PRE_RESERVA: "Pré-reserva", CONFIRMADA: "Confirmada", CHEGOU: "Chegou", CONCLUIDA: "Concluída",
+  ORCAMENTO: "Orçamento", ORCAMENTO_ENVIADO: "Orçamento enviado", APROVADO: "Aprovado", CONTRATO_ASSINADO: "Contrato assinado", REALIZADO: "Realizado",
+};
+
+/** A situação escrita no cartão. Cada camada tem o seu vocabulário; o que não é conhecido não aparece. */
+export function situacaoDe({ origem, status }: Pick<CalendarItem, "origem" | "status">) {
+  if (!status) return null;
+  if (origem === "reservas") return SITUACAO_DA_RESERVA[status] ?? null;
+  if (origem === "prazos") return status === "ATRASADO" ? "Atrasado" : null;
+  return status === "CONCLUIDA" ? "Concluída" : null;
+}
 
 export const TURNOS: Array<{ turno: CalendarShift; nome: string }> = [
   { turno: "DIA_TODO", nome: "Dia todo" }, { turno: "ALMOCO", nome: "Almoço" }, { turno: "HAPPY_HOUR", nome: "Happy hour" }, { turno: "JANTAR", nome: "Jantar" },
@@ -113,6 +127,9 @@ export const NOME_DA_GRAVIDADE: Record<Gravidade, string> = { conflito: "conflit
 export function fontesEm(fontes: CalendarView["fontes"], estado: CalendarView["fontes"][number]["estado"]) {
   return fontes.filter((f) => f.estado === estado).map((f) => CAMADAS[f.camada].nome).join(", ");
 }
+
+/** Camadas que carregaram, mas deixaram algo de fora. */
+export const ressalvasDe = (fontes: CalendarView["fontes"]) => fontes.flatMap((f) => (f.estado === "ok" && f.motivo ? [f.motivo] : []));
 
 const chave = (usuario: string) => `calendario:camadas:${usuario}`;
 

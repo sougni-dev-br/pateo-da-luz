@@ -154,6 +154,20 @@ describe("pagamento e estorno", () => {
     expect(vi.mocked(auditLog).mock.calls[0][0]).toMatchObject({ previousValue: { status: "PAGO", paidDate: "2026-10-09", paymentMethodId: "f1" } });
   });
 
+  test("cliente anonimizado: a baixa é recusada", async () => {
+    db.reservation.findUnique.mockResolvedValue({ ...festa, customer: { ...festa.customer, anonymizedAt: AGORA } });
+    const r = await pagar();
+    expect(r.status).toBe(409);
+    expect(r.body.message).toMatch(/anonimizad/i);
+    expect(db.reservationEventInstallment.updateMany).not.toHaveBeenCalled();
+  });
+
+  test("cliente anonimizado: estornar continua valendo, para acertar o que foi devolvido", async () => {
+    db.reservation.findUnique.mockResolvedValue({ ...festa, customer: { ...festa.customer, anonymizedAt: AGORA } });
+    db.reservationEventInstallment.findUnique.mockResolvedValue(paga);
+    expect((await request(app).post(`${base}/pa1/reverse`).send({ updatedAt: VERSAO })).status).toBe(200);
+  });
+
   test("não estorna o que não foi pago", async () => {
     expect((await request(app).post(`${base}/pa1/reverse`).send({ updatedAt: VERSAO })).status).toBe(409);
   });
@@ -193,5 +207,22 @@ describe("erros", () => {
   test("valor zero no total não quebra a conta", async () => {
     db.reservationEvent.findUnique.mockResolvedValue({ ...eventoCompleto, pricePerPerson: null, items: [], discountAmount: d(0) });
     expect((await request(app).get(base)).body.totals.total).toBeNull();
+  });
+});
+
+describe("tela atrasada", () => {
+  const antiga = "2020-01-01T00:00:00.000Z";
+
+  test("baixa em parcela que outra pessoa já pagou avisa que a tela está atrasada", async () => {
+    db.reservationEventInstallment.findUnique.mockResolvedValue(paga);
+    const r = await request(app).post(`${base}/pa1/payment`).send({ ...pagamento, updatedAt: antiga });
+    expect(r.status).toBe(409);
+    expect(r.body.stale).toBe(true);
+  });
+
+  test("lançar com versão antiga num evento já perdido também", async () => {
+    db.reservationEvent.findUnique.mockResolvedValue({ ...eventoCompleto, commercialStatus: "PERDIDO" });
+    const r = await request(app).post(base).send({ ...nova, eventUpdatedAt: antiga });
+    expect(r.body.stale).toBe(true);
   });
 });

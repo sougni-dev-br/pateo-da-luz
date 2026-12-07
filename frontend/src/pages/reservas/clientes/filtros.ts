@@ -1,6 +1,6 @@
 // Filtros da lista de clientes. O que pode identificar alguém (nome, telefone, tag digitada) fica no
 // histórico do navegador; o endereço leva só as escolhas das listas.
-import type { BuscaDeClientes } from "../../../api/customers";
+import type { BuscaDeClientes, FiltroDaExportacao } from "../../../api/customers";
 
 export const POR_PAGINA = 30;
 export const DIAS_SEM_VIR = ["30", "60", "90", "180", "365"] as const;
@@ -58,6 +58,11 @@ export function corpoDaBusca(f: FiltrosDeClientes, podeVerReservas: boolean): Bu
     pageSize: POR_PAGINA,
   };
   return Object.fromEntries(Object.entries(corpo).filter(([, v]) => v !== undefined)) as BuscaDeClientes;
+}
+
+export function corpoDaExportacao(f: FiltrosDeClientes, podeVerReservas: boolean): FiltroDaExportacao {
+  const { consent: _consent, page: _page, pageSize: _pageSize, ...filtro } = corpoDaBusca(f, podeVerReservas);
+  return filtro;
 }
 
 export const temFiltro = ({ pagina: _pagina, ...f }: FiltrosDeClientes) => Object.values(f).some((v) => v.trim() !== "");
