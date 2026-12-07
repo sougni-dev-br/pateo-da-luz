@@ -219,6 +219,49 @@ export async function persistSales(tx: Prisma.TransactionClient, vendas: AgileVe
   return gravadas;
 }
 
+export type VendaRemovida = { data: string; saleId: string; situacao: string; total: string };
+
+// Remove da tabela venda a venda (e dos itens) o que o Agile deixou de exportar.
+//
+// persistSales/persistSaleItems so apagam para regravar o que VEIO no lote. Comanda excluida
+// ou refeita no Agile depois do fechamento some do export e ficava parada aqui para sempre:
+// o Salao do dia e regravado so com o que veio, mas as analises por item continuavam contando
+// a venda sumida. A conciliacao de 07/12/2026 achou 5 vendas assim (31/10, 25/11, 26/11).
+//
+// So vale para os dias que vieram no lote com venda de mesa: para esses o export do dia esta
+// completo (e o mesmo conjunto que acabou de regravar o Salao). Dia ausente do lote nao diz
+// nada sobre as vendas dele e fica intocado. Venda que virou viagem/delivery tambem sai: esta
+// tabela e so de mesa. Item cuja venda veio so no relatorio de produtos e mantido.
+export async function removerVendasQueSumiram(
+  tx: Prisma.TransactionClient,
+  vendasMesa: AgileVenda[],
+  itensMesa: AgileItem[]
+): Promise<{ removidas: VendaRemovida[]; itens: number }> {
+  const vendasPorDia = new Map<string, Set<string>>();
+  for (const v of vendasMesa) vendasPorDia.set(v.dt_movimento, (vendasPorDia.get(v.dt_movimento) ?? new Set()).add(v.nrseqvenda));
+  const itensPorDia = new Map<string, Set<string>>();
+  for (const i of itensMesa) itensPorDia.set(i.dt_movimento, (itensPorDia.get(i.dt_movimento) ?? new Set()).add(i.nrseqvenda));
+
+  const removidas: VendaRemovida[] = [];
+  let itens = 0;
+  for (const [dia, idsDoDia] of vendasPorDia) {
+    const inicio = new Date(`${dia}T00:00:00.000Z`);
+    const intervalo = { gte: inicio, lt: new Date(inicio.getTime() + 24 * 60 * 60 * 1000) };
+    const sumidas = await tx.agileSale.findMany({
+      where: { movementDate: intervalo, saleId: { notIn: [...idsDoDia] } },
+      select: { saleId: true, saleStatus: true, totalAmount: true }
+    });
+    if (sumidas.length > 0) {
+      await tx.agileSale.deleteMany({ where: { saleId: { in: sumidas.map((v) => v.saleId) } } });
+      removidas.push(...sumidas.map((v) => ({ data: dia, saleId: v.saleId, situacao: v.saleStatus, total: String(v.totalAmount) })));
+    }
+    const comItem = new Set([...idsDoDia, ...(itensPorDia.get(dia) ?? [])]);
+    const r = await tx.agileSaleItem.deleteMany({ where: { movementDate: intervalo, saleId: { notIn: [...comItem] } } });
+    itens += r.count;
+  }
+  return { removidas, itens };
+}
+
 export function agruparPorDia(payload: AgileSyncPayload): {
   dias: Map<string, DayAggregate>;
   duplicatasNrseqvenda: number;
@@ -547,6 +590,7 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
   // Dias em que assumimos um lancamento de outra origem. Declarado FORA da
   // transacao porque o aviso e montado depois que ela fecha.
   const adotados: Array<{ data: Date; origemAnterior: string; valorAnterior: string }> = [];
+  let sumidas: { removidas: VendaRemovida[]; itens: number } = { removidas: [], itens: 0 };
 
   await prisma.$transaction(async (tx) => {
     // Cria o batch mesmo se não houver dias — assim /status detecta a
@@ -695,6 +739,7 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
 
     itensGravados = await persistSaleItems(tx, itensMesa);
     await persistSales(tx, vendasMesa);
+    sumidas = await removerVendasQueSumiram(tx, vendasMesa, itensMesa);
 
     await tx.$executeRaw`
       UPDATE "RevenueImportBatch"
@@ -704,6 +749,27 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
         WHERE "id" = ${batchId}
     `;
   }, TRANSACAO_SYNC);
+
+  if (sumidas.removidas.length > 0 || sumidas.itens > 0) {
+    avisos.push(
+      `${sumidas.removidas.length} venda(s) que o Agile não exporta mais foram removidas da tabela venda a venda ` +
+      `(${sumidas.itens} item(ns)); o Salão do dia já segue o que o Agile exporta.`
+    );
+    await auditLog({
+      userId: null,
+      action: "AGILE_SYNC_SALES_REMOVED",
+      entity: "AgileSale",
+      entityId: null,
+      newValue: {
+        batchId,
+        vendas: sumidas.removidas.length,
+        itens: sumidas.itens,
+        removidas: sumidas.removidas.slice(0, 60),
+        truncado: sumidas.removidas.length > 60,
+        motivo: "venda guardada de um dia do lote que nao veio no export do Agile (excluida, refeita ou mudou de modo)"
+      }
+    });
+  }
 
   if (vendasCanceladasIgnoradas > 0) {
     avisos.push(`${vendasCanceladasIgnoradas} venda(s) cancelada(s) foram ignoradas.`);
