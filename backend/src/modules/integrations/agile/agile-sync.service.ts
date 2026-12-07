@@ -2,7 +2,7 @@ import { ehCancelada, ehRecebida } from "./agile-situacao.js";
 import crypto from "node:crypto";
 import { assertPeriodWritableForDate } from "../../cmv-real/cmv-real.service.js";
 import { isPeriodLockedError } from "../../cmv-real/period-locked-error.js";
-import { REVENUE_CHANNEL_SALON } from "../../monthly/revenue-channels.js";
+import { REVENUE_CHANNEL_SALON, SOURCE_PLATFORM_PDV_NATIVO } from "../../monthly/revenue-channels.js";
 import { prisma } from "../../../config/database.js";
 import { auditLog } from "../../security/security-utils.js";
 import { createCalendarDate } from "../../../shared/utils/calendar-date.js";
@@ -591,6 +591,14 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
       // que e exatamente o defeito descrito acima. O 99Food ja gravou 00:00 por um
       // periodo; se aquilo tivesse acontecido no canal Salao, abril e maio se
       // repetiriam. O intervalo nao depende de ninguem ancorar nada.
+      //
+      // A unica origem que NAO se adota e o PDV nativo: num dia misto cada venda vive
+      // num sistema so e o Salao e a soma das duas linhas. Adotar a nativa apagaria a
+      // receita dela. IS DISTINCT FROM porque `<>` descartaria tambem a linha sem origem,
+      // e e justamente essa a que precisa continuar sendo adotada.
+      //
+      // Desempate: `= 'AGILE_PDV'` da NULL para linha sem origem, e NULL vem primeiro em
+      // DESC no Postgres; a linha manual passaria na frente da do proprio Agile.
       const inicioDia = new Date(Date.UTC(
         dia.date.getUTCFullYear(), dia.date.getUTCMonth(), dia.date.getUTCDate(), 0, 0, 0, 0
       ));
@@ -600,7 +608,8 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
         WHERE "date" >= ${inicioDia} AND "date" < ${fimDia}
           AND "channel" = ${CHANNEL}
           AND "status" <> 'CANCELLED'
-        ORDER BY ("sourcePlatform" = ${SOURCE_PLATFORM}) DESC
+          AND "sourcePlatform" IS DISTINCT FROM ${SOURCE_PLATFORM_PDV_NATIVO}
+        ORDER BY ("sourcePlatform" IS NOT DISTINCT FROM ${SOURCE_PLATFORM}) DESC, "createdAt" ASC, "id" ASC
         LIMIT 1
       `;
 

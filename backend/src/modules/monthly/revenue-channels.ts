@@ -12,6 +12,12 @@ export const REVENUE_CHANNEL_DELIVERY = "Delivery";
 export const REVENUE_CHANNEL_EVENTS = "Eventos / Empreitada";
 
 /**
+ * Origem das vendas do PDV nativo no Salao. Num dia misto o Salao tem duas linhas,
+ * AGILE_PDV e PDV_NATIVO, e o total e a soma; o sync do Agile nunca adota esta.
+ */
+export const SOURCE_PLATFORM_PDV_NATIVO = "PDV_NATIVO";
+
+/**
  * Nomes canonicos das plataformas, gravados em RevenueEntry.sourcePlatform.
  *
  * Mesmo problema dos canais, um nivel acima: a MESMA plataforma e gravada com dois
