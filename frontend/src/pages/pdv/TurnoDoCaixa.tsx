@@ -2,7 +2,7 @@ import { ArrowLeft, KeyRound, Lock } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
-import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type EstadoPdv, type Forma, type ResumoDoTurno } from "../../api/pdv";
+import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type EstadoPdv, type Forma, type ResumoDoTurno, type SessaoAberta } from "../../api/pdv";
 import { useSession } from "../../context/SessionContext";
 import { Alert, Button, EmptyState, TextField } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
@@ -45,6 +45,7 @@ export function TurnoDoCaixa() {
         <div className="pdv-turno-grade">
           <ResumoDoCaixa resumo={resumo} />
           {resumo.turno.status === "ABERTO" && pode.movimentar && <Movimento turnoId={resumo.turno.id} aoSalvar={carregar} />}
+          {resumo.turno.status === "ABERTO" && pode.fechar && <SessoesAbertas />}
           {resumo.turno.status === "ABERTO" && pode.fechar && <FechamentoDoTurno resumo={resumo} aoFechar={setResumo} />}
         </div>
       )}
@@ -95,6 +96,62 @@ function ResumoDoCaixa({ resumo }: { resumo: ResumoDoTurno }) {
           </ul>
         </>
       )}
+    </section>
+  );
+}
+
+const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+
+/** Terminal preso por sessão esquecida: quem confere o caixa encerra, com motivo, e isso fica na trilha. */
+function SessoesAbertas() {
+  const { user } = useSession();
+  const [sessoes, setSessoes] = useState<SessaoAberta[] | null>(null);
+  const [encerrando, setEncerrando] = useState<string | null>(null);
+  const [motivo, setMotivo] = useState("");
+  const { ocupado, erro, setErro, rodar } = useAcao();
+
+  const carregar = useCallback(() => rodar(async () => setSessoes(await pdv.sessoesAbertas())), [rodar]);
+  useEffect(() => { void carregar(); }, [carregar]);
+
+  async function encerrar(e: FormEvent<HTMLFormElement>, sessao: SessaoAberta) {
+    e.preventDefault();
+    const daPropriaPessoa = sessao.operadorId === user?.id;
+    if (!daPropriaPessoa && motivo.trim().length < 3) return setErro("Informe o motivo (pelo menos 3 letras).");
+    const ok = await rodar(() => pdv.encerrarSessao(sessao.id, daPropriaPessoa ? undefined : motivo.trim()));
+    if (ok !== null) { setEncerrando(null); setMotivo(""); void carregar(); }
+  }
+
+  return (
+    <section className="pdv-cartao" aria-labelledby="pdv-sessoes-titulo">
+      <h2 id="pdv-sessoes-titulo">Terminais em uso</h2>
+      {sessoes === null && !erro && <p className="pdv-muted">Carregando…</p>}
+      {sessoes?.length === 0 && <p className="pdv-muted">Nenhum terminal em uso neste turno.</p>}
+      {sessoes && sessoes.length > 0 && (
+        <ul className="pdv-lista-simples">
+          {sessoes.map((s) => (
+            <li key={s.id}>
+              {encerrando === s.id ? (
+                <form className="pdv-form" onSubmit={(e) => void encerrar(e, s)}>
+                  <span>{s.terminal} · {s.operador}</span>
+                  {s.operadorId !== user?.id && (
+                    <TextField label="Motivo" value={motivo} maxLength={200} autoFocus onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: aparelho esquecido ligado" />
+                  )}
+                  <div className="pdv-acoes">
+                    <Button variant="secondary" type="button" onClick={() => { setEncerrando(null); setMotivo(""); setErro(null); }}>Cancelar</Button>
+                    <Button type="submit" disabled={ocupado}>Encerrar sessão</Button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <span>{s.terminal} · {s.operador} · desde {hora(s.abertaEm)}</span>
+                  <Button variant="secondary" size="sm" onClick={() => { setEncerrando(s.id); setMotivo(""); setErro(null); }}>Encerrar</Button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {erro && <Alert tone="error">{erro}</Alert>}
     </section>
   );
 }

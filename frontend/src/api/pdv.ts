@@ -70,16 +70,37 @@ export type CadastrosDoPdv = {
  * Identificador de idempotência. Quem chama gera um por AÇÃO (não por envio) e o reusa ao tentar de novo:
  * assim a rede que cai depois do commit não grava duas vezes.
  */
+export type SessaoAberta = { id: string; abertaEm: string; terminal: string; operadorId: string; operador: string };
+
 export const novoClientId = () => crypto.randomUUID();
 
+/**
+ * Sessão de terminal desta aba. Vai no cabeçalho X-Pdv-Sessao de toda chamada: o servidor exige sessão válida
+ * em toda escrita de atendimento, e a mesma pessoa pode ter sessão no celular e no PC ao mesmo tempo.
+ */
+const CHAVE_SESSAO = "pdv_sessao_terminal";
+const sessaoDoTerminal = () => sessionStorage.getItem(CHAVE_SESSAO);
+const guardarSessao = (sessaoId: string | null) => {
+  if (sessaoId) sessionStorage.setItem(CHAVE_SESSAO, sessaoId);
+  else sessionStorage.removeItem(CHAVE_SESSAO);
+};
+const comSessao = (headers: Record<string, string> = {}): Record<string, string> => {
+  const sessao = sessaoDoTerminal();
+  return sessao ? { ...headers, "X-Pdv-Sessao": sessao } : headers;
+};
+
 const json = (method: string, corpo?: unknown): RequestInit => ({
-  method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo ?? {}),
+  method, headers: comSessao({ "Content-Type": "application/json" }), body: JSON.stringify(corpo ?? {}),
 });
 const post = <T>(rota: string, corpo?: unknown) => request<T>(rota, json("POST", corpo));
 const id = encodeURIComponent;
 
 export const pdv = {
-  estado: () => request<EstadoPdv>("/pdv/estado"),
+  estado: async () => {
+    const estado = await request<EstadoPdv>("/pdv/estado", { headers: comSessao() });
+    guardarSessao(estado.sessao?.id ?? null);
+    return estado;
+  },
   mapa: () => request<Mapa>("/pdv/mapa"),
   catalogo: () => request<Catalogo>("/pdv/catalogo"),
   supervisores: () => request<Supervisor[]>("/pdv/supervisores"),
@@ -90,29 +111,42 @@ export const pdv = {
     post(`/pdv/turno/${id(turnoId)}/movimentos`, { clientId, tipo, valor, motivo }),
   fecharTurno: (turnoId: string, contagens: Array<{ forma: Forma; contado: string }>, observacao?: string) =>
     post<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/fechar`, { contagens, observacao }),
-  abrirSessao: (terminalId: string) => post<{ id: string }>("/pdv/sessoes", { terminalId }),
-  encerrarSessao: (sessaoId: string) => post(`/pdv/sessoes/${id(sessaoId)}/encerrar`),
+  abrirSessao: async (terminalId: string) => {
+    const sessao = await post<{ id: string }>("/pdv/sessoes", { terminalId });
+    guardarSessao(sessao.id);
+    return sessao;
+  },
+  /** Sessões abertas no turno (só para quem confere o caixa): libera terminal preso por sessão esquecida. */
+  sessoesAbertas: () => request<SessaoAberta[]>("/pdv/sessoes", { headers: comSessao() }),
+  /** Sem motivo, só a própria sessão; a de outra pessoa exige motivo e a permissão de conferir o caixa. */
+  encerrarSessao: async (sessaoId: string, motivo?: string) => {
+    const resultado = await post(`/pdv/sessoes/${id(sessaoId)}/encerrar`, motivo ? { motivo } : {});
+    if (sessaoDoTerminal() === sessaoId) guardarSessao(null);
+    return resultado;
+  },
 
   abrirComanda: (dados: { clientId: string; mesaId?: string; pessoas: number; sessaoId: string }) => post<Pedido>("/pdv/comandas", dados),
-  pedirConta: (comandaId: string) => post<Pedido>(`/pdv/comandas/${id(comandaId)}/conta`),
-  pessoas: (comandaId: string, pessoas: number) => post<Pedido>(`/pdv/comandas/${id(comandaId)}/pessoas`, { pessoas }),
+  // Ações que só registram ou repetem um estado: um clientId por chamada basta (repetir não muda a conta).
+  pedirConta: (comandaId: string, clientId = novoClientId()) => post<Pedido>(`/pdv/comandas/${id(comandaId)}/conta`, { clientId }),
+  pessoas: (comandaId: string, pessoas: number, clientId = novoClientId()) => post<Pedido>(`/pdv/comandas/${id(comandaId)}/pessoas`, { clientId, pessoas }),
   transferirMesa: (clientId: string, comandaId: string, mesaId: string, motivo: string) => post<Pedido>(`/pdv/comandas/${id(comandaId)}/transferir`, { clientId, mesaId, motivo }),
   juntar: (clientId: string, destinoId: string, origemId: string, motivo: string) => post<Pedido>(`/pdv/comandas/${id(destinoId)}/juntar`, { clientId, origemId, motivo }),
 
   pedido: (pedidoId: string) => request<Pedido>(`/pdv/pedidos/${id(pedidoId)}`),
-  preConta: (pedidoId: string, pessoas?: number) => request<PreConta>(`/pdv/pedidos/${id(pedidoId)}/pre-conta${pessoas ? `?pessoas=${pessoas}` : ""}`),
+  /** POST: cada pré-conta impressa fica na trilha da conta. */
+  preConta: (pedidoId: string, pessoas?: number, clientId = novoClientId()) => post<PreConta>(`/pdv/pedidos/${id(pedidoId)}/pre-conta`, { clientId, pessoas }),
   lancar: (pedidoId: string, itens: Array<{ clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string }>) =>
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/itens`, { itens }),
-  enviar: (pedidoId: string, itemIds: string[]) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/enviar`, { itemIds }),
+  enviar: (pedidoId: string, itemIds: string[], clientId = novoClientId()) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/enviar`, { clientId, itemIds }),
   cancelarItem: (clientId: string, itemId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/itens/${id(itemId)}/cancelar`, { clientId, motivo, autorizacao }),
   transferirItem: (clientId: string, itemId: string, comandaDestinoId: string, motivo: string) => post<Pedido>(`/pdv/itens/${id(itemId)}/transferir`, { clientId, comandaDestinoId, motivo }),
-  observacao: (itemId: string, observacao: string) => request<Pedido>(`/pdv/itens/${id(itemId)}/observacao`, json("PATCH", { observacao })),
+  observacao: (itemId: string, observacao: string, clientId = novoClientId()) => request<Pedido>(`/pdv/itens/${id(itemId)}/observacao`, json("PATCH", { clientId, observacao })),
   desconto: (clientId: string, pedidoId: string, tipo: "PERCENTUAL" | "VALOR" | null, valor: string | undefined, motivo: string, autorizacao?: Autorizacao) =>
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/desconto`, { clientId, tipo, valor, motivo, autorizacao }),
   taxa: (clientId: string, pedidoId: string, removida: boolean, motivo: string, autorizacao?: Autorizacao) =>
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/taxa`, { clientId, removida, motivo, autorizacao }),
   acrescimo: (clientId: string, pedidoId: string, valor: string, motivo: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/acrescimo`, { clientId, valor, motivo }),
-  consumidor: (pedidoId: string, documento: string | null) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/consumidor`, { documento }),
+  consumidor: (pedidoId: string, documento: string | null, clientId = novoClientId()) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/consumidor`, { clientId, documento }),
   pagar: (pedidoId: string, dados: { clientId: string; forma: Forma; valor: string; pagadorRotulo?: string; bandeira?: string }) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/pagamentos`, dados),
   estornar: (clientId: string, pagamentoId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/pagamentos/${id(pagamentoId)}/estornar`, { clientId, motivo, autorizacao }),
   fechar: (clientId: string, pedidoId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/fechar`, { clientId }),

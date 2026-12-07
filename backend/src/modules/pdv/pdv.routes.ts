@@ -15,7 +15,7 @@ import * as s from "./pdv.schema.js";
 import { pedidoSerializado } from "./pedido.base.js";
 import { aplicarAcrescimo, aplicarDesconto, alterarTaxa, cancelarPedido, fecharPedido, informarConsumidor, preConta } from "./pedido.service.js";
 import { definirPin, listarSupervisores, meuPin } from "./supervisao.service.js";
-import { abrirSessao, abrirTurno, encerrarSessao, estado, fecharTurno, registrarMovimento, resumoDoTurno } from "./turno.service.js";
+import { abrirSessao, abrirTurno, encerrarSessao, estado, fecharTurno, registrarMovimento, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 
 // O módulo de cada prefixo (pdv, pdv-turno, pdv-cadastros, pdv-supervisao) e a ação são conferidos pelo
 // requireMenuAccess antes de chegar aqui. O PIN de supervisor é conferido dentro do serviço.
@@ -30,7 +30,14 @@ async function responder(response: Response, status: number, acao: () => Promise
   }
 }
 
-const autorDe = (userId: string, request: Request): Autor => ({ userId, ipAddress: requestIp(request), userAgent: String(request.headers["user-agent"] ?? "") });
+const autorDe = (userId: string, request: Request): Autor => ({
+  userId, ipAddress: requestIp(request), userAgent: String(request.headers["user-agent"] ?? ""), forma: "LOGIN", contaLogadaId: userId,
+});
+
+const sessaoDoCabecalho = (request: Request) => {
+  const valor = request.headers["x-pdv-sessao"];
+  return typeof valor === "string" && s.idValido.test(valor) ? valor : null;
+};
 
 async function autorDaSessao(request: Request, response: Response) {
   const user = await getSessionUser(request);
@@ -54,6 +61,23 @@ function escrita<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, request: R
   };
 }
 
+/**
+ * Escrita de atendimento: além do autor e do corpo, exige sessão de terminal válida no cabeçalho X-Pdv-Sessao
+ * (aberta, do turno aberto e de quem está operando). Sem ela, 409 com instrução para entrar no terminal.
+ */
+function atendimento<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, request: Request) => Promise<unknown>, status = 200) {
+  return async (request: Request, response: Response) => {
+    const autor = await autorDaSessao(request, response);
+    if (!autor) return;
+    const dados = parseBody(schema, request.body ?? {}, response);
+    if (!dados) return;
+    await responder(response, status, async () => {
+      const sessao = await sessaoParaAtender(sessaoDoCabecalho(request), autor);
+      return acao(dados, { ...autor, sessao }, request);
+    });
+  };
+}
+
 function leitura(acao: (autor: Autor, request: Request) => Promise<unknown>) {
   return async (request: Request, response: Response) => {
     const autor = await autorDaSessao(request, response);
@@ -70,7 +94,7 @@ pdvRouter.param("id", (_request, response, next, id: string) => {
 });
 
 // ── Estado, mapa, catálogo ──────────────────────────────────────────────────
-pdvRouter.get("/estado", leitura((autor) => estado(autor.userId)));
+pdvRouter.get("/estado", leitura((autor, r) => estado(autor.userId, sessaoDoCabecalho(r))));
 pdvRouter.get("/mapa", leitura(() => mapa()));
 pdvRouter.get("/catalogo", leitura(() => catalogo()));
 pdvRouter.get("/supervisores", leitura((autor) => listarSupervisores(autor.userId)));
@@ -80,37 +104,35 @@ pdvRouter.post("/turno/abrir", escrita(s.abrirTurnoSchema, (d, a) => abrirTurno(
 pdvRouter.get("/turno/:id/resumo", leitura((_a, r) => resumoDoTurno(p(r))));
 pdvRouter.post("/turno/:id/movimentos", escrita(s.movimentoSchema, (d, a, r) => registrarMovimento(p(r), d, a), 201));
 pdvRouter.post("/turno/:id/fechar", escrita(s.fecharTurnoSchema, (d, a, r) => fecharTurno(p(r), d, a)));
+pdvRouter.get("/sessoes", leitura((autor) => sessoesAbertas(autor.userId)));
 pdvRouter.post("/sessoes", escrita(s.abrirSessaoSchema, (d, a) => abrirSessao(d.terminalId, a), 201));
-pdvRouter.post("/sessoes/:id/encerrar", escrita(s.vazioSchema, (_d, a, r) => encerrarSessao(p(r), a)));
+pdvRouter.post("/sessoes/:id/encerrar", escrita(s.encerrarSessaoSchema, (d, a, r) => encerrarSessao(p(r), d.motivo, a)));
 
 // ── Comandas ────────────────────────────────────────────────────────────────
-pdvRouter.post("/comandas", escrita(s.abrirComandaSchema, (d, a) => abrirComanda(d, a), 201));
-pdvRouter.post("/comandas/:id/conta", escrita(s.vazioSchema, (_d, _a, r) => pedirConta(p(r))));
-pdvRouter.post("/comandas/:id/pessoas", escrita(s.pessoasSchema, (d, _a, r) => alterarPessoas(p(r), d.pessoas)));
-pdvRouter.post("/comandas/:id/transferir", escrita(s.transferirComandaSchema, (d, a, r) => transferirMesa(p(r), d, a)));
-pdvRouter.post("/comandas/:id/juntar", escrita(s.juntarComandasSchema, (d, a, r) => juntarComandas(p(r), d, a)));
+// Toda escrita de atendimento exige sessão de terminal (X-Pdv-Sessao). Turno, caixa, cadastros e consultas não.
+pdvRouter.post("/comandas", atendimento(s.abrirComandaSchema, (d, a) => abrirComanda(d, a), 201));
+pdvRouter.post("/comandas/:id/conta", atendimento(s.pedirContaSchema, (d, a, r) => pedirConta(p(r), d.clientId, a)));
+pdvRouter.post("/comandas/:id/pessoas", atendimento(s.pessoasSchema, (d, a, r) => alterarPessoas(p(r), d, a)));
+pdvRouter.post("/comandas/:id/transferir", atendimento(s.transferirComandaSchema, (d, a, r) => transferirMesa(p(r), d, a)));
+pdvRouter.post("/comandas/:id/juntar", atendimento(s.juntarComandasSchema, (d, a, r) => juntarComandas(p(r), d, a)));
 
 // ── Pedido e itens ──────────────────────────────────────────────────────────
 pdvRouter.get("/pedidos/:id", leitura((_a, r) => pedidoSerializado(p(r))));
-pdvRouter.get("/pedidos/:id/pre-conta", async (request, response) => {
-  const autor = await autorDaSessao(request, response);
-  if (!autor) return;
-  const dados = parseBody(s.preContaSchema, request.query, response);
-  if (dados) await responder(response, 200, () => preConta(p(request), dados.pessoas));
-});
-pdvRouter.post("/pedidos/:id/itens", escrita(s.lancarItensSchema, (d, a, r) => lancarItens(p(r), d.itens, a), 201));
-pdvRouter.post("/pedidos/:id/enviar", escrita(s.enviarSchema, (d, _a, r) => enviarParaProducao(p(r), d.itemIds)));
-pdvRouter.post("/itens/:id/cancelar", escrita(s.cancelarItemSchema, (d, a, r) => cancelarItem(p(r), d, a)));
-pdvRouter.post("/itens/:id/transferir", escrita(s.transferirItemSchema, (d, a, r) => transferirItem(p(r), d, a)));
-pdvRouter.patch("/itens/:id/observacao", escrita(s.observacaoSchema, (d, _a, r) => editarObservacao(p(r), d.observacao)));
-pdvRouter.post("/pedidos/:id/desconto", escrita(s.descontoSchema, (d, a, r) => aplicarDesconto(p(r), d, a)));
-pdvRouter.post("/pedidos/:id/taxa", escrita(s.taxaSchema, (d, a, r) => alterarTaxa(p(r), d, a)));
-pdvRouter.post("/pedidos/:id/acrescimo", escrita(s.acrescimoSchema, (d, a, r) => aplicarAcrescimo(p(r), d, a)));
-pdvRouter.post("/pedidos/:id/consumidor", escrita(s.consumidorSchema, (d, _a, r) => informarConsumidor(p(r), d.documento)));
-pdvRouter.post("/pedidos/:id/pagamentos", escrita(s.pagamentoSchema, (d, a, r) => registrarPagamento(p(r), d, a), 201));
-pdvRouter.post("/pedidos/:id/fechar", escrita(s.fecharPedidoSchema, (_d, a, r) => fecharPedido(p(r), a)));
-pdvRouter.post("/pedidos/:id/cancelar", escrita(s.cancelarPedidoSchema, (d, a, r) => cancelarPedido(p(r), d, a)));
-pdvRouter.post("/pagamentos/:id/estornar", escrita(s.estornarPagamentoSchema, (d, a, r) => estornarPagamento(p(r), d, a)));
+// Pré-conta é POST: imprime e deixa rastro na trilha.
+pdvRouter.post("/pedidos/:id/pre-conta", atendimento(s.preContaSchema, (d, a, r) => preConta(p(r), d, a)));
+pdvRouter.post("/pedidos/:id/itens", atendimento(s.lancarItensSchema, (d, a, r) => lancarItens(p(r), d.itens, a), 201));
+pdvRouter.post("/pedidos/:id/enviar", atendimento(s.enviarSchema, (d, a, r) => enviarParaProducao(p(r), d, a)));
+pdvRouter.post("/itens/:id/cancelar", atendimento(s.cancelarItemSchema, (d, a, r) => cancelarItem(p(r), d, a)));
+pdvRouter.post("/itens/:id/transferir", atendimento(s.transferirItemSchema, (d, a, r) => transferirItem(p(r), d, a)));
+pdvRouter.patch("/itens/:id/observacao", atendimento(s.observacaoSchema, (d, a, r) => editarObservacao(p(r), d, a)));
+pdvRouter.post("/pedidos/:id/desconto", atendimento(s.descontoSchema, (d, a, r) => aplicarDesconto(p(r), d, a)));
+pdvRouter.post("/pedidos/:id/taxa", atendimento(s.taxaSchema, (d, a, r) => alterarTaxa(p(r), d, a)));
+pdvRouter.post("/pedidos/:id/acrescimo", atendimento(s.acrescimoSchema, (d, a, r) => aplicarAcrescimo(p(r), d, a)));
+pdvRouter.post("/pedidos/:id/consumidor", atendimento(s.consumidorSchema, (d, a, r) => informarConsumidor(p(r), d, a)));
+pdvRouter.post("/pedidos/:id/pagamentos", atendimento(s.pagamentoSchema, (d, a, r) => registrarPagamento(p(r), d, a), 201));
+pdvRouter.post("/pedidos/:id/fechar", atendimento(s.fecharPedidoSchema, (d, a, r) => fecharPedido(p(r), d.clientId, a)));
+pdvRouter.post("/pedidos/:id/cancelar", atendimento(s.cancelarPedidoSchema, (d, a, r) => cancelarPedido(p(r), d, a)));
+pdvRouter.post("/pagamentos/:id/estornar", atendimento(s.estornarPagamentoSchema, (d, a, r) => estornarPagamento(p(r), d, a)));
 
 // ── Supervisão ──────────────────────────────────────────────────────────────
 pdvRouter.get("/supervisao/pin", leitura((autor) => meuPin(autor.userId)));

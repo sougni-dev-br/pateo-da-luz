@@ -5,6 +5,7 @@ import { auditLog } from "../security/security-utils.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { descontoAplicado, PagamentoInvalido, ratearPorItens, situacaoDoPagamento } from "./calculo.js";
 import { documentoDoConsumidor } from "./documento.js";
+import { chaveDoEvento, documentoMascarado, eventoJaRegistrado, gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { conflito, invalido, type Autor } from "./pdv.erros.js";
 import {
   buscarPedido, itensAtivos, pagamentosAprovados, pedidoSerializado, recalcular, serializarPedido, totaisDoPedido, travarPedido, travarPedidoAberto,
@@ -87,26 +88,40 @@ export async function aplicarAcrescimo(pedidoId: string, dados: { clientId: stri
   return pedidoSerializado(pedidoId);
 }
 
-export async function informarConsumidor(pedidoId: string, documento: string | null) {
+export async function informarConsumidor(pedidoId: string, dados: { clientId: string; documento: string | null }, autor: Autor) {
+  const { documento } = dados;
   const doc = documento && documento.replace(/\D/g, "") !== "" ? documentoDoConsumidor(documento) : null;
   if (documento && documento.replace(/\D/g, "") !== "" && !doc) throw invalido("CPF ou CNPJ inválido.");
-  await prisma.$transaction(async (tx) => {
-    await travarPedidoAberto(tx, pedidoId);
+  if (await eventoJaRegistrado(dados.clientId)) return pedidoSerializado(pedidoId);
+  await gravarUmaVez(chaveDoEvento(dados.clientId), () => prisma.$transaction(async (tx) => {
+    const pedido = await travarPedidoAberto(tx, pedidoId);
     await tx.pdvPedido.update({ where: { id: pedidoId }, data: { consumidorDocumento: doc?.documento ?? null, consumidorTipo: doc?.tipo ?? null } });
-  });
+    // A trilha guarda só o tipo e os dois últimos dígitos, nunca o documento inteiro.
+    await registrarEvento(tx, autor, {
+      chave: chaveDoEvento(dados.clientId), tipo: "CONSUMIDOR", turnoId: pedido.turnoId, pedidoId,
+      antes: documentoMascarado(pedido.consumidorDocumento, pedido.consumidorTipo) ?? undefined,
+      depois: documentoMascarado(doc?.documento ?? null, doc?.tipo ?? null) ?? { removido: true },
+    });
+  }));
   return pedidoSerializado(pedidoId);
 }
 
-/** Pré-conta: a conta como está, com a divisão igual por pessoa do que falta pagar. */
-export async function preConta(pedidoId: string, pessoas?: number) {
+/** Pré-conta: a conta como está, com a divisão igual por pessoa do que falta pagar. Cada impressão fica na trilha. */
+export async function preConta(pedidoId: string, dados: { clientId: string; pessoas?: number }, autor: Autor) {
   const pedido = await buscarPedido(prisma, pedidoId);
   if (!pedido) throw invalido("Pedido inexistente.");
   const visao = serializarPedido(pedido);
-  const n = pessoas ?? pedido.comanda.pessoas;
+  const n = dados.pessoas ?? pedido.comanda.pessoas;
+  if (!(await eventoJaRegistrado(dados.clientId))) {
+    await gravarUmaVez(chaveDoEvento(dados.clientId), () => prisma.$transaction((tx) => registrarEvento(tx, autor, {
+      chave: chaveDoEvento(dados.clientId), tipo: "PRE_CONTA", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId,
+      depois: { total: visao.totais.total, pessoas: n },
+    })));
+  }
   return { ...visao, divisao: { pessoas: n, porPessoa: dividirIgual(visao.situacao.restante, n).map(comoTexto) }, emitidaEm: new Date() };
 }
 
-export async function fecharPedido(pedidoId: string, autor: Autor) {
+export async function fecharPedido(pedidoId: string, clientId: string, autor: Autor) {
   await prisma.$transaction(async (tx) => {
     const pedido = await travarPedido(tx, pedidoId);
     if (pedido.status === "FECHADO") return; // reenvio
@@ -141,6 +156,10 @@ export async function fecharPedido(pedidoId: string, autor: Autor) {
       },
     });
     await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { status: "FECHADA" } });
+    await registrarEvento(tx, autor, {
+      chave: chaveDoEvento(clientId), tipo: "CONTA_FECHADA", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId,
+      depois: { total: comoTexto(totais.total), troco: comoTexto(situacao.troco), pagamentos: pagamentosAprovados(pedido.pagamentos).map((p) => ({ forma: p.forma, valor: comoTexto(p.valor) })) },
+    });
     await auditLog({
       userId: autor.userId, action: "PDV_CONTA_FECHADA", entity: "PdvPedido", entityId: pedidoId,
       newValue: { total: comoTexto(totais.total), troco: comoTexto(situacao.troco), pagamentos: pagamentosAprovados(pedido.pagamentos).map((p) => ({ forma: p.forma, valor: comoTexto(p.valor) })) },

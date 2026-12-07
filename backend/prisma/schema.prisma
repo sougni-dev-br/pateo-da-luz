@@ -290,25 +290,25 @@ model ProductSequence {
 }
 
 model User {
-  id                  String               @id
-  name                String
-  email               String               @unique
-  passwordHash        String
-  role                UserRole             @default(VISUALIZACAO)
-  isActive            Boolean              @default(true)
-  mustChangePassword  Boolean              @default(false)
-  passwordChangedAt   DateTime?
-  failedLoginAttempts Int                  @default(0)
-  lockedUntil         DateTime?
+  id                         String                  @id
+  name                       String
+  email                      String                  @unique
+  passwordHash               String
+  role                       UserRole                @default(VISUALIZACAO)
+  isActive                   Boolean                 @default(true)
+  mustChangePassword         Boolean                 @default(false)
+  passwordChangedAt          DateTime?
+  failedLoginAttempts        Int                     @default(0)
+  lockedUntil                DateTime?
   temporaryPasswordExpiresAt DateTime?
-  lastLoginAt         DateTime?
-  sessions            UserSession[]
-  menuPermissions     UserMenuPermission[]
-  menuFavorites       UserMenuFavorite[]
-  notifications       NotificationRecipient[]
-  moduleBadges        UserModuleBadge[]
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  lastLoginAt                DateTime?
+  sessions                   UserSession[]
+  menuPermissions            UserMenuPermission[]
+  menuFavorites              UserMenuFavorite[]
+  notifications              NotificationRecipient[]
+  moduleBadges               UserModuleBadge[]
+  createdAt                  DateTime                @default(now())
+  updatedAt                  DateTime                @updatedAt
 
   @@index([role])
   @@index([lockedUntil])
@@ -572,7 +572,7 @@ model Product {
   wasteEntries              WasteEntry[]
   createdAt                 DateTime                     @default(now())
   updatedAt                 DateTime                     @updatedAt
-  pdvProdutosNativos     PdvProduto[]
+  pdvProdutosNativos        PdvProduto[]
 
   @@index([normalizedName])
   @@index([unitMeasureId])
@@ -1849,25 +1849,25 @@ model InventoryRequisitionItem {
 }
 
 model DishCategory {
-  id         String         @id @default(cuid())
+  id          String         @id @default(cuid())
   // O nome so e unico dentro do mesmo pai e do mesmo cardapio ("Sobremesas" pode existir no salao e no
   // delivery): o indice unico vive na migration, porque usa COALESCE e o Prisma nao o expressa.
-  name       String
-  sortOrder  Int            @default(0)
-  isActive   Boolean        @default(true)
-  notes      String?
+  name        String
+  sortOrder   Int            @default(0)
+  isActive    Boolean        @default(true)
+  notes       String?
   // Subcategoria: aponta para a categoria de cima. So dois niveis (categoria > subcategoria), validado na rota.
-  parentId   String?
-  parent     DishCategory?  @relation("DishCategoryTree", fields: [parentId], references: [id])
-  children   DishCategory[] @relation("DishCategoryTree")
+  parentId    String?
+  parent      DishCategory?  @relation("DishCategoryTree", fields: [parentId], references: [id])
+  children    DishCategory[] @relation("DishCategoryTree")
   // CARDAPIO (salao) ou DELIVERY. A subcategoria herda o cardapio do pai.
-  menu       String         @default("CARDAPIO")
-  dishes     Dish[]         @relation("DishCategoria")
+  menu        String         @default("CARDAPIO")
+  dishes      Dish[]         @relation("DishCategoria")
   // Pratos que estao nesta categoria por serem vendidos tambem neste cardapio.
   pdvProdutos PdvProduto[]
-  alsoDishes Dish[]         @relation("DishCategoriaNoOutroCardapio")
-  createdAt  DateTime       @default(now())
-  updatedAt  DateTime       @updatedAt
+  alsoDishes  Dish[]         @relation("DishCategoriaNoOutroCardapio")
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
 
   @@index([sortOrder])
   @@index([isActive])
@@ -1920,7 +1920,7 @@ model Dish {
   wasteEntries         WasteEntry[]
   pdvProdutosNativos   PdvProduto[]
   pdvProducts          AgileProdutoPrato[]
-  buffetPlateItems     BuffetPlateItem[]    @relation("BuffetPlateDish")
+  buffetPlateItems     BuffetPlateItem[]   @relation("BuffetPlateDish")
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -2025,18 +2025,18 @@ model DishItem {
 // Plaquinhas do buffet: catálogo de nomes para impressão (português + inglês),
 // separado das fichas técnicas — muitos itens de buffet e coffee break não têm ficha.
 model BuffetPlateItem {
-  id        String   @id @default(cuid())
-  namePt    String   @unique
+  id        String           @id @default(cuid())
+  namePt    String           @unique
   nameEn    String
   category  String
-  isActive  Boolean  @default(true)
+  isActive  Boolean          @default(true)
   // Ficha técnica (Dish) que dá o custo deste prato na pesagem do buffet. Sem ficha, o prato é pesado mas fica sem custo.
   // SetNull: apagar a ficha não pode apagar nem impedir o prato da plaquinha.
   dishId    String?
-  dish      Dish?    @relation("BuffetPlateDish", fields: [dishId], references: [id], onDelete: SetNull)
+  dish      Dish?            @relation("BuffetPlateDish", fields: [dishId], references: [id], onDelete: SetNull)
   weighings BuffetWeighing[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
 
   @@index([isActive, category])
   @@index([dishId])
@@ -2076,14 +2076,14 @@ model BuffetPlatePrint {
 // Panela do buffet com o peso dela vazia (tara, em gramas): quem pesa anota o peso bruto e o sistema abate a panela,
 // sem precisar tarar a balança. O peso da panela é cadastrado uma vez.
 model BuffetPot {
-  id         String            @id @default(cuid())
-  code       String            @unique
-  name       String?
-  tareG      Int
-  isActive   Boolean           @default(true)
-  weighings  BuffetWeighing[]
-  createdAt  DateTime          @default(now())
-  updatedAt  DateTime          @updatedAt
+  id        String           @id @default(cuid())
+  code      String           @unique
+  name      String?
+  tareG     Int
+  isActive  Boolean          @default(true)
+  weighings BuffetWeighing[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
 }
 
 // Uma pesagem de panela de um prato do buffet. `phase` PRODUCAO = o que foi para o buffet (inclui reposição:
@@ -3070,7 +3070,7 @@ model Employee {
   vtLegs                 EmployeeVtLeg[]
   decimoVariaveis        DecimoTerceiroVariavel[]
   gorjetasInformadas     GorjetaIntegralInformada[]
-  vtFaltaDeductions     VtFaltaDeduction[]
+  vtFaltaDeductions      VtFaltaDeduction[]
   vtMonthlyFareId        String?
   vtMonthlyFare          VtFare?                    @relation("EmployeeMonthlyFare", fields: [vtMonthlyFareId], references: [id])
   // Desligamento
@@ -3510,17 +3510,17 @@ model EmployeeTipHistory {
 // a apuração do mês não tem o dado da pessoa (ex.: gorjeta paga por fora). Substitui o valor da
 // apuração só no cálculo do 13º; não altera a gorjeta nem gera pagamento.
 model DecimoTerceiroVariavel {
-  id          String   @id
-  employeeId  String
-  employee    Employee @relation(fields: [employeeId], references: [id])
-  ano         Int
-  mes         Int
-  valor       Decimal  @db.Decimal(12, 2)
-  motivo      String
-  criadoPorId String?
+  id              String   @id
+  employeeId      String
+  employee        Employee @relation(fields: [employeeId], references: [id])
+  ano             Int
+  mes             Int
+  valor           Decimal  @db.Decimal(12, 2)
+  motivo          String
+  criadoPorId     String?
   atualizadoPorId String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@unique([employeeId, ano, mes])
   @@index([ano])
@@ -3895,29 +3895,29 @@ model TipVale {
 // gorjeta, nunca do salário. Na saída, o restante desconta da gorjeta da rescisão e o que
 // não couber fica registrado como perdoado.
 model TipCobrancaErrada {
-  id               String    @id
-  employeeId       String
-  employee         Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  ocorrenciaEm     DateTime  @db.Date
+  id                String    @id
+  employeeId        String
+  employee          Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  ocorrenciaEm      DateTime  @db.Date
   // Mesa, comanda ou número da venda no PDV.
-  referencia       String?
-  descricao        String
-  valorTotal       Decimal   @db.Decimal(14, 2)
+  referencia        String?
+  descricao         String
+  valorTotal        Decimal   @db.Decimal(14, 2)
   // ABERTA | QUITADA | CANCELADA
-  status           String    @default("ABERTA")
+  status            String    @default("ABERTA")
   // Parte não descontada na saída (perdoada) e o período cujo fechamento quitou ou perdoou.
-  perdoadoValor    Decimal   @default(0) @db.Decimal(14, 2)
+  perdoadoValor     Decimal   @default(0) @db.Decimal(14, 2)
   encerradaPeriodId String?
-  canceledAt       DateTime?
-  canceledById     String?
-  canceledByName   String?
-  cancelReason     String?
-  createdById      String
-  createdByName    String?
-  createdAt        DateTime  @default(now())
-  updatedById      String?
-  updatedAt        DateTime?
-  parcelas         TipVale[]
+  canceledAt        DateTime?
+  canceledById      String?
+  canceledByName    String?
+  cancelReason      String?
+  createdById       String
+  createdByName     String?
+  createdAt         DateTime  @default(now())
+  updatedById       String?
+  updatedAt         DateTime?
+  parcelas          TipVale[]
 
   @@index([employeeId, status])
 }
@@ -4650,19 +4650,19 @@ model SalaoHistoricoMensal {
 // Cenário de projeção do Salão (Planejamento > Cenários): premissas mês a mês sobre um ano-base real.
 // As premissas (JSON validado por zod na rota) são frações: 0,05 = 5%.
 model PlanejamentoCenario {
-  id          String   @id @default(cuid())
-  ano         Int
-  anoBase     Int
-  nome        String
-  premissas   Json
+  id                String                   @id @default(cuid())
+  ano               Int
+  anoBase           Int
+  nome              String
+  premissas         Json
   // % de serviço sobre as vendas (fração). Abate da folha de pagamento informada; null = não considerar.
-  servicoPercentual Decimal? @db.Decimal(6, 4)
+  servicoPercentual Decimal?                 @db.Decimal(6, 4)
   // Premissas do regime de caixa (Fase 3c-1): formas de pagamento, prazos, saldo inicial. null = padrão.
-  caixa       Json?
-  gastos      PlanejamentoGastoLinha[]
-  createdById String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  caixa             Json?
+  gastos            PlanejamentoGastoLinha[]
+  createdById       String?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
 
   @@unique([ano, nome], map: "planejamentocenario_ano_nome_key")
 }
@@ -4689,17 +4689,17 @@ model PlanejamentoGastoLinha {
 // comparação que envolva esse ano comparado/mês; o ano-base é só informativo. mes nulo = comentário do ano inteiro.
 // Sem FK para User (padrão de TipVale/TipPeriodEtapa): o nome do autor fica gravado e sobrevive a desligamentos.
 model PlanejamentoComentario {
-  id            String    @id @default(cuid())
-  contexto      String    @default("COMPARATIVO")
-  anoBase       Int
-  anoComparado  Int
-  mes           Int?
-  metrica       String
-  turno         String    @default("TOTAL")
-  texto         String
-  naImpressao   Boolean   @default(true)
-  autorId       String
-  autorNome     String
+  id             String    @id @default(cuid())
+  contexto       String    @default("COMPARATIVO")
+  anoBase        Int
+  anoComparado   Int
+  mes            Int?
+  metrica        String
+  turno          String    @default("TOTAL")
+  texto          String
+  naImpressao    Boolean   @default(true)
+  autorId        String
+  autorNome      String
   editadoEm      DateTime?
   // Lixeira: apagar só marca (os três juntos, CHECK no banco). Restaurar limpa os três.
   apagadoEm      DateTime?
@@ -4732,16 +4732,16 @@ model BrindeCampanha {
 }
 
 model BrindeEntrega {
-  id           String         @id @default(cuid())
-  campanhaId   String
-  campanha     BrindeCampanha @relation(fields: [campanhaId], references: [id], onDelete: Cascade)
-  employeeId   String
-  employee     Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  entregueEm   DateTime       @db.Date
-  observacao   String?
+  id              String         @id @default(cuid())
+  campanhaId      String
+  campanha        BrindeCampanha @relation(fields: [campanhaId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  entregueEm      DateTime       @db.Date
+  observacao      String?
   registradoPorId String?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
   @@unique([campanhaId, employeeId])
   @@index([employeeId])
@@ -5049,7 +5049,7 @@ model Notification {
   /// Rota interna do ERP aberta ao clicar. Nulo quando não há tela para abrir.
   link        String?
   moduleKey   String?
-  moduleKeys  String[]             @default([])
+  moduleKeys  String[]                @default([])
   /// Nulo quando o próprio sistema gera (módulo novo detectado no boot).
   createdById String?
   createdAt   DateTime                @default(now())
@@ -5212,6 +5212,7 @@ model TurnoCaixa {
   contagens       TurnoCaixaContagem[]
   sessoes         PdvSessao[]
   pedidos         PdvPedido[]
+  eventos         PdvEvento[]
   createdAt       DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
 
@@ -5219,15 +5220,17 @@ model TurnoCaixa {
 }
 
 model TurnoCaixaMovimento {
-  id        String                  @id @default(cuid())
-  clientId  String                  @unique
-  turnoId   String
-  turno     TurnoCaixa              @relation(fields: [turnoId], references: [id], onDelete: Restrict)
-  tipo      TurnoCaixaMovimentoTipo
-  valor     Decimal                 @db.Decimal(14, 2)
-  motivo    String
-  usuarioId String
-  em        DateTime                @default(now())
+  id         String                  @id @default(cuid())
+  clientId   String                  @unique
+  turnoId    String
+  turno      TurnoCaixa              @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  tipo       TurnoCaixaMovimentoTipo
+  valor      Decimal                 @db.Decimal(14, 2)
+  motivo     String
+  usuarioId  String
+  /// Quem fez de fato (no aparelho, quem se identificou); usuarioId fica como a conta da requisição.
+  operadorId String
+  em         DateTime                @default(now())
 
   @@index([turnoId])
 }
@@ -5250,6 +5253,7 @@ model PdvTerminal {
   tipo      PdvTerminalTipo
   ativo     Boolean         @default(true)
   sessoes   PdvSessao[]
+  eventos   PdvEvento[]
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
 }
@@ -5264,6 +5268,7 @@ model PdvSessao {
   abertaEm   DateTime    @default(now())
   fechadaEm  DateTime?
   pedidos    PdvPedido[]
+  eventos    PdvEvento[]
 
   @@index([turnoId])
 }
@@ -5294,6 +5299,7 @@ model PdvComanda {
   juntadaEm   PdvComanda?      @relation("PdvJuncao", fields: [juntadaEmId], references: [id], onDelete: Restrict)
   absorvidas  PdvComanda[]     @relation("PdvJuncao")
   pedidos     PdvPedido[]
+  eventos     PdvEvento[]
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 
@@ -5334,6 +5340,7 @@ model PdvPedido {
   itens                 PdvItemPedido[]
   pagamentos            PdvPagamento[]
   ajustes               PdvAjusteAuditoria[]
+  eventos               PdvEvento[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
@@ -5363,9 +5370,11 @@ model PdvItemPedido {
   status             PdvItemStatus        @default(ATIVO)
   enviadoProducaoEm  DateTime?
   lancadoPorId       String
+  operadorId         String
   lancadoEm          DateTime             @default(now())
   modificadores      PdvItemModificador[]
   ajustes            PdvAjusteAuditoria[]
+  eventos            PdvEvento[]
 
   @@index([pedidoId])
 }
@@ -5411,7 +5420,9 @@ model PdvPagamento {
   pagadorRotulo     String?
   status            PdvPagamentoStatus @default(APROVADO)
   lancadoPorId      String
+  operadorId        String
   lancadoEm         DateTime           @default(now())
+  eventos           PdvEvento[]
 
   @@index([pedidoId])
 }
@@ -5428,6 +5439,7 @@ model PdvAjusteAuditoria {
   turnoId      String?
   motivo       String
   usuarioId    String
+  operadorId   String
   supervisorId String?
   valorAntes   Decimal?       @db.Decimal(14, 2)
   valorDepois  Decimal?       @db.Decimal(14, 2)
@@ -5437,6 +5449,76 @@ model PdvAjusteAuditoria {
   @@index([pedidoId])
   @@index([em])
   @@index([turnoId])
+}
+
+enum PdvIdentificacaoForma {
+  LOGIN
+  SENHA_PDV
+}
+
+enum PdvEventoTipo {
+  CONTA_ABERTA
+  ITEM_LANCADO
+  OBSERVACAO
+  PESSOAS
+  ENVIO_PRODUCAO
+  PRE_CONTA
+  CONTA_PEDIDA
+  TRANSFERENCIA_ITEM
+  TRANSFERENCIA_MESA
+  JUNCAO
+  DESCONTO
+  ACRESCIMO
+  TAXA_SERVICO
+  CONSUMIDOR
+  CANCELAMENTO_ITEM
+  CANCELAMENTO_PEDIDO
+  PAGAMENTO
+  ESTORNO_PAGAMENTO
+  CONTA_FECHADA
+  TURNO_ABERTO
+  TURNO_FECHADO
+  SANGRIA
+  SUPRIMENTO
+  SESSAO_ABERTA
+  SESSAO_ENCERRADA
+}
+
+/// Trilha do PDV. Só inclusão: trigger no banco recusa UPDATE, DELETE e TRUNCATE.
+/// chave = clientId da ação + ":evt:<n>", para o reenvio não duplicar.
+model PdvEvento {
+  id              String                @id @default(cuid())
+  chave           String                @unique
+  em              DateTime              @default(now())
+  tipo            PdvEventoTipo
+  turnoId         String?
+  turno           TurnoCaixa?           @relation(fields: [turnoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  pedidoId        String?
+  pedido          PdvPedido?            @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  comandaId       String?
+  comanda         PdvComanda?           @relation(fields: [comandaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  itemId          String?
+  item            PdvItemPedido?        @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  pagamentoId     String?
+  pagamento       PdvPagamento?         @relation(fields: [pagamentoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  terminalId      String?
+  terminal        PdvTerminal?          @relation(fields: [terminalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sessaoId        String?
+  sessao          PdvSessao?            @relation(fields: [sessaoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Conta logada no ERP quando a ação veio pelo /pdv do ERP.
+  usuarioSessaoId String?
+  /// Quem fez a ação.
+  operadorId      String
+  forma           PdvIdentificacaoForma
+  supervisorId    String?
+  motivo          String?
+  antes           Json?
+  depois          Json?
+
+  @@index([pedidoId, em])
+  @@index([turnoId, em])
+  @@index([operadorId, em])
+  @@index([terminalId, em])
 }
 
 model PdvSupervisorPin {
