@@ -1,6 +1,7 @@
 // Senha do PDV: uma por pessoa, 6 dígitos, bcrypt custo 12. Serve para se identificar no aparelho e, para quem tem a
-// permissão de supervisão, para autorizar. 5 erros bloqueiam AQUELA pessoa por 5 minutos (ninguém trava o terminal
-// inteiro, e cada nome só tem 5 tentativas). A senha nunca vai para log, evento nem resposta.
+// permissão de supervisão, para autorizar. 5 erros bloqueiam AQUELA pessoa, e o bloqueio cresce no mesmo dia
+// (5, 15, 60 minutos): adivinhar por insistência deixa de compensar. No aparelho há ainda um teto de erros por
+// aparelho, para ninguém travar a equipe inteira errando de propósito. A senha nunca vai para log, evento nem resposta.
 import { randomUUID } from "node:crypto";
 
 import bcrypt from "bcryptjs";
@@ -13,10 +14,15 @@ import { ErroDoPdv, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 
 export const CUSTO_BCRYPT = 12;
 export const MAX_TENTATIVAS = 5;
-export const BLOQUEIO_MS = 5 * 60 * 1000;
+/** 1º bloqueio, 2º, 3º em diante, contados nas últimas 24 h ou desde que o gestor liberou. */
+export const BLOQUEIOS_MS = [5 * 60 * 1000, 15 * 60 * 1000, 60 * 60 * 1000] as const;
+const JANELA_BLOQUEIOS_MS = 24 * 60 * 60 * 1000;
+export const MAX_ERROS_POR_APARELHO = 10;
+export const JANELA_ERROS_APARELHO_MS = 10 * 60 * 1000;
 
 export const SENHA_NEGADA = "Senha do PDV inválida.";
 export const SENHA_BLOQUEADA = "Senha bloqueada por excesso de tentativas. Tente de novo em alguns minutos ou chame o gestor.";
+export const APARELHO_COM_ERROS = "Erros de senha demais neste aparelho. Espere alguns minutos ou chame o gestor.";
 
 // Hash de uma senha que ninguém tem, só para igualar o tempo quando a pessoa não tem senha.
 const HASH_FALSO = bcrypt.hashSync("x-sem-senha-x", CUSTO_BCRYPT);
@@ -77,11 +83,30 @@ export async function minhaSenha(userId: string) {
 type Tentativa = { userId: string; senha: string; autor: Autor; agora?: Date };
 
 /**
- * Confere a senha de `userId`. Devolve sem erro quando confere; senão 403 (negada) ou 423 (bloqueada).
+ * Confere a senha de `userId`. Devolve sem erro quando confere; senão 403 (negada), 423 (bloqueada) ou, no aparelho,
+ * 429 (erros demais neste aparelho, sem gastar a vez da pessoa).
  * A tentativa é reservada ANTES do bcrypt, num UPDATE atômico: pedidos simultâneos não passam de MAX_TENTATIVAS,
  * e quem está bloqueado (pelo erro ou pelo gestor) nem chega ao bcrypt.
  */
-export async function conferirSenha({ userId, senha, autor, agora = new Date() }: Tentativa) {
+export function conferirSenha(tentativa: Tentativa) {
+  const { aparelhoId } = tentativa.autor;
+  if (!aparelhoId) return conferirSemFila(tentativa);
+  // Uma conferência por vez em cada aparelho: pedidos simultâneos não leem a mesma contagem e passam do teto juntos.
+  const anterior = filaDoAparelho.get(aparelhoId) ?? Promise.resolve();
+  const esta = anterior.catch(() => undefined).then(async () => {
+    await exigirAparelhoSemExcessoDeErros(aparelhoId, tentativa.agora ?? new Date());
+    return conferirSemFila(tentativa);
+  });
+  const fim = esta.catch(() => undefined);
+  filaDoAparelho.set(aparelhoId, fim);
+  void fim.then(() => { if (filaDoAparelho.get(aparelhoId) === fim) filaDoAparelho.delete(aparelhoId); });
+  return esta;
+}
+
+/** Com uma instância do backend (Render), a fila em memória basta; com várias, o teto pode passar por poucas unidades. */
+const filaDoAparelho = new Map<string, Promise<unknown>>();
+
+async function conferirSemFila({ userId, senha, autor, agora = new Date() }: Tentativa) {
   const reservada = await prisma.$queryRaw<Array<{ senhaHash: string; tentativasFalhas: number }>>`
     UPDATE "PdvSenha"
        SET "tentativasFalhas" = "tentativasFalhas" + 1
@@ -106,15 +131,18 @@ export async function conferirSenha({ userId, senha, autor, agora = new Date() }
     return;
   }
   const bloqueia = registro.tentativasFalhas >= MAX_TENTATIVAS;
+  const duracao = bloqueia ? await duracaoDoBloqueio(userId, agora) : 0;
   await prisma.$transaction(async (tx) => {
     if (bloqueia) {
-      await tx.pdvSenha.update({ where: { userId }, data: { tentativasFalhas: 0, bloqueadoAte: new Date(agora.getTime() + BLOQUEIO_MS) } });
+      await tx.pdvSenha.update({ where: { userId }, data: { tentativasFalhas: 0, bloqueadoAte: new Date(agora.getTime() + duracao) } });
       // A senha bloqueada derruba na hora a identificação ativa da pessoa nos aparelhos.
       await tx.pdvIdentificacao.updateMany({ where: { operadorId: userId, revogadaEm: null }, data: { revogadaEm: agora, motivoFim: "SENHA_BLOQUEADA" } });
     }
     await registrarEvento(tx, autor, {
       chave: `senha:${userId}:falha:${randomUUID()}`, tipo: bloqueia ? "SENHA_BLOQUEADA" : "SENHA_FALHOU",
-      depois: { pessoa: userId, tentativa: registro.tentativasFalhas },
+      depois: bloqueia
+        ? { pessoa: userId, tentativa: registro.tentativasFalhas, automatico: true, minutos: duracao / 60_000 }
+        : { pessoa: userId, tentativa: registro.tentativasFalhas },
     });
   });
   await auditLog({
@@ -122,6 +150,34 @@ export async function conferirSenha({ userId, senha, autor, agora = new Date() }
     entityId: userId, newValue: { tentativa: registro.tentativasFalhas }, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
   });
   throw new ErroDoPdv(bloqueia ? 423 : 403, bloqueia ? SENHA_BLOQUEADA : SENHA_NEGADA);
+}
+
+/** No aparelho: erros de senha demais (de qualquer pessoa) nos últimos 10 minutos param o aparelho, não as pessoas. */
+async function exigirAparelhoSemExcessoDeErros(aparelhoId: string, agora: Date) {
+  const erros = await prisma.pdvEvento.count({
+    where: { aparelhoId, em: { gte: new Date(agora.getTime() - JANELA_ERROS_APARELHO_MS) }, tipo: { in: ["SENHA_FALHOU", "SENHA_BLOQUEADA"] } },
+  });
+  if (erros >= MAX_ERROS_POR_APARELHO) throw new ErroDoPdv(429, APARELHO_COM_ERROS);
+}
+
+/**
+ * Quantos bloqueios automáticos a pessoa já teve (24 h, ou desde que o gestor liberou ou zerou) escolhe a duração
+ * deste. O bloqueio manual do gestor não conta. Roda só no 5º erro, e só olha as últimas 24 h.
+ */
+async function duracaoDoBloqueio(userId: string, agora: Date) {
+  const dia = new Date(agora.getTime() - JANELA_BLOQUEIOS_MS);
+  const intervencao = await prisma.pdvEvento.findFirst({
+    where: { tipo: { in: ["SENHA_LIBERADA", "SENHA_ZERADA"] }, em: { gte: dia }, depois: { path: ["pessoa"], equals: userId } },
+    orderBy: { em: "desc" }, select: { em: true },
+  });
+  const desde = new Date(Math.max(dia.getTime(), intervencao?.em.getTime() ?? 0));
+  const anteriores = await prisma.pdvEvento.count({
+    where: {
+      tipo: "SENHA_BLOQUEADA", em: { gte: desde },
+      AND: [{ depois: { path: ["pessoa"], equals: userId } }, { depois: { path: ["automatico"], equals: true } }],
+    },
+  });
+  return BLOQUEIOS_MS[Math.min(anteriores, BLOQUEIOS_MS.length - 1)];
 }
 
 // ── Gestão (Cadastros › Pessoas do PDV): "pdv-cadastros" administrar ──────────

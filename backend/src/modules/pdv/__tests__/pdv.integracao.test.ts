@@ -27,6 +27,7 @@ import { requireMenuAccess } from "../../security/menu-permissions.js";
 import { getSessionUser } from "../../security/security-utils.js";
 import { ipDoAparelho, pdvAparelhoRouter } from "../pdv.acesso.js";
 import { MAX_FALHAS_GERAL, zerarLimitesDePareamento } from "../pareamento.limite.js";
+import { conferirSenha, MAX_ERROS_POR_APARELHO, MAX_TENTATIVAS } from "../senha.service.js";
 import { pdvRouter } from "../pdv.routes.js";
 
 const app = express();
@@ -524,7 +525,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await ap().post("/parear", { codigo: segundo }).expect(403);
     ids.aparelhoSalao = registro.id;
 
-    aparelho.celular = (await ap().post("/parear", { codigo: await gerarCodigo(ids.celular), nome: "Celular da Ana" }).expect(201)).body.token;
+    aparelho.celular = (await ap().post("/parear", { codigo: await gerarCodigo(ids.celular), nome: "Celular do atendente" }).expect(201)).body.token;
     const pareados = await prisma.pdvEvento.findMany({ where: { tipo: "APARELHO_PAREADO" } });
     expect(pareados).toHaveLength(2);
     expect(pareados.every((e) => e.operadorId === USUARIOS.gerente.id)).toBe(true);
@@ -625,6 +626,82 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await cel.post("/identificar", { operadorId: USUARIOS.caixa.id, senha: SENHA_CAIXA }).expect(200);
     expect(JSON.stringify(await prisma.pdvEvento.findMany())).not.toMatch(new RegExp(`${PIN}|${SENHA_CAIXA}|pdvap_`));
   }, 30_000);
+
+  test("senha: o bloqueio cresce no mesmo dia (5, 15, 60 min) e volta a 5 depois que o gestor libera", async () => {
+    const gerente = await prisma.pdvSenha.findUniqueOrThrow({ where: { userId: USUARIOS.gerente.id } });
+    await prisma.pdvSenha.upsert({
+      where: { userId: USUARIOS.estoque.id }, update: { senhaHash: gerente.senhaHash, tentativasFalhas: 0, bloqueadoAte: null, ativo: true },
+      create: { userId: USUARIOS.estoque.id, senhaHash: gerente.senhaHash },
+    });
+    const autor = { userId: USUARIOS.caixa.id, ipAddress: null, userAgent: "teste", forma: "SENHA_PDV" as const };
+    const minuto = 60_000;
+    const inicio = Date.now();
+    const errarCinco = async (offsetMin: number) => {
+      const agora = new Date(inicio + offsetMin * minuto);
+      for (let i = 0; i < MAX_TENTATIVAS; i += 1) {
+        await expect(conferirSenha({ userId: USUARIOS.estoque.id, senha: "907312", autor, agora })).rejects.toMatchObject({ status: i < MAX_TENTATIVAS - 1 ? 403 : 423 });
+      }
+      const { bloqueadoAte } = await prisma.pdvSenha.findUniqueOrThrow({ where: { userId: USUARIOS.estoque.id } });
+      return Math.round((bloqueadoAte!.getTime() - agora.getTime()) / minuto);
+    };
+    expect(await errarCinco(0)).toBe(5);
+    expect(await errarCinco(6)).toBe(15);
+    expect(await errarCinco(30)).toBe(60);
+    expect(await errarCinco(100)).toBe(60);
+    await como("gerente").post(`/pdv/cadastros/pessoas/${USUARIOS.estoque.id}/senha`, { acao: "liberar", motivo: "conversou com a pessoa" }).expect(200);
+    expect(await errarCinco(200)).toBe(5);
+    // Bloqueio manual do gestor não sobe a escada: depois dele, o próximo automático é o 2º (15), não o 3º.
+    await como("gerente").post(`/pdv/cadastros/pessoas/${USUARIOS.estoque.id}/senha`, { acao: "bloquear", motivo: "afastado no dia" }).expect(200);
+    await prisma.pdvSenha.update({ where: { userId: USUARIOS.estoque.id }, data: { ativo: true, tentativasFalhas: 0, bloqueadoAte: null } });
+    expect(await errarCinco(300)).toBe(15);
+    // Zerar a senha também recomeça a escada.
+    await como("gerente").post(`/pdv/cadastros/pessoas/${USUARIOS.estoque.id}/senha`, { acao: "zerar", motivo: "esqueceu a senha" }).expect(200);
+    await prisma.pdvSenha.create({ data: { userId: USUARIOS.estoque.id, senhaHash: gerente.senhaHash } });
+    expect(await errarCinco(400)).toBe(5);
+    await prisma.pdvSenha.update({ where: { userId: USUARIOS.estoque.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+  }, 90_000);
+
+  test("aparelho: erros de senha demais param o aparelho, não as pessoas nem os outros aparelhos", async () => {
+    const pc = ap(aparelho.salao);
+    const pessoas = [USUARIOS.gerente.id, USUARIOS.caixa.id];
+    const zerarPessoas = () => prisma.pdvSenha.updateMany({ where: { userId: { in: pessoas } }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    // Ninguém chega a bloquear (as tentativas das pessoas são zeradas a cada volta), mas o aparelho soma os erros de todos.
+    let status = 0;
+    for (let i = 0; i < MAX_ERROS_POR_APARELHO + 1 && status !== 429; i += 1) {
+      if (i % 2 === 0) await zerarPessoas();
+      status = (await pc.post("/identificar", { operadorId: pessoas[i % 2], senha: "907312" })).status;
+    }
+    expect(status).toBe(429);
+    const antes = await prisma.pdvSenha.findUniqueOrThrow({ where: { userId: USUARIOS.gerente.id } });
+    // Nem a senha certa entra por este aparelho, e a tentativa barrada não gasta a vez da pessoa.
+    const barrada = await pc.post("/identificar", { operadorId: USUARIOS.gerente.id, senha: PIN }).expect(429);
+    expect(barrada.body.message).toMatch(/neste aparelho/);
+    expect((await prisma.pdvSenha.findUniqueOrThrow({ where: { userId: USUARIOS.gerente.id } })).tentativasFalhas).toBe(antes.tentativasFalhas);
+    // Outro aparelho segue normal.
+    await ap(aparelho.celular).post("/identificar", { operadorId: USUARIOS.gerente.id, senha: PIN }).expect(200);
+    await prisma.pdvSenha.updateMany({ where: { userId: { in: pessoas } }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+  }, 60_000);
+
+  test("aparelho: pedidos simultâneos no limite não passam do teto de erros juntos", async () => {
+    const terminal = (await como("gerente").post("/pdv/cadastros/terminais", { nome: "Tablet de teste", tipo: "GARCOM" }).expect(201)).body.id;
+    const token = (await ap().post("/parear", { codigo: await gerarCodigo(terminal) }).expect(201)).body.token;
+    const tablet = ap(token);
+    const tabletId = (await prisma.pdvAparelho.findFirstOrThrow({ where: { terminalId: terminal } })).id;
+    const pessoas = [USUARIOS.gerente.id, USUARIOS.caixa.id];
+    const zerarPessoas = () => prisma.pdvSenha.updateMany({ where: { userId: { in: pessoas } }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    const errosDoTablet = () => prisma.pdvEvento.count({ where: { aparelhoId: tabletId, tipo: { in: ["SENHA_FALHOU", "SENHA_BLOQUEADA"] } } });
+    for (let i = 0; i < MAX_ERROS_POR_APARELHO - 1; i += 1) {
+      if (i % 2 === 0) await zerarPessoas();
+      await tablet.post("/identificar", { operadorId: pessoas[i % 2], senha: "907312" }).expect(403);
+    }
+    await zerarPessoas();
+    expect(await errosDoTablet()).toBe(MAX_ERROS_POR_APARELHO - 1);
+    // Falta 1 erro para o teto: de 4 pedidos ao mesmo tempo, só 1 chega à senha.
+    const juntos = await Promise.all([0, 1, 2, 3].map((i) => tablet.post("/identificar", { operadorId: pessoas[i % 2], senha: "907312" })));
+    expect(juntos.map((r) => r.status).sort()).toEqual([403, 429, 429, 429]);
+    expect(await errosDoTablet()).toBe(MAX_ERROS_POR_APARELHO);
+    await zerarPessoas();
+  }, 60_000);
 
   test("aparelho revogado volta ao pareamento na próxima requisição", async () => {
     const celular = await prisma.pdvAparelho.findFirstOrThrow({ where: { terminalId: ids.celular } });
