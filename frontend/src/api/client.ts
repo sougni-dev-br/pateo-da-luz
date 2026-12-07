@@ -6325,6 +6325,26 @@ export function getAgileSyncStatus(signal?: AbortSignal) {
   return request<AgileSyncStatus>("/integrations/agile/status", { signal });
 }
 
+// ---- Conciliacao diaria do Salao (ERP x vendas do Agile) ------------------------------
+export type StatusDaConciliacao = "OK" | "ALERTA" | "ERRO" | "SEM_MOVIMENTO" | "NAO_VERIFICAVEL";
+export type AchadoDaConciliacao = {
+  codigo: string;
+  gravidade: "ERRO" | "ALERTA";
+  mensagem: string;
+  diferenca?: number;
+};
+export type ConciliacaoSalao = {
+  inicio: string;
+  fim: string;
+  resumo: Record<StatusDaConciliacao, number>;
+  dias: Array<{ data: string; status: StatusDaConciliacao; achados: AchadoDaConciliacao[] }>;
+};
+
+export function getConciliacaoSalao(inicio: string, fim: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ inicio, fim });
+  return request<ConciliacaoSalao>(`/integrations/agile/conciliacao?${query.toString()}`, { signal });
+}
+
 // ---- Analise do salao (cancelamentos e vendas por pessoa) -----------------------------
 export type AnalisePeriodo = { inicio: string; fim: string };
 
