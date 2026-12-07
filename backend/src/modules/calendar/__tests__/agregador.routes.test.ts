@@ -8,6 +8,7 @@ vi.mock("../../../config/database.js", () => {
   const prisma = {
     calendarNote: lista(), calendarDate: lista(), calendarCategory: lista(),
     eventEdition: lista(), revenueEntry: lista(), operationDay: lista(), eventSettings: lista(),
+    reservation: lista(), reservationEvent: lista(), reservationEventInstallment: lista(), reservationSettings: lista(),
     employee: lista(), employeeScheduleDay: lista(), scheduleDayEvent: lista(), payrollItem: lista(), feriasProgramacao: lista(),
     $queryRaw: vi.fn(),
   };
@@ -80,7 +81,7 @@ describe("permissão por camada", () => {
   test("quem só tem o Calendário não consulta Painel nem Escala, e é avisado", async () => {
     entrarComo("VISUALIZACAO", ["calendar"]);
     const { body } = await ver().expect(200);
-    expect(estados(body)).toEqual({ anotacoes: "ok", datas: "ok", eventos: "sem_permissao", folgas: "sem_permissao", reservas: "indisponivel", prazos: "indisponivel" });
+    expect(estados(body)).toEqual({ anotacoes: "ok", datas: "ok", eventos: "sem_permissao", folgas: "sem_permissao", reservas: "sem_permissao", prazos: "sem_permissao" });
     expect(body.fontes.filter((f: { estado: string; motivo?: string }) => f.estado !== "ok" && !f.motivo)).toEqual([]);
     expect(db.eventEdition.findMany).not.toHaveBeenCalled();
     expect(db.employee.findMany).not.toHaveBeenCalled();

@@ -68,7 +68,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-04T12:00:00"));
   vi.mocked(getCalendar).mockResolvedValue(visao());
-  vi.mocked(getCalendarOptions).mockResolvedValue({ hoje: "2026-12-04", categorias: [categoria, fechada] });
+  vi.mocked(getCalendarOptions).mockResolvedValue({ hoje: "2026-12-04", categorias: [categoria, fechada], ambientes: [] });
   vi.mocked(getCalendarNote).mockResolvedValue(nota);
   vi.mocked(createCalendarNote).mockResolvedValue(nota);
   vi.mocked(getCalendarGroups).mockResolvedValue({ grupos });
