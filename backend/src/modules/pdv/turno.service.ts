@@ -184,6 +184,8 @@ export async function resumoDoTurno(turnoId: string, autor: Autor) {
     prisma.pdvCaixa.count({ where: { turnoId, status: "ABERTO" } }),
     temPermissao(autor.userId, "pdv-turno", "approve"),
   ]);
+  // Com caixa aberto, quem não confere não vê total vendido nem sangrias: com um ponto só, dariam para estimar o esperado.
+  const valoresOcultos = !pode && caixasAbertos > 0;
   let porForma: { vendasPorForma: Record<string, string>; troco: string } | null = null;
   if (pode && caixasAbertos === 0) {
     const pagamentos = await prisma.pdvPagamento.groupBy({ by: ["forma"], where: { status: "APROVADO", pedido: { turnoId } }, _sum: { valor: true, trocoValor: true } });
@@ -197,12 +199,13 @@ export async function resumoDoTurno(turnoId: string, autor: Autor) {
       id: turno.id, numero: turno.numero, status: turno.status, modoCaixa: turno.modoCaixa, dataOperacional: diaDaColuna(turno.dataOperacional),
       abertoEm: turno.abertoEm, fechadoEm: turno.fechadoEm, liberadoComDiaAberto: turno.liberadoComDiaAbertoPorId !== null, motivoLiberacao: turno.motivoLiberacao,
     },
-    totalVendido: comoTexto(fechados._sum.total ?? 0),
+    valoresOcultos,
+    totalVendido: valoresOcultos ? null : comoTexto(fechados._sum.total ?? 0),
     pedidosFechados: fechados._count,
     pedidosAbertos: abertos,
     caixasAbertos,
     porForma,
-    movimentos: turno.movimentos.map((m) => ({ id: m.id, caixaId: m.caixaId, tipo: m.tipo, valor: comoTexto(m.valor), motivo: m.motivo, em: m.em })),
+    movimentos: valoresOcultos ? [] : turno.movimentos.map((m) => ({ id: m.id, caixaId: m.caixaId, tipo: m.tipo, valor: comoTexto(m.valor), motivo: m.motivo, em: m.em })),
   };
 }
 

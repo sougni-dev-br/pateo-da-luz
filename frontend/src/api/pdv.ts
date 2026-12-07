@@ -61,7 +61,9 @@ export type ResumoDoTurno = {
     id: string; numero: number; status: StatusDoTurno; modoCaixa: ModoCaixa; dataOperacional: string; abertoEm: string; fechadoEm: string | null;
     liberadoComDiaAberto: boolean; motivoLiberacao: string | null;
   };
-  totalVendido: string; pedidosFechados: number; pedidosAbertos: number; caixasAbertos: number;
+  /** Com caixa aberto, quem não confere não recebe total vendido nem sangrias (dariam para estimar o esperado). */
+  valoresOcultos: boolean;
+  totalVendido: string | null; pedidosFechados: number; pedidosAbertos: number; caixasAbertos: number;
   /** Só para quem confere e só sem caixa aberto (senão revelaria o esperado de quem ainda vai contar). */
   porForma: { vendasPorForma: Record<string, string>; troco: string } | null;
   movimentos: Movimento[];

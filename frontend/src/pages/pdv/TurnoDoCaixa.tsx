@@ -82,10 +82,11 @@ function ResumoDoCaixa({ resumo }: { resumo: ResumoDoTurno }) {
       <h2 id="pdv-resumo-titulo">{resumo.turno.numero}º turno de {dataCurta(resumo.turno.dataOperacional)} · {STATUS[resumo.turno.status]}</h2>
       {resumo.turno.liberadoComDiaAberto && <Alert tone="warning">Aberto com turno de dia anterior por conferir. Motivo: {resumo.turno.motivoLiberacao}</Alert>}
       <dl className="pdv-totais">
-        <div><dt>Vendido (contas fechadas)</dt><dd>{reais(resumo.totalVendido)}</dd></div>
+        {resumo.totalVendido !== null && <div><dt>Vendido (contas fechadas)</dt><dd>{reais(resumo.totalVendido)}</dd></div>}
         <div><dt>Contas fechadas · abertas</dt><dd>{resumo.pedidosFechados} · {resumo.pedidosAbertos}</dd></div>
         <div><dt>Caixas abertos</dt><dd>{resumo.caixasAbertos}</dd></div>
       </dl>
+      {resumo.valoresOcultos && <p className="pdv-muted">Total vendido e sangrias aparecem para quem confere, ou para todos depois que os caixas forem entregues.</p>}
       {porForma ? (
         <>
           <h3 className="pdv-subtitulo">Recebido por forma</h3>

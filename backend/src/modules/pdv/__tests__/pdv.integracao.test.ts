@@ -341,6 +341,10 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     // Com caixa aberto, ninguém vê o esperado: nem no resumo, nem na lista de caixas.
     const resumo = await como("gerente").get(`/pdv/turno/${ids.turno}/resumo`).expect(200);
     expect(resumo.body.porForma).toBeNull();
+    expect(resumo.body).toMatchObject({ valoresOcultos: false, totalVendido: expect.any(String) });
+    // Quem não confere não vê total vendido nem sangrias enquanto houver caixa aberto.
+    const resumoDoCaixa = await como("leitor").get(`/pdv/turno/${ids.turno}/resumo`).expect(200);
+    expect(resumoDoCaixa.body).toMatchObject({ valoresOcultos: true, totalVendido: null, movimentos: [], porForma: null });
     const lista = await como("gerente").get(`/pdv/turno/${ids.turno}/caixas`).expect(200);
     expect(lista.body.caixas).toHaveLength(1);
     const caixa = lista.body.caixas[0];
@@ -390,6 +394,10 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect((await prisma.turnoCaixa.findUniqueOrThrow({ where: { id: ids.turno } })).status).toBe("FECHADO");
     const resumoFinal = await como("gerente").get(`/pdv/turno/${ids.turno}/resumo`).expect(200);
     expect(resumoFinal.body.porForma).toEqual({ vendasPorForma: { DINHEIRO: "50.00", CREDITO: "50.00" }, troco: "7.50" });
+    // Sem caixa aberto, o total volta a aparecer para todos (o esperado por forma continua só para quem confere).
+    const finalDoCaixa = await como("leitor").get(`/pdv/turno/${ids.turno}/resumo`).expect(200);
+    expect(finalDoCaixa.body).toMatchObject({ valoresOcultos: false, porForma: null });
+    expect(finalDoCaixa.body.totalVendido).not.toBeNull();
     const tipos = (await prisma.pdvEvento.findMany({ where: { turnoId: ids.turno }, select: { tipo: true } })).map((e) => e.tipo);
     for (const tipo of ["CAIXA_ABERTO", "CAIXA_ENTREGUE", "CAIXA_CONFERIDO", "VENDAS_ENCERRADAS", "TURNO_FECHADO"]) expect(tipos).toContain(tipo);
   });
