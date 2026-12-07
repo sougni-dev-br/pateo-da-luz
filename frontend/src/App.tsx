@@ -496,7 +496,8 @@ export function App() {
       })
       .catch(() => { if (active) setPendingCountSessionCount(0); });
     return () => { active = false; };
-  }, [mockMode, user, checkingSession, location.pathname]);
+    // Depende do id, não do objeto: reler o acesso porque chegou um aviso não pode renovar a sessão parada.
+  }, [mockMode, user?.id, checkingSession, location.pathname]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;

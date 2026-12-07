@@ -38,17 +38,20 @@ export function useCentralDeAvisos(opcoes: Opcoes) {
     });
   }, []);
 
-  const buscarAcesso = useCallback(() => getMe().catch(() => null), []);
+  const buscarAcesso = useCallback((opcoes?: { automatica: boolean }) => getMe(opcoes).catch(() => null), []);
 
   // Quem perde a tela que está usando só é redirecionado na próxima navegação: nada digitado se perde.
+  const receberAcesso = useCallback((novo: AppUser) => {
+    const { telaAtual: tela, podeVer } = ultimas.current;
+    if (tela && !podeVer(tela.id, novo)) acessoPendente.current = novo;
+    else aplicarAcesso(novo);
+  }, [aplicarAcesso]);
+
   const aoChegarAviso = useCallback(() => {
-    void buscarAcesso().then((novo) => {
-      if (!novo) return;
-      const { telaAtual: tela, podeVer } = ultimas.current;
-      if (tela && !podeVer(tela.id, novo)) acessoPendente.current = novo;
-      else aplicarAcesso(novo);
+    void buscarAcesso({ automatica: true }).then((novo) => {
+      if (novo) receberAcesso(novo);
     });
-  }, [aplicarAcesso, buscarAcesso]);
+  }, [buscarAcesso, receberAcesso]);
 
   useEffect(() => {
     if (acessoPendente.current) aplicarAcesso(acessoPendente.current);
@@ -90,6 +93,15 @@ export function useCentralDeAvisos(opcoes: Opcoes) {
       // Se o usuário foi a outro lugar enquanto o servidor respondia, não o arrancamos de lá.
       const { caminho: atual, guarda, navegar } = ultimas.current;
       if (atual !== origem) return;
+      // O acesso ao destino pode ter sido retirado depois do aviso: fica o texto, sem redirecionamento.
+      const tela = ultimas.current.telas.find((item) => item.path === destino);
+      if (novo && tela && !ultimas.current.podeVer(tela.id, novo)) {
+        receberAcesso(novo);
+        fecharToast();
+        marcarLido(aviso);
+        abrirPainel(aviso.id);
+        return;
+      }
       // A guarda é consultada na hora de sair: vale o que foi digitado durante a espera.
       if (guarda.current && !guarda.current()) return;
       setPainel(null);
@@ -100,7 +112,7 @@ export function useCentralDeAvisos(opcoes: Opcoes) {
     } finally {
       abrindo.current = false;
     }
-  }, [abrirPainel, aplicarAcesso, buscarAcesso, fecharToast, marcarLido]);
+  }, [abrirPainel, aplicarAcesso, buscarAcesso, fecharToast, marcarLido, receberAcesso]);
 
   const verCriticos = useCallback(() => {
     const [primeiro, ...outros] = avisos.criticos;
@@ -111,7 +123,7 @@ export function useCentralDeAvisos(opcoes: Opcoes) {
     else abrirPainel();
   }, [abrir, abrirPainel, avisos.criticos, dispensarCriticos]);
 
-  const selosVisitados = telaAtual ? selosDaSecao(telaAtual, selos).join(",") : "";
+  const selosVisitados = telaAtual ? selosDaSecao(telaAtual, selos, telas).join(",") : "";
   useEffect(() => {
     if (selosVisitados) visitar(selosVisitados.split(","));
   }, [selosVisitados, visitar]);
