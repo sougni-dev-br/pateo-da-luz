@@ -20,7 +20,7 @@ const momento = (iso: string) => `${dia(iso)} às ${new Date(iso).toLocaleTimeSt
 function descricao(a: CalendarBoardAccess) {
   const situacao = a.situacao === "ativo" ? `Vale até ${dia(a.expiresAt)}`
     : a.situacao === "vencido" ? `Vencido em ${dia(a.expiresAt)}`
-    : a.situacao === "sem-responsavel" ? "Parado: quem gerou o link foi desativado"
+    : a.situacao === "sem-responsavel" ? "Parado: quem gerou o link foi desativado ou perdeu o acesso ao Modo Lousa"
     : `Revogado em ${dia(a.revokedAt ?? a.expiresAt)}`;
   return `${situacao} · ${a.lastSeenAt ? `último uso ${momento(a.lastSeenAt)}` : "nunca usado"}`;
 }

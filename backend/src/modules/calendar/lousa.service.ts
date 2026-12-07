@@ -47,7 +47,7 @@ export async function montarLousa(visao: VisaoDaLousa, agora = new Date()) {
   const hoje = hojeEmSaoPaulo(agora);
   const periodo = periodoDaLousa(visao, hoje);
   const [fontes, porte] = await Promise.all([
-    Promise.all(FONTES.map(({ nome, adaptador }) => tentar<Item[]>(nome, async () => (await adaptador.carregar(periodo)).itens, []))),
+    Promise.all(FONTES.map(({ nome, adaptador }) => tentar<Item[]>(nome, async () => (await adaptador.carregar(periodo, { usuarioId: null, semPrevisao: true })).itens, []))),
     tentar<PorteDoDia[]>("Porte do buffet", () => lerPorte(periodo), []),
   ]);
   const itens = fontes.flatMap((f) => f.valor).filter((i) => !i.sensivel).map(paraLousa)
