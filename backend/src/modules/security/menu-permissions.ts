@@ -514,7 +514,7 @@ function menuFromRequest(request: Request): MenuId | null {
   // Reservas & Eventos: prefixos de topo. Sem estas linhas as rotas passariam sem sessão.
   if (path === "/customers/export" && method === "POST") return "customers-export";
   if (path.startsWith("/customers")) return "customers";
-  if (/^\/reservation-events\/[^/]+\/installments(\/|$)/.test(path)) return "reservation-events-values";
+  if (/^\/reservation-events\/[^/]+\/(installments|refund)(\/|$)/.test(path)) return "reservation-events-values";
   if (path.startsWith("/reservation-events")) return "reservation-events";
   if (path.startsWith("/reservations")) return "reservations";
   if (path.startsWith("/suppliers")) return "suppliers";

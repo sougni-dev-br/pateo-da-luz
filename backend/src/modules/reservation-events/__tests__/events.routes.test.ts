@@ -202,6 +202,34 @@ describe("dados do orçamento", () => {
     expect(db.reservationEvent.updateMany).not.toHaveBeenCalled();
   });
 
+  describe("convidados mexem no total: só com a permissão de valores", () => {
+    test.each([{ minGuests: 40 }, { minGuests: null }, { finalGuests: 25 }])("sem valores: mudar %o é 403", async (campo) => {
+      permissoes(SEM_VALORES);
+      const r = await salvar({ ...semPrecos, ...campo });
+      expect(r.status).toBe(403);
+      expect(r.body.message).toMatch(/convidados/i);
+      expect(db.reservationEvent.updateMany).not.toHaveBeenCalled();
+    });
+
+    test("sem valores: reenviar os convidados gravados passa", async () => {
+      permissoes(SEM_VALORES);
+      expect((await salvar({ ...semPrecos, minGuests: 30, finalGuests: null })).status).toBe(200);
+    });
+
+    test("sem valores: criar com convidados é 403; sem convidados, cria", async () => {
+      permissoes(SEM_VALORES);
+      db.reservationEvent.findUnique.mockResolvedValue(null);
+      expect((await salvar({ ...semPrecos, updatedAt: null })).status).toBe(403);
+      expect(db.reservationEvent.create).not.toHaveBeenCalled();
+      expect((await salvar({ ...semPrecos, updatedAt: null, minGuests: null, finalGuests: null })).status).toBe(200);
+    });
+
+    test("com valores: muda os convidados", async () => {
+      expect((await salvar({ ...dados, minGuests: 40, finalGuests: 25 })).status).toBe(200);
+      expect(db.reservationEvent.updateMany.mock.calls[0][0].data).toMatchObject({ minGuests: 40, finalGuests: 25 });
+    });
+  });
+
   test.each([
     ["link que não é http", { documentUrl: "javascript:alert(1)" }],
     ["link sem esquema", { documentUrl: "exemplo.test/x" }],

@@ -134,13 +134,35 @@ describe("Evento: editar", () => {
     await esperarEvento();
     clicar("Editar orçamento");
     expect(screen.queryByLabelText("Valor por pessoa (R$)")).not.toBeInTheDocument();
-    preencher("Convidados confirmados", "42");
+    preencher("Nome do pacote", "Pacote Novo");
     clicar("Salvar orçamento");
     await waitFor(() => expect(salvarEvento).toHaveBeenCalled());
     const enviado = vi.mocked(salvarEvento).mock.calls[0][1];
-    expect(enviado).toMatchObject({ updatedAt: VERSAO, finalGuests: 42 });
+    expect(enviado).toMatchObject({ updatedAt: VERSAO, packageName: "Pacote Novo", minGuests: 30, finalGuests: null });
     expect(enviado).not.toHaveProperty("pricePerPerson");
     expect(enviado).not.toHaveProperty("discountAmount");
+  });
+
+  test("quem não edita valores vê mínimo e confirmados travados, com o motivo", async () => {
+    semValores();
+    abrirEvento();
+    await esperarEvento();
+    clicar("Editar orçamento");
+    expect(screen.getByLabelText("Mínimo garantido (pessoas)")).toBeDisabled();
+    expect(screen.getByLabelText("Convidados confirmados")).toBeDisabled();
+    expect(screen.getByText(/mudam o total do evento/i)).toBeInTheDocument();
+  });
+
+  test("quem edita valores muda mínimo e confirmados", async () => {
+    abrirEvento();
+    await esperarEvento();
+    clicar("Editar orçamento");
+    expect(screen.getByLabelText("Mínimo garantido (pessoas)")).toBeEnabled();
+    expect(screen.queryByText(/mudam o total do evento/i)).not.toBeInTheDocument();
+    preencher("Convidados confirmados", "42");
+    clicar("Salvar orçamento");
+    await waitFor(() => expect(salvarEvento).toHaveBeenCalled());
+    expect(vi.mocked(salvarEvento).mock.calls[0][1]).toMatchObject({ finalGuests: 42 });
   });
 
   test("link sem https é recusado antes de enviar", async () => {

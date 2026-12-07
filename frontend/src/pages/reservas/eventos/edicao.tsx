@@ -7,7 +7,7 @@ import type { FalhaDeGravacao } from "../useGravacao";
 
 export const AVISO_DE_DESCARTE = "Há alterações não salvas neste evento. Sair e perder?";
 
-export type Secao = "etapa" | "orcamento" | "itens" | "programacao" | "parcelas";
+export type Secao = "etapa" | "orcamento" | "itens" | "programacao" | "parcelas" | "devolucao";
 
 /** O que a tela entrega a cada seção. Só uma fica aberta: as versões não se atropelam. */
 export type ControleDaSecao = {
