@@ -1,5 +1,5 @@
 // Reservas → Agenda: dia, semana e mês, com a lotação de cada turno. A visão, a data e os filtros
-// ficam no endereço (?visao=semana&data=2026-12-04).
+// ficam no endereço (?visao=semana&data=2026-12-04); indicadores e configurações são abas (?aba=).
 import { Plus } from "lucide-react";
 import { useCallback } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -15,13 +15,26 @@ import { ConfiguracoesReservas } from "./ConfiguracoesReservas";
 import { FalhaDeCarga } from "./FalhaDeCarga";
 import { FiltrosDaAgenda } from "./FiltrosDaAgenda";
 import { diasDoPeriodo, enderecoDaAgenda, lerFiltros, periodoDaVisao, type FiltrosDaTela } from "./formato";
+import { Indicadores } from "./indicadores/Indicadores";
 import { useCarga } from "./useCarga";
 import { VisaoDia } from "./VisaoDia";
 import { VisaoMes } from "./VisaoMes";
 import { VisaoSemana } from "./VisaoSemana";
 import "./reservas.css";
 
-const ABAS = [{ value: "agenda", label: "Agenda" }, { value: "config", label: "Configurações" }];
+const ABAS = [{ value: "agenda", label: "Agenda" }, { value: "indicadores", label: "Indicadores" }];
+const ABA_DE_CONFIG = { value: "config", label: "Configurações" };
+
+/** Cabeçalho e rótulo do painel das abas que não são a agenda. */
+const OUTRAS_ABAS = {
+  indicadores: { titulo: "Indicadores", situacao: "Comparecimento, consumo e eventos do período", painel: "Indicadores de reservas" },
+  config: { titulo: "Configurações", situacao: "Turnos, capacidades, tipos, ambientes e origens", painel: "Configurações das reservas" },
+};
+
+const abaPedida = (pedida: string | null, podeAdministrar: boolean) => {
+  if (pedida === "indicadores") return "indicadores";
+  return pedida === "config" && podeAdministrar ? "config" : "agenda";
+};
 
 /** Opções e agenda do período. Na aba de configurações nada é lido; ao voltar, lê tudo de novo. */
 function useDadosDaAgenda(filtros: FiltrosDaTela, ativa: boolean) {
@@ -46,12 +59,17 @@ export function AgendaReservas() {
   const filtros = lerFiltros(params, hoje);
   const podeCriar = hasPermission(user, "reservations", "create");
   const podeAdministrar = hasPermission(user, "reservations", "admin");
-  const aba = podeAdministrar && params.get("aba") === "config" ? "config" : "agenda";
+  const aba = abaPedida(params.get("aba"), podeAdministrar);
+  const outra = aba === "agenda" ? null : OUTRAS_ABAS[aba];
   const { opcoes, agenda, dias } = useDadosDaAgenda(filtros, aba === "agenda");
 
-  const mudar = (parte: Partial<FiltrosDaTela>) => setParams(enderecoDaAgenda({ ...filtros, ...parte }), { replace: true });
-  const abrirDia = (data: string) => setParams(enderecoDaAgenda({ ...filtros, visao: "dia", data }));
-  const trocarAba = (valor: string) => setParams({ ...enderecoDaAgenda(filtros), ...(valor === "config" ? { aba: valor } : {}) }, { replace: true });
+  // O período dos indicadores segue no endereço enquanto se usa a agenda.
+  const endereco = (novos: FiltrosDaTela) => ({
+    ...enderecoDaAgenda(novos), ...Object.fromEntries([...params].filter(([chave]) => chave === "de" || chave === "ate")),
+  });
+  const mudar = (parte: Partial<FiltrosDaTela>) => setParams(endereco({ ...filtros, ...parte }), { replace: true });
+  const abrirDia = (data: string) => setParams(endereco({ ...filtros, visao: "dia", data }));
+  const trocarAba = (valor: string) => setParams({ ...endereco(filtros), ...(valor === "agenda" ? {} : { aba: valor }) }, { replace: true });
   const atualizar = () => { opcoes.recarregar(); agenda.recarregar(); };
   // Na semana e no mês a data do endereço é só uma referência (pode ser dia 1º ou um dia que já passou).
   const doCadastro = new URLSearchParams({
@@ -60,8 +78,8 @@ export function AgendaReservas() {
 
   return (
     <div className="rs-pagina">
-      {aba === "config" ? (
-        <Cabecalho sobre="Reservas · agenda" titulo="Configurações" situacao="Turnos, capacidades, tipos, ambientes e origens" />
+      {outra ? (
+        <Cabecalho sobre="Reservas · agenda" titulo={outra.titulo} situacao={outra.situacao} />
       ) : (
         <CabecalhoDaAgenda filtros={filtros} hoje={hoje} carregando={opcoes.carregando || agenda.carregando} lidoEm={agenda.lidoEm}
           onMudar={mudar} onAtualizar={atualizar}
@@ -71,11 +89,10 @@ export function AgendaReservas() {
             </Link>
           )} />
       )}
-      {podeAdministrar && <Tabs tabs={ABAS} value={aba} onChange={trocarAba} idBase="rs" aria-label="Partes da agenda" />}
-      <section className="panel rs-tela" aria-label="Agenda de reservas"
-        {...(podeAdministrar ? { id: idDoPainel("rs"), role: "tabpanel", "aria-labelledby": abaDoPainel("rs", aba) } : {})}>
-        {aba === "config"
-          ? <ConfiguracoesReservas />
+      <Tabs tabs={podeAdministrar ? [...ABAS, ABA_DE_CONFIG] : ABAS} value={aba} onChange={trocarAba} idBase="rs" aria-label="Partes da agenda" />
+      <section className="panel rs-tela" id={idDoPainel("rs")} role="tabpanel" aria-labelledby={abaDoPainel("rs", aba)} aria-label={outra?.painel ?? "Agenda de reservas"}>
+        {aba === "config" ? <ConfiguracoesReservas />
+          : aba === "indicadores" ? <Indicadores />
           : (
             <>
               {aviso?.salva && <Alert tone="success">Reserva {aviso.salva} salva{aviso.cliente ? ` para ${aviso.cliente}` : ""}.</Alert>}

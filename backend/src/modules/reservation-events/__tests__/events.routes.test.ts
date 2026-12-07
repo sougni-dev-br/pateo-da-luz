@@ -202,6 +202,34 @@ describe("dados do orçamento", () => {
     expect(db.reservationEvent.updateMany).not.toHaveBeenCalled();
   });
 
+  describe("convidados mexem no total: só com a permissão de valores", () => {
+    test.each([{ minGuests: 40 }, { minGuests: null }, { finalGuests: 25 }])("sem valores: mudar %o é 403", async (campo) => {
+      permissoes(SEM_VALORES);
+      const r = await salvar({ ...semPrecos, ...campo });
+      expect(r.status).toBe(403);
+      expect(r.body.message).toMatch(/convidados/i);
+      expect(db.reservationEvent.updateMany).not.toHaveBeenCalled();
+    });
+
+    test("sem valores: reenviar os convidados gravados passa", async () => {
+      permissoes(SEM_VALORES);
+      expect((await salvar({ ...semPrecos, minGuests: 30, finalGuests: null })).status).toBe(200);
+    });
+
+    test("sem valores: criar com convidados é 403; sem convidados, cria", async () => {
+      permissoes(SEM_VALORES);
+      db.reservationEvent.findUnique.mockResolvedValue(null);
+      expect((await salvar({ ...semPrecos, updatedAt: null })).status).toBe(403);
+      expect(db.reservationEvent.create).not.toHaveBeenCalled();
+      expect((await salvar({ ...semPrecos, updatedAt: null, minGuests: null, finalGuests: null })).status).toBe(200);
+    });
+
+    test("com valores: muda os convidados", async () => {
+      expect((await salvar({ ...dados, minGuests: 40, finalGuests: 25 })).status).toBe(200);
+      expect(db.reservationEvent.updateMany.mock.calls[0][0].data).toMatchObject({ minGuests: 40, finalGuests: 25 });
+    });
+  });
+
   test.each([
     ["link que não é http", { documentUrl: "javascript:alert(1)" }],
     ["link sem esquema", { documentUrl: "exemplo.test/x" }],
@@ -368,5 +396,41 @@ describe("etapa comercial", () => {
   test("reserva ou evento alterados no caminho respondem 409", async () => {
     db.reservation.updateMany.mockResolvedValue({ count: 0 });
     expect((await mudar({ status: "APROVADO" })).status).toBe(409);
+  });
+});
+
+describe("conflito de versão", () => {
+  test("versão antiga avisa que a tela está desatualizada", async () => {
+    db.reservationEvent.findUnique.mockResolvedValue(eventoCompleto);
+    const resposta = await salvar({ ...dados, updatedAt: "2020-01-01T00:00:00.000Z" });
+    expect(resposta.status).toBe(409);
+    expect(resposta.body.stale).toBe(true);
+  });
+
+  test("recusa por regra não é tela desatualizada", async () => {
+    db.reservationEvent.findUnique.mockResolvedValue({ ...eventoCompleto, commercialStatus: "PERDIDO" });
+    const resposta = await salvar();
+    expect(resposta.status).toBe(409);
+    expect(resposta.body.stale).toBeUndefined();
+  });
+});
+
+describe("tela atrasada num evento perdido por outra pessoa", () => {
+  test("versão antiga é avisada antes da regra", async () => {
+    db.reservationEvent.findUnique.mockResolvedValue({ ...eventoCompleto, commercialStatus: "PERDIDO" });
+    const resposta = await salvar({ ...dados, updatedAt: "2020-01-01T00:00:00.000Z" });
+    expect(resposta.status).toBe(409);
+    expect(resposta.body.stale).toBe(true);
+  });
+});
+
+describe("período só com data final", () => {
+  test("o início recua junto, para o intervalo não inverter", async () => {
+    db.reservationEvent.findMany.mockResolvedValue([]);
+    db.reservation.findMany.mockResolvedValue([]);
+    expect((await request(app).get("/reservation-events?to=2020-06-30")).status).toBe(200);
+    const { gte, lte } = db.reservationEvent.findMany.mock.calls[0][0].where.reservation.date;
+    expect(lte.toISOString().slice(0, 10)).toBe("2020-06-30");
+    expect(gte.toISOString().slice(0, 10)).toBe("2020-04-01");
   });
 });

@@ -1,0 +1,57 @@
+/* Reservas → Eventos — prefixo ev-. Larguras medidas pela área da tela (.rs-tela é o container). */
+.ev-filtros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; max-width: 660px; }
+
+/* ── Funil ── */
+.ev-funil { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.ev-passo { display: grid; gap: 2px; justify-items: center; align-content: start; min-width: 0; min-height: 76px; padding: 8px 6px; border: 1px solid var(--line); border-top: 3px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--paper); color: var(--ink); font: inherit; text-align: center; cursor: pointer; }
+.ev-passo:hover { background: var(--paper-soft); }
+.ev-passo[aria-pressed="true"] { border-color: var(--ink); background: var(--gold-tint); }
+.ev-passo strong { font-size: var(--fs-lg, 20px); font-variant-numeric: tabular-nums; }
+.ev-passo small { color: var(--muted); font-size: var(--fs-xs); }
+.ev-passo-nome { font-size: var(--fs-xs); line-height: 1.25; }
+.ev-passo--orcamento { border-top-color: var(--warning); }
+.ev-passo--orcamento_enviado { border-top-color: var(--gold-dark); }
+.ev-passo--aprovado, .ev-passo--contrato_assinado { border-top-color: var(--success); }
+.ev-passo--perdido { border-top-color: var(--danger); }
+
+/* ── Linhas ── */
+.ev-linhas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.ev-linhas--rolagem { max-height: 320px; overflow-y: auto; }
+.ev-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); min-width: 0; }
+.ev-linha--atrasada { border-left: 4px solid var(--danger); }
+.ev-linha-texto { display: grid; flex: 1; gap: 2px; min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ev-linha-texto small { color: var(--muted); font-size: var(--fs-xs); }
+.ev-texto { margin: 0; font-size: var(--fs-sm); white-space: pre-line; overflow-wrap: anywhere; }
+
+/* ── Evento ── */
+.rs-tela .ev-colunas { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ev-coluna { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; align-content: start; }
+.ev-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); }
+.ev-item--extra { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.ev-item > :first-child { grid-column: 1 / -1; }
+.ev-momento { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) auto; gap: 8px; align-items: end; }
+.ev-parcela { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); }
+.ev-parcela > .obs-expansivel { grid-column: 1 / -1; }
+.ev-parcela-acoes { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.ev-parcela-acoes:empty { display: none; }
+fieldset.ev-form { margin: 0; min-width: 0; }
+
+@container (max-width: 900px) {
+  .rs-tela .ev-colunas { grid-template-columns: minmax(0, 1fr); }
+  .ev-funil { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (max-width: 520px) {
+  .ev-filtros { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ev-filtros > :last-child { grid-column: 1 / -1; }
+  .ev-funil { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ev-item--extra { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ev-item--extra > :last-child { grid-column: 1 / -1; justify-self: end; }
+  .ev-momento { grid-template-columns: minmax(0, 1fr) auto; }
+  .ev-momento > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .ev-linhas--rolagem { max-height: none; }
+  .ev-parcela { grid-template-columns: minmax(0, 1fr) auto; }
+  .ev-parcela-acoes > * { flex: 1 1 100px; min-height: 44px; justify-content: center; }
+}
+.ev-devolucao { display: grid; gap: 2px; }
+.ev-devolucao p { margin: 0; }
+.ev-devolucao .ev-devolucao-valor { color: var(--ink); font-size: var(--fs-body); font-weight: 600; }

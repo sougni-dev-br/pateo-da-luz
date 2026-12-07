@@ -99,7 +99,13 @@ const camposDaEdicao = { ...campos, updatedAt: instante("versão da reserva inv�
 
 /** Cliente e status não mudam por aqui. */
 export const edicaoDeReservaSchema = comTodasAsChaves(Object.keys(camposDaEdicao), "a reserva completa")
-  .pipe(z.object(camposDaEdicao).strict().superRefine(comAlguem));
+  .pipe(
+    z.object({
+      ...camposDaEdicao,
+      /** O formulário não recebeu o sinal: o gravado fica como está. */
+      keepDeposit: z.literal(true).optional(),
+    }).strict().superRefine(comAlguem).refine((d) => !d.keepDeposit || d.deposit === null, { message: "Para manter o sinal gravado, não envie outro." }),
+  );
 
 export const buscaPorTelefoneSchema = z.object({ phone: telefone }).strict();
 

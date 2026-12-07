@@ -34,6 +34,8 @@ export type ReservaDaAgenda = {
   tables: string | null; occasion: string | null; notes: string | null; dietaryRestrictions: string | null;
   needsHighChair: boolean; needsAccessibility: boolean; bringsCake: boolean; needsDecoration: boolean;
   billingMode: Comanda | null; courtesyPeople: number; courtesyNotes: string | null; deposit: SinalDaReserva | null;
+  /** Reserva com evento e usuário sem a permissão de valores: o servidor não manda o sinal. */
+  depositHidden?: boolean;
   type: { id: string; name: string; color: string; isEvent: boolean };
   area: { id: string; name: string } | null;
   customer: { id: string; name: string; phone: string | null; isWhatsapp: boolean; anonymized: boolean };
@@ -59,14 +61,16 @@ export type ClienteDoTelefone = { phone: string; customer: { id: string; name: s
 
 export const MOTIVOS_DE_PERDA = ["PRECO", "DATA", "CONCORRENTE", "DESISTENCIA", "OUTRO"] as const;
 export type MotivoDePerda = (typeof MOTIVOS_DE_PERDA)[number];
-export type EtapaDoEvento = "ORCAMENTO" | "PROPOSTA_ENVIADA" | "NEGOCIACAO" | "FECHADO" | "PERDIDO";
+export const ETAPAS_DO_EVENTO = ["ORCAMENTO", "ORCAMENTO_ENVIADO", "APROVADO", "CONTRATO_ASSINADO", "REALIZADO", "PERDIDO"] as const;
+export type EtapaDoEvento = (typeof ETAPAS_DO_EVENTO)[number];
 
 export type ItemConsumido = { dishId: string | null; description: string; quantity: number; unitPrice: number; subtotal: number };
 export type PagamentoDoConsumo = { paymentMethodId: string | null; methodLabel: string; amount: number };
 export type ConsumoDaMesa = {
   items: ItemConsumido[]; payments: PagamentoDoConsumo[]; total: number;
   /** Sinal já recebido: abate o que falta receber, sem ser pagamento do fechamento. */
-  deposit: number; paidTotal: number; difference: number; perPerson: number | null; pdvSaleRef: string | null;
+  /** Nulos quando o sinal está oculto. */
+  deposit: number | null; paidTotal: number; difference: number | null; perPerson: number | null; pdvSaleRef: string | null;
 };
 export type PassagemDeStatus = { fromStatus: StatusDaReserva | null; toStatus: StatusDaReserva; reason: string | null; userName: string | null; createdAt: string };
 export type FichaDaReserva = ReservaDaAgenda & {
@@ -83,6 +87,8 @@ export type EdicaoDeReserva = {
   onSiteContactName: string | null; onSiteContactPhone: string | null; dietaryRestrictions: string | null;
   needsHighChair: boolean; needsAccessibility: boolean; bringsCake: boolean; needsDecoration: boolean; notes: string | null;
   billingMode: Comanda | null; courtesyPeople: number; courtesyNotes: string | null; deposit: Sinal | null; updatedAt: string;
+  /** O formulário não recebeu o sinal: o servidor mantém o gravado. */
+  keepDeposit?: true;
 };
 export type ConsumoParaSalvar = {
   updatedAt: string; pdvSaleRef: string | null;

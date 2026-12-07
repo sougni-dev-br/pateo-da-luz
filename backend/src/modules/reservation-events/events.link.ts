@@ -40,6 +40,15 @@ export async function perdaAoCancelar(
   return (tx) => moverEvento(tx, evento, "PERDIDO", { lostReason, lostNotes: notes }, autor);
 }
 
+/**
+ * Desfazer o não comparecimento trava a linha do evento na mesma transação: uma devolução gravada
+ * entre a leitura e a gravação da reserva faz o desfazer falhar, em vez de deixar devolução em reserva ativa.
+ */
+const semDevolucaoNaGravacao = (id: string, updatedAt: Date): Junto => async (tx) => {
+  const { count } = await tx.reservationEvent.updateMany({ where: { id, updatedAt, refundDate: null }, data: { updatedAt: new Date() } });
+  if (count === 0) throw new ErroDeReserva(409, EVENTO_MUDOU);
+};
+
 /** A etapa que o desfazer na reserva invalida. */
 const INVALIDADA: Partial<Record<Status, Etapa>> = { CANCELADA: "PERDIDO", NO_SHOW: "PERDIDO", CHEGOU: "REALIZADO" };
 
@@ -48,7 +57,13 @@ export async function reaberturaAoDesfazer(reservationId: string, de: Status, au
   const invalidada = INVALIDADA[de];
   if (!invalidada) return undefined;
   const evento = await prisma.reservationEvent.findUnique({ where: { reservationId } });
-  if (!evento || evento.commercialStatus !== invalidada) return undefined;
+  // Quem veio não recebe devolução: a devolução registrada sai antes, pela ficha do evento.
+  if (de === "NO_SHOW" && evento?.refundDate) {
+    throw new ErroDeReserva(409, "Este evento tem devolução registrada: remova a devolução na ficha do evento antes de desfazer o não comparecimento.");
+  }
+  const trava = de === "NO_SHOW" && evento ? semDevolucaoNaGravacao(evento.id, evento.updatedAt) : undefined;
+  // Na troca de etapa, moverEvento já confere a versão do evento: a devolução a teria mudado.
+  if (!evento || evento.commercialStatus !== invalidada) return trava;
   if (!(await podeEditarEvento())) throw new ErroDeReserva(403, "Desfazer aqui muda a etapa do evento: é preciso poder editar Eventos.");
   const [ultima] = await prisma.reservationEventStatusHistory.findMany({
     where: { eventId: evento.id, toStatus: invalidada }, orderBy: { createdAt: "desc" }, take: 1,
