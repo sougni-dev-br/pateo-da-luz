@@ -274,3 +274,7 @@
 .pc-total { font-weight: 700; font-size: 11pt; }
 .pc-divisao { margin-top: 2mm !important; font-size: 8pt; }
 .pc-folha footer { margin-top: 3mm; padding-top: 2mm; border-top: 1px dashed #000; text-align: center; font-weight: 700; font-size: 8pt; }
+
+/* Cadastros › Aparelhos: o código de pareamento é lido numa tela e digitado em outra. */
+.pdv-codigo-pareamento { margin: 0; font-size: 2rem; letter-spacing: 0.15em; font-variant-numeric: tabular-nums; }
+.pdv-acoes-esquerda { justify-content: flex-start; flex-wrap: wrap; }

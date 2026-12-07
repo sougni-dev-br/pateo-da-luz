@@ -85,7 +85,7 @@ export function Fechamento({ pedido, aoAtualizar, aoFechar, pedirAutorizacao }: 
 
   const estornar = (pagamentoId: string, rotulo: string, clientIdDoEstorno = novoClientId()) => pedirAutorizacao({
     titulo: "Estornar pagamento",
-    resumo: `${rotulo}. Informe o motivo e o PIN de quem autoriza.`,
+    resumo: `${rotulo}. Informe o motivo e a senha do PDV de quem autoriza.`,
     pedeMotivo: true,
     executar: (autorizacao, motivo) => tentar(async () => aoAtualizar(await pdv.estornar(clientIdDoEstorno, pagamentoId, motivo, autorizacao))),
   });

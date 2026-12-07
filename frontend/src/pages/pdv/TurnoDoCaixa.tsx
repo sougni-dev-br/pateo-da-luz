@@ -1,4 +1,4 @@
-import { ArrowLeft, KeyRound, Lock } from "lucide-react";
+import { ArrowLeft, Lock } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
@@ -8,6 +8,7 @@ import { Alert, Button, EmptyState, TextField } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { hasPermission } from "../../lib/permissions";
 import "./pdv.css";
+import { MinhaSenhaDoPdv } from "./MinhaSenhaDoPdv";
 import { useAcao } from "./useAcao";
 
 /** Diferença ao vivo da contagem: contado − esperado, em centavos. Campo vazio ou inválido → null. */
@@ -49,7 +50,7 @@ export function TurnoDoCaixa() {
           {resumo.turno.status === "ABERTO" && pode.fechar && <FechamentoDoTurno resumo={resumo} aoFechar={setResumo} />}
         </div>
       )}
-      <MeuPin />
+      <MinhaSenhaDoPdv />
     </div>
   );
 }
@@ -229,41 +230,6 @@ function FechamentoDoTurno({ resumo, aoFechar }: { resumo: ResumoDoTurno; aoFech
       <TextField label="Observação (opcional)" value={observacao} maxLength={500} onChange={(e) => setObservacao(e.target.value)} />
       {erro && <Alert tone="error">{erro}</Alert>}
       <Button type="submit" disabled={ocupado}>{ocupado ? "Fechando…" : "Fechar o turno"}</Button>
-    </form>
-  );
-}
-
-function MeuPin() {
-  const [info, setInfo] = useState<{ cadastrado: boolean; atualizadoEm: string | null; podeSupervisionar: boolean } | null>(null);
-  const [pin, setPin] = useState("");
-  const [confirmacao, setConfirmacao] = useState("");
-  const [salvo, setSalvo] = useState(false);
-  const { ocupado, erro, setErro, rodar } = useAcao();
-  useEffect(() => { void rodar(async () => setInfo(await pdv.meuPin())); }, [rodar]);
-
-  if (!info?.podeSupervisionar) return null;
-
-  async function salvar(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setSalvo(false);
-    if (!/^\d{6}$/.test(pin)) return setErro("O PIN tem 6 dígitos.");
-    if (pin !== confirmacao) return setErro("A confirmação não bate com o PIN.");
-    const ok = await rodar(() => pdv.definirPin(pin));
-    setPin(""); setConfirmacao("");
-    if (ok !== null) { setSalvo(true); setInfo(await pdv.meuPin()); }
-  }
-
-  return (
-    <form className="pdv-cartao pdv-form pdv-meu-pin" onSubmit={salvar} aria-labelledby="pdv-pin-titulo" autoComplete="off">
-      <h2 id="pdv-pin-titulo"><KeyRound size={16} aria-hidden /> Meu PIN de supervisor</h2>
-      <p className="pdv-muted">{info.cadastrado ? `Cadastrado${info.atualizadoEm ? ` em ${new Date(info.atualizadoEm).toLocaleDateString("pt-BR")}` : ""}. Digite um novo para trocar.` : "Você ainda não tem PIN. Sem ele, não autoriza descontos e cancelamentos."}</p>
-      <div className="pdv-linha-campos">
-        <TextField label="Novo PIN (6 dígitos)" type="password" inputMode="numeric" maxLength={6} autoComplete="new-password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} />
-        <TextField label="Repita o PIN" type="password" inputMode="numeric" maxLength={6} autoComplete="new-password" value={confirmacao} onChange={(e) => setConfirmacao(e.target.value.replace(/\D/g, ""))} />
-      </div>
-      {erro && <Alert tone="error">{erro}</Alert>}
-      {salvo && <Alert tone="success">PIN salvo.</Alert>}
-      <Button type="submit" disabled={ocupado}>Salvar PIN</Button>
     </form>
   );
 }

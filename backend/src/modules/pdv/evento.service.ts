@@ -24,7 +24,7 @@ export type NovoEvento = {
 
 export const chaveDoEvento = (clientId: string, n = 1) => `${clientId}:evt:${n}`;
 
-export async function registrarEvento(tx: Tx, autor: Autor, evento: NovoEvento) {
+export async function registrarEvento(tx: Tx | typeof prisma, autor: Autor, evento: NovoEvento & { terminalId?: string | null }) {
   return tx.pdvEvento.create({
     data: {
       chave: evento.chave,
@@ -34,10 +34,12 @@ export async function registrarEvento(tx: Tx, autor: Autor, evento: NovoEvento) 
       comandaId: evento.comandaId ?? null,
       itemId: evento.itemId ?? null,
       pagamentoId: evento.pagamentoId ?? null,
-      terminalId: autor.sessao?.terminalId ?? null,
+      terminalId: evento.terminalId ?? autor.sessao?.terminalId ?? null,
       sessaoId: autor.sessao?.id ?? null,
+      aparelhoId: autor.aparelhoId ?? null,
       usuarioSessaoId: autor.contaLogadaId ?? (autor.forma === "SENHA_PDV" ? null : autor.userId),
-      operadorId: autor.userId,
+      // Vazio só em eventos de acesso do próprio aparelho (o banco confere quais).
+      operadorId: autor.userId || null,
       forma: autor.forma ?? "LOGIN",
       supervisorId: evento.supervisorId ?? null,
       motivo: evento.motivo ?? null,

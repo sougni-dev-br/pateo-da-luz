@@ -1,0 +1,33 @@
+/* PDV do aparelho pareado (/pdv-terminal): tela cheia, sem o menu do ERP, alvos grandes para toque. */
+/* Mais específico que .pdv-centro (60vh): a ordem em que os CSS chegam muda entre o pacote do ERP e o desta tela. */
+main.pdvt-tela { min-height: 100dvh; padding: var(--space-4); background: var(--paper); box-sizing: border-box; }
+
+.pdvt-grade { width: min(720px, 100%); display: flex; flex-direction: column; gap: var(--space-4); }
+.pdvt-nomes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: var(--space-3); }
+.pdvt-nome {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  min-height: 96px; padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+  background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.pdvt-nome strong { font-size: var(--fs-body); text-align: center; }
+.pdvt-nome small { color: var(--danger); font-size: var(--fs-xs, 12px); text-align: center; }
+.pdvt-nome:hover:not(:disabled) { background: var(--row-hover); border-color: var(--ink); }
+.pdvt-nome:active:not(:disabled) { transform: scale(0.98); }
+.pdvt-nome:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.pdvt-nome:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.pdvt-senha { align-items: center; text-align: center; outline: none; }
+.pdvt-senha .pdv-pin-teclado { width: min(320px, 100%); }
+
+.pdvt-chip {
+  display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 4px 0 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--fs-sm);
+}
+.pdvt-chip .pdv-link { min-height: 36px; font-weight: var(--fw-semibold); }
+
+/* A grade por cima da conta: a conta continua montada embaixo (o rascunho não se perde). */
+.pdvt-sobreposta {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; overflow-y: auto;
+  padding: var(--space-4); background: color-mix(in srgb, var(--ink) 45%, transparent);
+}

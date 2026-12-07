@@ -120,7 +120,13 @@ export const pagamentoSchema = z.object({
 export const estornarPagamentoSchema = z.object({ clientId, motivo, autorizacao: autorizacaoSchema });
 
 // ── Supervisão ──────────────────────────────────────────────────────────────
-export const pinSchema = z.object({ pin: z.string().regex(/^\d{6}$/, "o PIN deve ter 6 dígitos") });
+const senhaDoPdv = z.string().regex(/^\d{6}$/, "a senha do PDV tem 6 dígitos");
+export const senhaSchema = z.object({ senha: senhaDoPdv });
+export const trocarSenhaSchema = z.object({ atual: senhaDoPdv, nova: senhaDoPdv });
+export const gerirSenhaSchema = z.object({ acao: z.enum(["liberar", "bloquear", "zerar"]), motivo });
+export const revogarAparelhoSchema = z.object({ motivo });
+export const parearSchema = z.object({ codigo: z.string().trim().min(8).max(12), nome: texto(40).optional() });
+export const identificarSchema = z.object({ operadorId: id, senha: z.string().max(6) });
 
 // ── Cadastros ───────────────────────────────────────────────────────────────
 export const produtoSchema = z.object({
@@ -164,6 +170,8 @@ export const terminalSchema = z.object({
   nome: texto(40).refine((v) => v.length >= 2, "informe o nome"),
   tipo: z.enum(["CAIXA", "GARCOM"]),
   ativo: z.boolean().default(true),
+  modo: z.enum(["PESSOAL", "COMPARTILHADO"]).default("PESSOAL"),
+  janelaSegundos: z.number().int().min(30).max(900).default(90),
 });
 
 export const configuracaoSchema = z.object({

@@ -14,14 +14,17 @@ import { ErroDoPdv, type Autor } from "./pdv.erros.js";
 import * as s from "./pdv.schema.js";
 import { pedidoSerializado } from "./pedido.base.js";
 import { aplicarAcrescimo, aplicarDesconto, alterarTaxa, cancelarPedido, fecharPedido, informarConsumidor, preConta } from "./pedido.service.js";
-import { definirPin, listarSupervisores, meuPin } from "./supervisao.service.js";
+import { gerarPareamento, listarAparelhos, revogarAparelho } from "./aparelho.service.js";
+import { definirSenha, gerirSenha, minhaSenha, pessoasDoPdv } from "./senha.service.js";
+import { listarSupervisores } from "./supervisao.service.js";
 import { abrirSessao, abrirTurno, encerrarSessao, estado, fecharTurno, registrarMovimento, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 
-// O módulo de cada prefixo (pdv, pdv-turno, pdv-cadastros, pdv-supervisao) e a ação são conferidos pelo
-// requireMenuAccess antes de chegar aqui. O PIN de supervisor é conferido dentro do serviço.
+// No /pdv do ERP, o módulo de cada prefixo (pdv, pdv-turno, pdv-cadastros, pdv-supervisao) e a ação são conferidos
+// pelo requireMenuAccess antes de chegar aqui. No /pdv-aparelho, pelo middleware do aparelho (pdv.acesso.ts), com a
+// permissão da pessoa identificada. A senha do PDV de quem autoriza é conferida dentro do serviço.
 export const pdvRouter = Router();
 
-async function responder(response: Response, status: number, acao: () => Promise<unknown>) {
+export async function responder(response: Response, status: number, acao: () => Promise<unknown>) {
   try {
     response.status(status).json(await acao());
   } catch (erro) {
@@ -39,7 +42,12 @@ const sessaoDoCabecalho = (request: Request) => {
   return typeof valor === "string" && s.idValido.test(valor) ? valor : null;
 };
 
+/** O middleware do aparelho já deixa aqui quem foi identificado (com a sessão do aparelho). */
+export type RequisicaoDoAparelho = Request & { autorDoPdv?: Autor };
+
 async function autorDaSessao(request: Request, response: Response) {
+  const doAparelho = (request as RequisicaoDoAparelho).autorDoPdv;
+  if (doAparelho) return doAparelho;
   const user = await getSessionUser(request);
   if (!user) {
     response.status(401).json({ message: "Sessao obrigatoria." });
@@ -72,7 +80,7 @@ function atendimento<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, reques
     const dados = parseBody(schema, request.body ?? {}, response);
     if (!dados) return;
     await responder(response, status, async () => {
-      const sessao = await sessaoParaAtender(sessaoDoCabecalho(request), autor);
+      const sessao = await sessaoParaAtender(autor.aparelhoId ? autor.sessao?.id ?? null : sessaoDoCabecalho(request), autor);
       return acao(dados, { ...autor, sessao }, request);
     });
   };
@@ -88,16 +96,53 @@ function leitura(acao: (autor: Autor, request: Request) => Promise<unknown>) {
 
 const p = (request: Request) => request.params.id;
 
-pdvRouter.param("id", (_request, response, next, id: string) => {
+export const validarId = (_request: Request, response: Response, next: () => void, id: string) => {
   if (s.idValido.test(id)) next();
   else response.status(404).json({ message: "Registro não encontrado." });
-});
+};
+pdvRouter.param("id", validarId);
 
-// ── Estado, mapa, catálogo ──────────────────────────────────────────────────
-pdvRouter.get("/estado", leitura((autor, r) => estado(autor.userId, sessaoDoCabecalho(r))));
-pdvRouter.get("/mapa", leitura(() => mapa()));
-pdvRouter.get("/catalogo", leitura(() => catalogo()));
-pdvRouter.get("/supervisores", leitura((autor) => listarSupervisores(autor.userId)));
+/**
+ * Consultas e atendimento: as mesmas no /pdv do ERP e no aparelho pareado. Turno, sessões, senha própria e
+ * cadastros ficam só no ERP nesta fase.
+ */
+export function registrarAtendimento(router: Router) {
+  // ── Estado, mapa, catálogo ────────────────────────────────────────────────
+  router.get("/estado", leitura((autor, r) => (autor.aparelhoId
+    ? estado({ aparelhoId: autor.aparelhoId }, autor.sessao?.id ?? null)
+    : estado({ userId: autor.userId }, sessaoDoCabecalho(r)))));
+  router.get("/mapa", leitura(() => mapa()));
+  router.get("/catalogo", leitura(() => catalogo()));
+  router.get("/supervisores", leitura((autor) => listarSupervisores(autor.userId)));
+
+  // ── Comandas ──────────────────────────────────────────────────────────────
+  // Toda escrita de atendimento exige sessão de terminal (X-Pdv-Sessao no ERP; a do aparelho, no aparelho).
+  router.post("/comandas", atendimento(s.abrirComandaSchema, (d, a) => abrirComanda(d, a), 201));
+  router.post("/comandas/:id/conta", atendimento(s.pedirContaSchema, (d, a, r) => pedirConta(p(r), d.clientId, a)));
+  router.post("/comandas/:id/pessoas", atendimento(s.pessoasSchema, (d, a, r) => alterarPessoas(p(r), d, a)));
+  router.post("/comandas/:id/transferir", atendimento(s.transferirComandaSchema, (d, a, r) => transferirMesa(p(r), d, a)));
+  router.post("/comandas/:id/juntar", atendimento(s.juntarComandasSchema, (d, a, r) => juntarComandas(p(r), d, a)));
+
+  // ── Pedido e itens ────────────────────────────────────────────────────────
+  router.get("/pedidos/:id", leitura((_a, r) => pedidoSerializado(p(r))));
+  // Pré-conta é POST: imprime e deixa rastro na trilha.
+  router.post("/pedidos/:id/pre-conta", atendimento(s.preContaSchema, (d, a, r) => preConta(p(r), d, a)));
+  router.post("/pedidos/:id/itens", atendimento(s.lancarItensSchema, (d, a, r) => lancarItens(p(r), d.itens, a), 201));
+  router.post("/pedidos/:id/enviar", atendimento(s.enviarSchema, (d, a, r) => enviarParaProducao(p(r), d, a)));
+  router.post("/itens/:id/cancelar", atendimento(s.cancelarItemSchema, (d, a, r) => cancelarItem(p(r), d, a)));
+  router.post("/itens/:id/transferir", atendimento(s.transferirItemSchema, (d, a, r) => transferirItem(p(r), d, a)));
+  router.patch("/itens/:id/observacao", atendimento(s.observacaoSchema, (d, a, r) => editarObservacao(p(r), d, a)));
+  router.post("/pedidos/:id/desconto", atendimento(s.descontoSchema, (d, a, r) => aplicarDesconto(p(r), d, a)));
+  router.post("/pedidos/:id/taxa", atendimento(s.taxaSchema, (d, a, r) => alterarTaxa(p(r), d, a)));
+  router.post("/pedidos/:id/acrescimo", atendimento(s.acrescimoSchema, (d, a, r) => aplicarAcrescimo(p(r), d, a)));
+  router.post("/pedidos/:id/consumidor", atendimento(s.consumidorSchema, (d, a, r) => informarConsumidor(p(r), d, a)));
+  router.post("/pedidos/:id/pagamentos", atendimento(s.pagamentoSchema, (d, a, r) => registrarPagamento(p(r), d, a), 201));
+  router.post("/pedidos/:id/fechar", atendimento(s.fecharPedidoSchema, (d, a, r) => fecharPedido(p(r), d.clientId, a)));
+  router.post("/pedidos/:id/cancelar", atendimento(s.cancelarPedidoSchema, (d, a, r) => cancelarPedido(p(r), d, a)));
+  router.post("/pagamentos/:id/estornar", atendimento(s.estornarPagamentoSchema, (d, a, r) => estornarPagamento(p(r), d, a)));
+}
+
+registrarAtendimento(pdvRouter);
 
 // ── Turno e sessão ──────────────────────────────────────────────────────────
 pdvRouter.post("/turno/abrir", escrita(s.abrirTurnoSchema, (d, a) => abrirTurno(d, a), 201));
@@ -108,35 +153,9 @@ pdvRouter.get("/sessoes", leitura((autor) => sessoesAbertas(autor.userId)));
 pdvRouter.post("/sessoes", escrita(s.abrirSessaoSchema, (d, a) => abrirSessao(d.terminalId, a), 201));
 pdvRouter.post("/sessoes/:id/encerrar", escrita(s.encerrarSessaoSchema, (d, a, r) => encerrarSessao(p(r), d.motivo, a)));
 
-// ── Comandas ────────────────────────────────────────────────────────────────
-// Toda escrita de atendimento exige sessão de terminal (X-Pdv-Sessao). Turno, caixa, cadastros e consultas não.
-pdvRouter.post("/comandas", atendimento(s.abrirComandaSchema, (d, a) => abrirComanda(d, a), 201));
-pdvRouter.post("/comandas/:id/conta", atendimento(s.pedirContaSchema, (d, a, r) => pedirConta(p(r), d.clientId, a)));
-pdvRouter.post("/comandas/:id/pessoas", atendimento(s.pessoasSchema, (d, a, r) => alterarPessoas(p(r), d, a)));
-pdvRouter.post("/comandas/:id/transferir", atendimento(s.transferirComandaSchema, (d, a, r) => transferirMesa(p(r), d, a)));
-pdvRouter.post("/comandas/:id/juntar", atendimento(s.juntarComandasSchema, (d, a, r) => juntarComandas(p(r), d, a)));
-
-// ── Pedido e itens ──────────────────────────────────────────────────────────
-pdvRouter.get("/pedidos/:id", leitura((_a, r) => pedidoSerializado(p(r))));
-// Pré-conta é POST: imprime e deixa rastro na trilha.
-pdvRouter.post("/pedidos/:id/pre-conta", atendimento(s.preContaSchema, (d, a, r) => preConta(p(r), d, a)));
-pdvRouter.post("/pedidos/:id/itens", atendimento(s.lancarItensSchema, (d, a, r) => lancarItens(p(r), d.itens, a), 201));
-pdvRouter.post("/pedidos/:id/enviar", atendimento(s.enviarSchema, (d, a, r) => enviarParaProducao(p(r), d, a)));
-pdvRouter.post("/itens/:id/cancelar", atendimento(s.cancelarItemSchema, (d, a, r) => cancelarItem(p(r), d, a)));
-pdvRouter.post("/itens/:id/transferir", atendimento(s.transferirItemSchema, (d, a, r) => transferirItem(p(r), d, a)));
-pdvRouter.patch("/itens/:id/observacao", atendimento(s.observacaoSchema, (d, a, r) => editarObservacao(p(r), d, a)));
-pdvRouter.post("/pedidos/:id/desconto", atendimento(s.descontoSchema, (d, a, r) => aplicarDesconto(p(r), d, a)));
-pdvRouter.post("/pedidos/:id/taxa", atendimento(s.taxaSchema, (d, a, r) => alterarTaxa(p(r), d, a)));
-pdvRouter.post("/pedidos/:id/acrescimo", atendimento(s.acrescimoSchema, (d, a, r) => aplicarAcrescimo(p(r), d, a)));
-pdvRouter.post("/pedidos/:id/consumidor", atendimento(s.consumidorSchema, (d, a, r) => informarConsumidor(p(r), d, a)));
-pdvRouter.post("/pedidos/:id/pagamentos", atendimento(s.pagamentoSchema, (d, a, r) => registrarPagamento(p(r), d, a), 201));
-pdvRouter.post("/pedidos/:id/fechar", atendimento(s.fecharPedidoSchema, (d, a, r) => fecharPedido(p(r), d.clientId, a)));
-pdvRouter.post("/pedidos/:id/cancelar", atendimento(s.cancelarPedidoSchema, (d, a, r) => cancelarPedido(p(r), d, a)));
-pdvRouter.post("/pagamentos/:id/estornar", atendimento(s.estornarPagamentoSchema, (d, a, r) => estornarPagamento(p(r), d, a)));
-
-// ── Supervisão ──────────────────────────────────────────────────────────────
-pdvRouter.get("/supervisao/pin", leitura((autor) => meuPin(autor.userId)));
-pdvRouter.post("/supervisao/pin", escrita(s.pinSchema, (d, a) => definirPin(d.pin, a)));
+// ── Senha do PDV (a própria) ────────────────────────────────────────────────
+pdvRouter.get("/senha", leitura((autor) => minhaSenha(autor.userId)));
+pdvRouter.post("/senha", escrita(s.senhaSchema, (d, a) => definirSenha(d.senha, a)));
 
 // ── Cadastros ───────────────────────────────────────────────────────────────
 pdvRouter.get("/cadastros", leitura(() => listarCadastros()));
@@ -151,3 +170,10 @@ pdvRouter.put("/cadastros/tabelas/:id", escrita(s.tabelaPrecoSchema, (d, a, r) =
 pdvRouter.post("/cadastros/terminais", escrita(s.terminalSchema, (d, a) => salvarTerminal(null, d, a), 201));
 pdvRouter.put("/cadastros/terminais/:id", escrita(s.terminalSchema, (d, a, r) => salvarTerminal(p(r), d, a)));
 pdvRouter.put("/cadastros/configuracao", escrita(s.configuracaoSchema, (d, a) => salvarConfiguracao(d, a)));
+
+// ── Pessoas e aparelhos (o serviço exige "pdv-cadastros" administrar) ─────────
+pdvRouter.get("/cadastros/pessoas", leitura((autor) => pessoasDoPdv(autor)));
+pdvRouter.post("/cadastros/pessoas/:id/senha", escrita(s.gerirSenhaSchema, (d, a, r) => gerirSenha(p(r), d.acao, d.motivo, a)));
+pdvRouter.get("/cadastros/aparelhos", leitura((autor) => listarAparelhos(autor)));
+pdvRouter.post("/cadastros/terminais/:id/pareamento", escrita(s.vazioSchema, (_d, a, r) => gerarPareamento(p(r), a), 201));
+pdvRouter.post("/cadastros/aparelhos/:id/revogar", escrita(s.revogarAparelhoSchema, (d, a, r) => revogarAparelho(p(r), d.motivo, a)));

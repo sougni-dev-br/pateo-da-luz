@@ -5248,29 +5248,99 @@ model TurnoCaixaContagem {
 }
 
 model PdvTerminal {
-  id        String          @id @default(cuid())
-  nome      String          @unique
-  tipo      PdvTerminalTipo
-  ativo     Boolean         @default(true)
-  sessoes   PdvSessao[]
-  eventos   PdvEvento[]
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
+  id             String          @id @default(cuid())
+  nome           String          @unique
+  tipo           PdvTerminalTipo
+  ativo          Boolean         @default(true)
+  /// PESSOAL: a pessoa se identifica uma vez e fica até sair. COMPARTILHADO: identificação por janela curta.
+  modo           PdvModoTerminal @default(PESSOAL)
+  janelaSegundos Int             @default(90)
+  sessoes        PdvSessao[]
+  eventos        PdvEvento[]
+  aparelhos      PdvAparelho[]
+  pareamentos    PdvPareamento[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+enum PdvModoTerminal {
+  PESSOAL
+  COMPARTILHADO
+}
+
+/// Aparelho pareado com login próprio do PDV. Guarda só o hash do token; não expira, só é revogado.
+model PdvAparelho {
+  id              String             @id @default(cuid())
+  terminalId      String
+  terminal        PdvTerminal        @relation(fields: [terminalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  nome            String
+  tokenHash       String             @unique
+  pareadoEm       DateTime           @default(now())
+  pareadoPorId    String
+  ultimoUsoEm     DateTime?
+  ultimoIp        String?
+  ultimoNavegador String?
+  revogadoEm      DateTime?
+  revogadoPorId   String?
+  motivoRevogacao String?
+  sessoes         PdvSessao[]
+  identificacoes  PdvIdentificacao[]
+  pareamentos     PdvPareamento[]
+  eventos         PdvEvento[]
+
+  @@index([terminalId])
+}
+
+/// Código de pareamento de uso único (10 minutos). Guarda só o hash.
+model PdvPareamento {
+  id          String       @id @default(cuid())
+  terminalId  String
+  terminal    PdvTerminal  @relation(fields: [terminalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  codigoHash  String       @unique
+  criadoPorId String
+  criadoEm    DateTime     @default(now())
+  expiraEm    DateTime
+  usadoEm     DateTime?
+  canceladoEm DateTime?
+  aparelhoId  String?
+  aparelho    PdvAparelho? @relation(fields: [aparelhoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+/// Quem está lançando agora numa sessão de aparelho. Uma ativa por sessão (índice parcial na migration).
+model PdvIdentificacao {
+  id         String      @id @default(cuid())
+  sessaoId   String
+  sessao     PdvSessao   @relation(fields: [sessaoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  aparelhoId String
+  aparelho   PdvAparelho @relation(fields: [aparelhoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  operadorId String
+  criadaEm   DateTime    @default(now())
+  /// Vazio no modo pessoal.
+  expiraEm   DateTime?
+  revogadaEm DateTime?
+  motivoFim  String?
+
+  @@index([operadorId])
 }
 
 model PdvSessao {
-  id         String      @id @default(cuid())
-  turnoId    String
-  turno      TurnoCaixa  @relation(fields: [turnoId], references: [id], onDelete: Restrict)
-  terminalId String
-  terminal   PdvTerminal @relation(fields: [terminalId], references: [id], onDelete: Restrict)
-  operadorId String
-  abertaEm   DateTime    @default(now())
-  fechadaEm  DateTime?
-  pedidos    PdvPedido[]
-  eventos    PdvEvento[]
+  id             String             @id @default(cuid())
+  turnoId        String
+  turno          TurnoCaixa         @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  terminalId     String
+  terminal       PdvTerminal        @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  /// Vazio na sessão aberta pelo aparelho (a sessão é do aparelho; quem lança vem da identificação).
+  operadorId     String?
+  aparelhoId     String?
+  aparelho       PdvAparelho?       @relation(fields: [aparelhoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  abertaEm       DateTime           @default(now())
+  fechadaEm      DateTime?
+  pedidos        PdvPedido[]
+  eventos        PdvEvento[]
+  identificacoes PdvIdentificacao[]
 
   @@index([turnoId])
+  @@index([aparelhoId])
 }
 
 model PdvMesa {
@@ -5482,6 +5552,17 @@ enum PdvEventoTipo {
   SUPRIMENTO
   SESSAO_ABERTA
   SESSAO_ENCERRADA
+  PAREAMENTO_GERADO
+  PAREAMENTO_FALHOU
+  APARELHO_PAREADO
+  APARELHO_REVOGADO
+  IDENTIFICACAO
+  IDENTIFICACAO_ENCERRADA
+  SENHA_DEFINIDA
+  SENHA_FALHOU
+  SENHA_BLOQUEADA
+  SENHA_LIBERADA
+  SENHA_ZERADA
 }
 
 /// Trilha do PDV. Só inclusão: trigger no banco recusa UPDATE, DELETE e TRUNCATE.
@@ -5507,8 +5588,10 @@ model PdvEvento {
   sessao          PdvSessao?            @relation(fields: [sessaoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// Conta logada no ERP quando a ação veio pelo /pdv do ERP.
   usuarioSessaoId String?
-  /// Quem fez a ação.
-  operadorId      String
+  aparelhoId      String?
+  aparelho        PdvAparelho?          @relation(fields: [aparelhoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Quem fez a ação. Vazio só no pareamento com código errado e na sessão aberta pelo próprio aparelho.
+  operadorId      String?
   forma           PdvIdentificacaoForma
   supervisorId    String?
   motivo          String?
@@ -5519,13 +5602,17 @@ model PdvEvento {
   @@index([turnoId, em])
   @@index([operadorId, em])
   @@index([terminalId, em])
+  @@index([aparelhoId, em])
 }
 
-model PdvSupervisorPin {
+/// Senha do PDV: uma por pessoa, para se identificar no aparelho e para autorizar. Só o hash (bcrypt).
+model PdvSenha {
   userId           String    @id
-  pinHash          String
+  senhaHash        String
   tentativasFalhas Int       @default(0)
   bloqueadoAte     DateTime?
+  /// Falso: o gestor bloqueou a senha.
+  ativo            Boolean   @default(true)
   atualizadoEm     DateTime  @updatedAt
 }
 

@@ -8,6 +8,7 @@ import { Alert, Button, EmptyState, Switch, Tabs, TextField, abaDoPainel, idDoPa
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { hasPermission } from "../../lib/permissions";
 import "./pdv.css";
+import { Aparelhos, PessoasDoPdv } from "./AparelhosEPessoas";
 import { useAcao } from "./useAcao";
 
 const ABAS = [
@@ -16,6 +17,8 @@ const ABAS = [
   { value: "modificadores", label: "Modificadores" },
   { value: "tabelas", label: "Tabelas de preço" },
   { value: "terminais", label: "Terminais" },
+  { value: "aparelhos", label: "Aparelhos" },
+  { value: "pessoas", label: "Pessoas do PDV" },
   { value: "configuracao", label: "Configuração" },
 ] as const;
 type Aba = (typeof ABAS)[number]["value"];
@@ -58,6 +61,8 @@ export function CadastrosDoPdv() {
         {comum && aba === "modificadores" && <Modificadores {...comum} />}
         {comum && aba === "tabelas" && <Tabelas {...comum} />}
         {comum && aba === "terminais" && <Terminais {...comum} />}
+        {comum && aba === "aparelhos" && <Aparelhos terminais={comum.dados.terminais} podeGerir={podeConfigurar} />}
+        {aba === "pessoas" && <PessoasDoPdv podeGerir={podeConfigurar} />}
         {comum && aba === "configuracao" && <Configuracao {...comum} podeEditar={podeConfigurar} />}
       </div>
     </div>
@@ -311,16 +316,22 @@ function Terminais({ dados, podeEditar, aoSalvar }: Props<Terminal>) {
   return (
     <Lista titulo="Terminais" vazio={dados.terminais.length === 0} podeEditar={podeEditar} aoNovo={novo}
       formulario={editando && <FormTerminal key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
-      {dados.terminais.map((t) => <Linha key={t.id} titulo={t.nome} ativo={t.ativo} podeEditar={podeEditar} aoEditar={() => editar(t)} detalhe={t.tipo === "CAIXA" ? "Caixa" : "Garçom"} />)}
+      {dados.terminais.map((t) => <Linha key={t.id} titulo={t.nome} ativo={t.ativo} podeEditar={podeEditar} aoEditar={() => editar(t)}
+        detalhe={`${t.tipo === "CAIXA" ? "Caixa" : "Garçom"} · ${t.modo === "COMPARTILHADO" ? `compartilhado (${t.janelaSegundos} s)` : "pessoal"}`} />)}
     </Lista>
   );
 }
 
 function FormTerminal({ registro, aoFechar, aoSalvar }: { registro: Terminal | null; aoFechar: () => void; aoSalvar: () => void }) {
-  const [f, setF] = useState({ nome: registro?.nome ?? "", tipo: registro?.tipo ?? "CAIXA", ativo: registro?.ativo ?? true });
+  const [f, setF] = useState({
+    nome: registro?.nome ?? "", tipo: registro?.tipo ?? "CAIXA", ativo: registro?.ativo ?? true,
+    modo: registro?.modo ?? "PESSOAL", janela: String(registro?.janelaSegundos ?? 90),
+  });
   const { ocupado, erro, rodar } = useAcao();
   const salvar = async () => {
-    const ok = await rodar(() => pdv.salvar("terminais", registro?.id ?? null, { nome: f.nome.trim(), tipo: f.tipo, ativo: f.ativo }));
+    const janelaSegundos = Number(f.janela);
+    if (!Number.isInteger(janelaSegundos) || janelaSegundos < 30 || janelaSegundos > 900) return void rodar(async () => { throw new Error("A janela vai de 30 a 900 segundos."); });
+    const ok = await rodar(() => pdv.salvar("terminais", registro?.id ?? null, { nome: f.nome.trim(), tipo: f.tipo, ativo: f.ativo, modo: f.modo, janelaSegundos }));
     if (ok !== null) aoSalvar();
   };
   return (
@@ -331,6 +342,20 @@ function FormTerminal({ registro, aoFechar, aoSalvar }: { registro: Terminal | n
         <label className={f.tipo === "CAIXA" ? "ativo" : ""}><input type="radio" name="pdv-term-tipo" checked={f.tipo === "CAIXA"} onChange={() => setF({ ...f, tipo: "CAIXA" })} /> Caixa</label>
         <label className={f.tipo === "GARCOM" ? "ativo" : ""}><input type="radio" name="pdv-term-tipo" checked={f.tipo === "GARCOM"} onChange={() => setF({ ...f, tipo: "GARCOM" })} /> Garçom</label>
       </fieldset>
+      <fieldset className="pdv-segmentos">
+        <legend>Quem lança no aparelho</legend>
+        <label className={f.modo === "PESSOAL" ? "ativo" : ""}><input type="radio" name="pdv-term-modo" checked={f.modo === "PESSOAL"} onChange={() => setF({ ...f, modo: "PESSOAL" })} /> Pessoal</label>
+        <label className={f.modo === "COMPARTILHADO" ? "ativo" : ""}><input type="radio" name="pdv-term-modo" checked={f.modo === "COMPARTILHADO"} onChange={() => setF({ ...f, modo: "COMPARTILHADO" })} /> Compartilhado</label>
+      </fieldset>
+      <p className="pdv-muted">
+        {f.modo === "PESSOAL"
+          ? "Celular de um atendente: a pessoa digita nome e senha uma vez e fica até tocar em “sair” ou o turno fechar."
+          : "PC do salão ou do caixa: cada pessoa toca no nome e digita a senha; vale pela janela abaixo, renovada a cada ação."}
+      </p>
+      {f.modo === "COMPARTILHADO" && (
+        <TextField label="Janela da identificação (segundos)" inputMode="numeric" value={f.janela} maxLength={3}
+          onChange={(e) => setF({ ...f, janela: e.target.value.replace(/\D/g, "") })} hint="De 30 a 900. Recomendado: 90." />
+      )}
       <CampoAtivo ativo={f.ativo} aoMudar={(ativo) => setF({ ...f, ativo })} />
     </Formulario>
   );
@@ -358,7 +383,7 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
       {!podeEditar && <Alert tone="warning">Só quem tem a permissão de administrar os cadastros do PDV muda a configuração.</Alert>}
       <div className="pdv-linha-campos">
         <TextField label="Taxa de serviço (%)" inputMode="decimal" value={f.taxa} onChange={(e) => setF({ ...f, taxa: e.target.value })} disabled={!podeEditar} hint="Opcional para o cliente; vale para as contas abertas depois" />
-        <TextField label="Desconto sem supervisor até (R$)" inputMode="decimal" value={f.desconto} onChange={(e) => setF({ ...f, desconto: e.target.value })} disabled={!podeEditar} hint="0,00: todo desconto pede o PIN" />
+        <TextField label="Desconto sem supervisor até (R$)" inputMode="decimal" value={f.desconto} onChange={(e) => setF({ ...f, desconto: e.target.value })} disabled={!podeEditar} hint="0,00: todo desconto pede a senha do supervisor" />
       </div>
       <label className="pdv-campo pdv-campo-linha"><Switch checked={f.peso} onChange={(peso) => setF({ ...f, peso })} disabled={!podeEditar} label="Venda por quilo" /> <span>Venda por quilo ligada</span></label>
       {erro && <Alert tone="error">{erro}</Alert>}

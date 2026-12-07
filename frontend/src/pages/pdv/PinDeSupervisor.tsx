@@ -88,7 +88,7 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
         {supervisores?.length === 0 && (
           <Alert tone="warning">
             Nenhum outro supervisor disponível. Quem está operando não autoriza a própria ação: chame outra pessoa com a
-            permissão “PDV: supervisão” e PIN cadastrado (o PIN se cadastra em PDV › Turno do caixa).
+            permissão “PDV: supervisão” e senha do PDV cadastrada (a senha se cadastra em PDV › Turno do caixa).
           </Alert>
         )}
         {temQuemAutorize && supervisores && (

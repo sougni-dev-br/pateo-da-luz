@@ -19,8 +19,14 @@ export type Autor = {
   userAgent: string;
   forma?: "LOGIN" | "SENHA_PDV";
   contaLogadaId?: string | null;
+  /** Aparelho pareado de onde veio a ação (forma SENHA_PDV). */
+  aparelhoId?: string | null;
   sessao?: SessaoDoAutor | null;
 };
+
+/** No aparelho a sessão é do aparelho (quem lança vem da identificação); no ERP, da pessoa logada. */
+export const sessaoEhDoAutor = (sessao: { operadorId: string | null; aparelhoId: string | null }, autor: Autor) =>
+  autor.aparelhoId ? sessao.aparelhoId === autor.aparelhoId : !sessao.aparelhoId && sessao.operadorId === autor.userId;
 
 export const naoEncontrado = (oque: string) => new ErroDoPdv(404, `${oque} não encontrado(a).`);
 export const conflito = (mensagem: string) => new ErroDoPdv(409, mensagem);
