@@ -5,12 +5,12 @@ import type { PdvFormaPagamento, Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto, somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
 import { dataDaColuna, diaDaColuna, diaEmSaoPaulo } from "../../shared/fuso-sp.js";
-import { userHasPermission, type MenuId } from "../security/menu-permissions.js";
-import { auditLog, type SessionUser } from "../security/security-utils.js";
+import { auditLog } from "../security/security-utils.js";
 import { registrarAjuste } from "./auditoria.service.js";
 import { esperadoDoTurno } from "./calculo.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
-import { conflito, ErroDoPdv, idempotente, invalido, naoEncontrado, type Autor, type SessaoDoAutor } from "./pdv.erros.js";
+import { conflito, ErroDoPdv, idempotente, invalido, naoEncontrado, sessaoEhDoAutor, type Autor, type SessaoDoAutor } from "./pdv.erros.js";
+import { temPermissao } from "./senha.service.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -22,7 +22,10 @@ export async function configuracao(db: Tx | typeof prisma = prisma) {
 
 export const turnoAberto = (db: Tx | typeof prisma = prisma) => db.turnoCaixa.findFirst({ where: { status: "ABERTO" } });
 
-export async function estado(userId: string, sessaoPedida: string | null = null) {
+/** De quem é a sessão pedida: da pessoa logada no ERP ou do aparelho pareado. */
+export type DonoDaSessao = { userId: string } | { aparelhoId: string };
+
+export async function estado(dono: DonoDaSessao, sessaoPedida: string | null = null) {
   const [turno, config, terminais] = await Promise.all([
     turnoAberto(),
     configuracao(),
@@ -32,7 +35,7 @@ export async function estado(userId: string, sessaoPedida: string | null = null)
   // sem ela, a tela pede o terminal (escolher o mesmo terminal devolve a sessão que já estava aberta nele).
   const sessao = turno && sessaoPedida
     ? await prisma.pdvSessao.findFirst({
-      where: { id: sessaoPedida, turnoId: turno.id, operadorId: userId, fechadaEm: null },
+      where: { id: sessaoPedida, turnoId: turno.id, fechadaEm: null, ...("aparelhoId" in dono ? { aparelhoId: dono.aparelhoId } : { operadorId: dono.userId, aparelhoId: null }) },
       select: { id: true, terminalId: true, abertaEm: true, terminal: { select: { nome: true, tipo: true } } },
     })
     : null;
@@ -182,6 +185,8 @@ export async function fecharTurno(turnoId: string, dados: { contagens: Array<{ f
     });
     await tx.turnoCaixaContagem.createMany({ data: linhas });
     await tx.pdvSessao.updateMany({ where: { turnoId, fechadaEm: null }, data: { fechadaEm: new Date() } });
+    // Ninguém continua identificado num aparelho depois do turno.
+    await tx.pdvIdentificacao.updateMany({ where: { sessao: { turnoId }, revogadaEm: null }, data: { revogadaEm: new Date(), motivoFim: "TURNO_FECHADO" } });
     await tx.turnoCaixa.update({
       where: { id: turnoId },
       data: { status: "FECHADO", fechadoPorId: autor.userId, fechadoEm: new Date(), observacao: dados.observacao || turno.observacao },
@@ -201,10 +206,6 @@ export async function fecharTurno(turnoId: string, dados: { contagens: Array<{ f
 }
 
 // ── Sessão de terminal ──────────────────────────────────────────────────────
-const temPermissao = async (userId: string, menu: MenuId, acao: "view" | "create" | "edit" | "approve" | "admin") => {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, isActive: true } });
-  return Boolean(user?.isActive) && userHasPermission({ id: userId, role: user!.role as SessionUser["role"] }, menu, acao);
-};
 
 /**
  * Sessão exigida em toda escrita de atendimento: aberta, do turno aberto, de terminal ativo e de quem opera.
@@ -216,7 +217,7 @@ export async function sessaoParaAtender(sessaoId: string | null, autor: Autor): 
   if (!sessao || sessao.fechadaEm) throw conflito("Sua sessão no terminal foi encerrada. Entre no terminal de novo.");
   if (sessao.turno.status !== "ABERTO") throw conflito("O turno desta sessão já foi fechado. Entre no terminal do turno aberto.");
   if (!sessao.terminal.ativo) throw conflito("Este terminal foi desativado. Escolha outro terminal.");
-  if (sessao.operadorId !== autor.userId) throw new ErroDoPdv(403, "Esta sessão de terminal é de outra pessoa.");
+  if (!sessaoEhDoAutor(sessao, autor)) throw new ErroDoPdv(403, "Esta sessão de terminal é de outra pessoa ou de outro aparelho.");
   return { id: sessao.id, terminalId: sessao.terminalId, turnoId: sessao.turnoId };
 }
 
@@ -245,7 +246,7 @@ export async function abrirSessao(terminalId: string, autor: Autor) {
 export async function encerrarSessao(sessaoId: string, motivo: string | undefined, autor: Autor) {
   const sessao = await prisma.pdvSessao.findUnique({ where: { id: sessaoId } });
   if (!sessao) throw naoEncontrado("Sessão");
-  const daPropriaPessoa = sessao.operadorId === autor.userId;
+  const daPropriaPessoa = !sessao.aparelhoId && sessao.operadorId === autor.userId;
   if (!daPropriaPessoa) {
     if (!(await temPermissao(autor.userId, "pdv-turno", "approve"))) throw new ErroDoPdv(403, "Só a própria pessoa, ou quem confere o caixa, encerra esta sessão.");
     if (!motivo) throw invalido("Informe o motivo para encerrar a sessão de outra pessoa.");
@@ -253,9 +254,10 @@ export async function encerrarSessao(sessaoId: string, motivo: string | undefine
   if (sessao.fechadaEm) return sessao;
   const fechada = await gravarUmaVez(`sessao:${sessao.id}:encerrada`, () => prisma.$transaction(async (tx) => {
     const atual = await tx.pdvSessao.update({ where: { id: sessaoId }, data: { fechadaEm: new Date() } });
+    await tx.pdvIdentificacao.updateMany({ where: { sessaoId, revogadaEm: null }, data: { revogadaEm: new Date(), motivoFim: "SESSAO_ENCERRADA" } });
     await registrarEvento(tx, { ...autor, sessao: { id: sessao.id, terminalId: sessao.terminalId, turnoId: sessao.turnoId } }, {
       chave: `sessao:${sessao.id}:encerrada`, tipo: "SESSAO_ENCERRADA", motivo: motivo ?? null,
-      depois: daPropriaPessoa ? undefined : { operadorDaSessao: sessao.operadorId },
+      depois: daPropriaPessoa ? undefined : { operadorDaSessao: sessao.operadorId, aparelhoDaSessao: sessao.aparelhoId },
     });
     return atual;
   }));
@@ -270,11 +272,12 @@ export async function sessoesAbertas(userId: string) {
   const sessoes = await prisma.pdvSessao.findMany({
     where: { turnoId: turno.id, fechadaEm: null },
     orderBy: { abertaEm: "asc" },
-    select: { id: true, abertaEm: true, operadorId: true, terminal: { select: { nome: true } } },
+    select: { id: true, abertaEm: true, operadorId: true, terminal: { select: { nome: true } }, aparelho: { select: { nome: true } } },
   });
-  const pessoas = await prisma.user.findMany({ where: { id: { in: sessoes.map((s) => s.operadorId) } }, select: { id: true, name: true } });
+  const ids = sessoes.map((s) => s.operadorId).filter((id): id is string => id !== null);
+  const pessoas = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
   return sessoes.map((s) => ({
     id: s.id, abertaEm: s.abertaEm, terminal: s.terminal.nome, operadorId: s.operadorId,
-    operador: pessoas.find((p) => p.id === s.operadorId)?.name ?? "Pessoa removida",
+    operador: s.aparelho ? `Aparelho ${s.aparelho.nome}` : pessoas.find((p) => p.id === s.operadorId)?.name ?? "Pessoa removida",
   }));
 }

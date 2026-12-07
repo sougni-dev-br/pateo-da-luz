@@ -111,3 +111,59 @@ COMMIT;
 ```
 
 A trilha (`PdvEvento`) se perde nessa reversão: exporte-a antes se ela tiver valor (`pg_dump --table='"PdvEvento"'`).
+
+## Fase 1B (b): migration `20261212090000_pdv_aparelhos`
+
+Aplicada **só nos bancos locais** (`pdv_limpo` e `pdv_teste`), com `pg_dump` dos dois **antes** de aplicar.
+Renomeia `PdvSupervisorPin` → `PdvSenha` (`pinHash` → `senhaHash`, mais a coluna `ativo`), cria o enum
+`PdvModoTerminal`, as colunas `modo` e `janelaSegundos` em `PdvTerminal`, as tabelas `PdvAparelho`,
+`PdvPareamento` e `PdvIdentificacao`, a coluna `aparelhoId` em `PdvSessao` e `PdvEvento`, torna `operadorId`
+opcional nessas duas e acrescenta 11 valores a `PdvEventoTipo`.
+
+**Caminho recomendado: restaurar o `pg_dump` de antes.** Dois motivos impedem uma reversão limpa só com SQL:
+
+- o PostgreSQL não remove valores de um enum (`PdvEventoTipo` fica com os 11 valores novos);
+- `PdvEvento` é imutável (trigger da Fase 1B (a)): eventos sem pessoa (`PAREAMENTO_FALHOU`, sessão do aparelho)
+  não podem ser apagados, e com eles `operadorId` não volta a `NOT NULL`.
+
+Se o banco não tiver nenhum aparelho pareado nem evento novo, a reversão por SQL abaixo funciona (numa transação,
+`pg_dump` antes). Os valores do enum ficam sobrando, sem efeito.
+
+```sql
+BEGIN;
+
+DROP TRIGGER IF EXISTS "PdvAparelho_sem_delete" ON "PdvAparelho";
+DROP TRIGGER IF EXISTS "PdvAparelho_sem_truncate" ON "PdvAparelho";
+DROP TRIGGER IF EXISTS "PdvIdentificacao_sem_delete" ON "PdvIdentificacao";
+DROP TRIGGER IF EXISTS "PdvIdentificacao_sem_truncate" ON "PdvIdentificacao";
+
+ALTER TABLE "PdvEvento" DROP CONSTRAINT IF EXISTS "PdvEvento_operador_check";
+ALTER TABLE "PdvEvento" DROP COLUMN IF EXISTS "aparelhoId";
+ALTER TABLE "PdvEvento" ALTER COLUMN "operadorId" SET NOT NULL;   -- falha se houver evento sem pessoa: restaure o dump
+
+DROP TABLE IF EXISTS "PdvIdentificacao";
+DROP TABLE IF EXISTS "PdvPareamento";
+
+ALTER TABLE "PdvSessao" DROP CONSTRAINT IF EXISTS "PdvSessao_dono_check";
+ALTER TABLE "PdvSessao" DROP COLUMN IF EXISTS "aparelhoId";
+ALTER TABLE "PdvSessao" ALTER COLUMN "operadorId" SET NOT NULL;   -- falha se houver sessão de aparelho: restaure o dump
+
+DROP TABLE IF EXISTS "PdvAparelho";
+
+ALTER TABLE "PdvTerminal" DROP CONSTRAINT IF EXISTS "PdvTerminal_janela_check";
+ALTER TABLE "PdvTerminal" DROP COLUMN IF EXISTS "janelaSegundos";
+ALTER TABLE "PdvTerminal" DROP COLUMN IF EXISTS "modo";
+DROP TYPE IF EXISTS "PdvModoTerminal";
+
+ALTER TABLE "PdvSenha" DROP COLUMN IF EXISTS "ativo";
+ALTER TABLE "PdvSenha" RENAME COLUMN "senhaHash" TO "pinHash";
+ALTER TABLE "PdvSenha" RENAME CONSTRAINT "PdvSenha_pkey" TO "PdvSupervisorPin_pkey";
+ALTER TABLE "PdvSenha" RENAME TO "PdvSupervisorPin";
+
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261212090000_pdv_aparelhos';
+
+COMMIT;
+```
+
+Depois da reversão, os aparelhos pareados perdem o acesso (o token não existe mais) e as senhas do PDV voltam a ser
+os PINs de supervisor de antes. Reverta esta antes da Fase 1B (a).

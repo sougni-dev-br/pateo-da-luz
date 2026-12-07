@@ -9,6 +9,7 @@ import { hasPermission } from "../../lib/permissions";
 import { centavos, reais } from "../../lib/dinheiro";
 import { Lancamento } from "./Lancamento";
 import { MapaDeMesas } from "./MapaDeMesas";
+import { MinhaSenhaDoPdv } from "./MinhaSenhaDoPdv";
 import "./pdv.css";
 import { useAcao } from "./useAcao";
 
@@ -144,6 +145,7 @@ function EscolhaDoTerminal({ estado, podeCadastrar, podeVender, aoEntrar }: { es
         )}
         {erro && <Alert tone="error">{erro}</Alert>}
       </section>
+      {podeVender && <MinhaSenhaDoPdv />}
     </div>
   );
 }

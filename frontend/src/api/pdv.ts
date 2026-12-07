@@ -1,5 +1,5 @@
 // Chamadas do PDV nativo. Valores em dinheiro chegam como texto ("12.50"); a tela converte com lib/dinheiro.
-import { request } from "./client";
+import { API_BASE_URL, ApiError, request } from "./client";
 
 export const FORMAS = ["DINHEIRO", "CREDITO", "DEBITO", "PIX_ESTATICO", "VALE_REFEICAO", "VALE_ALIMENTACAO", "OUTRO"] as const;
 export type Forma = (typeof FORMAS)[number];
@@ -7,6 +7,7 @@ export const ROTULO_FORMA: Record<Forma, string> = {
   DINHEIRO: "Dinheiro", CREDITO: "Crédito", DEBITO: "Débito", PIX_ESTATICO: "Pix", VALE_REFEICAO: "Vale-refeição", VALE_ALIMENTACAO: "Vale-alimentação", OUTRO: "Outro",
 };
 
+export type ModoTerminal = "PESSOAL" | "COMPARTILHADO";
 export type Terminal = { id: string; nome: string; tipo: "CAIXA" | "GARCOM" };
 export type EstadoPdv = {
   hoje: string;
@@ -61,7 +62,7 @@ export type CadastrosDoPdv = {
   mesas: Array<{ id: string; numero: number; nome: string | null; capacidade: number | null; ativa: boolean }>;
   modificadores: Array<{ id: string; produtoId: string | null; categoriaId: string | null; descricao: string; precoAdicional: string; ativo: boolean }>;
   tabelas: Array<{ id: string; nome: string; diasSemana: number[]; horaInicio: string; horaFim: string; ativa: boolean; itens: Array<{ produtoId: string; preco: string }> }>;
-  terminais: Array<{ id: string; nome: string; tipo: "CAIXA" | "GARCOM"; ativo: boolean }>;
+  terminais: Array<{ id: string; nome: string; tipo: "CAIXA" | "GARCOM"; ativo: boolean; modo: ModoTerminal; janelaSegundos: number }>;
   categorias: Array<{ id: string; name: string }>;
   configuracao: EstadoPdv["configuracao"] | null;
 };
@@ -89,24 +90,53 @@ const comSessao = (headers: Record<string, string> = {}): Record<string, string>
   return sessao ? { ...headers, "X-Pdv-Sessao": sessao } : headers;
 };
 
+// ── Aparelho pareado (/pdv-terminal) ──────────────────────────────────────────
+// O token do aparelho fica no localStorage: o aparelho continua logado depois de fechar o navegador (decisão D7).
+// Ele só vai para as rotas /pdv-aparelho; nunca para o ERP. Ninguém lança sem se identificar com nome e senha.
+const CHAVE_APARELHO = "pdv_aparelho_token";
+let modoAparelho = false;
+export const EVENTO_APARELHO_INVALIDO = "pdv:aparelho-invalido";
+export const EVENTO_IDENTIFICACAO_NECESSARIA = "pdv:identificacao-necessaria";
+
+export const tokenDoAparelho = () => localStorage.getItem(CHAVE_APARELHO);
+export const esquecerAparelho = () => localStorage.removeItem(CHAVE_APARELHO);
+/** A tela /pdv-terminal liga este modo: as mesmas chamadas do PDV passam a ir para /pdv-aparelho. */
+export const usarAparelho = (ligado: boolean) => { modoAparelho = ligado; };
+
+async function chamarAparelho<T>(rota: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.delete("X-Pdv-Sessao");
+  const token = tokenDoAparelho();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const resposta = await fetch(`${API_BASE_URL}${rota.replace(/^\/pdv\//, "/pdv-aparelho/")}`, { ...init, headers });
+  const corpo = await resposta.json().catch(() => null) as Record<string, unknown> | null;
+  if (resposta.ok) return corpo as T;
+  // O aparelho foi revogado: volta à tela de pareamento. Ninguém identificado: pede nome e senha sem perder o rascunho.
+  if (resposta.status === 401 && corpo?.code === "APARELHO_INVALIDO") window.dispatchEvent(new Event(EVENTO_APARELHO_INVALIDO));
+  if (resposta.status === 428) window.dispatchEvent(new Event(EVENTO_IDENTIFICACAO_NECESSARIA));
+  throw new ApiError(typeof corpo?.message === "string" ? corpo.message : `Erro HTTP ${resposta.status}`, resposta.status, corpo ?? undefined);
+}
+
+const chamar = <T>(rota: string, init?: RequestInit) => (modoAparelho ? chamarAparelho<T>(rota, init) : request<T>(rota, init));
+
 const json = (method: string, corpo?: unknown): RequestInit => ({
   method, headers: comSessao({ "Content-Type": "application/json" }), body: JSON.stringify(corpo ?? {}),
 });
-const post = <T>(rota: string, corpo?: unknown) => request<T>(rota, json("POST", corpo));
+const post = <T>(rota: string, corpo?: unknown) => chamar<T>(rota, json("POST", corpo));
 const id = encodeURIComponent;
 
 export const pdv = {
   estado: async () => {
-    const estado = await request<EstadoPdv>("/pdv/estado", { headers: comSessao() });
+    const estado = await chamar<EstadoPdv>("/pdv/estado", { headers: comSessao() });
     guardarSessao(estado.sessao?.id ?? null);
     return estado;
   },
-  mapa: () => request<Mapa>("/pdv/mapa"),
-  catalogo: () => request<Catalogo>("/pdv/catalogo"),
-  supervisores: () => request<Supervisor[]>("/pdv/supervisores"),
+  mapa: () => chamar<Mapa>("/pdv/mapa"),
+  catalogo: () => chamar<Catalogo>("/pdv/catalogo"),
+  supervisores: () => chamar<Supervisor[]>("/pdv/supervisores"),
 
   abrirTurno: (numero: 1 | 2, fundoTroco: string, observacao?: string) => post<{ id: string }>("/pdv/turno/abrir", { numero, fundoTroco, observacao }),
-  resumoDoTurno: (turnoId: string) => request<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/resumo`),
+  resumoDoTurno: (turnoId: string) => chamar<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/resumo`),
   movimento: (clientId: string, turnoId: string, tipo: "SANGRIA" | "SUPRIMENTO", valor: string, motivo: string) =>
     post(`/pdv/turno/${id(turnoId)}/movimentos`, { clientId, tipo, valor, motivo }),
   fecharTurno: (turnoId: string, contagens: Array<{ forma: Forma; contado: string }>, observacao?: string) =>
@@ -117,7 +147,7 @@ export const pdv = {
     return sessao;
   },
   /** Sessões abertas no turno (só para quem confere o caixa): libera terminal preso por sessão esquecida. */
-  sessoesAbertas: () => request<SessaoAberta[]>("/pdv/sessoes", { headers: comSessao() }),
+  sessoesAbertas: () => chamar<SessaoAberta[]>("/pdv/sessoes", { headers: comSessao() }),
   /** Sem motivo, só a própria sessão; a de outra pessoa exige motivo e a permissão de conferir o caixa. */
   encerrarSessao: async (sessaoId: string, motivo?: string) => {
     const resultado = await post(`/pdv/sessoes/${id(sessaoId)}/encerrar`, motivo ? { motivo } : {});
@@ -132,7 +162,7 @@ export const pdv = {
   transferirMesa: (clientId: string, comandaId: string, mesaId: string, motivo: string) => post<Pedido>(`/pdv/comandas/${id(comandaId)}/transferir`, { clientId, mesaId, motivo }),
   juntar: (clientId: string, destinoId: string, origemId: string, motivo: string) => post<Pedido>(`/pdv/comandas/${id(destinoId)}/juntar`, { clientId, origemId, motivo }),
 
-  pedido: (pedidoId: string) => request<Pedido>(`/pdv/pedidos/${id(pedidoId)}`),
+  pedido: (pedidoId: string) => chamar<Pedido>(`/pdv/pedidos/${id(pedidoId)}`),
   /** POST: cada pré-conta impressa fica na trilha da conta. */
   preConta: (pedidoId: string, pessoas?: number, clientId = novoClientId()) => post<PreConta>(`/pdv/pedidos/${id(pedidoId)}/pre-conta`, { clientId, pessoas }),
   lancar: (pedidoId: string, itens: Array<{ clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string }>) =>
@@ -140,7 +170,7 @@ export const pdv = {
   enviar: (pedidoId: string, itemIds: string[], clientId = novoClientId()) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/enviar`, { clientId, itemIds }),
   cancelarItem: (clientId: string, itemId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/itens/${id(itemId)}/cancelar`, { clientId, motivo, autorizacao }),
   transferirItem: (clientId: string, itemId: string, comandaDestinoId: string, motivo: string) => post<Pedido>(`/pdv/itens/${id(itemId)}/transferir`, { clientId, comandaDestinoId, motivo }),
-  observacao: (itemId: string, observacao: string, clientId = novoClientId()) => request<Pedido>(`/pdv/itens/${id(itemId)}/observacao`, json("PATCH", { clientId, observacao })),
+  observacao: (itemId: string, observacao: string, clientId = novoClientId()) => chamar<Pedido>(`/pdv/itens/${id(itemId)}/observacao`, json("PATCH", { clientId, observacao })),
   desconto: (clientId: string, pedidoId: string, tipo: "PERCENTUAL" | "VALOR" | null, valor: string | undefined, motivo: string, autorizacao?: Autorizacao) =>
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/desconto`, { clientId, tipo, valor, motivo, autorizacao }),
   taxa: (clientId: string, pedidoId: string, removida: boolean, motivo: string, autorizacao?: Autorizacao) =>
@@ -152,11 +182,49 @@ export const pdv = {
   fechar: (clientId: string, pedidoId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/fechar`, { clientId }),
   cancelar: (clientId: string, pedidoId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/cancelar`, { clientId, motivo, autorizacao }),
 
-  meuPin: () => request<{ cadastrado: boolean; atualizadoEm: string | null; podeSupervisionar: boolean }>("/pdv/supervisao/pin"),
-  definirPin: (pin: string) => post("/pdv/supervisao/pin", { pin }),
+  minhaSenha: () => chamar<{ cadastrada: boolean; ativa: boolean; atualizadaEm: string | null; podeSupervisionar: boolean }>("/pdv/senha"),
+  definirSenha: (senha: string) => post("/pdv/senha", { senha }),
 
-  cadastros: () => request<CadastrosDoPdv>("/pdv/cadastros"),
+  cadastros: () => chamar<CadastrosDoPdv>("/pdv/cadastros"),
   salvar: (tipo: "produtos" | "mesas" | "modificadores" | "tabelas" | "terminais", registroId: string | null, dados: unknown) =>
-    request(`/pdv/cadastros/${tipo}${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
-  salvarConfiguracao: (dados: EstadoPdv["configuracao"]) => request("/pdv/cadastros/configuracao", json("PUT", dados)),
+    chamar(`/pdv/cadastros/${tipo}${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
+  salvarConfiguracao: (dados: EstadoPdv["configuracao"]) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),
+
+  pessoasDoPdv: () => chamar<PessoaDoPdv[]>("/pdv/cadastros/pessoas"),
+  gerirSenha: (userId: string, acao: "liberar" | "bloquear" | "zerar", motivo: string) => post(`/pdv/cadastros/pessoas/${id(userId)}/senha`, { acao, motivo }),
+  aparelhos: () => chamar<AparelhoPareado[]>("/pdv/cadastros/aparelhos"),
+  gerarPareamento: (terminalId: string) => post<{ codigo: string; expiraEm: string; terminal: string }>(`/pdv/cadastros/terminais/${id(terminalId)}/pareamento`),
+  revogarAparelho: (aparelhoId: string, motivo: string) => post(`/pdv/cadastros/aparelhos/${id(aparelhoId)}/revogar`, { motivo }),
+};
+
+export type PessoaDoPdv = {
+  id: string; nome: string; vende: boolean; supervisiona: boolean;
+  senha: "SEM_SENHA" | "ATIVA" | "BLOQUEADA_POR_ERROS" | "BLOQUEADA_PELO_GESTOR"; senhaDefinidaEm: string | null;
+};
+export type AparelhoPareado = {
+  id: string; nome: string; terminalId: string; terminal: string; pareadoEm: string; ultimoUsoEm: string | null;
+  ultimoIp: string | null; ultimoNavegador: string | null; revogadoEm: string | null; motivoRevogacao: string | null;
+};
+
+export type Identificado = { operadorId: string; nome: string; expiraEm: string | null };
+export type EuDoAparelho = {
+  aparelho: { id: string; nome: string };
+  terminal: { id: string; nome: string; modo: ModoTerminal; janelaSegundos: number };
+  turnoAberto: boolean;
+  ocupado: string | null;
+  identificacao: Identificado | null;
+  pessoas: Array<{ id: string; nome: string; bloqueada: boolean }>;
+};
+
+/** Só o aparelho pareado chama estas. Parear é a única sem token. */
+export const aparelhoPdv = {
+  parear: async (codigo: string, nome?: string) => {
+    const r = await chamarAparelho<{ token: string; terminal: { nome: string } }>("/pdv/parear", json("POST", { codigo, nome: nome || undefined }));
+    localStorage.setItem(CHAVE_APARELHO, r.token);
+    return r;
+  },
+  eu: () => chamarAparelho<EuDoAparelho>("/pdv/eu"),
+  identificar: (operadorId: string, senha: string) => chamarAparelho<Identificado>("/pdv/identificar", json("POST", { operadorId, senha })),
+  sair: () => chamarAparelho("/pdv/sair", json("POST")),
+  trocarSenha: (atual: string, nova: string) => chamarAparelho("/pdv/senha", json("POST", { atual, nova })),
 };

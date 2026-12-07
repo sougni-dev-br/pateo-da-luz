@@ -3,7 +3,7 @@ import { prisma } from "../../config/database.js";
 import { comoTexto } from "../../shared/dinheiro.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { chaveDoEvento, eventoJaRegistrado, gravarUmaVez, registrarEvento } from "./evento.service.js";
-import { conflito, idempotente, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
+import { conflito, idempotente, invalido, naoEncontrado, sessaoEhDoAutor, type Autor } from "./pdv.erros.js";
 import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, travarTurnoAberto, type Tx } from "./pedido.base.js";
 import { configuracao, turnoAberto } from "./turno.service.js";
 
@@ -50,7 +50,7 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; p
       await travarTurnoAberto(tx, turno.id);
       const sessao = await tx.pdvSessao.findUnique({ where: { id: sessaoDoAutor.id } });
       if (!sessao || sessao.fechadaEm || sessao.turnoId !== turno.id) throw conflito("Sua sessão no terminal não está aberta. Entre no terminal de novo.");
-      if (sessao.operadorId !== autor.userId) throw conflito("Esta sessão é de outro operador.");
+      if (!sessaoEhDoAutor(sessao, autor)) throw conflito("Esta sessão é de outro operador.");
       let numero: number;
       if (dados.mesaId) {
         const mesa = await tx.pdvMesa.findUnique({ where: { id: dados.mesaId } });

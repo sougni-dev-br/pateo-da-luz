@@ -1,5 +1,5 @@
 // Cadastros do PDV. Sem exclusão física: desativar. Toda alteração vai para o AuditLog.
-import type { PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
+import type { PdvModoTerminal, PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto } from "../../shared/dinheiro.js";
@@ -122,7 +122,7 @@ export async function salvarTabela(id: string | null, dados: TabelaEntrada, auto
 }
 
 // ── Terminal ────────────────────────────────────────────────────────────────
-type TerminalEntrada = { nome: string; tipo: PdvTerminalTipo; ativo: boolean };
+type TerminalEntrada = { nome: string; tipo: PdvTerminalTipo; ativo: boolean; modo: PdvModoTerminal; janelaSegundos: number };
 
 export async function salvarTerminal(id: string | null, dados: TerminalEntrada, autor: Autor) {
   const terminal = await unico(

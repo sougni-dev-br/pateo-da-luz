@@ -27,6 +27,7 @@ import { buffetPlatesRouter } from "./modules/buffet-plates/buffet-plates.routes
 import { eventsRouter } from "./modules/events/eventos.routes.js";
 import { calendarioRouter } from "./modules/calendar/calendario.routes.js";
 import { pdvRouter } from "./modules/pdv/pdv.routes.js";
+import { pdvAparelhoRouter } from "./modules/pdv/pdv.acesso.js";
 import { lousaPublicaRouter } from "./modules/calendar/lousa-publica.routes.js";
 import { dreRouter } from "./modules/dre/dre.routes.js";
 import { monthlyRouter } from "./modules/monthly/monthly.routes.js";
@@ -110,6 +111,7 @@ app.use("/public/delivery/noventa-nove", express.json({
 app.use("/planning", express.json({ limit: "256kb" }));
 app.use("/calendario", express.json({ limit: "64kb" }));
 app.use("/pdv", express.json({ limit: "64kb" }));
+app.use("/pdv-aparelho", express.json({ limit: "64kb" }));
 // Limite generoso para acomodar o payload do agente Agile PDV
 // (backfill de 6 meses pode ficar em ~10 MB de JSON com vendas + pagamentos + itens).
 // verify() salva o rawBody UTF-8 apenas em rotas que precisam validar
@@ -178,6 +180,9 @@ app.use("/public/calendario", lousaPublicaRouter);
 // Notifications público (trigger via cron): autenticado por token próprio
 // (X-Daily-Summary-Token). Precisa ficar ANTES do requireMenuAccess.
 app.use("/notifications", notificationsPublicRouter);
+// Aparelho pareado do PDV: login próprio (token do aparelho + nome e senha do PDV da pessoa), fora do login do
+// ERP. O próprio roteador confere o token e a permissão da pessoa identificada em cada rota.
+app.use("/pdv-aparelho", pdvAparelhoRouter);
 app.use(requireMenuAccess);
 // Notifications admin (CRUD destinatários, status/QR/restart): autenticado
 // por sessão via menu id "notifications" — configurado abaixo.

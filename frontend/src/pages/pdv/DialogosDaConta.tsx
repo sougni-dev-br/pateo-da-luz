@@ -85,12 +85,12 @@ function DialogoDesconto({ aberto, configuracao, pedido, aoFechar, aoAtualizar, 
           <label className={tipo === "VALOR" ? "ativo" : ""}><input type="radio" name="pdv-desc-tipo" checked={tipo === "VALOR"} onChange={() => setTipo("VALOR")} /> R$</label>
         </fieldset>
         <TextField label={tipo === "PERCENTUAL" ? "Percentual" : "Valor (R$)"} inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} autoFocus
-          hint={previsto > 0 ? `Desconto de ${reais(previsto)}${precisaPin ? " · pede o PIN do supervisor" : ""}` : `Subtotal dos itens: ${reais(subtotal)}`} />
+          hint={previsto > 0 ? `Desconto de ${reais(previsto)}${precisaPin ? " · pede a senha do supervisor" : ""}` : `Subtotal dos itens: ${reais(subtotal)}`} />
         <TextField label="Motivo" value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: cortesia da casa" />
         {erro && <Alert tone="error">{erro}</Alert>}
         <div className="pdv-acoes">
           {pedido.descontoTipo && <Button type="button" variant="secondary" onClick={() => void remover()} disabled={ocupado}>Tirar o desconto</Button>}
-          <Button type="submit" disabled={ocupado}>{precisaPin ? "Continuar com PIN" : "Aplicar"}</Button>
+          <Button type="submit" disabled={ocupado}>{precisaPin ? "Continuar com a senha" : "Aplicar"}</Button>
         </div>
       </form>
     </Dialog>
