@@ -71,3 +71,43 @@ As duas consultas devem voltar vazias.
 Reverter o banco **apaga as vendas do PDV** gravadas nessas tabelas. Hoje isso não tem efeito fiscal nem
 contábil, porque o PDV ainda não emite nota e não grava em faturamento nem DRE. A partir da Fase 2 (NFC-e) isso
 muda: venda com nota autorizada não pode ser apagada, e este roteiro deixa de valer sem uma revisão.
+
+## Fase 1B (a): migration `20261211090000_pdv_operadores`
+
+Aplicada **só nos bancos locais** (`pdv_limpo` e `pdv_teste`). Cria o enum `PdvIdentificacaoForma`, o enum
+`PdvEventoTipo`, a tabela `PdvEvento`, a coluna `operadorId` em `PdvItemPedido`, `PdvPagamento`,
+`PdvAjusteAuditoria` e `TurnoCaixaMovimento`, a função `pdv_bloquear_alteracao` e as triggers que a usam.
+
+**Reverta antes da Fase 1** (as triggers impedem o `DROP` só de linhas, não de tabelas, mas a ordem evita
+surpresas). `pg_dump` antes, como acima. Depois, numa transação:
+
+```sql
+BEGIN;
+
+DROP TRIGGER IF EXISTS "PdvEvento_imutavel" ON "PdvEvento";
+DROP TRIGGER IF EXISTS "PdvEvento_sem_truncate" ON "PdvEvento";
+DROP TRIGGER IF EXISTS "PdvAjusteAuditoria_imutavel" ON "PdvAjusteAuditoria";
+DROP TRIGGER IF EXISTS "PdvAjusteAuditoria_sem_truncate" ON "PdvAjusteAuditoria";
+DROP TRIGGER IF EXISTS "PdvPedido_sem_delete" ON "PdvPedido";
+DROP TRIGGER IF EXISTS "PdvPedido_sem_truncate" ON "PdvPedido";
+DROP TRIGGER IF EXISTS "PdvItemPedido_sem_delete" ON "PdvItemPedido";
+DROP TRIGGER IF EXISTS "PdvItemPedido_sem_truncate" ON "PdvItemPedido";
+DROP TRIGGER IF EXISTS "PdvPagamento_sem_delete" ON "PdvPagamento";
+DROP TRIGGER IF EXISTS "PdvPagamento_sem_truncate" ON "PdvPagamento";
+DROP FUNCTION IF EXISTS "pdv_bloquear_alteracao"();
+
+DROP TABLE IF EXISTS "PdvEvento";
+
+ALTER TABLE "PdvItemPedido" DROP COLUMN IF EXISTS "operadorId";
+ALTER TABLE "PdvPagamento" DROP COLUMN IF EXISTS "operadorId";
+ALTER TABLE "PdvAjusteAuditoria" DROP COLUMN IF EXISTS "operadorId";
+ALTER TABLE "TurnoCaixaMovimento" DROP COLUMN IF EXISTS "operadorId";
+
+DROP TYPE IF EXISTS "PdvEventoTipo", "PdvIdentificacaoForma";
+
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261211090000_pdv_operadores';
+
+COMMIT;
+```
+
+A trilha (`PdvEvento`) se perde nessa reversão: exporte-a antes se ela tiver valor (`pg_dump --table='"PdvEvento"'`).

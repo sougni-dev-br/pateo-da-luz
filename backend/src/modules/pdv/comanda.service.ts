@@ -2,6 +2,7 @@
 import { prisma } from "../../config/database.js";
 import { comoTexto } from "../../shared/dinheiro.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
+import { chaveDoEvento, eventoJaRegistrado, gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { conflito, idempotente, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, travarTurnoAberto, type Tx } from "./pedido.base.js";
 import { configuracao, turnoAberto } from "./turno.service.js";
@@ -37,14 +38,17 @@ async function proximoNumeroAvulso(tx: Tx) {
   return (ultima._max.numero ?? 0) + 1;
 }
 
-export async function abrirComanda(dados: { clientId: string; mesaId?: string; pessoas: number; sessaoId: string }, autor: Autor) {
+export async function abrirComanda(dados: { clientId: string; mesaId?: string; pessoas: number; sessaoId?: string }, autor: Autor) {
+  const sessaoDoAutor = autor.sessao;
+  if (!sessaoDoAutor) throw conflito("Entre num terminal antes de atender.");
+  if (dados.sessaoId && dados.sessaoId !== sessaoDoAutor.id) throw conflito("A sessão informada não é a deste terminal. Recarregue o PDV.");
   const comanda = await idempotente(
     () => prisma.pdvComanda.findUnique({ where: { clientId: dados.clientId } }),
     () => prisma.$transaction(async (tx) => {
       const turno = await turnoAberto(tx);
       if (!turno) throw conflito("Abra o turno do caixa antes de começar a vender.");
       await travarTurnoAberto(tx, turno.id);
-      const sessao = await tx.pdvSessao.findUnique({ where: { id: dados.sessaoId } });
+      const sessao = await tx.pdvSessao.findUnique({ where: { id: sessaoDoAutor.id } });
       if (!sessao || sessao.fechadaEm || sessao.turnoId !== turno.id) throw conflito("Sua sessão no terminal não está aberta. Entre no terminal de novo.");
       if (sessao.operadorId !== autor.userId) throw conflito("Esta sessão é de outro operador.");
       let numero: number;
@@ -58,7 +62,7 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; p
         numero = await proximoNumeroAvulso(tx);
       }
       const config = await configuracao(tx);
-      return tx.pdvComanda.create({
+      const criada = await tx.pdvComanda.create({
         data: {
           clientId: dados.clientId, mesaId: dados.mesaId ?? null, numero, pessoas: dados.pessoas, abertaPorId: autor.userId,
           pedidos: {
@@ -69,7 +73,13 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; p
             },
           },
         },
+        include: { pedidos: { select: { id: true } } },
       });
+      await registrarEvento(tx, autor, {
+        chave: chaveDoEvento(dados.clientId), tipo: "CONTA_ABERTA", turnoId: turno.id, comandaId: criada.id, pedidoId: criada.pedidos[0]?.id,
+        depois: { mesa: dados.mesaId ? numero : null, comanda: numero, pessoas: dados.pessoas },
+      });
+      return criada;
     }),
   );
   const pedido = await prisma.pdvPedido.findUnique({ where: { clientId: `${comanda.clientId}:p` }, select: { id: true } });
@@ -83,22 +93,43 @@ async function pedidoAbertoDaComanda(tx: Tx, comandaId: string) {
   return travarPedidoAberto(tx, pedido.id);
 }
 
-export async function pedirConta(comandaId: string) {
-  const pedidoId = await prisma.$transaction(async (tx) => {
-    const pedido = await pedidoAbertoDaComanda(tx, comandaId);
-    await tx.pdvComanda.update({ where: { id: comandaId }, data: { status: "CONTA_PEDIDA" } });
-    return pedido.id;
-  });
-  return pedidoSerializado(pedidoId);
+/** Reenvio de uma ação já registrada na trilha: devolve a conta como está. */
+async function repetida(clientId: string) {
+  const feito = await eventoJaRegistrado(clientId);
+  return feito?.pedidoId ? pedidoSerializado(feito.pedidoId) : null;
 }
 
-export async function alterarPessoas(comandaId: string, pessoas: number) {
-  const pedidoId = await prisma.$transaction(async (tx) => {
+async function repetidaOuErro(clientId: string) {
+  const conta = await repetida(clientId);
+  if (!conta) throw conflito("Esta ação já foi registrada. Atualize a conta.");
+  return conta;
+}
+
+export async function pedirConta(comandaId: string, clientId: string, autor: Autor) {
+  const ja = await repetida(clientId);
+  if (ja) return ja;
+  const pedidoId = await gravarUmaVez(chaveDoEvento(clientId), () => prisma.$transaction(async (tx) => {
     const pedido = await pedidoAbertoDaComanda(tx, comandaId);
-    await tx.pdvComanda.update({ where: { id: comandaId }, data: { pessoas } });
+    await tx.pdvComanda.update({ where: { id: comandaId }, data: { status: "CONTA_PEDIDA" } });
+    await registrarEvento(tx, autor, { chave: chaveDoEvento(clientId), tipo: "CONTA_PEDIDA", turnoId: pedido.turnoId, pedidoId: pedido.id, comandaId, antes: { status: pedido.comanda.status } });
     return pedido.id;
-  });
-  return pedidoSerializado(pedidoId);
+  }));
+  return pedidoId ? pedidoSerializado(pedidoId) : repetidaOuErro(clientId);
+}
+
+export async function alterarPessoas(comandaId: string, dados: { clientId: string; pessoas: number }, autor: Autor) {
+  const ja = await repetida(dados.clientId);
+  if (ja) return ja;
+  const pedidoId = await gravarUmaVez(chaveDoEvento(dados.clientId), () => prisma.$transaction(async (tx) => {
+    const pedido = await pedidoAbertoDaComanda(tx, comandaId);
+    await tx.pdvComanda.update({ where: { id: comandaId }, data: { pessoas: dados.pessoas } });
+    await registrarEvento(tx, autor, {
+      chave: chaveDoEvento(dados.clientId), tipo: "PESSOAS", turnoId: pedido.turnoId, pedidoId: pedido.id, comandaId,
+      antes: { pessoas: pedido.comanda.pessoas }, depois: { pessoas: dados.pessoas },
+    });
+    return pedido.id;
+  }));
+  return pedidoId ? pedidoSerializado(pedidoId) : repetidaOuErro(dados.clientId);
 }
 
 export async function transferirMesa(comandaId: string, dados: { clientId: string; mesaId: string; motivo: string }, autor: Autor) {

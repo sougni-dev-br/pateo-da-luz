@@ -5,6 +5,7 @@ import { prisma } from "../../config/database.js";
 import { arredondar } from "../../shared/dinheiro.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
+import { chaveDoEvento, registrarEvento } from "./evento.service.js";
 import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
 import { pagamentosAprovados, pedidoSerializado, totaisDoPedido, travarPedidoAberto } from "./pedido.base.js";
 import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
@@ -46,12 +47,16 @@ async function gravarPagamento(pedidoId: string, dados: NovoPagamento, autor: Au
       if (erro instanceof PagamentoInvalido) throw invalido(`${erro.message} Estorne o pagamento a mais antes de continuar.`);
       throw erro;
     }
-    await tx.pdvPagamento.create({
+    const pagamento = await tx.pdvPagamento.create({
       data: {
         clientId: dados.clientId, pedidoId, forma: dados.forma, valor: arredondar(dados.valor),
         bandeira: dados.bandeira || null, autorizacao: dados.autorizacao || null, nsu: dados.nsu || null,
-        pagadorRotulo: dados.pagadorRotulo || null, integrado: false, lancadoPorId: autor.userId,
+        pagadorRotulo: dados.pagadorRotulo || null, integrado: false, lancadoPorId: autor.userId, operadorId: autor.userId,
       },
+    });
+    await registrarEvento(tx, autor, {
+      chave: chaveDoEvento(dados.clientId), tipo: "PAGAMENTO", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId, pagamentoId: pagamento.id,
+      depois: { forma: dados.forma, valor: pagamento.valor.toFixed(2), pagador: dados.pagadorRotulo || null },
     });
   });
 }

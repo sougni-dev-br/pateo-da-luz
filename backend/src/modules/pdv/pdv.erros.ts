@@ -6,7 +6,21 @@ export class ErroDoPdv extends Error {
   }
 }
 
-export type Autor = { userId: string; ipAddress: string | null; userAgent: string };
+/** Sessão de terminal validada para a requisição (cabeçalho X-Pdv-Sessao). */
+export type SessaoDoAutor = { id: string; terminalId: string; turnoId: string };
+
+/**
+ * Quem faz a ação. `userId` é sempre a pessoa que fez (vira operadorId); `contaLogadaId` é a conta do ERP
+ * da requisição, quando a ação veio pelo /pdv do ERP (forma LOGIN).
+ */
+export type Autor = {
+  userId: string;
+  ipAddress: string | null;
+  userAgent: string;
+  forma?: "LOGIN" | "SENHA_PDV";
+  contaLogadaId?: string | null;
+  sessao?: SessaoDoAutor | null;
+};
 
 export const naoEncontrado = (oque: string) => new ErroDoPdv(404, `${oque} não encontrado(a).`);
 export const conflito = (mensagem: string) => new ErroDoPdv(409, mensagem);

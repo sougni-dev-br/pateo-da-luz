@@ -5,6 +5,7 @@ import { prisma } from "../../config/database.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { precosVigentes } from "./catalogo.service.js";
 import { valorBrutoDoItem } from "./calculo.js";
+import { chaveDoEvento, eventoJaRegistrado, gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { conflito, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, type Tx } from "./pedido.base.js";
 import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
@@ -40,14 +41,21 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
         return opcao;
       });
       const preco = precos.get(produto.id)?.preco ?? produto.precoBase;
-      await tx.pdvItemPedido.create({
+      const criado = await tx.pdvItemPedido.create({
         data: {
           clientId: item.clientId, pedidoId, produtoId: produto.id,
           codigoVendido: produto.codigo, descricaoVendida: produto.nome, unidade: UNIDADE[produto.tipo],
           quantidade: item.quantidade, precoUnitario: preco,
           valorBruto: valorBrutoDoItem(item.quantidade, preco, mods.map((m) => m.precoAdicional)),
-          observacao: item.observacao || null, lancadoPorId: autor.userId,
+          observacao: item.observacao || null, lancadoPorId: autor.userId, operadorId: autor.userId,
           modificadores: { create: mods.map((m) => ({ descricao: m.descricao, precoAdicional: m.precoAdicional })) },
+        },
+      });
+      await registrarEvento(tx, autor, {
+        chave: chaveDoEvento(item.clientId), tipo: "ITEM_LANCADO", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId, itemId: criado.id,
+        depois: {
+          codigo: produto.codigo, descricao: produto.nome, quantidade: item.quantidade, valor: criado.valorBruto.toFixed(2),
+          modificadores: mods.map((m) => m.descricao), observacao: item.observacao || null,
         },
       });
     }
@@ -115,25 +123,36 @@ export async function transferirItem(itemId: string, dados: { clientId: string; 
   return pedidoSerializado(origemId);
 }
 
-export async function editarObservacao(itemId: string, observacao: string) {
-  const pedidoId = await prisma.$transaction(async (tx) => {
+export async function editarObservacao(itemId: string, dados: { clientId: string; observacao: string }, autor: Autor) {
+  const feito = await eventoJaRegistrado(dados.clientId);
+  if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
+  const pedidoId = await gravarUmaVez(chaveDoEvento(dados.clientId), () => prisma.$transaction(async (tx) => {
     const { pedido, item } = await itemDoPedido(tx, itemId);
     if (item.status !== "ATIVO") throw conflito("Item cancelado não aceita observação.");
-    await tx.pdvItemPedido.update({ where: { id: itemId }, data: { observacao: observacao || null } });
+    await tx.pdvItemPedido.update({ where: { id: itemId }, data: { observacao: dados.observacao || null } });
+    await registrarEvento(tx, autor, {
+      chave: chaveDoEvento(dados.clientId), tipo: "OBSERVACAO", turnoId: pedido.turnoId, pedidoId: pedido.id, itemId,
+      antes: { observacao: item.observacao }, depois: { observacao: dados.observacao || null },
+    });
     return pedido.id;
-  });
-  return pedidoSerializado(pedidoId);
+  }));
+  const daConta = pedidoId ?? (await eventoJaRegistrado(dados.clientId))?.pedidoId;
+  if (!daConta) throw conflito("Esta ação já foi registrada. Atualize a conta.");
+  return pedidoSerializado(daConta);
 }
 
 /** Fase 1 ainda não tem praça (KDS): "enviar" só marca a hora. Item enviado e cancelado vira perda. */
-export async function enviarParaProducao(pedidoId: string, itemIds: string[]) {
-  await prisma.$transaction(async (tx) => {
-    await travarPedidoAberto(tx, pedidoId);
-    await tx.pdvItemPedido.updateMany({
-      where: { id: { in: itemIds }, pedidoId, status: "ATIVO", enviadoProducaoEm: null },
-      data: { enviadoProducaoEm: new Date() },
+export async function enviarParaProducao(pedidoId: string, dados: { clientId: string; itemIds: string[] }, autor: Autor) {
+  if (await eventoJaRegistrado(dados.clientId)) return pedidoSerializado(pedidoId);
+  await gravarUmaVez(chaveDoEvento(dados.clientId), () => prisma.$transaction(async (tx) => {
+    const pedido = await travarPedidoAberto(tx, pedidoId);
+    const pendentes = pedido.itens.filter((i) => dados.itemIds.includes(i.id) && i.status === "ATIVO" && !i.enviadoProducaoEm);
+    await tx.pdvItemPedido.updateMany({ where: { id: { in: pendentes.map((i) => i.id) } }, data: { enviadoProducaoEm: new Date() } });
+    await registrarEvento(tx, autor, {
+      chave: chaveDoEvento(dados.clientId), tipo: "ENVIO_PRODUCAO", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId,
+      depois: { itens: pendentes.map((i) => ({ id: i.id, descricao: i.descricaoVendida, quantidade: i.quantidade.toString() })) },
     });
-  });
+  }));
   return pedidoSerializado(pedidoId);
 }
 

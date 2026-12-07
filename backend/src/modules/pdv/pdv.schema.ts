@@ -62,7 +62,8 @@ export const abrirComandaSchema = z.object({
   clientId,
   mesaId: id.optional(),
   pessoas: z.number().int().min(1).max(99).default(1),
-  sessaoId: id,
+  /** Legado da Fase 1: a sessão agora vem do cabeçalho X-Pdv-Sessao; se vier aqui, tem de ser a mesma. */
+  sessaoId: id.optional(),
 });
 
 export const transferirComandaSchema = z.object({ clientId, mesaId: id, motivo });
@@ -81,8 +82,8 @@ export const lancarItensSchema = z.object({
 
 export const cancelarItemSchema = z.object({ clientId, motivo, autorizacao: autorizacaoSchema });
 export const transferirItemSchema = z.object({ clientId, comandaDestinoId: id, motivo });
-export const observacaoSchema = z.object({ observacao: texto(140) });
-export const enviarSchema = z.object({ itemIds: z.array(id).min(1).max(200) });
+export const observacaoSchema = z.object({ clientId, observacao: texto(140) });
+export const enviarSchema = z.object({ clientId, itemIds: z.array(id).min(1).max(200) });
 
 // ── Pedido ──────────────────────────────────────────────────────────────────
 export const descontoSchema = z.object({
@@ -96,11 +97,12 @@ export const descontoSchema = z.object({
 
 export const taxaSchema = z.object({ clientId, removida: z.boolean(), motivo, ...comAutorizacao });
 export const acrescimoSchema = z.object({ clientId, valor, motivo });
-export const consumidorSchema = z.object({ documento: z.string().max(20).nullable() });
+export const consumidorSchema = z.object({ clientId, documento: z.string().max(20).nullable() });
 export const cancelarPedidoSchema = z.object({ clientId, motivo, autorizacao: autorizacaoSchema });
 export const fecharPedidoSchema = z.object({ clientId });
 
 export const preContaSchema = z.object({
+  clientId,
   pessoas: z.coerce.number().int().min(1).max(99).optional(),
 });
 
@@ -171,4 +173,6 @@ export const configuracaoSchema = z.object({
 });
 
 export const vazioSchema = z.object({}).passthrough().transform(() => ({}));
-export const pessoasSchema = z.object({ pessoas: z.number().int().min(1).max(99) });
+export const pessoasSchema = z.object({ clientId, pessoas: z.number().int().min(1).max(99) });
+export const pedirContaSchema = z.object({ clientId });
+export const encerrarSessaoSchema = z.object({ motivo: motivo.optional() });
