@@ -4,7 +4,7 @@ import { prisma } from "../../config/database.js";
 import type { Autor } from "../customers/customers.service.js";
 import { perdaAoCancelar, reaberturaAoDesfazer, type Junto } from "../reservation-events/events.link.js";
 import { auditLog } from "../security/security-utils.js";
-import { ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "./reservations.errors.js";
+import { ANONIMIZADA, ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "./reservations.errors.js";
 import { fichaDaReserva } from "./reservations.queries.js";
 import { DESFAZER, diaDe, erroDeTransicao, hojeEmSaoPaulo, totalPrevisto, type Status } from "./reservations.rules.js";
 import type { CheckIn, Desfazer, MudancaDeStatus } from "./reservations.schema.js";
@@ -13,8 +13,10 @@ import type { CheckIn, Desfazer, MudancaDeStatus } from "./reservations.schema.j
 const FOLGA_DO_RELOGIO_MS = 5 * 60_000;
 
 async function buscar(id: string) {
-  const reserva = await prisma.reservation.findUnique({ where: { id } });
+  const reserva = await prisma.reservation.findUnique({ where: { id }, include: { customer: { select: { anonymizedAt: true } } } });
   if (!reserva) throw new ErroDeReserva(404, NAO_ENCONTRADA);
+  // Motivo de status é texto livre: depois de anonimizada, a reserva não recebe mais nada.
+  if (reserva.customer.anonymizedAt) throw new ErroDeReserva(409, ANONIMIZADA);
   return reserva;
 }
 
@@ -29,7 +31,7 @@ type Mudanca = { data: Prisma.ReservationUncheckedUpdateManyInput & { status: St
 async function aplicar(reserva: Reservation, { data, reason = null, action, junto }: Mudanca, autor: Autor) {
   const { id, status: de, updatedAt } = reserva;
   await prisma.$transaction(async (tx) => {
-    const { count } = await tx.reservation.updateMany({ where: { id, status: de, updatedAt }, data });
+    const { count } = await tx.reservation.updateMany({ where: { id, status: de, updatedAt, customer: { anonymizedAt: null } }, data });
     if (count === 0) throw new ErroDeReserva(409, MUDOU_NO_CAMINHO);
     await tx.reservationStatusHistory.create({ data: { reservationId: id, fromStatus: de, toStatus: data.status, reason, userId: autor.userId } });
     // O motivo é texto livre: fica no histórico da reserva, não na auditoria.

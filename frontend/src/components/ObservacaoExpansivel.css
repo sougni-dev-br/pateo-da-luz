@@ -1,0 +1,17 @@
+.obs-expansivel { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.obs-botao {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink);
+}
+.obs-botao:hover { border-color: var(--line-strong); background: var(--paper-soft); }
+.obs-botao[aria-expanded="true"] { border-color: var(--gold-dark); background: var(--gold-tint); }
+.obs-botao:focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 2px; }
+.obs-texto {
+  list-style: none; margin: 0; padding: 8px 10px; display: grid; gap: 4px; max-width: 36ch;
+  border-radius: var(--radius-md); background: var(--paper-soft); font-size: var(--fs-sm); color: var(--ink);
+  text-align: left; overflow-wrap: anywhere; white-space: pre-line;
+}
+@media (max-width: 700px) {
+  .obs-botao { width: 40px; height: 40px; }
+  .obs-texto { max-width: 100%; justify-self: stretch; }
+}

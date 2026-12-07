@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { CalendarCategory, CalendarPriority, CalendarRecurrence, CalendarShift } from "../../../api/client";
+import type { CalendarArea, CalendarCategory, CalendarPriority, CalendarRecurrence, CalendarShift } from "../../../api/client";
 import { Select, Switch, TextField, Textarea } from "../../../design-system";
 import { TURNOS } from "../logica";
 import type { Erros, Formulario } from "./formulario";
@@ -11,11 +11,13 @@ const REPETICOES = [{ value: "NENHUMA", label: "Não repete" }, { value: "SEMANA
 const SEMANA = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 
 type Props = {
-  valor: Formulario; erros: Erros; categorias: CalendarCategory[]; completo: boolean; aoMudar: (novo: Formulario) => void;
+  valor: Formulario; erros: Erros; categorias: CalendarCategory[]; ambientes: CalendarArea[]; completo: boolean; aoMudar: (novo: Formulario) => void;
   quemVe: Pick<QuemVeProps, "opcoes" | "podeMudar" | "podeEscolher" | "euId" | "atuais">;
 };
 
-export function CamposDaAnotacao({ valor, erros, categorias, completo, aoMudar, quemVe }: Props) {
+const bloqueia = (categorias: CalendarCategory[], id: string) => categorias.find((c) => c.id === id)?.effect === "BLOQUEIO_AMBIENTE";
+
+export function CamposDaAnotacao({ valor, erros, categorias, ambientes, completo, aoMudar, quemVe }: Props) {
   const [aberto, setAberto] = useState(completo);
   const mudar = (campos: Partial<Formulario>) => aoMudar({ ...valor, ...campos });
   const restrita = valor.visibility !== "PUBLICA";
@@ -30,16 +32,30 @@ export function CamposDaAnotacao({ valor, erros, categorias, completo, aoMudar, 
       <TextField label="Título" value={valor.title} maxLength={160} error={erros.title} onChange={(e) => mudar({ title: e.target.value })} />
       <div className="cal-linha">
         <Select label="Categoria" placeholder="Escolha…" value={valor.categoryId} error={erros.categoryId}
-          options={permitidas.map((c) => ({ value: c.id, label: c.name }))} onChange={(e) => mudar({ categoryId: e.target.value })} />
+          options={permitidas.map((c) => ({ value: c.id, label: c.name }))}
+          // Numa categoria sem bloqueio o campo some: o ambiente não pode seguir escondido.
+          onChange={(e) => mudar({ categoryId: e.target.value, ...(bloqueia(categorias, e.target.value) ? {} : { areaId: null }) })} />
         <TextField label="Data" type="date" value={valor.startDate} error={erros.startDate}
           // O fim acompanha o início enquanto a anotação for de um dia só.
           onChange={(e) => mudar({ startDate: e.target.value, ...(valor.endDate === valor.startDate ? { endDate: e.target.value } : {}) })} />
       </div>
+      {bloqueia(categorias, valor.categoryId) && <Ambiente ambientes={ambientes} escolhido={valor.areaId} mudar={mudar} />}
       {permitidas.length < categorias.length && <p className="cal-nota">Categorias que fecham o dia ou bloqueiam ambiente só valem em anotação pública.</p>}
       <QuemVe {...quemVe} valor={valor} erro={erros.destinatarios} aoMudarTipo={mudarQuemVe} aoMudar={mudar} />
       {!aberto && <button type="button" className="cal-mais-opcoes" onClick={() => setAberto(true)}>Mais opções</button>}
       {aberto && <Opcoes valor={valor} erros={erros} mudar={mudar} />}
     </>
+  );
+}
+
+function Ambiente({ ambientes, escolhido, mudar }: { ambientes: CalendarArea[]; escolhido: string | null; mudar: (campos: Partial<Formulario>) => void }) {
+  // Um ambiente desativado só continua na lista se a anotação já era dele.
+  const visiveis = ambientes.filter((a) => a.isActive || a.id === escolhido);
+  return (
+    <Select label="Ambiente" value={escolhido ?? ""}
+      hint={visiveis.length ? "Sem ambiente, o Calendário não acusa reservas no lugar bloqueado." : "Nenhum ambiente cadastrado nas Reservas."}
+      options={[{ value: "", label: "Nenhum ambiente" }, ...visiveis.map((a) => ({ value: a.id, label: a.isActive ? a.name : `${a.name} (desativado)` }))]}
+      onChange={(e) => mudar({ areaId: e.target.value || null })} />
   );
 }
 

@@ -14,6 +14,8 @@
 .cal-camada-eventos { --cor: #0E7490; }
 .cal-camada-folgas { --cor: #667085; }
 .cal-camada-anotacoes { --cor: #2F5F98; }
+.cal-camada-reservas { --cor: #7A3E9D; }
+.cal-camada-prazos { --cor: #B45309; }
 
 /* ── Grade ── */
 .cal-grade { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; background: var(--line); gap: 1px; }

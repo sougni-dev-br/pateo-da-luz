@@ -13,6 +13,14 @@ import { somaDosExtras } from "./events.rules.js";
 import type { DadosDoEvento, ItensDoEvento, Programacao } from "./events.schema.js";
 
 const SEM_VALORES = "Preços e valores de eventos exigem a permissão de valores.";
+const CONVIDADOS_SEM_VALORES = "Mínimo e convidados confirmados mudam o total do evento: só quem edita os valores de eventos altera.";
+
+/** Mínimo e confirmados entram no total: quem não edita valores só reenvia o que está gravado. */
+function conferirConvidados(dados: Pick<DadosDoEvento, "minGuests" | "finalGuests">, atual: Atual, valores: Valores) {
+  if (valores.editar) return;
+  const mudou = dados.minGuests !== (atual?.minGuests ?? null) || dados.finalGuests !== (atual?.finalGuests ?? null);
+  if (mudou) throw new ErroDeReserva(403, CONVIDADOS_SEM_VALORES);
+}
 
 /** O que a pessoa pode fazer com valores: `ver` define a resposta, `editar` define o que aceita gravar. */
 export type Valores = { ver: boolean; editar: boolean };
@@ -86,11 +94,13 @@ export async function salvarEvento(reservationId: string, { updatedAt, guestConf
   if (reserva.customer.anonymizedAt) throw new ErroDeReserva(409, ANONIMIZADO);
   const atual = await prisma.reservationEvent.findUnique({ where: { reservationId } });
   if (atual) {
-    conferirAberto(reserva, atual);
+    // Versão antes da regra: com a tela atrasada, a saída é recarregar.
     conferirVersao(atual, updatedAt);
+    conferirAberto(reserva, atual);
   } else if (updatedAt !== null) {
     throw new ErroDeReserva(409, EVENTO_MUDOU);
   }
+  conferirConvidados(dados, atual, valores);
   await conferirResponsavel(dados.responsibleUserId, atual?.responsibleUserId ?? null);
   const campos = { ...dados, guestConfirmDeadline: guestConfirmDeadline ? dataDoDia(guestConfirmDeadline) : null };
   if (atual) await editar(atual, campos, autor);
@@ -116,8 +126,8 @@ async function trocarFilhos(
 async function eventoParaAlterar(reservationId: string, updatedAt: string) {
   const reserva = await reservaDoEvento(reservationId);
   const evento = await eventoDaReserva(reservationId);
-  conferirAberto(reserva, evento);
   conferirVersao(evento, updatedAt);
+  conferirAberto(reserva, evento);
   return evento;
 }
 
