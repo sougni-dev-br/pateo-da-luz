@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { getAgileSyncStatus, getRevenue, type AgileSyncStatus, type AppUser, type RevenueSummary } from "../api/client";
+import { getAgileSyncStatus, getConciliacaoSalao, getRevenue, type AgileSyncStatus, type AppUser, type ConciliacaoSalao, type RevenueSummary } from "../api/client";
 import { MonthHeader } from "../components/MonthHeader";
 import { Alert, Button, Tabs } from "../design-system";
+import { ConciliacaoDoSalao } from "./faturamento-salao/ConciliacaoDoSalao";
 import { DiasSalao } from "./faturamento-salao/DiasSalao";
 import { FiltrosSalao } from "./faturamento-salao/FiltrosSalao";
 import {
@@ -49,6 +50,7 @@ export function FaturamentoSalao(_props: Props) {
   }));
   const [aba, setAba] = useState<Aba>("visao");
   const [status, setStatus] = useState<AgileSyncStatus | null>(null);
+  const [conciliacao, setConciliacao] = useState<ConciliacaoSalao | null>(null);
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -69,12 +71,15 @@ export function FaturamentoSalao(_props: Props) {
     Promise.all([
       // Sem o status a tela segue: o aviso explica que ele está indisponível.
       getAgileSyncStatus(signal).catch(() => null),
+      // A conferência é um extra: se falhar, a tela segue sem ela.
+      getConciliacaoSalao(filtro.dateStart, filtro.dateEnd, signal).catch(() => null),
       buscarFaturamento(filtro.dateStart, filtro.dateEnd, signal),
       filtro.comparar ? buscarFaturamento(anterior.dateStart, anterior.dateEnd, signal) : Promise.resolve(null)
     ])
-      .then(([statusAtual, atual, doMesAnterior]) => {
+      .then(([statusAtual, conciliacaoAtual, atual, doMesAnterior]) => {
         if (signal.aborted) return;
         setStatus(statusAtual);
+        setConciliacao(conciliacaoAtual);
         setDados({ atual, anterior: doMesAnterior });
         setAtualizadoEm(new Date());
       })
@@ -125,7 +130,10 @@ export function FaturamentoSalao(_props: Props) {
           </Button>
         </Alert>
       ) : (
-        <StatusDoAgente status={status} temDados={doPeriodo.length > 0} diasSemDado={faltando} now={now} />
+        <>
+          <StatusDoAgente status={status} temDados={doPeriodo.length > 0} diasSemDado={faltando} now={now} />
+          <ConciliacaoDoSalao conciliacao={conciliacao} />
+        </>
       )}
 
       <div className="fatsalao-abas">
