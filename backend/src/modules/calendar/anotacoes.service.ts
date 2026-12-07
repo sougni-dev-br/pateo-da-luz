@@ -5,7 +5,7 @@ import { auditLog } from "../security/security-utils.js";
 import { dataDoDia, diaDe, hojeEmSaoPaulo, ocorrencias } from "./calendario.datas.js";
 import { ANOTACAO_NAO_ENCONTRADA, ErroDoCalendario, type Autor } from "./calendario.erros.js";
 import type { DadosDaAnotacao } from "./calendario.schema.js";
-import { conferirDestinatarios, SEM_DESTINATARIOS, type Destinatarios } from "./destinatarios.js";
+import { alcancaOutros, conferirDestinatarios, SEM_DESTINATARIOS, type Destinatarios } from "./destinatarios.js";
 import { conferirCriacao, conferirTrocaDeVisibilidade, exigir, podeNaAnotacao, visiveisPara, type Quem } from "./visibilidade.js";
 
 /** Cada série vira várias linhas na listagem: o teto mantém a resposta de um período pequena. */
@@ -186,16 +186,24 @@ async function conferirTetoDeSeries(visibility: CalendarVisibility, userId: stri
 
 const serieAtiva = (recurrence: string, ate: string | null) => recurrence !== "NENHUMA" && (!ate || ate >= hojeEmSaoPaulo());
 
+const ANOTACAO_MUDOU = "A anotação mudou enquanto você mexia nela. Abra de novo e repita.";
+
 /** Para escritas condicionadas ao "quem vê" que foi lido: quem editava não desfaz um recolhimento feito no meio. */
 async function seNaoMudou<T>(escrita: Promise<T>) {
   try {
     return await escrita;
   } catch (erro) {
-    if (erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === "P2025") {
-      throw new ErroDoCalendario(409, "A anotação mudou enquanto você mexia nela. Abra de novo e repita.");
-    }
+    if (erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === "P2025") throw new ErroDoCalendario(409, ANOTACAO_MUDOU);
     throw erro;
   }
+}
+
+/** Deixar uma anotação de grupo sem ninguém além do autor é recolhê-la, como virar "só eu": exige poder excluir. */
+async function conferirRecolhimentoPorGrupo(quem: Quem, anterior: ComDestinatarios, novos: Destinatarios) {
+  if (quem.podeExcluir || anterior.visibility !== "GRUPO") return;
+  const autorId = anterior.createdById;
+  if (!(await alcancaOutros(destinatariosDe(anterior), autorId)) || (await alcancaOutros(novos, autorId))) return;
+  exigir(false, "Para deixar só sua uma anotação compartilhada é preciso poder excluir no Calendário.");
 }
 
 const compartilhar = ({ groupIds, userIds }: Destinatarios) => ({
@@ -221,9 +229,11 @@ export async function criarAnotacao(dados: DadosDaAnotacao, autor: Autor, quem: 
   return fichaDaAnotacao(id, quem);
 }
 
-export async function editarAnotacao(id: string, dados: DadosDaAnotacao, autor: Autor, quem: Quem) {
+/** `lidaEm`: o updatedAt da ficha que a pessoa abriu. Sem ele (tela antiga), vale a última gravação. */
+export async function editarAnotacao(id: string, dados: DadosDaAnotacao, autor: Autor, quem: Quem, lidaEm?: Date) {
   const anterior = await buscar(id, quem.userId);
   exigir(podeNaAnotacao(quem, anterior).edit);
+  if (lidaEm && lidaEm.getTime() !== anterior.updatedAt.getTime()) throw new ErroDoCalendario(409, ANOTACAO_MUDOU);
   const visibility = dados.visibility ?? anterior.visibility;
   conferirTrocaDeVisibilidade(quem, anterior, visibility);
   conferirLousa(visibility, dados.showOnBoard);
@@ -231,6 +241,7 @@ export async function editarAnotacao(id: string, dados: DadosDaAnotacao, autor: 
   const destinatarios = await conferirDestinatarios(
     visibility, { groupIds: dados.groupIds ?? mantidos.groupIds, userIds: dados.userIds ?? mantidos.userIds }, anterior.createdById, destinatariosDe(anterior),
   );
+  if (visibility === "GRUPO") await conferirRecolhimentoPorGrupo(quem, anterior, destinatarios);
   await conferirCategoria(dados.categoryId, visibility, anterior.categoryId);
   const virouPrivada = visibility === "PRIVADA" && anterior.visibility !== "PRIVADA";
   const mudouDeTeto = (visibility === "PRIVADA") !== (anterior.visibility === "PRIVADA");
@@ -241,7 +252,7 @@ export async function editarAnotacao(id: string, dados: DadosDaAnotacao, autor: 
   const novos = compartilhar(destinatarios);
   await seNaoMudou(prisma.$transaction(async (tx) => {
     const gravada = await tx.calendarNote.update({
-      where: { id, deletedAt: null, visibility: anterior.visibility },
+      where: { id, deletedAt: null, visibility: anterior.visibility, ...(lidaEm ? { updatedAt: lidaEm } : {}) },
       data: {
         ...paraGravar(dados), visibility, updatedById: autor.userId,
         sharedGroups: { deleteMany: {}, ...novos.sharedGroups }, sharedUsers: { deleteMany: {}, ...novos.sharedUsers },
@@ -274,9 +285,13 @@ export async function concluirAnotacao(id: string, { done, date }: { done: boole
   if (recorrente && (!date || !ocorrencias(periodoDe(r), date, date).some((o) => o.inicio === date))) {
     throw new ErroDoCalendario(400, "Informe a data de uma ocorrência desta anotação.");
   }
-  await prisma.$transaction(async (tx) => {
+  // Quem vê a anotação pode ter mudado desde a leitura (recolhida, excluída, grupo trocado): conclui só se ainda vale.
+  const aindaVale = { id, deletedAt: null, visibility: r.visibility, AND: [visiveisPara(quem.userId)] } satisfies Prisma.CalendarNoteWhereInput;
+  await seNaoMudou(prisma.$transaction(async (tx) => {
     if (!recorrente) {
-      await tx.calendarNote.update({ where: { id, deletedAt: null }, data: { doneAt: done ? new Date() : null, doneById: done ? autor.userId : null } });
+      await tx.calendarNote.update({ where: aindaVale, data: { doneAt: done ? new Date() : null, doneById: done ? autor.userId : null } });
+    } else if (!(await tx.calendarNote.findFirst({ where: aindaVale, select: { id: true } }))) {
+      throw new ErroDoCalendario(409, ANOTACAO_MUDOU);
     } else if (done) {
       const chave = { noteId: id, date: dataDoDia(date!) };
       await tx.calendarNoteCompletion.upsert({ where: { noteId_date: chave }, update: {}, create: { ...chave, userId: autor.userId } });
@@ -285,6 +300,6 @@ export async function concluirAnotacao(id: string, { done, date }: { done: boole
     }
     const registrado = r.visibility === "PRIVADA" || r.visibility === "GRUPO" ? { done } : { done, date: date ?? null };
     await auditLog({ ...autor, action: "COMPLETE_CALENDAR_NOTE", entity: "CalendarNote", entityId: id, newValue: registrado }, tx);
-  });
+  }));
   return fichaDaAnotacao(id, quem, date);
 }

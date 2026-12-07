@@ -40,7 +40,7 @@ export type PrevisaoDoDia = { data: string; almoco: number; tamanho: string; pou
 export type Periodo = { inicio: string; fim: string };
 
 /** Quem consulta. Sem contexto (a TV), o adaptador devolve só o que é público. */
-export type Contexto = { usuarioId: string | null };
+export type Contexto = { usuarioId: string | null; /** A TV não mostra previsão de almoço: poupa o histórico que ela exige. */ semPrevisao?: boolean };
 
 /** Porte do buffet marcado no cabeçalho da data na Escala. */
 export type PorteDoDia = { data: string; tamanho: "PEQUENO" | "MEDIO" | "GRANDE" };

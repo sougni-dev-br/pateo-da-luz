@@ -92,6 +92,28 @@ describe("useAvisos", () => {
     expect(result.current.criticos.map((item) => item.id)).toEqual(["a", "b"]);
   });
 
+  test("aviso novo é percebido mesmo quando o total não sobe", async () => {
+    responder(1, { ultimoEm: "2026-12-04T12:00:00.000Z" });
+    const { result, onAcessoMudou } = await montar();
+    responder(1, { ultimoEm: "2026-12-04T12:05:00.000Z" });
+    await avancar(INTERVALO_DE_CONSULTA_MS);
+    expect(onAcessoMudou).toHaveBeenCalledTimes(1);
+    expect(result.current.chegadas).toBe(1);
+  });
+
+  test("ler o mais recente não parece chegada, e o seguinte continua sendo percebido", async () => {
+    responder(2, { ultimoEm: "2026-12-04T12:05:00.000Z" });
+    const { onAcessoMudou } = await montar();
+    responder(1, { ultimoEm: "2026-12-04T12:00:00.000Z" });
+    await avancar(INTERVALO_DE_CONSULTA_MS);
+    responder(1, { ultimoEm: "2026-12-04T12:05:00.000Z" });
+    await avancar(INTERVALO_DE_CONSULTA_MS);
+    expect(onAcessoMudou).not.toHaveBeenCalled();
+    responder(1, { ultimoEm: "2026-12-04T12:10:00.000Z" });
+    await avancar(INTERVALO_DE_CONSULTA_MS);
+    expect(onAcessoMudou).toHaveBeenCalledTimes(1);
+  });
+
   test("crítico que chega na consulta periódica espera o próximo foco", async () => {
     const { result } = await montar();
     responder(1, { criticos: [aviso("a", "CRITICAL")] });
