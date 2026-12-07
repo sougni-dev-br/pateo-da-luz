@@ -1,16 +1,15 @@
 // Turno do Caixa Operacional Diário (1º/2º) visto pelo PDV e sessões de terminal.
 // Tabelas próprias: nada aqui grava no faturamento do dia, no formulário do Caixa, no estoque ou na DRE.
-import type { PdvFormaPagamento, Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
-import { arredondar, comoTexto, somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
+import { arredondar, comoTexto, somar, ZERO } from "../../shared/dinheiro.js";
 import { dataDaColuna, diaDaColuna, diaEmSaoPaulo } from "../../shared/fuso-sp.js";
 import { auditLog } from "../security/security-utils.js";
-import { registrarAjuste } from "./auditoria.service.js";
-import { esperadoDoTurno } from "./calculo.js";
+import { abrirCaixasFixos, fecharTurnoSeConferido } from "./caixa.service.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
-import { conflito, ErroDoPdv, idempotente, invalido, naoEncontrado, sessaoEhDoAutor, type Autor, type SessaoDoAutor } from "./pdv.erros.js";
-import { temPermissao } from "./senha.service.js";
+import { conflito, ErroDoPdv, invalido, naoEncontrado, sessaoEhDoAutor, type Autor, type SessaoDoAutor } from "./pdv.erros.js";
+import { conferirSenha, temPermissao } from "./senha.service.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -26,10 +25,12 @@ export const turnoAberto = (db: Tx | typeof prisma = prisma) => db.turnoCaixa.fi
 export type DonoDaSessao = { userId: string } | { aparelhoId: string };
 
 export async function estado(dono: DonoDaSessao, sessaoPedida: string | null = null) {
-  const [turno, config, terminais] = await Promise.all([
+  const [turno, config, terminais, emConferencia, pontosCaixa] = await Promise.all([
     turnoAberto(),
     configuracao(),
     prisma.pdvTerminal.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true, tipo: true } }),
+    prisma.turnoCaixa.findMany({ where: { status: "EM_CONFERENCIA" }, orderBy: [{ dataOperacional: "asc" }, { numero: "asc" }], select: { id: true, numero: true, dataOperacional: true } }),
+    prisma.pdvPontoCaixa.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
   ]);
   // A mesma pessoa pode ter sessão em mais de um terminal (celular e PC). Só vale a que este aparelho informou:
   // sem ela, a tela pede o terminal (escolher o mesmo terminal devolve a sessão que já estava aberta nele).
@@ -41,7 +42,10 @@ export async function estado(dono: DonoDaSessao, sessaoPedida: string | null = n
     : null;
   return {
     hoje: diaEmSaoPaulo(),
-    turno: turno && { id: turno.id, numero: turno.numero, dataOperacional: diaDaColuna(turno.dataOperacional), fundoTroco: comoTexto(turno.fundoTroco), abertoEm: turno.abertoEm },
+    turno: turno && { id: turno.id, numero: turno.numero, dataOperacional: diaDaColuna(turno.dataOperacional), modoCaixa: turno.modoCaixa, abertoEm: turno.abertoEm },
+    turnosEmConferencia: emConferencia.map((t) => ({ id: t.id, numero: t.numero, dataOperacional: diaDaColuna(t.dataOperacional) })),
+    modoCaixa: config.modoCaixa,
+    pontosCaixa,
     sessao,
     terminais,
     configuracao: {
@@ -52,20 +56,85 @@ export async function estado(dono: DonoDaSessao, sessaoPedida: string | null = n
   };
 }
 
-export async function abrirTurno(dados: { numero: 1 | 2; fundoTroco: string; observacao?: string }, autor: Autor) {
+export type AbrirTurno = {
+  numero: 1 | 2;
+  /** Modo FIXO com um ponto só: o fundo do único caixa. */
+  fundoTroco?: string;
+  /** Modo FIXO: o fundo de cada ponto de caixa ativo. */
+  fundos?: Array<{ pontoCaixaId: string; fundoTroco: string }>;
+  observacao?: string;
+  /** Turno de dia anterior por conferir: quem tem "pdv-turno" aprovar libera com a própria senha e motivo. */
+  liberacao?: { supervisorId: string; pin: string; motivo: string };
+};
+
+/** Fundos dos caixas fixos: um por ponto ativo, nenhum ponto a mais nem a menos. */
+async function fundosDosPontos(dados: AbrirTurno) {
+  const pontos = await prisma.pdvPontoCaixa.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } });
+  if (pontos.length === 0) throw conflito("Cadastre um ponto de caixa em Cadastros do PDV › Pontos de caixa antes de abrir o turno.");
+  const informados = new Map((dados.fundos ?? []).map((f) => [f.pontoCaixaId, arredondar(f.fundoTroco)]));
+  if (informados.size === 0 && pontos.length === 1 && dados.fundoTroco !== undefined) informados.set(pontos[0].id, arredondar(dados.fundoTroco));
+  const faltando = pontos.filter((p) => !informados.has(p.id));
+  if (faltando.length > 0) throw invalido(`Informe o fundo de troco de: ${faltando.map((p) => p.nome).join(", ")}.`);
+  const estranho = [...informados.keys()].find((id) => !pontos.some((p) => p.id === id));
+  if (estranho) throw invalido("Um dos pontos de caixa informados não existe ou está inativo.");
+  return informados;
+}
+
+/** Turno de dia anterior ainda não fechado (aberto esquecido ou em conferência). */
+const turnoAnteriorPendente = (dia: string) =>
+  prisma.turnoCaixa.findFirst({ where: { status: { not: "FECHADO" }, dataOperacional: { lt: dataDaColuna(dia) } }, orderBy: { dataOperacional: "asc" } });
+
+async function validarLiberacao(liberacao: AbrirTurno["liberacao"], autor: Autor) {
+  if (!liberacao) return null;
+  // Quem abre não se libera (D4): a liberação é de outra pessoa, como a autorização de supervisor.
+  if (liberacao.supervisorId === autor.userId || liberacao.supervisorId === autor.contaLogadaId) {
+    await auditLog({
+      userId: autor.userId, action: "PDV_AUTOAPROVACAO_RECUSADA", entity: "TurnoCaixa",
+      entityId: liberacao.supervisorId, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+    });
+    throw new ErroDoPdv(403, "Quem abre o turno não libera o dia anterior: chame outra pessoa que confere caixa.");
+  }
+  // Permissão antes da senha: a resposta não confirma a senha de quem não pode liberar.
+  if (!(await temPermissao(liberacao.supervisorId, "pdv-turno", "approve"))) throw new ErroDoPdv(403, "Esta pessoa não pode liberar: precisa conferir caixa no PDV.");
+  await conferirSenha({ userId: liberacao.supervisorId, senha: liberacao.pin, autor });
+  return { supervisorId: liberacao.supervisorId, motivo: liberacao.motivo };
+}
+
+export async function abrirTurno(dados: AbrirTurno, autor: Autor) {
   const dia = diaEmSaoPaulo();
   const mesmo = await prisma.turnoCaixa.findUnique({ where: { dataOperacional_numero: { dataOperacional: dataDaColuna(dia), numero: dados.numero } } });
   if (mesmo?.status === "ABERTO") return mesmo;
-  if (mesmo) throw conflito(`O ${dados.numero}º turno de hoje já foi fechado.`);
+  if (mesmo) throw conflito(`O ${dados.numero}º turno de hoje já teve as vendas encerradas.`);
   const aberto = await turnoAberto();
-  if (aberto) throw conflito(`Já há um turno aberto (${aberto.numero}º turno de ${diaDaColuna(aberto.dataOperacional)}). Feche-o antes.`);
+  if (aberto) throw conflito(`Já há um turno aberto (${aberto.numero}º turno de ${diaDaColuna(aberto.dataOperacional)}). Encerre as vendas dele antes.`);
+  // O dia seguinte não abre com o anterior por bater (D4), salvo liberação. Só o 1º turno do dia é barrado.
+  const primeiroDoDia = (await prisma.turnoCaixa.count({ where: { dataOperacional: dataDaColuna(dia) } })) === 0;
+  const pendente = primeiroDoDia ? await turnoAnteriorPendente(dia) : null;
+  if (pendente && !dados.liberacao) {
+    throw new ErroDoPdv(409, `O ${pendente.numero}º turno de ${diaDaColuna(pendente.dataOperacional)} ainda não foi conferido. Confira os caixas dele ou peça a liberação de quem confere.`);
+  }
+  const liberado = pendente ? await validarLiberacao(dados.liberacao, autor) : null;
+  const config = await configuracao();
+  const fundos = config.modoCaixa === "FIXO" ? await fundosDosPontos(dados) : new Map<string, ReturnType<typeof arredondar>>();
+  const fundoTotal = arredondar(somar(ZERO, ...fundos.values()));
   try {
     return await prisma.$transaction(async (tx) => {
       const turno = await tx.turnoCaixa.create({
-        data: { dataOperacional: dataDaColuna(dia), numero: dados.numero, fundoTroco: arredondar(dados.fundoTroco), abertoPorId: autor.userId, observacao: dados.observacao || null },
+        data: {
+          dataOperacional: dataDaColuna(dia), numero: dados.numero, fundoTroco: fundoTotal, abertoPorId: autor.userId, observacao: dados.observacao || null,
+          modoCaixa: config.modoCaixa, liberadoComDiaAbertoPorId: liberado?.supervisorId ?? null, motivoLiberacao: liberado?.motivo ?? null,
+        },
       });
-      await auditLog({ userId: autor.userId, action: "PDV_TURNO_ABERTO", entity: "TurnoCaixa", entityId: turno.id, newValue: { dia, numero: dados.numero, fundoTroco: dados.fundoTroco }, ipAddress: autor.ipAddress, userAgent: autor.userAgent }, tx);
-      await registrarEvento(tx, autor, { chave: `turno:${turno.id}:aberto`, tipo: "TURNO_ABERTO", turnoId: turno.id, depois: { dia, numero: dados.numero, fundoTroco: dados.fundoTroco } });
+      const depois = { dia, numero: dados.numero, modoCaixa: config.modoCaixa, fundos: Object.fromEntries([...fundos].map(([k, v]) => [k, comoTexto(v)])) };
+      await auditLog({ userId: autor.userId, action: "PDV_TURNO_ABERTO", entity: "TurnoCaixa", entityId: turno.id, newValue: depois, ipAddress: autor.ipAddress, userAgent: autor.userAgent }, tx);
+      await registrarEvento(tx, autor, { chave: `turno:${turno.id}:aberto`, tipo: "TURNO_ABERTO", turnoId: turno.id, depois });
+      if (liberado && pendente) {
+        await registrarEvento(tx, autor, {
+          chave: `turno:${turno.id}:liberado`, tipo: "DIA_ANTERIOR_LIBERADO", turnoId: turno.id, supervisorId: liberado.supervisorId, motivo: liberado.motivo,
+          depois: { turnoPendente: pendente.id, dia: diaDaColuna(pendente.dataOperacional), numero: pendente.numero },
+        });
+      }
+      await abrirCaixasFixos(tx, turno.id, fundos, autor);
       return turno;
     });
   } catch (erro) {
@@ -76,133 +145,68 @@ export async function abrirTurno(dados: { numero: 1 | 2; fundoTroco: string; obs
   }
 }
 
-async function turnoParaEscrever(tx: Tx, turnoId: string) {
-  await tx.$queryRaw`SELECT "id" FROM "TurnoCaixa" WHERE "id" = ${turnoId} FOR UPDATE`;
-  const turno = await tx.turnoCaixa.findUnique({ where: { id: turnoId } });
-  if (!turno) throw naoEncontrado("Turno");
-  return turno;
-}
-
-export async function registrarMovimento(turnoId: string, dados: { clientId: string; tipo: "SANGRIA" | "SUPRIMENTO"; valor: string; motivo: string }, autor: Autor) {
-  return idempotente(
-    () => prisma.turnoCaixaMovimento.findUnique({ where: { clientId: dados.clientId } }),
-    () => prisma.$transaction(async (tx) => {
-      const turno = await turnoParaEscrever(tx, turnoId);
-      if (turno.status !== "ABERTO") throw conflito("O turno está fechado.");
-      const valor = arredondar(dados.valor);
-      if (dados.tipo === "SANGRIA") {
-        const { esperado } = await calcularResumo(tx, turnoId);
-        if (valor.gt(esperado.DINHEIRO ?? ZERO)) throw invalido("A sangria passa do dinheiro esperado na gaveta.");
-      }
-      const movimento = await tx.turnoCaixaMovimento.create({
-        data: { clientId: dados.clientId, turnoId, tipo: dados.tipo, valor, motivo: dados.motivo, usuarioId: autor.userId, operadorId: autor.userId },
-      });
-      await registrarAjuste(tx, { clientId: dados.clientId, tipo: dados.tipo, turnoId, motivo: dados.motivo, valorDepois: valor }, autor);
-      return movimento;
-    }),
-  );
-}
-
-type Resumo = {
-  esperado: Record<string, Dinheiro>;
-  vendasPorForma: Record<string, Dinheiro>;
-  trocoTotal: Dinheiro;
-  suprimentos: Dinheiro;
-  sangrias: Dinheiro;
-  pedidosFechados: number;
-  pedidosAbertos: number;
-  totalVendido: Dinheiro;
-};
-
-async function calcularResumo(db: Tx | typeof prisma, turnoId: string): Promise<Resumo> {
-  const [pagamentos, fechados, abertos, movimentos, turno] = await Promise.all([
-    db.pdvPagamento.groupBy({
-      by: ["forma"],
-      where: { status: "APROVADO", pedido: { turnoId, status: "FECHADO" } },
-      _sum: { valor: true },
-    }),
-    db.pdvPedido.aggregate({ where: { turnoId, status: "FECHADO" }, _sum: { trocoValor: true, total: true }, _count: true }),
-    db.pdvPedido.count({ where: { turnoId, status: "ABERTO" } }),
-    db.turnoCaixaMovimento.groupBy({ by: ["tipo"], where: { turnoId }, _sum: { valor: true } }),
-    db.turnoCaixa.findUnique({ where: { id: turnoId }, select: { fundoTroco: true } }),
-  ]);
-  if (!turno) throw naoEncontrado("Turno");
-  const vendasPorForma: Record<string, Dinheiro> = {};
-  for (const linha of pagamentos) vendasPorForma[linha.forma] = arredondar(linha._sum.valor ?? 0);
-  const movimento = (tipo: string) => arredondar(movimentos.find((m) => m.tipo === tipo)?._sum.valor ?? 0);
-  const trocoTotal = arredondar(fechados._sum.trocoValor ?? 0);
-  const suprimentos = movimento("SUPRIMENTO");
-  const sangrias = movimento("SANGRIA");
-  return {
-    esperado: esperadoDoTurno({ fundoTroco: turno.fundoTroco, vendasPorForma, trocoTotal, suprimentos, sangrias }),
-    vendasPorForma, trocoTotal, suprimentos, sangrias,
-    pedidosFechados: fechados._count, pedidosAbertos: abertos,
-    totalVendido: arredondar(fechados._sum.total ?? 0),
-  };
-}
-
-const textos = (registro: Record<string, Dinheiro>) => Object.fromEntries(Object.entries(registro).map(([k, v]) => [k, comoTexto(v)]));
-
-export async function resumoDoTurno(turnoId: string) {
-  const turno = await prisma.turnoCaixa.findUnique({
-    where: { id: turnoId },
-    include: { contagens: true, movimentos: { orderBy: { em: "asc" } } },
-  });
-  if (!turno) throw naoEncontrado("Turno");
-  const resumo = await calcularResumo(prisma, turnoId);
-  return {
-    turno: { id: turno.id, numero: turno.numero, status: turno.status, dataOperacional: diaDaColuna(turno.dataOperacional), fundoTroco: comoTexto(turno.fundoTroco), abertoEm: turno.abertoEm, fechadoEm: turno.fechadoEm },
-    esperado: textos(resumo.esperado),
-    vendasPorForma: textos(resumo.vendasPorForma),
-    trocoTotal: comoTexto(resumo.trocoTotal),
-    suprimentos: comoTexto(resumo.suprimentos),
-    sangrias: comoTexto(resumo.sangrias),
-    totalVendido: comoTexto(resumo.totalVendido),
-    pedidosFechados: resumo.pedidosFechados,
-    pedidosAbertos: resumo.pedidosAbertos,
-    movimentos: turno.movimentos.map((m) => ({ id: m.id, tipo: m.tipo, valor: comoTexto(m.valor), motivo: m.motivo, em: m.em })),
-    contagens: turno.contagens.map((c) => ({ forma: c.forma, esperado: comoTexto(c.esperado), contado: comoTexto(c.contado), diferenca: comoTexto(c.diferenca) })),
-  };
-}
-
-export async function fecharTurno(turnoId: string, dados: { contagens: Array<{ forma: PdvFormaPagamento; contado: string }>; observacao?: string }, autor: Autor) {
+/**
+ * "Encerrar vendas": o turno sai da venda e fica em conferência. Exige contas fechadas; derruba sessões e
+ * identificações. Se não houver caixa por conferir, o turno fecha na hora.
+ */
+export async function encerrarVendas(turnoId: string, dados: { observacao?: string }, autor: Autor) {
   const ja = await prisma.turnoCaixa.findUnique({ where: { id: turnoId }, select: { status: true } });
   if (!ja) throw naoEncontrado("Turno");
-  if (ja.status === "FECHADO") return resumoDoTurno(turnoId);
-  await prisma.$transaction(async (tx) => {
-    const turno = await turnoParaEscrever(tx, turnoId);
-    if (turno.status === "FECHADO") return;
-    const resumo = await calcularResumo(tx, turnoId);
-    if (resumo.pedidosAbertos > 0) throw conflito(`Há ${resumo.pedidosAbertos} conta(s) aberta(s) neste turno. Feche ou cancele antes de fechar o caixa.`);
-    const contado = new Map(dados.contagens.map((c) => [c.forma, arredondar(c.contado)]));
-    const formas = new Set<string>(["DINHEIRO", ...Object.keys(resumo.esperado), ...contado.keys()]);
-    const faltando = [...formas].filter((f) => !contado.has(f as PdvFormaPagamento) && !(resumo.esperado[f] ?? ZERO).isZero());
-    if (faltando.length > 0) throw invalido(`Informe a contagem de: ${faltando.join(", ")}.`);
-    const linhas = [...formas].map((forma) => {
-      const esperado = resumo.esperado[forma] ?? ZERO;
-      const contadoForma = contado.get(forma as PdvFormaPagamento) ?? ZERO;
-      return { turnoId, forma: forma as PdvFormaPagamento, esperado, contado: contadoForma, diferenca: arredondar(contadoForma.minus(esperado)) };
-    });
-    await tx.turnoCaixaContagem.createMany({ data: linhas });
-    await tx.pdvSessao.updateMany({ where: { turnoId, fechadaEm: null }, data: { fechadaEm: new Date() } });
+  if (ja.status !== "ABERTO") return resumoDoTurno(turnoId, autor);
+  await gravarUmaVez(`turno:${turnoId}:encerrado`, () => prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "TurnoCaixa" WHERE "id" = ${turnoId} FOR UPDATE`;
+    const turno = await tx.turnoCaixa.findUniqueOrThrow({ where: { id: turnoId } });
+    if (turno.status !== "ABERTO") return;
+    const abertos = await tx.pdvPedido.count({ where: { turnoId, status: "ABERTO" } });
+    if (abertos > 0) throw conflito(`Há ${abertos} conta(s) aberta(s) neste turno. Feche ou cancele antes de encerrar as vendas.`);
+    const agora = new Date();
+    await tx.pdvSessao.updateMany({ where: { turnoId, fechadaEm: null }, data: { fechadaEm: agora } });
     // Ninguém continua identificado num aparelho depois do turno.
-    await tx.pdvIdentificacao.updateMany({ where: { sessao: { turnoId }, revogadaEm: null }, data: { revogadaEm: new Date(), motivoFim: "TURNO_FECHADO" } });
-    await tx.turnoCaixa.update({
-      where: { id: turnoId },
-      data: { status: "FECHADO", fechadoPorId: autor.userId, fechadoEm: new Date(), observacao: dados.observacao || turno.observacao },
-    });
-    const diferencaTotal = somar(...linhas.map((l) => l.diferenca));
-    await registrarEvento(tx, autor, {
-      chave: `turno:${turnoId}:fechado`, tipo: "TURNO_FECHADO", turnoId, motivo: dados.observacao || null,
-      depois: { contagens: linhas.map((l) => ({ forma: l.forma, esperado: comoTexto(l.esperado), contado: comoTexto(l.contado), diferenca: comoTexto(l.diferenca) })), diferencaTotal: comoTexto(diferencaTotal) },
-    });
-    await auditLog({
-      userId: autor.userId, action: "PDV_TURNO_FECHADO", entity: "TurnoCaixa", entityId: turnoId,
-      newValue: { contagens: linhas.map((l) => ({ forma: l.forma, esperado: comoTexto(l.esperado), contado: comoTexto(l.contado), diferenca: comoTexto(l.diferenca) })), diferencaTotal: comoTexto(diferencaTotal) },
-      ipAddress: autor.ipAddress, userAgent: autor.userAgent,
-    }, tx);
-  });
-  return resumoDoTurno(turnoId);
+    await tx.pdvIdentificacao.updateMany({ where: { sessao: { turnoId }, revogadaEm: null }, data: { revogadaEm: agora, motivoFim: "TURNO_FECHADO" } });
+    const atualizado = await tx.turnoCaixa.update({ where: { id: turnoId }, data: { status: "EM_CONFERENCIA", observacao: dados.observacao || turno.observacao } });
+    await registrarEvento(tx, autor, { chave: `turno:${turnoId}:encerrado`, tipo: "VENDAS_ENCERRADAS", turnoId, motivo: dados.observacao || null });
+    await auditLog({ userId: autor.userId, action: "PDV_VENDAS_ENCERRADAS", entity: "TurnoCaixa", entityId: turnoId, newValue: { observacao: dados.observacao || null }, ipAddress: autor.ipAddress, userAgent: autor.userAgent }, tx);
+    await fecharTurnoSeConferido(tx, atualizado, autor);
+  }));
+  return resumoDoTurno(turnoId, autor);
+}
+
+/**
+ * Resumo do turno. Vendas por forma e esperado só para quem confere e só quando nenhum caixa está aberto:
+ * com caixa aberto, isso revelaria o esperado de quem ainda vai contar.
+ */
+export async function resumoDoTurno(turnoId: string, autor: Autor) {
+  const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId }, include: { movimentos: { orderBy: { em: "asc" } } } });
+  if (!turno) throw naoEncontrado("Turno");
+  const [fechados, abertos, caixasAbertos, pode] = await Promise.all([
+    prisma.pdvPedido.aggregate({ where: { turnoId, status: "FECHADO" }, _sum: { total: true }, _count: true }),
+    prisma.pdvPedido.count({ where: { turnoId, status: "ABERTO" } }),
+    prisma.pdvCaixa.count({ where: { turnoId, status: "ABERTO" } }),
+    temPermissao(autor.userId, "pdv-turno", "approve"),
+  ]);
+  // Com caixa aberto, quem não confere não vê total vendido nem sangrias: com um ponto só, dariam para estimar o esperado.
+  const valoresOcultos = !pode && caixasAbertos > 0;
+  let porForma: { vendasPorForma: Record<string, string>; troco: string } | null = null;
+  if (pode && caixasAbertos === 0) {
+    const pagamentos = await prisma.pdvPagamento.groupBy({ by: ["forma"], where: { status: "APROVADO", pedido: { turnoId } }, _sum: { valor: true, trocoValor: true } });
+    porForma = {
+      vendasPorForma: Object.fromEntries(pagamentos.map((l) => [l.forma, comoTexto(l._sum.valor ?? 0)])),
+      troco: comoTexto(somar(ZERO, ...pagamentos.map((l) => l._sum.trocoValor ?? 0))),
+    };
+  }
+  return {
+    turno: {
+      id: turno.id, numero: turno.numero, status: turno.status, modoCaixa: turno.modoCaixa, dataOperacional: diaDaColuna(turno.dataOperacional),
+      abertoEm: turno.abertoEm, fechadoEm: turno.fechadoEm, liberadoComDiaAberto: turno.liberadoComDiaAbertoPorId !== null, motivoLiberacao: turno.motivoLiberacao,
+    },
+    valoresOcultos,
+    totalVendido: valoresOcultos ? null : comoTexto(fechados._sum.total ?? 0),
+    pedidosFechados: fechados._count,
+    pedidosAbertos: abertos,
+    caixasAbertos,
+    porForma,
+    movimentos: valoresOcultos ? [] : turno.movimentos.map((m) => ({ id: m.id, caixaId: m.caixaId, tipo: m.tipo, valor: comoTexto(m.valor), motivo: m.motivo, em: m.em })),
+  };
 }
 
 // ── Sessão de terminal ──────────────────────────────────────────────────────
@@ -215,7 +219,7 @@ export async function sessaoParaAtender(sessaoId: string | null, autor: Autor): 
   if (!sessaoId) throw conflito("Entre num terminal antes de atender: a sessão do terminal não foi informada.");
   const sessao = await prisma.pdvSessao.findUnique({ where: { id: sessaoId }, include: { terminal: { select: { ativo: true } }, turno: { select: { status: true } } } });
   if (!sessao || sessao.fechadaEm) throw conflito("Sua sessão no terminal foi encerrada. Entre no terminal de novo.");
-  if (sessao.turno.status !== "ABERTO") throw conflito("O turno desta sessão já foi fechado. Entre no terminal do turno aberto.");
+  if (sessao.turno.status !== "ABERTO") throw conflito("As vendas do turno desta sessão já foram encerradas. Entre no terminal do turno aberto.");
   if (!sessao.terminal.ativo) throw conflito("Este terminal foi desativado. Escolha outro terminal.");
   if (!sessaoEhDoAutor(sessao, autor)) throw new ErroDoPdv(403, "Esta sessão de terminal é de outra pessoa ou de outro aparelho.");
   return { id: sessao.id, terminalId: sessao.terminalId, turnoId: sessao.turnoId };

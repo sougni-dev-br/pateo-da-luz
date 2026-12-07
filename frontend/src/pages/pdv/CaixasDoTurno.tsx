@@ -1,0 +1,271 @@
+import { CheckCircle2, EyeOff, Wallet } from "lucide-react";
+import { useState, type FormEvent } from "react";
+
+import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CaixaDoTurno, type CaixasDoTurno as Lista, type Forma } from "../../api/pdv";
+import { Alert, Button, TextField } from "../../design-system";
+import { centavos, emTexto, reais } from "../../lib/dinheiro";
+import { useAcao } from "./useAcao";
+
+/** Diferença ao vivo da contagem: contado − esperado, em centavos. Campo vazio ou inválido → null. */
+export function diferencaDaContagem(esperado: string, contado: string): number | null {
+  if (!contado.trim()) return null;
+  const c = centavos(contado);
+  return Number.isNaN(c) ? null : c - centavos(esperado);
+}
+
+export const tomDaDiferenca = (d: number | null) => (d === null ? "" : d === 0 ? "pdv-ok" : d > 0 ? "pdv-sobra" : "pdv-falta");
+
+const SITUACAO: Record<CaixaDoTurno["status"], string> = { ABERTO: "aberto", ENTREGUE: "entregue, aguardando conferência", CONFERIDO: "conferido" };
+const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : "");
+
+type Props = {
+  lista: Lista;
+  /** Quem está usando a tela (no aparelho, quem se identificou). */
+  euId: string | null;
+  /** "pdv-turno" criar: abrir o próprio caixa e entregar. */
+  podeEntregar: boolean;
+  /** No aparelho: a conferência pede a senha do PDV de quem confere. */
+  pedeSenha?: boolean;
+  aoMudar: () => void;
+};
+
+/** Os caixas do turno: cada um com a ação que cabe a quem está vendo (entregar às cegas ou conferir). */
+export function CaixasDoTurno({ lista, euId, podeEntregar, pedeSenha = false, aoMudar }: Props) {
+  const { turno, caixas, podeConferir } = lista;
+  const semMeuCaixa = turno.modoCaixa === "POR_PESSOA" && turno.status === "ABERTO" && podeEntregar && !caixas.some((c) => c.meu);
+  return (
+    <section className="pdv-cartao" aria-labelledby="pdv-caixas-titulo">
+      <h2 id="pdv-caixas-titulo"><Wallet size={16} aria-hidden /> Caixas</h2>
+      {semMeuCaixa && <AbrirMeuCaixa turnoId={turno.id} aoAbrir={aoMudar} />}
+      {caixas.length === 0 && !semMeuCaixa && (
+        <p className="pdv-muted">{turno.modoCaixa === "POR_PESSOA" ? "Ninguém abriu caixa neste turno ainda." : "Nenhum caixa neste turno."}</p>
+      )}
+      <ul className="pdv-caixas">
+        {caixas.map((c) => (
+          <li key={c.id} className={`pdv-caixa pdv-caixa-${c.status.toLowerCase()}`}>
+            <div className="pdv-caixa-topo">
+              <strong>{c.nome}</strong>
+              <span className="pdv-muted">
+                {SITUACAO[c.status]} · fundo {reais(c.fundoTroco)}
+                {c.responsavel && c.modo === "FIXO" ? ` · aberto por ${c.responsavel}` : ""}
+                {c.entreguePor ? ` · entregue por ${c.entreguePor} às ${hora(c.entregueEm)}` : ""}
+                {c.conferidoPor ? ` · conferido por ${c.conferidoPor} às ${hora(c.conferidoEm)}` : ""}
+              </span>
+            </div>
+            <AcaoDoCaixa caixa={c} turnoVendendo={turno.status === "ABERTO"} euId={euId} podeConferir={podeConferir} podeEntregar={podeEntregar} pedeSenha={pedeSenha} aoMudar={aoMudar} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+type PropsDaAcao = { caixa: CaixaDoTurno; turnoVendendo: boolean; euId: string | null; podeConferir: boolean; podeEntregar: boolean; pedeSenha: boolean; aoMudar: () => void };
+function AcaoDoCaixa({ caixa, turnoVendendo, euId, podeConferir, podeEntregar, pedeSenha, aoMudar }: PropsDaAcao) {
+  if (caixa.status === "ABERTO") {
+    // A gaveta do ponto só é entregue depois de encerrar as vendas: entregar antes prenderia as contas do salão.
+    if (caixa.modo === "FIXO" && turnoVendendo) return podeEntregar ? <p className="pdv-muted">A contagem deste caixa é feita depois de encerrar as vendas do turno.</p> : null;
+    // Por pessoa: só o responsável entrega (ou quem confere, se ele não puder). Fixo: quem tem a permissão.
+    const pode = podeEntregar && (caixa.modo === "FIXO" || caixa.meu || podeConferir);
+    return pode ? <EntregaAsCegas caixa={caixa} aoEntregar={aoMudar} /> : null;
+  }
+  if (!caixa.conferencia) {
+    return <p className="pdv-muted"><EyeOff size={14} aria-hidden /> O esperado e a diferença aparecem só para quem confere.</p>;
+  }
+  if (caixa.status === "ENTREGUE") {
+    if (caixa.entreguePorId === euId) return <Alert tone="info">Você entregou este caixa: outra pessoa confere.</Alert>;
+    if (caixa.modo === "POR_PESSOA" && caixa.responsavelId === euId) return <Alert tone="info">Este caixa é seu: outra pessoa confere.</Alert>;
+    return <Conferencia caixa={caixa} pedeSenha={pedeSenha} aoConferir={aoMudar} />;
+  }
+  return <ResultadoDaConferencia caixa={caixa} />;
+}
+
+function AbrirMeuCaixa({ turnoId, aoAbrir }: { turnoId: string; aoAbrir: () => void }) {
+  const [fundo, setFundo] = useState("");
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  async function abrir(e: FormEvent) {
+    e.preventDefault();
+    const c = centavos(fundo || "0");
+    if (Number.isNaN(c) || c < 0) return setErro("Informe o fundo de troco em reais, por exemplo 100,00.");
+    const ok = await rodar(() => pdv.abrirMeuCaixa(turnoId, emTexto(c)));
+    if (ok) aoAbrir();
+  }
+  return (
+    <form className="pdv-form pdv-caixa-novo" onSubmit={abrir} aria-label="Abrir o meu caixa">
+      <p>Neste turno cada pessoa abre o próprio caixa. Só recebe pagamento quem tem caixa aberto.</p>
+      <TextField label="Fundo de troco do meu caixa (R$)" inputMode="decimal" value={fundo} onChange={(e) => setFundo(e.target.value)} placeholder="0,00" />
+      {erro && <Alert tone="error">{erro}</Alert>}
+      <Button type="submit" disabled={ocupado}>{ocupado ? "Abrindo…" : "Abrir o meu caixa"}</Button>
+    </form>
+  );
+}
+
+/** Contagem às cegas: quem entrega nunca vê o esperado. Forma em branco vale zero. */
+function EntregaAsCegas({ caixa, aoEntregar }: { caixa: CaixaDoTurno; aoEntregar: () => void }) {
+  const [aberta, setAberta] = useState(false);
+  const [contado, setContado] = useState<Partial<Record<Forma, string>>>({});
+  const [observacao, setObservacao] = useState("");
+  const { ocupado, erro, setErro, rodar } = useAcao();
+
+  if (!aberta) return <Button size="sm" onClick={() => setAberta(true)}>Contar e entregar</Button>;
+
+  async function entregar(e: FormEvent) {
+    e.preventDefault();
+    if (!(contado.DINHEIRO ?? "").trim()) return setErro("Informe o dinheiro da gaveta (0 se não houver).");
+    const invalida = FORMAS.find((f) => (contado[f] ?? "").trim() && Number.isNaN(centavos(contado[f]!)));
+    if (invalida) return setErro(`Valor inválido em ${ROTULO_FORMA[invalida]}.`);
+    if (!window.confirm(`Entregar ${caixa.nome}? Depois disso ele não recebe mais pagamentos e a contagem não muda.`)) return;
+    const contagens = FORMAS.filter((f) => (contado[f] ?? "").trim()).map((f) => ({ forma: f, contado: emTexto(centavos(contado[f]!)) }));
+    const ok = await rodar(() => pdv.entregarCaixa(caixa.id, contagens, observacao.trim() || undefined));
+    if (ok) aoEntregar();
+  }
+
+  return (
+    <form className="pdv-form" onSubmit={entregar} aria-label={`Entregar ${caixa.nome}`}>
+      <p className="pdv-muted">Conte a gaveta e os comprovantes de cada forma. O esperado não aparece aqui: quem confere compara depois.</p>
+      <div className="pdv-contagem">
+        {FORMAS.map((f) => (
+          <TextField key={f} label={`${ROTULO_FORMA[f]} (R$)`} inputMode="decimal" value={contado[f] ?? ""} placeholder={f === "DINHEIRO" ? "obrigatório" : "em branco = 0"}
+            onChange={(e) => setContado((atual) => ({ ...atual, [f]: e.target.value }))} />
+        ))}
+      </div>
+      <TextField label="Observação (opcional)" value={observacao} maxLength={300} onChange={(e) => setObservacao(e.target.value)} />
+      {erro && <Alert tone="error">{erro}</Alert>}
+      <div className="pdv-acoes">
+        <Button type="button" variant="secondary" onClick={() => setAberta(false)}>Cancelar</Button>
+        <Button type="submit" disabled={ocupado}>{ocupado ? "Entregando…" : "Entregar o caixa"}</Button>
+      </div>
+    </form>
+  );
+}
+
+/** Quem confere vê esperado, contado e diferença; pode recontar uma forma e justifica qualquer diferença. */
+function Conferencia({ caixa, pedeSenha, aoConferir }: { caixa: CaixaDoTurno; pedeSenha: boolean; aoConferir: () => void }) {
+  const conferencia = caixa.conferencia!;
+  const [recontado, setRecontado] = useState<Partial<Record<Forma, string>>>({});
+  const [justificativa, setJustificativa] = useState("");
+  const [senha, setSenha] = useState("");
+  const { ocupado, erro, setErro, rodar } = useAcao();
+
+  const linhas = conferencia.contagens.map((c) => {
+    const valor = (recontado[c.forma] ?? "").trim() ? recontado[c.forma]! : c.contado;
+    return { ...c, diferenca: diferencaDaContagem(c.esperado, valor) };
+  });
+  const total = linhas.reduce((s, l) => s + (l.diferenca ?? 0), 0);
+  const acima = conferencia.movimentos.filter((m) => m.acimaDoEsperado);
+  // Recontagem diferente do entregue também se justifica (mesmo que bata com o esperado).
+  const recontagemMudou = conferencia.contagens.some((c) => {
+    const texto = (recontado[c.forma] ?? "").trim();
+    return texto !== "" && centavos(texto) !== centavos(c.contado);
+  });
+  const precisaJustificar = linhas.some((l) => l.diferenca !== 0) || recontagemMudou || acima.length > 0;
+
+  async function conferir(e: FormEvent) {
+    e.preventDefault();
+    const invalida = conferencia.contagens.find((c) => (recontado[c.forma] ?? "").trim() && Number.isNaN(centavos(recontado[c.forma]!)));
+    if (invalida) return setErro(`Valor inválido em ${ROTULO_FORMA[invalida.forma]}.`);
+    if (precisaJustificar && justificativa.trim().length < 3) return setErro("Escreva a justificativa da diferença.");
+    if (pedeSenha && !/^\d{6}$/.test(senha)) return setErro("Digite a sua senha do PDV (6 dígitos).");
+    const recontagens = conferencia.contagens.filter((c) => (recontado[c.forma] ?? "").trim()).map((c) => ({ forma: c.forma, contado: emTexto(centavos(recontado[c.forma]!)) }));
+    const ok = await rodar(() => pdv.conferirCaixa(caixa.id, recontagens, justificativa.trim() || undefined, pedeSenha ? senha : undefined));
+    setSenha("");
+    if (ok) aoConferir();
+  }
+
+  return (
+    <form className="pdv-form" onSubmit={conferir} aria-label={`Conferir ${caixa.nome}`}>
+      <table className="pdv-tabela-conferencia">
+        <thead><tr><th>Forma</th><th>Esperado</th><th>Entregue</th><th>Recontagem</th><th>Diferença</th></tr></thead>
+        <tbody>
+          {linhas.map((l) => (
+            <tr key={l.forma}>
+              <th scope="row">{ROTULO_FORMA[l.forma]}</th>
+              <td>{reais(l.esperado)}</td>
+              <td>{reais(l.contado)}</td>
+              <td>
+                <input className="pdv-recontagem" aria-label={`Recontagem de ${ROTULO_FORMA[l.forma]}`} inputMode="decimal" placeholder="—"
+                  value={recontado[l.forma] ?? ""} onChange={(e) => setRecontado((atual) => ({ ...atual, [l.forma]: e.target.value }))} />
+              </td>
+              <td className={tomDaDiferenca(l.diferenca)}>{l.diferenca === null ? "—" : `${l.diferenca > 0 ? "+" : ""}${reais(l.diferenca)}`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="pdv-diferenca-total">Diferença total: <strong className={tomDaDiferenca(total)}>{reais(total)}</strong></p>
+      {acima.length > 0 && <Alert tone="warning">Houve {acima.length === 1 ? "uma sangria" : `${acima.length} sangrias`} acima do dinheiro esperado na gaveta. Confira com quem fez.</Alert>}
+      <TextField label={precisaJustificar ? "Justificativa (obrigatória)" : "Justificativa (opcional)"} value={justificativa} maxLength={500} onChange={(e) => setJustificativa(e.target.value)} />
+      {pedeSenha && (
+        <TextField label="Sua senha do PDV" type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={senha}
+          onChange={(e) => setSenha(e.target.value.replace(/\D/g, ""))} hint="Quem confere confirma com a própria senha." />
+      )}
+      {erro && <Alert tone="error">{erro}</Alert>}
+      <Button type="submit" disabled={ocupado}><CheckCircle2 size={16} aria-hidden /> {ocupado ? "Conferindo…" : "Confirmar conferência"}</Button>
+    </form>
+  );
+}
+
+function ResultadoDaConferencia({ caixa }: { caixa: CaixaDoTurno }) {
+  const { contagens } = caixa.conferencia!;
+  return (
+    <>
+      <ul className="pdv-lista-simples">
+        {contagens.map((c) => (
+          <li key={c.forma}>
+            <span>{ROTULO_FORMA[c.forma]}: esperado {reais(c.esperado)}, contado {reais(c.contadoConferencia ?? c.contado)}{c.contadoConferencia ? ` (recontado; entregue ${reais(c.contado)})` : ""}</span>
+            <strong className={tomDaDiferenca(centavos(c.diferenca))}>{reais(c.diferenca)}</strong>
+          </li>
+        ))}
+      </ul>
+      {caixa.justificativaDiferenca && <p className="pdv-muted">Justificativa: {caixa.justificativaDiferenca}</p>}
+    </>
+  );
+}
+
+/** Sangria ou suprimento num caixa aberto. Usado no ERP e no aparelho. */
+export function Movimento({ turnoId, caixas, aoSalvar }: { turnoId: string; caixas: Lista; aoSalvar: () => void }) {
+  // Por pessoa: o próprio caixa (quem confere pode lançar em qualquer um). Fixo: qualquer caixa aberto.
+  const opcoes = caixas.caixas.filter((c) => c.status === "ABERTO" && (c.modo === "FIXO" || c.meu || caixas.podeConferir));
+  const [escolhido, setEscolhido] = useState("");
+  // A lista muda (caixa aberto ou entregue): vale o escolhido enquanto ele estiver entre as opções, senão o primeiro.
+  const caixaId = opcoes.some((c) => c.id === escolhido) ? escolhido : opcoes[0]?.id ?? "";
+  const [tipo, setTipo] = useState<"SANGRIA" | "SUPRIMENTO">("SANGRIA");
+  const [valor, setValor] = useState("");
+  const [motivo, setMotivo] = useState("");
+  // Mesmo clientId até dar certo: tentar de novo depois de erro de rede não registra duas sangrias.
+  const [clientId, setClientId] = useState(novoClientId);
+  const { ocupado, erro, setErro, rodar } = useAcao();
+
+  async function salvar(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const c = centavos(valor);
+    if (Number.isNaN(c) || c <= 0) return setErro("Informe o valor em reais, por exemplo 100,00.");
+    if (motivo.trim().length < 3) return setErro("Informe o motivo.");
+    if (!caixaId) return setErro("Escolha o caixa.");
+    const ok = await rodar(() => pdv.movimento(clientId, turnoId, tipo, emTexto(c), motivo.trim(), caixaId));
+    if (ok !== null) { setValor(""); setMotivo(""); setClientId(novoClientId()); aoSalvar(); }
+  }
+
+  if (opcoes.length === 0) return null;
+  return (
+    <form className="pdv-cartao pdv-form" onSubmit={salvar} aria-labelledby="pdv-mov-titulo">
+      <h2 id="pdv-mov-titulo">Sangria ou suprimento</h2>
+      {opcoes.length > 1 && (
+        <label className="pdv-campo">
+          <span>Caixa</span>
+          <select value={caixaId} onChange={(e) => setEscolhido(e.target.value)}>
+            {opcoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          </select>
+        </label>
+      )}
+      <fieldset className="pdv-segmentos">
+        <legend>Tipo</legend>
+        <label className={tipo === "SANGRIA" ? "ativo" : ""}><input type="radio" name="pdv-mov" checked={tipo === "SANGRIA"} onChange={() => setTipo("SANGRIA")} /> Sangria (tira)</label>
+        <label className={tipo === "SUPRIMENTO" ? "ativo" : ""}><input type="radio" name="pdv-mov" checked={tipo === "SUPRIMENTO"} onChange={() => setTipo("SUPRIMENTO")} /> Suprimento (põe)</label>
+      </fieldset>
+      <TextField label="Valor (R$)" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" />
+      <TextField label="Motivo" value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: depósito no cofre" />
+      {erro && <Alert tone="error">{erro}</Alert>}
+      <Button type="submit" disabled={ocupado}>Registrar</Button>
+    </form>
+  );
+}

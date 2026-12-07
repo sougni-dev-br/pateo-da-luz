@@ -2,16 +2,17 @@ import { ClipboardList, LogOut, MonitorSmartphone, Settings } from "lucide-react
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { pdv, type EstadoPdv } from "../../api/pdv";
+import { pdv, type AbrirTurno, type EstadoPdv } from "../../api/pdv";
 import { useSession } from "../../context/SessionContext";
 import { Alert, Button, EmptyState, TextField } from "../../design-system";
 import { hasPermission } from "../../lib/permissions";
-import { centavos, reais } from "../../lib/dinheiro";
+import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { Lancamento } from "./Lancamento";
 import { MapaDeMesas } from "./MapaDeMesas";
 import { MinhaSenhaDoPdv } from "./MinhaSenhaDoPdv";
+import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import "./pdv.css";
-import { useAcao } from "./useAcao";
+import { tentar, useAcao } from "./useAcao";
 
 /** Entrada do PDV: turno do caixa → terminal → mapa de mesas → conta. */
 export function Pdv() {
@@ -46,7 +47,7 @@ export function Pdv() {
     vender: hasPermission(user, "pdv", "create"),
   };
 
-  if (!estado.turno) return <AberturaDoTurno podeAbrir={pode.turno} aoAbrir={recarregar} />;
+  if (!estado.turno) return <AberturaDoTurno estado={estado} podeAbrir={pode.turno} aoAbrir={recarregar} />;
   if (!estado.sessao) return <EscolhaDoTerminal estado={estado} podeCadastrar={pode.cadastros} podeVender={pode.vender} aoEntrar={recarregar} />;
 
   return (
@@ -72,10 +73,13 @@ export function Pdv() {
   );
 }
 
-function AberturaDoTurno({ podeAbrir, aoAbrir }: { podeAbrir: boolean; aoAbrir: () => void }) {
+function AberturaDoTurno({ estado, podeAbrir, aoAbrir }: { estado: EstadoPdv; podeAbrir: boolean; aoAbrir: () => void }) {
   const [numero, setNumero] = useState<1 | 2>(new Date().getHours() < 16 ? 1 : 2);
-  const [fundo, setFundo] = useState("");
+  const [fundos, setFundos] = useState<Record<string, string>>({});
+  const [liberando, setLiberando] = useState<PedidoDeAutorizacao | null>(null);
   const { ocupado, erro, setErro, rodar } = useAcao();
+  const fixo = estado.modoCaixa === "FIXO";
+  const pendentes = estado.turnosEmConferencia.filter((t) => t.dataOperacional < estado.hoje);
 
   if (!podeAbrir) {
     return (
@@ -85,19 +89,48 @@ function AberturaDoTurno({ podeAbrir, aoAbrir }: { podeAbrir: boolean; aoAbrir: 
     );
   }
 
+  /** Fundos de cada ponto, ou a mensagem do que falta. */
+  function fundosInformados(): AbrirTurno["fundos"] | string {
+    if (!fixo) return undefined;
+    const lista = [];
+    for (const ponto of estado.pontosCaixa) {
+      const c = centavos(fundos[ponto.id] || "0");
+      if (Number.isNaN(c) || c < 0) return `Informe o fundo de troco de ${ponto.nome} em reais, por exemplo 200,00.`;
+      lista.push({ pontoCaixaId: ponto.id, fundoTroco: emTexto(c) });
+    }
+    return lista;
+  }
+
   async function abrir(e: FormEvent) {
     e.preventDefault();
-    const c = centavos(fundo || "0");
-    if (Number.isNaN(c) || c < 0) return setErro("Informe o fundo de troco em reais, por exemplo 200,00.");
-    const ok = await rodar(() => pdv.abrirTurno(numero, (c / 100).toFixed(2)));
+    const f = fundosInformados();
+    if (typeof f === "string") return setErro(f);
+    const ok = await rodar(() => pdv.abrirTurno({ numero, fundos: f }));
     if (ok) aoAbrir();
   }
 
+  function pedirLiberacao() {
+    const f = fundosInformados();
+    if (typeof f === "string") return setErro(f);
+    setLiberando({
+      titulo: "Liberar o dia com turno por conferir",
+      resumo: `Abrir o ${numero}º turno com ${pendentes.map((t) => `o ${t.numero}º turno de ${t.dataOperacional.split("-").reverse().join("/")}`).join(" e ")} ainda por conferir. Fica registrado com o seu nome e o motivo.`,
+      pedeMotivo: true,
+      executar: (autorizacao, motivo) => tentar(() => pdv.abrirTurno({ numero, fundos: f, liberacao: { ...autorizacao, motivo } }), aoAbrir),
+    });
+  }
+
+  const semPonto = fixo && estado.pontosCaixa.length === 0;
   return (
     <div className="pdv pdv-centro">
       <form className="pdv-cartao pdv-abertura" onSubmit={abrir}>
         <h1>Abrir o caixa</h1>
         <p className="pdv-muted">O turno do PDV é separado do formulário do Caixa Operacional Diário e não grava no faturamento.</p>
+        {pendentes.length > 0 && (
+          <Alert tone="warning">
+            Há turno de dia anterior por conferir. <Link to="/pdv/turno">Conferir os caixas</Link> antes de abrir, ou peça a liberação de quem confere.
+          </Alert>
+        )}
         <fieldset className="pdv-segmentos">
           <legend>Turno</legend>
           {([1, 2] as const).map((n) => (
@@ -106,11 +139,18 @@ function AberturaDoTurno({ podeAbrir, aoAbrir }: { podeAbrir: boolean; aoAbrir: 
             </label>
           ))}
         </fieldset>
-        <TextField label="Fundo de troco (R$)" inputMode="decimal" value={fundo} onChange={(e) => setFundo(e.target.value)} placeholder="0,00" autoFocus
-          hint={fundo && !Number.isNaN(centavos(fundo)) ? reais(centavos(fundo)) : "Dinheiro na gaveta antes da primeira venda"} />
+        {semPonto && <Alert tone="warning">Nenhum ponto de caixa ativo. <Link to="/pdv/cadastros?aba=pontos">Cadastrar um ponto de caixa</Link></Alert>}
+        {fixo && estado.pontosCaixa.map((ponto, i) => (
+          <TextField key={ponto.id} label={estado.pontosCaixa.length === 1 ? "Fundo de troco (R$)" : `Fundo de troco · ${ponto.nome} (R$)`} inputMode="decimal"
+            value={fundos[ponto.id] ?? ""} onChange={(e) => setFundos((atual) => ({ ...atual, [ponto.id]: e.target.value }))} placeholder="0,00" autoFocus={i === 0}
+            hint={fundos[ponto.id] && !Number.isNaN(centavos(fundos[ponto.id])) ? reais(centavos(fundos[ponto.id])) : "Dinheiro na gaveta antes da primeira venda"} />
+        ))}
+        {!fixo && <p className="pdv-muted">Caixa por pessoa: depois de abrir o turno, cada pessoa abre o próprio caixa, com o próprio fundo, em Turno do caixa.</p>}
         {erro && <Alert tone="error">{erro}</Alert>}
-        <Button type="submit" disabled={ocupado}>{ocupado ? "Abrindo…" : "Abrir o turno"}</Button>
+        <Button type="submit" disabled={ocupado || semPonto}>{ocupado ? "Abrindo…" : "Abrir o turno"}</Button>
+        {pendentes.length > 0 && <Button type="button" variant="secondary" disabled={ocupado || semPonto} onClick={pedirLiberacao}>Abrir com liberação</Button>}
       </form>
+      <PinDeSupervisor pedido={liberando} aoFechar={() => setLiberando(null)} />
     </div>
   );
 }

@@ -5102,7 +5102,20 @@ model SystemModule {
 
 enum TurnoCaixaStatus {
   ABERTO
+  /// Vendas encerradas; o turno fecha quando todos os caixas forem conferidos.
+  EM_CONFERENCIA
   FECHADO
+}
+
+enum PdvModoCaixa {
+  FIXO
+  POR_PESSOA
+}
+
+enum PdvCaixaStatus {
+  ABERTO
+  ENTREGUE
+  CONFERIDO
 }
 
 enum TurnoCaixaMovimentoTipo {
@@ -5198,53 +5211,108 @@ enum PdvAjusteTipo {
 
 /// Turno do Caixa Operacional Diário (1º/2º) visto pelo PDV. Tabela própria: não grava no RevenueEntry.
 model TurnoCaixa {
-  id              String                @id @default(cuid())
-  dataOperacional DateTime              @db.Date
-  numero          Int
-  status          TurnoCaixaStatus      @default(ABERTO)
-  fundoTroco      Decimal               @db.Decimal(14, 2)
-  abertoPorId     String
-  abertoEm        DateTime              @default(now())
-  fechadoPorId    String?
-  fechadoEm       DateTime?
-  observacao      String?
-  movimentos      TurnoCaixaMovimento[]
-  contagens       TurnoCaixaContagem[]
-  sessoes         PdvSessao[]
-  pedidos         PdvPedido[]
-  eventos         PdvEvento[]
-  createdAt       DateTime              @default(now())
-  updatedAt       DateTime              @updatedAt
+  id                        String                @id @default(cuid())
+  dataOperacional           DateTime              @db.Date
+  numero                    Int
+  status                    TurnoCaixaStatus      @default(ABERTO)
+  fundoTroco                Decimal               @db.Decimal(14, 2)
+  abertoPorId               String
+  abertoEm                  DateTime              @default(now())
+  fechadoPorId              String?
+  fechadoEm                 DateTime?
+  observacao                String?
+  /// Copiado da configuração quando o turno abre; não muda com o turno aberto.
+  modoCaixa                 PdvModoCaixa          @default(FIXO)
+  /// Supervisor que liberou abrir o dia com turno de dia anterior por conferir, e o motivo.
+  liberadoComDiaAbertoPorId String?
+  motivoLiberacao           String?
+  caixas                    PdvCaixa[]
+  movimentos                TurnoCaixaMovimento[]
+  contagens                 TurnoCaixaContagem[]
+  sessoes                   PdvSessao[]
+  pedidos                   PdvPedido[]
+  eventos                   PdvEvento[]
+  createdAt                 DateTime              @default(now())
+  updatedAt                 DateTime              @updatedAt
 
   @@unique([dataOperacional, numero])
 }
 
 model TurnoCaixaMovimento {
-  id         String                  @id @default(cuid())
-  clientId   String                  @unique
-  turnoId    String
-  turno      TurnoCaixa              @relation(fields: [turnoId], references: [id], onDelete: Restrict)
-  tipo       TurnoCaixaMovimentoTipo
-  valor      Decimal                 @db.Decimal(14, 2)
-  motivo     String
-  usuarioId  String
+  id              String                  @id @default(cuid())
+  clientId        String                  @unique
+  turnoId         String
+  turno           TurnoCaixa              @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  caixaId         String
+  caixa           PdvCaixa                @relation(fields: [caixaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Sangria maior que o dinheiro esperado na gaveta: aceita (recusar revelaria o esperado) e marcada para a conferência.
+  acimaDoEsperado Boolean                 @default(false)
+  tipo            TurnoCaixaMovimentoTipo
+  valor           Decimal                 @db.Decimal(14, 2)
+  motivo          String
+  usuarioId       String
   /// Quem fez de fato (no aparelho, quem se identificou); usuarioId fica como a conta da requisição.
-  operadorId String
-  em         DateTime                @default(now())
+  operadorId      String
+  em              DateTime                @default(now())
 
+  @@index([turnoId])
+  @@index([caixaId])
+}
+
+/// Contagem de um caixa por forma: `contado` na entrega (às cegas), `contadoConferencia` se quem confere recontou.
+model TurnoCaixaContagem {
+  id                 String            @id @default(cuid())
+  turnoId            String
+  turno              TurnoCaixa        @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  caixaId            String
+  caixa              PdvCaixa          @relation(fields: [caixaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  forma              PdvFormaPagamento
+  esperado           Decimal           @db.Decimal(14, 2)
+  contado            Decimal           @db.Decimal(14, 2)
+  contadoConferencia Decimal?          @db.Decimal(14, 2)
+  diferenca          Decimal           @db.Decimal(14, 2)
+
+  @@unique([caixaId, forma])
   @@index([turnoId])
 }
 
-model TurnoCaixaContagem {
-  id        String            @id @default(cuid())
-  turnoId   String
-  turno     TurnoCaixa        @relation(fields: [turnoId], references: [id], onDelete: Restrict)
-  forma     PdvFormaPagamento
-  esperado  Decimal           @db.Decimal(14, 2)
-  contado   Decimal           @db.Decimal(14, 2)
-  diferenca Decimal           @db.Decimal(14, 2)
+/// Ponto de caixa fixo (ex.: "Caixa do salão"). Cada terminal pertence a um ponto.
+model PdvPontoCaixa {
+  id        String        @id @default(cuid())
+  nome      String        @unique
+  ativo     Boolean       @default(true)
+  terminais PdvTerminal[]
+  caixas    PdvCaixa[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
 
-  @@unique([turnoId, forma])
+/// A gaveta de um turno: por ponto (FIXO) ou por pessoa (POR_PESSOA). Índices parciais e CHECKs na migration.
+model PdvCaixa {
+  id                     String                @id @default(cuid())
+  turnoId                String
+  turno                  TurnoCaixa            @relation(fields: [turnoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  modo                   PdvModoCaixa
+  pontoCaixaId           String?
+  pontoCaixa             PdvPontoCaixa?        @relation(fields: [pontoCaixaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  responsavelId          String
+  fundoTroco             Decimal               @db.Decimal(14, 2)
+  status                 PdvCaixaStatus        @default(ABERTO)
+  /// Criado pela migration para os turnos da Fase 1.
+  legado                 Boolean               @default(false)
+  observacao             String?
+  abertoEm               DateTime              @default(now())
+  entregueEm             DateTime?
+  entreguePorId          String?
+  conferidoEm            DateTime?
+  conferidoPorId         String?
+  justificativaDiferenca String?
+  pagamentos             PdvPagamento[]
+  movimentos             TurnoCaixaMovimento[]
+  contagens              TurnoCaixaContagem[]
+  eventos                PdvEvento[]
+
+  @@index([turnoId])
 }
 
 model PdvTerminal {
@@ -5255,6 +5323,9 @@ model PdvTerminal {
   /// PESSOAL: a pessoa se identifica uma vez e fica até sair. COMPARTILHADO: identificação por janela curta.
   modo           PdvModoTerminal @default(PESSOAL)
   janelaSegundos Int             @default(90)
+  /// Ponto de caixa que recebe os pagamentos feitos neste terminal (modo de caixas fixos).
+  pontoCaixaId   String?
+  pontoCaixa     PdvPontoCaixa?  @relation(fields: [pontoCaixaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   sessoes        PdvSessao[]
   eventos        PdvEvento[]
   aparelhos      PdvAparelho[]
@@ -5492,9 +5563,14 @@ model PdvPagamento {
   lancadoPorId      String
   operadorId        String
   lancadoEm         DateTime           @default(now())
+  caixaId           String
+  caixa             PdvCaixa           @relation(fields: [caixaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Troco dado neste pagamento (só dinheiro). O esperado de cada caixa usa este valor, também com a conta aberta.
+  trocoValor        Decimal            @default(0) @db.Decimal(14, 2)
   eventos           PdvEvento[]
 
   @@index([pedidoId])
+  @@index([caixaId])
 }
 
 /// Append-only: o serviço não tem UPDATE nem DELETE nesta tabela.
@@ -5563,6 +5639,11 @@ enum PdvEventoTipo {
   SENHA_BLOQUEADA
   SENHA_LIBERADA
   SENHA_ZERADA
+  CAIXA_ABERTO
+  CAIXA_ENTREGUE
+  CAIXA_CONFERIDO
+  VENDAS_ENCERRADAS
+  DIA_ANTERIOR_LIBERADO
 }
 
 /// Trilha do PDV. Só inclusão: trigger no banco recusa UPDATE, DELETE e TRUNCATE.
@@ -5574,6 +5655,8 @@ model PdvEvento {
   tipo            PdvEventoTipo
   turnoId         String?
   turno           TurnoCaixa?           @relation(fields: [turnoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  caixaId         String?
+  caixa           PdvCaixa?             @relation(fields: [caixaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   pedidoId        String?
   pedido          PdvPedido?            @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   comandaId       String?
@@ -5603,6 +5686,7 @@ model PdvEvento {
   @@index([operadorId, em])
   @@index([terminalId, em])
   @@index([aparelhoId, em])
+  @@index([caixaId, em])
 }
 
 /// Senha do PDV: uma por pessoa, para se identificar no aparelho e para autorizar. Só o hash (bcrypt).
@@ -5665,10 +5749,12 @@ model PdvTabelaPrecoItem {
 }
 
 model PdvConfiguracao {
-  id                          String   @id @default("unica")
-  taxaServicoPercentual       Decimal  @default(10) @db.Decimal(5, 2)
-  descontoMaximoSemSupervisor Decimal  @default(0) @db.Decimal(14, 2)
-  vendaPorPesoAtiva           Boolean  @default(false)
-  atualizadoEm                DateTime @updatedAt
+  id                          String       @id @default("unica")
+  taxaServicoPercentual       Decimal      @default(10) @db.Decimal(5, 2)
+  descontoMaximoSemSupervisor Decimal      @default(0) @db.Decimal(14, 2)
+  vendaPorPesoAtiva           Boolean      @default(false)
+  /// Copiado para o turno na abertura. Só muda sem turno aberto ou em conferência.
+  modoCaixa                   PdvModoCaixa @default(FIXO)
+  atualizadoEm                DateTime     @updatedAt
   atualizadoPorId             String?
 }

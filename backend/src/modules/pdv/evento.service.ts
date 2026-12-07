@@ -12,6 +12,7 @@ export type NovoEvento = {
   chave: string;
   tipo: PdvEventoTipo;
   turnoId?: string | null;
+  caixaId?: string | null;
   pedidoId?: string | null;
   comandaId?: string | null;
   itemId?: string | null;
@@ -30,6 +31,7 @@ export async function registrarEvento(tx: Tx | typeof prisma, autor: Autor, even
       chave: evento.chave,
       tipo: evento.tipo,
       turnoId: evento.turnoId ?? autor.sessao?.turnoId ?? null,
+      caixaId: evento.caixaId ?? null,
       pedidoId: evento.pedidoId ?? null,
       comandaId: evento.comandaId ?? null,
       itemId: evento.itemId ?? null,

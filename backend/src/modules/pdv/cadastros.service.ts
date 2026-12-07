@@ -1,5 +1,5 @@
 // Cadastros do PDV. Sem exclusão física: desativar. Toda alteração vai para o AuditLog.
-import type { PdvModoTerminal, PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
+import type { PdvModoCaixa, PdvModoTerminal, PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto } from "../../shared/dinheiro.js";
@@ -21,7 +21,7 @@ async function unico<T>(acao: () => Promise<T>, mensagem: string) {
 
 // ── Listas ──────────────────────────────────────────────────────────────────
 export async function listarCadastros() {
-  const [produtos, mesas, modificadores, tabelas, terminais, config, categorias] = await Promise.all([
+  const [produtos, mesas, modificadores, tabelas, terminais, config, categorias, pontosCaixa] = await Promise.all([
     prisma.pdvProduto.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }], include: { categoria: { select: { name: true } } } }),
     prisma.pdvMesa.findMany({ orderBy: { numero: "asc" } }),
     prisma.pdvModificadorOpcao.findMany({ orderBy: [{ ativo: "desc" }, { descricao: "asc" }] }),
@@ -29,8 +29,10 @@ export async function listarCadastros() {
     prisma.pdvTerminal.findMany({ orderBy: { nome: "asc" } }),
     prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } }),
     prisma.dishCategory.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } }),
+    prisma.pdvPontoCaixa.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }], select: { id: true, nome: true, ativo: true } }),
   ]);
   return {
+    pontosCaixa,
     produtos: produtos.map((p) => ({
       id: p.id, codigo: p.codigo, nome: p.nome, categoriaId: p.categoriaId, categoria: p.categoria.name, tipo: p.tipo,
       dishId: p.dishId, productId: p.productId, precoBase: comoTexto(p.precoBase), ativo: p.ativo, atalho: p.atalho,
@@ -44,6 +46,7 @@ export async function listarCadastros() {
       taxaServicoPercentual: comoTexto(config.taxaServicoPercentual),
       descontoMaximoSemSupervisor: comoTexto(config.descontoMaximoSemSupervisor),
       vendaPorPesoAtiva: config.vendaPorPesoAtiva,
+      modoCaixa: config.modoCaixa,
     },
   };
 }
@@ -122,9 +125,23 @@ export async function salvarTabela(id: string | null, dados: TabelaEntrada, auto
 }
 
 // ── Terminal ────────────────────────────────────────────────────────────────
-type TerminalEntrada = { nome: string; tipo: PdvTerminalTipo; ativo: boolean; modo: PdvModoTerminal; janelaSegundos: number };
+type TerminalEntrada = { nome: string; tipo: PdvTerminalTipo; ativo: boolean; modo: PdvModoTerminal; janelaSegundos: number; pontoCaixaId?: string | null };
 
-export async function salvarTerminal(id: string | null, dados: TerminalEntrada, autor: Autor) {
+/** Terminal novo sem ponto informado vai para o único ponto ativo; com mais de um, o gestor escolhe. */
+async function pontoDoTerminal(id: string | null, informado: string | null | undefined) {
+  if (informado) {
+    const ponto = await prisma.pdvPontoCaixa.findUnique({ where: { id: informado }, select: { ativo: true } });
+    if (!ponto?.ativo) throw invalido("Escolha um ponto de caixa ativo.");
+    return informado;
+  }
+  if (id) return undefined;
+  const ativos = await prisma.pdvPontoCaixa.findMany({ where: { ativo: true }, select: { id: true }, take: 2 });
+  return ativos.length === 1 ? ativos[0].id : null;
+}
+
+export async function salvarTerminal(id: string | null, entrada: TerminalEntrada, autor: Autor) {
+  const pontoCaixaId = await pontoDoTerminal(id, entrada.pontoCaixaId);
+  const dados = { ...entrada, pontoCaixaId };
   const terminal = await unico(
     () => (id ? prisma.pdvTerminal.update({ where: { id }, data: dados }) : prisma.pdvTerminal.create({ data: dados })),
     "Já existe terminal com este nome.",
@@ -133,22 +150,40 @@ export async function salvarTerminal(id: string | null, dados: TerminalEntrada, 
   return terminal;
 }
 
+// ── Pontos de caixa ─────────────────────────────────────────────────────────
+export async function salvarPontoCaixa(id: string | null, dados: { nome: string; ativo: boolean }, autor: Autor) {
+  const ponto = await unico(
+    () => (id ? prisma.pdvPontoCaixa.update({ where: { id }, data: dados }) : prisma.pdvPontoCaixa.create({ data: dados })),
+    "Já existe ponto de caixa com este nome.",
+  );
+  await registrar(autor, id ? "PDV_PONTO_CAIXA_ALTERADO" : "PDV_PONTO_CAIXA_CRIADO", "PdvPontoCaixa", ponto.id, dados);
+  return ponto;
+}
+
 // ── Configuração ────────────────────────────────────────────────────────────
-export async function salvarConfiguracao(dados: { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean }, autor: Autor) {
+type ConfiguracaoEntrada = { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean; modoCaixa?: PdvModoCaixa };
+
+export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Autor) {
   const antes = await prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } });
   if (!antes) throw naoEncontrado("Configuração");
+  // O modo é copiado para o turno na abertura; trocar com turno vendendo ou em conferência misturaria os dois modos.
+  if (dados.modoCaixa && dados.modoCaixa !== antes.modoCaixa) {
+    const emAndamento = await prisma.turnoCaixa.count({ where: { status: { not: "FECHADO" } } });
+    if (emAndamento > 0) throw conflito("O modo de caixa só muda sem turno aberto ou em conferência.");
+  }
   const depois = await prisma.pdvConfiguracao.update({
     where: { id: "unica" },
     data: {
       taxaServicoPercentual: arredondar(dados.taxaServicoPercentual),
       descontoMaximoSemSupervisor: arredondar(dados.descontoMaximoSemSupervisor),
       vendaPorPesoAtiva: dados.vendaPorPesoAtiva,
+      ...(dados.modoCaixa ? { modoCaixa: dados.modoCaixa } : {}),
       atualizadoPorId: autor.userId,
     },
   });
   await auditLog({
     userId: autor.userId, action: "PDV_CONFIGURACAO_ALTERADA", entity: "PdvConfiguracao", entityId: "unica",
-    previousValue: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva },
+    previousValue: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva, modoCaixa: antes.modoCaixa },
     newValue: dados, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
   });
   return depois;

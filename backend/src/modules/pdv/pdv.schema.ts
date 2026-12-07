@@ -38,8 +38,12 @@ const comAutorizacao = { autorizacao: autorizacaoSchema.optional() };
 // ── Turno e sessão ──────────────────────────────────────────────────────────
 export const abrirTurnoSchema = z.object({
   numero: z.union([z.literal(1), z.literal(2)]),
-  fundoTroco: valor,
+  fundoTroco: valor.optional(),
+  fundos: z.array(z.object({ pontoCaixaId: id, fundoTroco: valor })).max(50)
+    .refine((lista) => new Set(lista.map((f) => f.pontoCaixaId)).size === lista.length, "ponto de caixa repetido")
+    .optional(),
   observacao: texto(300).optional(),
+  liberacao: z.object({ supervisorId: id, pin: autorizacaoSchema.shape.pin, motivo }).optional(),
 });
 
 export const movimentoSchema = z.object({
@@ -47,13 +51,17 @@ export const movimentoSchema = z.object({
   tipo: z.enum(["SANGRIA", "SUPRIMENTO"]),
   valor: valorPositivo,
   motivo,
+  caixaId: id.optional(),
 });
 
-export const fecharTurnoSchema = z.object({
-  contagens: z.array(z.object({ forma: z.enum(FORMAS), contado: valor })).max(FORMAS.length)
-    .refine((lista) => new Set(lista.map((c) => c.forma)).size === lista.length, "forma repetida na contagem"),
-  observacao: texto(300).optional(),
-});
+const contagens = z.array(z.object({ forma: z.enum(FORMAS), contado: valor })).max(FORMAS.length)
+  .refine((lista) => new Set(lista.map((c) => c.forma)).size === lista.length, "forma repetida na contagem");
+
+export const abrirCaixaSchema = z.object({ fundoTroco: valor, observacao: texto(300).optional() });
+export const entregarCaixaSchema = z.object({ contagens, observacao: texto(300).optional() });
+/** `senha`: no aparelho, quem confere digita a própria senha do PDV (a identificação da janela não basta). */
+export const conferirCaixaSchema = z.object({ recontagens: contagens.optional(), justificativa: texto(500).optional(), senha: autorizacaoSchema.shape.pin.optional() });
+export const encerrarVendasSchema = z.object({ observacao: texto(300).optional() });
 
 export const abrirSessaoSchema = z.object({ terminalId: id });
 
@@ -172,12 +180,19 @@ export const terminalSchema = z.object({
   ativo: z.boolean().default(true),
   modo: z.enum(["PESSOAL", "COMPARTILHADO"]).default("PESSOAL"),
   janelaSegundos: z.number().int().min(30).max(900).default(90),
+  pontoCaixaId: id.nullish(),
+});
+
+export const pontoCaixaSchema = z.object({
+  nome: texto(40).refine((v) => v.length >= 2, "informe o nome"),
+  ativo: z.boolean().default(true),
 });
 
 export const configuracaoSchema = z.object({
   taxaServicoPercentual: valor.refine((v) => Number(v) <= 100, "percentual acima de 100"),
   descontoMaximoSemSupervisor: valor,
   vendaPorPesoAtiva: z.boolean(),
+  modoCaixa: z.enum(["FIXO", "POR_PESSOA"]).optional(),
 });
 
 export const vazioSchema = z.object({}).passthrough().transform(() => ({}));

@@ -16,6 +16,7 @@ const ABAS = [
   { value: "mesas", label: "Mesas" },
   { value: "modificadores", label: "Modificadores" },
   { value: "tabelas", label: "Tabelas de preço" },
+  { value: "pontos", label: "Pontos de caixa" },
   { value: "terminais", label: "Terminais" },
   { value: "aparelhos", label: "Aparelhos" },
   { value: "pessoas", label: "Pessoas do PDV" },
@@ -60,6 +61,7 @@ export function CadastrosDoPdv() {
         {comum && aba === "mesas" && <Mesas {...comum} />}
         {comum && aba === "modificadores" && <Modificadores {...comum} />}
         {comum && aba === "tabelas" && <Tabelas {...comum} />}
+        {comum && aba === "pontos" && <PontosDeCaixa {...comum} />}
         {comum && aba === "terminais" && <Terminais {...comum} />}
         {comum && aba === "aparelhos" && <Aparelhos terminais={comum.dados.terminais} podeGerir={podeConfigurar} />}
         {aba === "pessoas" && <PessoasDoPdv podeGerir={podeConfigurar} />}
@@ -310,28 +312,65 @@ function FormTabela({ registro, dados, aoFechar, aoSalvar }: { registro: Tabela 
   );
 }
 
-type Terminal = Dados["terminais"][number];
-function Terminais({ dados, podeEditar, aoSalvar }: Props<Terminal>) {
-  const { editando, novo, editar, fechar } = useEdicao<Terminal>();
+type PontoCaixa = Dados["pontosCaixa"][number];
+function PontosDeCaixa({ dados, podeEditar, aoSalvar }: Props<PontoCaixa>) {
+  const { editando, novo, editar, fechar } = useEdicao<PontoCaixa>();
+  const terminaisDo = (id: string) => dados.terminais.filter((t) => t.pontoCaixaId === id).map((t) => t.nome);
   return (
-    <Lista titulo="Terminais" vazio={dados.terminais.length === 0} podeEditar={podeEditar} aoNovo={novo}
-      formulario={editando && <FormTerminal key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
-      {dados.terminais.map((t) => <Linha key={t.id} titulo={t.nome} ativo={t.ativo} podeEditar={podeEditar} aoEditar={() => editar(t)}
-        detalhe={`${t.tipo === "CAIXA" ? "Caixa" : "Garçom"} · ${t.modo === "COMPARTILHADO" ? `compartilhado (${t.janelaSegundos} s)` : "pessoal"}`} />)}
+    <Lista titulo="Pontos de caixa" vazio={dados.pontosCaixa.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormPontoCaixa key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+      {dados.pontosCaixa.map((p) => {
+        const terminais = terminaisDo(p.id);
+        return <Linha key={p.id} titulo={p.nome} ativo={p.ativo} podeEditar={podeEditar} aoEditar={() => editar(p)}
+          detalhe={terminais.length ? `terminais: ${terminais.join(", ")}` : "nenhum terminal ligado"} />;
+      })}
     </Lista>
   );
 }
 
-function FormTerminal({ registro, aoFechar, aoSalvar }: { registro: Terminal | null; aoFechar: () => void; aoSalvar: () => void }) {
+function FormPontoCaixa({ registro, aoFechar, aoSalvar }: { registro: PontoCaixa | null; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ nome: registro?.nome ?? "", ativo: registro?.ativo ?? true });
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  const salvar = async () => {
+    if (f.nome.trim().length < 2) return setErro("Informe o nome do ponto de caixa.");
+    const ok = await rodar(() => pdv.salvar("pontos-caixa", registro?.id ?? null, { nome: f.nome.trim(), ativo: f.ativo }));
+    if (ok !== null) aoSalvar();
+  };
+  return (
+    <Formulario titulo={registro ? `Editar ${registro.nome}` : "Novo ponto de caixa"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+      <TextField label="Nome" value={f.nome} maxLength={40} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: Caixa da entrada" autoFocus />
+      <p className="pdv-muted">No modo de caixa fixo, cada ponto ativo recebe um fundo de troco na abertura do turno e tem a própria gaveta.</p>
+      <CampoAtivo ativo={f.ativo} aoMudar={(ativo) => setF({ ...f, ativo })} />
+    </Formulario>
+  );
+}
+
+type Terminal = Dados["terminais"][number];
+function Terminais({ dados, podeEditar, aoSalvar }: Props<Terminal>) {
+  const { editando, novo, editar, fechar } = useEdicao<Terminal>();
+  const nomeDoPonto = (id: string | null) => dados.pontosCaixa.find((p) => p.id === id)?.nome;
+  return (
+    <Lista titulo="Terminais" vazio={dados.terminais.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormTerminal key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} pontos={dados.pontosCaixa} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+      {dados.terminais.map((t) => <Linha key={t.id} titulo={t.nome} ativo={t.ativo} podeEditar={podeEditar} aoEditar={() => editar(t)}
+        detalhe={`${t.tipo === "CAIXA" ? "Caixa" : "Garçom"} · ${t.modo === "COMPARTILHADO" ? `compartilhado (${t.janelaSegundos} s)` : "pessoal"} · ${nomeDoPonto(t.pontoCaixaId) ?? "sem ponto de caixa"}`} />)}
+    </Lista>
+  );
+}
+
+function FormTerminal({ registro, pontos, aoFechar, aoSalvar }: { registro: Terminal | null; pontos: PontoCaixa[]; aoFechar: () => void; aoSalvar: () => void }) {
+  const ativos = pontos.filter((p) => p.ativo || p.id === registro?.pontoCaixaId);
   const [f, setF] = useState({
     nome: registro?.nome ?? "", tipo: registro?.tipo ?? "CAIXA", ativo: registro?.ativo ?? true,
     modo: registro?.modo ?? "PESSOAL", janela: String(registro?.janelaSegundos ?? 90),
+    ponto: registro?.pontoCaixaId ?? (ativos.length === 1 ? ativos[0].id : ""),
   });
-  const { ocupado, erro, rodar } = useAcao();
+  const { ocupado, erro, setErro, rodar } = useAcao();
   const salvar = async () => {
     const janelaSegundos = Number(f.janela);
-    if (!Number.isInteger(janelaSegundos) || janelaSegundos < 30 || janelaSegundos > 900) return void rodar(async () => { throw new Error("A janela vai de 30 a 900 segundos."); });
-    const ok = await rodar(() => pdv.salvar("terminais", registro?.id ?? null, { nome: f.nome.trim(), tipo: f.tipo, ativo: f.ativo, modo: f.modo, janelaSegundos }));
+    if (!Number.isInteger(janelaSegundos) || janelaSegundos < 30 || janelaSegundos > 900) return setErro("A janela vai de 30 a 900 segundos.");
+    if (!f.ponto) return setErro("Escolha o ponto de caixa onde o dinheiro recebido neste terminal entra.");
+    const ok = await rodar(() => pdv.salvar("terminais", registro?.id ?? null, { nome: f.nome.trim(), tipo: f.tipo, ativo: f.ativo, modo: f.modo, janelaSegundos, pontoCaixaId: f.ponto }));
     if (ok !== null) aoSalvar();
   };
   return (
@@ -352,6 +391,14 @@ function FormTerminal({ registro, aoFechar, aoSalvar }: { registro: Terminal | n
           ? "Celular de um atendente: a pessoa digita nome e senha uma vez e fica até tocar em “sair” ou o turno fechar."
           : "PC do salão ou do caixa: cada pessoa toca no nome e digita a senha; vale pela janela abaixo, renovada a cada ação."}
       </p>
+      <label className="pdv-campo">
+        <span>Ponto de caixa</span>
+        <select value={f.ponto} onChange={(e) => setF({ ...f, ponto: e.target.value })}>
+          <option value="" disabled>{ativos.length ? "Escolha" : "Nenhum ponto de caixa ativo: cadastre na aba Pontos de caixa"}</option>
+          {ativos.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.ativo ? "" : " (inativo)"}</option>)}
+        </select>
+        <small className="pdv-muted">No caixa fixo, o dinheiro recebido aqui entra na gaveta deste ponto.</small>
+      </label>
       {f.modo === "COMPARTILHADO" && (
         <TextField label="Janela da identificação (segundos)" inputMode="numeric" value={f.janela} maxLength={3}
           onChange={(e) => setF({ ...f, janela: e.target.value.replace(/\D/g, "") })} hint="De 30 a 900. Recomendado: 90." />
@@ -362,8 +409,8 @@ function FormTerminal({ registro, aoFechar, aoSalvar }: { registro: Terminal | n
 }
 
 function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
-  const atual = dados.configuracao ?? { taxaServicoPercentual: "10.00", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false };
-  const [f, setF] = useState({ taxa: atual.taxaServicoPercentual.replace(".", ","), desconto: atual.descontoMaximoSemSupervisor.replace(".", ","), peso: atual.vendaPorPesoAtiva });
+  const atual = dados.configuracao ?? { taxaServicoPercentual: "10.00", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false, modoCaixa: "FIXO" as const };
+  const [f, setF] = useState({ taxa: atual.taxaServicoPercentual.replace(".", ","), desconto: atual.descontoMaximoSemSupervisor.replace(".", ","), peso: atual.vendaPorPesoAtiva, modoCaixa: atual.modoCaixa });
   const [salvo, setSalvo] = useState(false);
   const { ocupado, erro, setErro, rodar } = useAcao();
   async function salvar(e: FormEvent) {
@@ -373,7 +420,7 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
     const desconto = valorParaEnvio(f.desconto);
     if (!taxa || Number(taxa) > 100) return setErro("Taxa de serviço: de 0 a 100%.");
     if (!desconto) return setErro("Desconto sem supervisor inválido.");
-    const ok = await rodar(() => pdv.salvarConfiguracao({ taxaServicoPercentual: taxa, descontoMaximoSemSupervisor: desconto, vendaPorPesoAtiva: f.peso }));
+    const ok = await rodar(() => pdv.salvarConfiguracao({ taxaServicoPercentual: taxa, descontoMaximoSemSupervisor: desconto, vendaPorPesoAtiva: f.peso, modoCaixa: f.modoCaixa }));
     if (ok !== null) { setSalvo(true); aoSalvar(); }
   }
   return (
@@ -386,6 +433,17 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
         <TextField label="Desconto sem supervisor até (R$)" inputMode="decimal" value={f.desconto} onChange={(e) => setF({ ...f, desconto: e.target.value })} disabled={!podeEditar} hint="0,00: todo desconto pede a senha do supervisor" />
       </div>
       <label className="pdv-campo pdv-campo-linha"><Switch checked={f.peso} onChange={(peso) => setF({ ...f, peso })} disabled={!podeEditar} label="Venda por quilo" /> <span>Venda por quilo ligada</span></label>
+      <fieldset className="pdv-segmentos" disabled={!podeEditar}>
+        <legend>Caixa</legend>
+        <label className={f.modoCaixa === "FIXO" ? "ativo" : ""}><input type="radio" name="pdv-modo-caixa" checked={f.modoCaixa === "FIXO"} onChange={() => setF({ ...f, modoCaixa: "FIXO" })} /> Fixo por ponto</label>
+        <label className={f.modoCaixa === "POR_PESSOA" ? "ativo" : ""}><input type="radio" name="pdv-modo-caixa" checked={f.modoCaixa === "POR_PESSOA"} onChange={() => setF({ ...f, modoCaixa: "POR_PESSOA" })} /> Por pessoa</label>
+      </fieldset>
+      <p className="pdv-muted">
+        {f.modoCaixa === "FIXO"
+          ? "Cada ponto de caixa tem uma gaveta: o fundo de troco é informado na abertura do turno e todo recebimento do terminal entra nela."
+          : "Cada pessoa abre o próprio caixa (com o próprio fundo) e responde pelo que recebe; a entrega é às cegas e outra pessoa confere."}
+        {" "}Só muda com todos os turnos fechados.
+      </p>
       {erro && <Alert tone="error">{erro}</Alert>}
       {salvo && <Alert tone="success">Configuração salva.</Alert>}
       {podeEditar && <Button type="submit" disabled={ocupado}>Salvar</Button>}

@@ -278,3 +278,30 @@
 /* Cadastros › Aparelhos: o código de pareamento é lido numa tela e digitado em outra. */
 .pdv-codigo-pareamento { margin: 0; font-size: 2rem; letter-spacing: 0.15em; font-variant-numeric: tabular-nums; }
 .pdv-acoes-esquerda { justify-content: flex-start; flex-wrap: wrap; }
+
+/* Caixas do turno (Fase 1B c): uma gaveta por linha; a faixa à esquerda diz em que pé ela está. */
+.pdv-caixas { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.pdv-caixa {
+  display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--line); border-left: 4px solid var(--line-strong);
+  border-radius: var(--radius-md); background: var(--paper); min-width: 0;
+}
+.pdv-caixa-aberto { border-left-color: var(--gold, var(--warning)); }
+.pdv-caixa-entregue { border-left-color: var(--info); }
+.pdv-caixa-conferido { border-left-color: var(--success); background: var(--surface); }
+.pdv-caixa-topo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-3); }
+.pdv-caixa-topo strong { font-size: var(--fs-lg); }
+.pdv-caixa-topo .pdv-muted { font-size: var(--fs-sm); }
+.pdv-caixa-novo { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius-md); margin-bottom: var(--space-3); }
+
+.pdv-tabela-conferencia { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pdv-tabela-conferencia th, .pdv-tabela-conferencia td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.pdv-tabela-conferencia th:first-child, .pdv-tabela-conferencia td:first-child { text-align: left; }
+.pdv-tabela-conferencia thead th { font-size: var(--fs-xs); color: var(--muted); text-transform: uppercase; letter-spacing: var(--ls-eyebrow); font-weight: var(--fw-medium); }
+.pdv-recontagem {
+  width: 9ch; min-height: var(--pdv-toque, 44px); padding: 0 10px; text-align: right; font: inherit;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
+}
+.pdv-recontagem:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* Tabela da conferência no celular: rola de lado em vez de espremer os valores. */
+.pdv-caixa form { min-width: 0; overflow-x: auto; }

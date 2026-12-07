@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { parseBody } from "../../shared/validate-body.js";
 import { getSessionUser, requestIp } from "../security/security-utils.js";
 import {
-  listarCadastros, salvarConfiguracao, salvarMesa, salvarModificador, salvarProduto, salvarTabela, salvarTerminal,
+  listarCadastros, salvarConfiguracao, salvarMesa, salvarModificador, salvarPontoCaixa, salvarProduto, salvarTabela, salvarTerminal,
 } from "./cadastros.service.js";
 import { catalogo } from "./catalogo.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
@@ -17,7 +17,8 @@ import { aplicarAcrescimo, aplicarDesconto, alterarTaxa, cancelarPedido, fecharP
 import { gerarPareamento, listarAparelhos, revogarAparelho } from "./aparelho.service.js";
 import { definirSenha, gerirSenha, minhaSenha, pessoasDoPdv } from "./senha.service.js";
 import { listarSupervisores } from "./supervisao.service.js";
-import { abrirSessao, abrirTurno, encerrarSessao, estado, fecharTurno, registrarMovimento, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
+import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
+import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 
 // No /pdv do ERP, o módulo de cada prefixo (pdv, pdv-turno, pdv-cadastros, pdv-supervisao) e a ação são conferidos
 // pelo requireMenuAccess antes de chegar aqui. No /pdv-aparelho, pelo middleware do aparelho (pdv.acesso.ts), com a
@@ -142,13 +143,25 @@ export function registrarAtendimento(router: Router) {
   router.post("/pagamentos/:id/estornar", atendimento(s.estornarPagamentoSchema, (d, a, r) => estornarPagamento(p(r), d, a)));
 }
 
+/**
+ * Caixas do turno: no ERP e no aparelho (lá, com a permissão de quem se identificou). Abrir o caixa, sangria,
+ * suprimento e entregar pedem "pdv-turno" criar; conferir pede aprovar (requireMenuAccess e middleware do aparelho).
+ */
+export function registrarCaixas(router: Router) {
+  router.get("/turno/:id/caixas", leitura((a, r) => listarCaixas(p(r), a)));
+  router.post("/turno/:id/caixas", escrita(s.abrirCaixaSchema, (d, a, r) => abrirMeuCaixa(p(r), d, a), 201));
+  router.post("/turno/:id/movimentos", escrita(s.movimentoSchema, (d, a, r) => registrarMovimento(p(r), d, a), 201));
+  router.post("/turno/caixas/:id/entregar", escrita(s.entregarCaixaSchema, (d, a, r) => entregarCaixa(p(r), d, a)));
+  router.post("/turno/caixas/:id/conferir", escrita(s.conferirCaixaSchema, (d, a, r) => conferirCaixa(p(r), d, a)));
+}
+
 registrarAtendimento(pdvRouter);
+registrarCaixas(pdvRouter);
 
 // ── Turno e sessão ──────────────────────────────────────────────────────────
 pdvRouter.post("/turno/abrir", escrita(s.abrirTurnoSchema, (d, a) => abrirTurno(d, a), 201));
-pdvRouter.get("/turno/:id/resumo", leitura((_a, r) => resumoDoTurno(p(r))));
-pdvRouter.post("/turno/:id/movimentos", escrita(s.movimentoSchema, (d, a, r) => registrarMovimento(p(r), d, a), 201));
-pdvRouter.post("/turno/:id/fechar", escrita(s.fecharTurnoSchema, (d, a, r) => fecharTurno(p(r), d, a)));
+pdvRouter.get("/turno/:id/resumo", leitura((a, r) => resumoDoTurno(p(r), a)));
+pdvRouter.post("/turno/:id/encerrar", escrita(s.encerrarVendasSchema, (d, a, r) => encerrarVendas(p(r), d, a)));
 pdvRouter.get("/sessoes", leitura((autor) => sessoesAbertas(autor.userId)));
 pdvRouter.post("/sessoes", escrita(s.abrirSessaoSchema, (d, a) => abrirSessao(d.terminalId, a), 201));
 pdvRouter.post("/sessoes/:id/encerrar", escrita(s.encerrarSessaoSchema, (d, a, r) => encerrarSessao(p(r), d.motivo, a)));
@@ -169,6 +182,8 @@ pdvRouter.post("/cadastros/tabelas", escrita(s.tabelaPrecoSchema, (d, a) => salv
 pdvRouter.put("/cadastros/tabelas/:id", escrita(s.tabelaPrecoSchema, (d, a, r) => salvarTabela(p(r), d, a)));
 pdvRouter.post("/cadastros/terminais", escrita(s.terminalSchema, (d, a) => salvarTerminal(null, d, a), 201));
 pdvRouter.put("/cadastros/terminais/:id", escrita(s.terminalSchema, (d, a, r) => salvarTerminal(p(r), d, a)));
+pdvRouter.post("/cadastros/pontos-caixa", escrita(s.pontoCaixaSchema, (d, a) => salvarPontoCaixa(null, d, a), 201));
+pdvRouter.put("/cadastros/pontos-caixa/:id", escrita(s.pontoCaixaSchema, (d, a, r) => salvarPontoCaixa(p(r), d, a)));
 pdvRouter.put("/cadastros/configuracao", escrita(s.configuracaoSchema, (d, a) => salvarConfiguracao(d, a)));
 
 // ── Pessoas e aparelhos (o serviço exige "pdv-cadastros" administrar) ─────────
