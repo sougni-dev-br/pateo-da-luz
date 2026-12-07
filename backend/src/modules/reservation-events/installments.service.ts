@@ -3,17 +3,17 @@ import { Prisma, type ReservationEventInstallment } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import type { Autor } from "../customers/customers.service.js";
 import { conferirUsados, FORMA, formasDePagamento, recebeDaMesa } from "../reservations/reservations.consumption.service.js";
+import { conferirSinalSoNoEvento, sinalComoParcela, sinalParaTela, travarReservaSemSinal } from "../reservations/reservations.deposit.js";
 import { ErroDeReserva } from "../reservations/reservations.errors.js";
 import { dataDoDia, diaDe, hojeEmSaoPaulo } from "../reservations/reservations.rules.js";
 import { auditLog } from "../security/security-utils.js";
-import { conferirAberto, EVENTO_MUDOU, EVENTO_PERDIDO, eventoDaReserva, reservaDoEvento } from "./events.load.js";
+import { conferirAberto, conferirVersao, EVENTO_MUDOU, EVENTO_PERDIDO, eventoDaReserva, PARCELA_MUDOU, reservaDoEvento } from "./events.load.js";
 import { atrasada, resumoDasParcelas, totaisDoEvento } from "./events.rules.js";
 import type { EdicaoDeParcela, NovaParcela, PagamentoDeParcela } from "./events.schema.js";
 
 // Sinal e parcelas são SÓ REGISTRO: nada daqui vira título em Contas a Receber, Caixa ou DRE.
 
 const NAO_ENCONTRADA = "Parcela não encontrada.";
-const PARCELA_MUDOU = "Esta parcela foi alterada por outra pessoa. Atualize a tela e tente de novo.";
 
 export async function listarParcelas(reservationId: string) {
   const reserva = await reservaDoEvento(reservationId);
@@ -27,7 +27,9 @@ export async function listarParcelas(reservationId: string) {
   const hoje = hojeEmSaoPaulo();
   return {
     eventUpdatedAt: evento.updatedAt,
-    totals: resumoDasParcelas(totaisDoEvento({ ...evento, reservation: reserva }).total, parcelas),
+    totals: resumoDasParcelas(totaisDoEvento({ ...evento, reservation: reserva }).total, [...sinalComoParcela(reserva), ...parcelas]),
+    /** Sinal anotado na própria reserva: já entra nos totais. */
+    reservationDeposit: sinalParaTela(reserva),
     paymentMethods,
     items: parcelas.map((p) => ({
       id: p.id, kind: p.kind, sequence: p.sequence, amount: p.amount.toNumber(), dueDate: diaDe(p.dueDate),
@@ -45,9 +47,12 @@ const paraAuditoria = (p: Pick<ReservationEventInstallment, "status" | "amount" 
 export async function lancarParcela(reservationId: string, { eventUpdatedAt, dueDate, ...dados }: NovaParcela, autor: Autor) {
   const reserva = await reservaDoEvento(reservationId);
   const evento = await eventoDaReserva(reservationId);
+  conferirVersao(evento, eventUpdatedAt);
   conferirAberto(reserva, evento);
+  conferirSinalSoNoEvento(reserva, dados.kind);
   try {
     await prisma.$transaction(async (tx) => {
+      await travarReservaSemSinal(tx, reservationId, dados.kind);
       const { count } = await tx.reservationEvent.updateMany({
         where: { id: evento.id, updatedAt: new Date(eventUpdatedAt), commercialStatus: { not: "PERDIDO" } },
         data: { updatedAt: new Date() },
@@ -68,11 +73,13 @@ export async function lancarParcela(reservationId: string, { eventUpdatedAt, due
   return listarParcelas(reservationId);
 }
 
-async function parcelaDoEvento(reservationId: string, installmentId: string) {
+async function parcelaDoEvento(reservationId: string, installmentId: string, updatedAt: string) {
   const reserva = await reservaDoEvento(reservationId);
   const evento = await eventoDaReserva(reservationId);
   const parcela = await prisma.reservationEventInstallment.findUnique({ where: { id: installmentId } });
   if (!parcela || parcela.eventId !== evento.id) throw new ErroDeReserva(404, NAO_ENCONTRADA);
+  // Antes das regras de situação: se outra pessoa mexeu, a saída é recarregar, não a regra.
+  if (Date.parse(updatedAt) !== parcela.updatedAt.getTime()) throw new ErroDeReserva(409, PARCELA_MUDOU);
   return { reserva, evento, parcela };
 }
 
@@ -81,11 +88,14 @@ type Troca = {
   data: Prisma.ReservationEventInstallmentUncheckedUpdateManyInput;
   /** Pagar e alterar não valem num evento perdido; estornar e cancelar valem. */
   exigeEventoAberto?: boolean;
+  /** Conferência que trava a reserva antes do evento, na ordem das demais gravações. */
+  antes?: (tx: Prisma.TransactionClient) => Promise<void>;
 };
 
 /** Só muda a parcela que ainda está como a tela leu: o segundo toque recebe 409. */
-async function trocar({ atual, updatedAt, action, data, exigeEventoAberto }: Troca, autor: Autor) {
+async function trocar({ atual, updatedAt, action, data, exigeEventoAberto, antes }: Troca, autor: Autor) {
   await prisma.$transaction(async (tx) => {
+    await antes?.(tx);
     if (exigeEventoAberto) {
       // Escrever na linha do evento a trava: uma perda simultânea espera, e depois encontra a versão trocada.
       const evento = await tx.reservationEvent.updateMany({
@@ -111,17 +121,20 @@ function exigirStatus(parcela: { status: string }, status: "PENDENTE" | "PAGO", 
 const SO_PENDENTE = "Só parcela pendente pode ser alterada. Se foi paga, estorne antes.";
 
 export async function alterarParcela(reservationId: string, installmentId: string, { updatedAt, dueDate, ...dados }: EdicaoDeParcela, autor: Autor) {
-  const { reserva, evento, parcela } = await parcelaDoEvento(reservationId, installmentId);
+  const { reserva, evento, parcela } = await parcelaDoEvento(reservationId, installmentId, updatedAt);
   conferirAberto(reserva, evento);
   exigirStatus(parcela, "PENDENTE", SO_PENDENTE);
+  const viraSinal = parcela.kind !== "SINAL" && dados.kind === "SINAL";
+  if (viraSinal) conferirSinalSoNoEvento(reserva, dados.kind);
   const data = { ...dados, dueDate: dataDoDia(dueDate) };
-  await trocar({ atual: parcela, updatedAt, action: "UPDATE_EVENT_INSTALLMENT", data, exigeEventoAberto: true }, autor);
+  const antes = viraSinal ? (tx: Prisma.TransactionClient) => travarReservaSemSinal(tx, reservationId, dados.kind) : undefined;
+  await trocar({ atual: parcela, updatedAt, action: "UPDATE_EVENT_INSTALLMENT", data, exigeEventoAberto: true, antes }, autor);
   return listarParcelas(reservationId);
 }
 
 export async function pagarParcela(reservationId: string, installmentId: string, { updatedAt, paidDate, paymentMethodId }: PagamentoDeParcela, autor: Autor) {
-  const { evento, parcela } = await parcelaDoEvento(reservationId, installmentId);
-  if (evento.commercialStatus === "PERDIDO") throw new ErroDeReserva(409, EVENTO_PERDIDO);
+  const { reserva, evento, parcela } = await parcelaDoEvento(reservationId, installmentId, updatedAt);
+  conferirAberto(reserva, evento);
   exigirStatus(parcela, "PENDENTE", "Esta parcela não está pendente.");
   if (paidDate > hojeEmSaoPaulo()) throw new ErroDeReserva(400, "A data do pagamento não pode ser futura.");
   if (paymentMethodId) {
@@ -135,7 +148,7 @@ export async function pagarParcela(reservationId: string, installmentId: string,
 
 /** Estorno e cancelamento valem mesmo com o evento perdido: é a hora de acertar o que foi devolvido. */
 export async function estornarParcela(reservationId: string, installmentId: string, updatedAt: string, autor: Autor) {
-  const { parcela } = await parcelaDoEvento(reservationId, installmentId);
+  const { parcela } = await parcelaDoEvento(reservationId, installmentId, updatedAt);
   exigirStatus(parcela, "PAGO", "Só parcela paga pode ser estornada.");
   const data = { status: "PENDENTE" as const, paidDate: null, paymentMethodId: null };
   await trocar({ atual: parcela, updatedAt, action: "REVERSE_EVENT_INSTALLMENT", data }, autor);
@@ -143,7 +156,7 @@ export async function estornarParcela(reservationId: string, installmentId: stri
 }
 
 export async function cancelarParcela(reservationId: string, installmentId: string, updatedAt: string, autor: Autor) {
-  const { parcela } = await parcelaDoEvento(reservationId, installmentId);
+  const { parcela } = await parcelaDoEvento(reservationId, installmentId, updatedAt);
   exigirStatus(parcela, "PENDENTE", "Só parcela pendente pode ser cancelada. Se foi paga, estorne antes.");
   // Parcela não é apagada: fica registrada como cancelada.
   await trocar({ atual: parcela, updatedAt, action: "CANCEL_EVENT_INSTALLMENT", data: { status: "CANCELADO" } }, autor);

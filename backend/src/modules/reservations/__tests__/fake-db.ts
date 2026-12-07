@@ -12,7 +12,8 @@ export const reserva = {
   date: new Date("2026-10-10T00:00:00Z"), arrivalTime: "12:30", shift: "ALMOCO", adults: 4, childrenPaid: 1, childrenFree: 1,
   areaId: null, area: null, tables: null, channel: null, status: "CONFIRMADA", cancelReason: null, arrivedAt: null, actualPeople: null,
   onSiteContactName: null, onSiteContactPhone: null, occasion: null, dietaryRestrictions: null, needsHighChair: false,
-  needsAccessibility: false, bringsCake: false, needsDecoration: false, notes: null, pdvSaleRef: null, createdById: "u1",
+  needsAccessibility: false, bringsCake: false, needsDecoration: false, notes: null, pdvSaleRef: null,
+  courtesyPeople: 0, courtesyNotes: null, billingMode: null, depositAmount: null, depositDate: null, depositMethodId: null, depositMethodLabel: null, depositNotes: null, createdById: "u1",
   confirmedById: "u1", confirmedAt: AGORA, createdAt: AGORA, updatedAt: AGORA, statusHistory: [], consumptionItems: [], payments: [],
 };
 
@@ -58,4 +59,5 @@ export function prepararBanco(db: ReturnType<typeof criarBancoFalso>) {
   db.reservationEventStatusHistory.findMany.mockResolvedValue([]);
   db.reservationEventInstallment.findMany.mockResolvedValue([]);
   db.reservationEventInstallment.updateMany.mockResolvedValue({ count: 1 });
+  db.reservationEventInstallment.count.mockResolvedValue(0);
 }

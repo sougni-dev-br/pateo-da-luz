@@ -7,7 +7,7 @@ const semOrigem = { source: null };
 
 type Extra = Record<string, unknown>;
 const r = (date: string, status: string, resto: Extra = {}) => ({
-  date: new Date(`${date}T00:00:00Z`), status, adults: 4, childrenPaid: 0, childrenFree: 0, actualPeople: null,
+  date: new Date(`${date}T00:00:00Z`), status, adults: 4, childrenPaid: 0, childrenFree: 0, courtesyPeople: 0, actualPeople: null,
   channel: null, type: buffet, customer: semOrigem, consumptionItems: [], event: null, ...resto,
 });
 const evento = (commercialStatus: string, resto: Extra = {}) => ({

@@ -71,7 +71,7 @@ async function apagar(tx: Tx, customerId: string, autor: Autor) {
   await tx.customer.updateMany({ where: { id: customerId, anonymizedAt: null }, data: semPessoa(agora) });
   const reservas = await tx.reservation.updateMany({
     where: { customerId },
-    data: { notes: null, occasion: null, onSiteContactName: null, onSiteContactPhone: null, dietaryRestrictions: null, tables: null, cancelReason: null, pdvSaleRef: null, updatedAt: agora },
+    data: { notes: null, occasion: null, onSiteContactName: null, onSiteContactPhone: null, dietaryRestrictions: null, tables: null, cancelReason: null, pdvSaleRef: null, depositNotes: null, courtesyNotes: null, updatedAt: agora },
   });
   // Conferido depois de travar as reservas; o erro desfaz tudo.
   if ((await tx.reservation.count({ where: { customerId, status: { in: EM_ABERTO } } })) > 0) {

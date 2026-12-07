@@ -143,7 +143,7 @@ describe("edição", () => {
   const edicao = {
     name: "Cliente Exemplo", phone: "11 90000-0001", isWhatsapp: true, secondaryPhone: null, email: null,
     birthDay: null, birthMonth: null, birthYear: null, city: null, neighborhood: null, sourceId: null,
-    tags: [], companyName: null, notes: null,
+    tags: [], companyName: null, notes: null, updatedAt: AGORA.toISOString(),
   };
 
   test("ficha incompleta é recusada, para um campo omitido não apagar o que estava gravado", async () => {
@@ -160,7 +160,41 @@ describe("edição", () => {
     db.customer.update.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("sumiu", { code: "P2025", clientVersion: "5" }));
     const r = await request(app).put("/customers/c1").send(edicao);
     expect(r.status).toBe(409);
-    expect(db.customer.update.mock.calls[0][0].where).toEqual({ id: "c1", anonymizedAt: null });
+    expect(db.customer.update.mock.calls[0][0].where).toEqual({ id: "c1", anonymizedAt: null, updatedAt: AGORA });
+  });
+
+  test("tela desatualizada é recusada e marcada, para uma edição não apagar a outra", async () => {
+    db.customer.findUnique.mockResolvedValue({ ...cliente, updatedAt: new Date("2026-10-01T15:05:00Z") });
+    const r = await request(app).put("/customers/c1").send(edicao);
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ stale: true });
+    expect(db.customer.update).not.toHaveBeenCalled();
+  });
+
+  test("gravação de outra pessoa no meio do caminho também é recusada como tela desatualizada", async () => {
+    db.customer.findUnique.mockResolvedValueOnce(cliente).mockResolvedValue({ ...cliente, updatedAt: new Date("2026-10-01T15:05:00Z") });
+    db.customer.update.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("sumiu", { code: "P2025", clientVersion: "5" }));
+    const r = await request(app).put("/customers/c1").send(edicao);
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ stale: true });
+  });
+
+  test("telefone em uso não é confundido com tela desatualizada", async () => {
+    db.customer.findUnique.mockImplementation(async ({ where }: { where: { id?: string } }) => (where.id ? cliente : { id: "c9", name: "Cliente Antigo" }));
+    const r = await request(app).put("/customers/c1").send({ ...edicao, phone: "11 90000-0002" });
+    expect(r.body.stale).toBeUndefined();
+  });
+
+  test.each([undefined, "ontem", "2026-10-01T15:00:00+99:99"])("versão %s é recusada", async (updatedAt) => {
+    db.customer.findUnique.mockResolvedValue(cliente);
+    expect((await request(app).put("/customers/c1").send({ ...edicao, updatedAt })).status).toBe(400);
+    expect(db.customer.update).not.toHaveBeenCalled();
+  });
+
+  test("a versão não aparece na auditoria como campo alterado", async () => {
+    db.customer.findUnique.mockResolvedValue(cliente);
+    await request(app).put("/customers/c1").send(edicao);
+    expect(vi.mocked(auditLog).mock.calls[0][0].newValue).toEqual({ campos: [] });
   });
 
   test("mantém o próprio telefone sem acusar duplicidade", async () => {

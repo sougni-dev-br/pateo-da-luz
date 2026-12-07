@@ -11,9 +11,11 @@ const CONTRATADOS: Etapa[] = ["CONTRATO_ASSINADO", "REALIZADO"];
 
 type ItemComPreco = { quantity: Prisma.Decimal; unitPrice: Prisma.Decimal | null };
 export type ReservaComEvento = {
-  date: Date; adults: number; childrenPaid: number;
+  date: Date; adults: number; childrenPaid: number; courtesyPeople: number;
   event: null | {
     commercialStatus: Etapa; lostReason: MotivoDePerda | null;
+    /** Não comparecimento com devolução registrada sai da receita contratada. */
+    refundDate: Date | null;
     /** Os campos de preço só são lidos para quem pode ver valores. */
     pricePerPerson?: Prisma.Decimal | null; discountAmount?: Prisma.Decimal; minGuests?: number | null; finalGuests?: number | null; items?: ItemComPreco[];
   };
@@ -21,9 +23,9 @@ export type ReservaComEvento = {
 
 type ComEvento = ReservaComEvento & { event: NonNullable<ReservaComEvento["event"]> };
 
-const totalDe = ({ event, adults, childrenPaid }: ComEvento) => totaisDoEvento({
+const totalDe = ({ event, adults, childrenPaid, courtesyPeople }: ComEvento) => totaisDoEvento({
   pricePerPerson: event.pricePerPerson!, discountAmount: event.discountAmount!, minGuests: event.minGuests!, finalGuests: event.finalGuests!,
-  items: event.items!, reservation: { adults, childrenPaid },
+  items: event.items!, reservation: { adults, childrenPaid, courtesyPeople },
 }).total;
 
 function receita(lista: ComEvento[]) {
@@ -46,7 +48,7 @@ export function indicadoresDeEventos(reservas: ReservaComEvento[], comValores: b
       .map((reason) => ({ reason, events: perdidos.filter((r) => r.event.lostReason === reason).length }))
       .filter((m) => m.events > 0)
       .sort((a, b) => b.events - a.events),
-    contractedByMonth: agrupar(em(CONTRATADOS), (r) => mesDe(r.date))
+    contractedByMonth: agrupar(em(CONTRATADOS).filter((r) => !r.event.refundDate), (r) => mesDe(r.date))
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([month, lista]) => ({ month, events: lista.length, ...(comValores ? receita(lista) : {}) })),
   };

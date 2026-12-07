@@ -84,6 +84,11 @@ export const pagamentoDeParcelaSchema = z.object({ updatedAt: versao, paidDate: 
 
 export const versaoSchema = z.object({ updatedAt: versao }).strict();
 
+/** `refund: null` remove a devolução registrada. */
+export const devolucaoSchema = z
+  .object({ updatedAt: versao, refund: z.object({ date: dia, amount: valorPago, notes: opcional(300) }).strict().nullable() })
+  .strict();
+
 export const listaDeEventosSchema = z
   .object({ from: dia.optional(), to: dia.optional(), status: z.enum(ETAPAS).optional(), responsibleUserId: texto(40).optional() })
   .strict()
@@ -97,3 +102,4 @@ export type NovaParcela = z.output<typeof novaParcelaSchema>;
 export type EdicaoDeParcela = z.output<typeof edicaoDeParcelaSchema>;
 export type PagamentoDeParcela = z.output<typeof pagamentoDeParcelaSchema>;
 export type FiltroDeEventos = z.output<typeof listaDeEventosSchema>;
+export type Devolucao = z.output<typeof devolucaoSchema>;
