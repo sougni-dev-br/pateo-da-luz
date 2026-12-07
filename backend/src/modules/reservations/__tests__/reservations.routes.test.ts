@@ -20,6 +20,8 @@ const db = prisma as any;
 const app = criarApp();
 const duplicado = () => new Prisma.PrismaClientKnownRequestError("dup", { code: "P2002", clientVersion: "5" });
 const nova = { customer: { phone: "(11) 90000-0001", name: "Cliente Novo" }, typeId: "t1", date: HOJE, shift: "ALMOCO", adults: 4 };
+/** O mesmo preenchimento que gerou a reserva do banco falso. */
+const repetida = { ...nova, clientRequestId: "pedido-0001", childrenPaid: 1, childrenFree: 1, arrivalTime: "12:30" };
 const comStatus = (status: string, extra: object = {}) => db.reservation.findUnique.mockResolvedValue({ ...reserva, status, ...extra });
 
 beforeEach(() => {
@@ -73,7 +75,7 @@ describe("nova reserva", () => {
 
   test("toque duplo devolve a mesma reserva sem criar outra", async () => {
     db.reservation.findUnique.mockResolvedValue({ ...reserva, clientRequestId: "pedido-0001" });
-    const r = await request(app).post("/reservations").send({ ...nova, clientRequestId: "pedido-0001", childrenPaid: 1, childrenFree: 1 });
+    const r = await request(app).post("/reservations").send(repetida);
     expect(r.status).toBe(200);
     expect(r.body.id).toBe("r1");
     expect(db.reservation.create).not.toHaveBeenCalled();
@@ -82,9 +84,11 @@ describe("nova reserva", () => {
   test.each([
     ["outra data", { date: "2026-10-12" }], ["outro turno", { shift: "JANTAR" }], ["outro número de pessoas", { adults: 9 }],
     ["outro tipo", { typeId: "t2" }], ["outro telefone", { customer: { phone: "11 90000-0055", name: "Outro" } }],
+    ["outro horário", { arrivalTime: "13:00" }], ["horário apagado", { arrivalTime: null }], ["observação nova", { notes: "Levar cadeira extra" }],
+    ["outro ambiente", { areaId: "a1" }], ["outro canal", { channel: "WHATSAPP" }], ["cadeira infantil", { needsHighChair: true }],
   ])("mesmo identificador com %s não é tratado como repetição", async (_nome, mudou) => {
     db.reservation.findUnique.mockResolvedValue({ ...reserva, clientRequestId: "pedido-0001" });
-    const r = await request(app).post("/reservations").send({ ...nova, clientRequestId: "pedido-0001", childrenPaid: 1, childrenFree: 1, ...mudou });
+    const r = await request(app).post("/reservations").send({ ...repetida, ...mudou });
     expect(r.status).toBe(409);
     expect(r.body.message).toContain("RES-2026-000001");
     expect(db.reservation.create).not.toHaveBeenCalled();
@@ -165,7 +169,7 @@ describe("ficha e edição", () => {
   const edicao = {
     updatedAt: AGORA.toISOString(), typeId: "t1", date: HOJE, shift: "ALMOCO", arrivalTime: "13:00", adults: 6, childrenPaid: 0, childrenFree: 0, areaId: null,
     tables: "12", channel: "WHATSAPP", occasion: null, onSiteContactName: null, onSiteContactPhone: null, dietaryRestrictions: null,
-    needsHighChair: true, needsAccessibility: false, bringsCake: false, needsDecoration: false, notes: null,
+    needsHighChair: true, needsAccessibility: false, bringsCake: false, needsDecoration: false, notes: null, billingMode: null, deposit: null, courtesyPeople: 0, courtesyNotes: null,
   };
 
   test("a ficha traz histórico com nome de quem fez, próximos passos e o que dá para desfazer", async () => {
@@ -242,7 +246,7 @@ describe("status", () => {
     comStatus("PRE_RESERVA", { confirmedById: null, confirmedAt: null });
     const r = await request(app).post("/reservations/r1/status").send({ status: "CONFIRMADA" });
     expect(r.status).toBe(200);
-    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: "PRE_RESERVA", updatedAt: AGORA }, data: { status: "CONFIRMADA", confirmedById: "u1", confirmedAt: AGORA } });
+    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: "PRE_RESERVA", updatedAt: AGORA, customer: { anonymizedAt: null } }, data: { status: "CONFIRMADA", confirmedById: "u1", confirmedAt: AGORA } });
     expect(db.reservationStatusHistory.create).toHaveBeenCalledWith({ data: { reservationId: "r1", fromStatus: "PRE_RESERVA", toStatus: "CONFIRMADA", reason: null, userId: "u1" } });
   });
 
@@ -276,7 +280,7 @@ describe("check-in", () => {
   test("um toque usa a hora de agora e o número previsto", async () => {
     const r = await request(app).post("/reservations/r1/check-in").send({});
     expect(r.status).toBe(200);
-    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: "CONFIRMADA", updatedAt: AGORA }, data: { status: "CHEGOU", arrivedAt: AGORA, actualPeople: 6 } });
+    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: "CONFIRMADA", updatedAt: AGORA, customer: { anonymizedAt: null } }, data: { status: "CHEGOU", arrivedAt: AGORA, actualPeople: 6 } });
     expect(db.reservationStatusHistory.create.mock.calls[0][0].data).toMatchObject({ toStatus: "CHEGOU", fromStatus: "CONFIRMADA" });
   });
 
@@ -310,7 +314,7 @@ describe("desfazer", () => {
     comStatus(de);
     const r = await request(app).post("/reservations/r1/undo-status").send({ from: de, reason: "lançado por engano" });
     expect(r.status).toBe(200);
-    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: de, updatedAt: AGORA }, data });
+    expect(db.reservation.updateMany).toHaveBeenCalledWith({ where: { id: "r1", status: de, updatedAt: AGORA, customer: { anonymizedAt: null } }, data });
     expect(db.reservationStatusHistory.create.mock.calls[0][0].data).toMatchObject({ fromStatus: de, reason: "lançado por engano" });
   });
 

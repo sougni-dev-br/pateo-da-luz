@@ -7,7 +7,7 @@ import type { Autor } from "../customers/customers.service.js";
 import { auditLog } from "../security/security-utils.js";
 import { somar, subtotalDe } from "./reservations.consumption.js";
 import { MAX_DESCRICAO, MAX_FORMA, type Consumo } from "./reservations.consumption.schema.js";
-import { ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "./reservations.errors.js";
+import { ANONIMIZADA, ErroDeReserva, MUDOU_NO_CAMINHO, NAO_ENCONTRADA } from "./reservations.errors.js";
 import { fichaDaReserva } from "./reservations.queries.js";
 import type { Status } from "./reservations.rules.js";
 
@@ -16,21 +16,21 @@ const PRATOS_POR_BUSCA = 20;
 
 const unicos = (ids: Array<string | null>) => [...new Set(ids.filter((id): id is string => Boolean(id)))];
 
-const PRATO = { id: true, name: true, isActive: true, fichaDeBuffet: true, fichaDeProducao: true, menu: true, alsoMenu: true } as const;
-const FORMA = { id: true, name: true, isActive: true, type: true } as const;
+export const PRATO = { id: true, name: true, isActive: true, fichaDeBuffet: true, fichaDeProducao: true, menu: true, alsoMenu: true } as const;
+export const FORMA = { id: true, name: true, isActive: true, type: true } as const;
 
 type PratoDoCadastro = { isActive: boolean; fichaDeBuffet: boolean; fichaDeProducao: boolean; menu: string; alsoMenu: string | null };
 type FormaDoCadastro = { name: string; isActive: boolean; type: string };
 
 /** Prato do salão: fichas de buffet, de produção e só de delivery não são vendidas na mesa. */
-const vendidoNaMesa = (p: PratoDoCadastro) =>
+export const vendidoNaMesa = (p: PratoDoCadastro) =>
   p.isActive && !p.fichaDeBuffet && !p.fichaDeProducao && [p.menu, p.alsoMenu].includes("CARDAPIO");
 
 /** Reembolso e as parceladas antigas existem só para compras. */
-const recebeDaMesa = (f: FormaDoCadastro) => f.isActive && f.type !== "REIMBURSEMENT" && !isLegacyInstallmentPaymentMethodName(f.name);
+export const recebeDaMesa = (f: FormaDoCadastro) => f.isActive && f.type !== "REIMBURSEMENT" && !isLegacyInstallmentPaymentMethodName(f.name);
 
 /** Só entra o que a tela oferece; o que o lançamento já usava continua valendo mesmo que tenha saído da lista. */
-function conferirUsados<T extends { id: string }>(pedidos: string[], achados: T[], jaUsados: Array<string | null>, vale: (a: T) => boolean, nome: string) {
+export function conferirUsados<T extends { id: string }>(pedidos: string[], achados: T[], jaUsados: Array<string | null>, vale: (a: T) => boolean, nome: string) {
   const porId = new Map(achados.map((a) => [a.id, a]));
   for (const id of pedidos) {
     const achado = porId.get(id);
@@ -50,7 +50,7 @@ async function reservaParaLancar(id: string, updatedAt: string) {
   });
   if (!atual) throw new ErroDeReserva(404, NAO_ENCONTRADA);
   if (!COM_CONSUMO.includes(atual.status)) throw new ErroDeReserva(409, "O consumo é lançado depois do check-in.");
-  if (atual.customer.anonymizedAt) throw new ErroDeReserva(409, "O cliente desta reserva foi anonimizado: ela não pode ser alterada.");
+  if (atual.customer.anonymizedAt) throw new ErroDeReserva(409, ANONIMIZADA);
   if (Date.parse(updatedAt) !== atual.updatedAt.getTime()) throw new ErroDeReserva(409, MUDOU_NO_CAMINHO);
   return atual;
 }

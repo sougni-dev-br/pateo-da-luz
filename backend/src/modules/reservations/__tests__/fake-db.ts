@@ -12,7 +12,8 @@ export const reserva = {
   date: new Date("2026-10-10T00:00:00Z"), arrivalTime: "12:30", shift: "ALMOCO", adults: 4, childrenPaid: 1, childrenFree: 1,
   areaId: null, area: null, tables: null, channel: null, status: "CONFIRMADA", cancelReason: null, arrivedAt: null, actualPeople: null,
   onSiteContactName: null, onSiteContactPhone: null, occasion: null, dietaryRestrictions: null, needsHighChair: false,
-  needsAccessibility: false, bringsCake: false, needsDecoration: false, notes: null, pdvSaleRef: null, createdById: "u1",
+  needsAccessibility: false, bringsCake: false, needsDecoration: false, notes: null, pdvSaleRef: null,
+  courtesyPeople: 0, courtesyNotes: null, billingMode: null, depositAmount: null, depositDate: null, depositMethodId: null, depositMethodLabel: null, depositNotes: null, createdById: "u1",
   confirmedById: "u1", confirmedAt: AGORA, createdAt: AGORA, updatedAt: AGORA, statusHistory: [], consumptionItems: [], payments: [],
 };
 
@@ -23,6 +24,8 @@ export function criarBancoFalso() {
     reservationShiftSetting: tabela(), reservationSettings: tabela(), customer: tabela(), customerSource: tabela(),
     customerConsentEvent: tabela(), user: tabela(), dish: tabela(), paymentMethod: tabela(),
     reservationConsumptionItem: tabela(), reservationPayment: tabela(), $queryRaw: vi.fn(),
+    reservationEvent: tabela(), reservationEventStatusHistory: tabela(), reservationEventItem: tabela(),
+    reservationEventInstallment: tabela(), reservationEventScheduleItem: tabela(),
     $transaction: vi.fn(),
   };
   return prisma;
@@ -49,4 +52,12 @@ export function prepararBanco(db: ReturnType<typeof criarBancoFalso>) {
   db.paymentMethod.findMany.mockResolvedValue([]);
   db.reservationConsumptionItem.count.mockResolvedValue(0);
   db.reservationPayment.count.mockResolvedValue(0);
+  db.reservationEvent.findUnique.mockResolvedValue(null);
+  db.reservationEvent.findMany.mockResolvedValue([]);
+  db.reservationEvent.create.mockResolvedValue({ id: "e1" });
+  db.reservationEvent.updateMany.mockResolvedValue({ count: 1 });
+  db.reservationEventStatusHistory.findMany.mockResolvedValue([]);
+  db.reservationEventInstallment.findMany.mockResolvedValue([]);
+  db.reservationEventInstallment.updateMany.mockResolvedValue({ count: 1 });
+  db.reservationEventInstallment.count.mockResolvedValue(0);
 }
