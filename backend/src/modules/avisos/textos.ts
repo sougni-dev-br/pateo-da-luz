@@ -11,6 +11,8 @@ export type ConteudoDoAviso = {
   body: string;
   link: string | null;
   moduleKey: string | null;
+  /** Todos os módulos citados, quando são mais de um; sem isto, vale o `moduleKey`. */
+  moduleKeys?: string[];
 };
 
 const MAXIMO_NA_LISTA = 6;
@@ -19,8 +21,9 @@ const ACOES: Record<PermissionAction, string> = {
   view: "ver", create: "criar", edit: "editar", delete: "excluir", approve: "aprovar", admin: "administrar",
 };
 
+// Os mesmos nomes da tela de Usuários.
 const PERFIS: Record<UserRole, string> = {
-  ADMIN: "Administrador", GESTAO_COMPLETA: "Gestão completa", ESTOQUISTA: "Estoquista", VISUALIZACAO: "Visualização",
+  ADMIN: "Administrador geral", GESTAO_COMPLETA: "Gestão completa", ESTOQUISTA: "Estoque e compras", VISUALIZACAO: "Somente consulta",
 };
 
 function nomeDoModulo(menuId: MenuId) {
@@ -50,6 +53,7 @@ export function avisosDeMudancaDeAcesso({ liberados, concedidos, ocultados, redu
       body: `O administrador liberou para você: ${modulos(liberados)}.`,
       link: linkDoModulo(liberados[0]),
       moduleKey: liberados[0],
+      moduleKeys: liberados,
     });
   }
   if (concedidos.length > 0) {
@@ -62,6 +66,7 @@ export function avisosDeMudancaDeAcesso({ liberados, concedidos, ocultados, redu
       body: `O administrador ampliou o seu acesso: ${acoes(concedidos)}.`,
       link: destino ? linkDoModulo(destino) : null,
       moduleKey: destino,
+      moduleKeys: concedidos.map((item) => item.menuId),
     });
   }
   if (ocultados.length > 0 || reduzidos.length > 0) {
@@ -100,6 +105,7 @@ export function avisoDeTrocaDePerfil(perfil: UserRole, diferenca: DiferencaDeAce
     body: partes.join(" "),
     link: destino ? linkDoModulo(destino) : null,
     moduleKey: destino,
+    moduleKeys: viraAdmin ? [] : diferenca.liberados,
   };
 }
 

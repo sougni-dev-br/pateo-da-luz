@@ -45,12 +45,15 @@ export async function resumoDeNaoLidos(userId: string) {
     orderBy: maisRecentes,
     take,
   });
-  const [total, criticos, destaques] = await Promise.all([
-    prisma.notificationRecipient.count({ where: { userId, readAt: null, notification: vigente() } }),
+  const naoLidos = { userId, readAt: null, notification: vigente() };
+  const [total, ultimo, criticos, destaques] = await Promise.all([
+    prisma.notificationRecipient.count({ where: naoLidos }),
+    // O total sozinho não denuncia chegada: um aviso pode nascer enquanto outro é encerrado.
+    prisma.notificationRecipient.findFirst({ where: naoLidos, orderBy: maisRecentes, select: { createdAt: true } }),
     pendentes("CRITICAL", MAXIMO_DE_CRITICOS),
     pendentes("HIGHLIGHT", MAXIMO_DE_DESTAQUES),
   ]);
-  return { total, criticos: criticos.map(paraATela), destaques: destaques.map(paraATela) };
+  return { total, ultimoEm: ultimo?.createdAt ?? null, criticos: criticos.map(paraATela), destaques: destaques.map(paraATela) };
 }
 
 // O destinatário é sempre procurado pelo par (aviso, usuário da sessão): o aviso de outra pessoa não existe aqui.

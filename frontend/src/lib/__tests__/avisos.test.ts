@@ -68,10 +68,12 @@ describe("selo NOVO", () => {
     expect([...secoesComSelo(["payroll", "delivery-ifood", "calendar-values"], secoes)]).toEqual(["payroll", "delivery"]);
   });
 
-  test("abrir qualquer tela do módulo conta como acesso", () => {
-    expect(selosDaSecao(secoes[0], ["payroll", "purchases"])).toEqual(["payroll"]);
-    expect(selosDaSecao(secoes[3], ["delivery-keeta"])).toEqual(["delivery-keeta"]);
-    expect(selosDaSecao(secoes[4], ["payroll"])).toEqual([]);
+  test("o selo só sai ao abrir a tela que o mostra", () => {
+    expect(selosDaSecao(secoes[1], ["payroll", "purchases"], secoes)).toEqual(["payroll"]);
+    expect(selosDaSecao(secoes[0], ["payroll"], secoes)).toEqual([]);
+    expect(selosDaSecao(secoes[2], ["inventory-costs"], secoes)).toEqual(["inventory-costs"]);
+    expect(selosDaSecao(secoes[3], ["delivery-keeta"], secoes)).toEqual(["delivery-keeta"]);
+    expect(selosDaSecao(secoes[4], ["payroll"], secoes)).toEqual([]);
   });
 });
 

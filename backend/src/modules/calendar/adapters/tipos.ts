@@ -49,7 +49,12 @@ export type Periodo = { inicio: string; fim: string };
 export type Pode = (menu: MenuId) => boolean;
 
 /** Quem consulta. Sem contexto (a TV), o adaptador devolve só o que é público e o mínimo. */
-export type Contexto = { usuarioId: string | null; pode?: Pode };
+export type Contexto = {
+  usuarioId: string | null;
+  pode?: Pode;
+  /** A TV não mostra previsão de almoço: poupa o histórico que ela exige. */
+  semPrevisao?: boolean;
+};
 
 /** Porte do buffet marcado no cabeçalho da data na Escala. */
 export type PorteDoDia = { data: string; tamanho: "PEQUENO" | "MEDIO" | "GRANDE" };

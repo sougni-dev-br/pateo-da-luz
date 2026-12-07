@@ -24,7 +24,13 @@ export type Aviso = {
 };
 
 export type PaginaDeAvisos = { itens: Aviso[]; proximoCursor: string | null };
-export type ResumoDeNaoLidos = { total: number; criticos: Aviso[]; destaques: Aviso[] };
+export type ResumoDeNaoLidos = {
+  total: number;
+  /** Data do não lido mais recente. Ausente em servidor anterior a este campo. */
+  ultimoEm?: string | null;
+  criticos: Aviso[];
+  destaques: Aviso[];
+};
 
 export type DestinoDoComunicado =
   | { tipo: "todos" }
@@ -65,7 +71,12 @@ const json = (method: string, corpo?: unknown): RequestInit => ({
 const comCursor = (caminho: string, cursor?: string | null) =>
   cursor ? `${caminho}?cursor=${encodeURIComponent(cursor)}` : caminho;
 
-export const listarAvisos = (cursor?: string | null) => request<PaginaDeAvisos>(comCursor("/avisos", cursor));
+/** `automatica`: recarga que a tela faz sozinha e que não conta como atividade na sessão. */
+export const listarAvisos = (cursor?: string | null, { automatica = false } = {}) => {
+  const caminho = comCursor("/avisos", cursor);
+  if (!automatica) return request<PaginaDeAvisos>(caminho);
+  return request<PaginaDeAvisos>(`${caminho}${cursor ? "&" : "?"}automatica=1`);
+};
 export const contarNaoLidos = () => request<ResumoDeNaoLidos>("/avisos/unread-count");
 export const marcarAvisoComoLido = (id: string) => request<{ ok: boolean }>(`/avisos/${encodeURIComponent(id)}/read`, json("PATCH"));
 export const marcarTodosOsAvisos = () => request<{ lidos: number }>("/avisos/read-all", json("PATCH"));
