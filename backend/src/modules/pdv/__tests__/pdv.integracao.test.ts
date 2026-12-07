@@ -344,7 +344,12 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     ids.pedidoBalcao = nova.body.id;
     await c.post(`/pdv/pedidos/${ids.pedidoBalcao}/consumidor`, { clientId: uid(), documento: "123.456.789-00" }).expect(422);
     const ok = await c.post(`/pdv/pedidos/${ids.pedidoBalcao}/consumidor`, { clientId: uid(), documento: "529.982.247-25" }).expect(200);
-    expect(ok.body).toMatchObject({ consumidorDocumento: "52998224725", consumidorTipo: "CPF" });
+    expect(ok.body).toMatchObject({ consumidorFinal: "25", consumidorTipo: "CPF" });
+    expect(JSON.stringify(ok.body)).not.toContain("52998224725");
+    const lido = await como("caixa").get(`/pdv/pedidos/${ids.pedidoBalcao}`).expect(200);
+    expect(JSON.stringify(lido.body)).not.toMatch(/52998224725|529\.?982/);
+    // O banco guarda o documento inteiro: é ele que vai para a NFC-e.
+    expect((await prisma.pdvPedido.findUniqueOrThrow({ where: { id: ids.pedidoBalcao } })).consumidorDocumento).toBe("52998224725");
     // A trilha nunca leva o documento inteiro.
     const evento = await prisma.pdvEvento.findFirst({ where: { pedidoId: ids.pedidoBalcao, tipo: "CONSUMIDOR" } });
     expect(evento?.depois).toEqual({ tipo: "CPF", final: "25" });

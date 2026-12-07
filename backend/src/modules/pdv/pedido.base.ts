@@ -119,7 +119,8 @@ export function serializarPedido(pedido: PedidoCompleto) {
     taxaServicoRemovida: pedido.taxaServicoRemovida,
     descontoTipo: pedido.descontoTipo,
     descontoInformado: pedido.descontoInformado && comoTexto(pedido.descontoInformado),
-    consumidorDocumento: pedido.consumidorDocumento,
+    // CPF/CNPJ nunca sai inteiro da API: só os dois últimos dígitos. O documento completo fica no banco para a NFC-e.
+    consumidorFinal: pedido.consumidorDocumento ? pedido.consumidorDocumento.slice(-2) : null,
     consumidorTipo: pedido.consumidorTipo,
     totais: { subtotal: comoTexto(t.subtotal), taxaServico: comoTexto(t.taxaServico), desconto: comoTexto(t.desconto), acrescimo: comoTexto(t.acrescimo), total: comoTexto(t.total) },
     situacao,

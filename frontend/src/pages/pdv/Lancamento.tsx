@@ -227,7 +227,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
                   <Button size="sm" variant="secondary" leadingIcon={<Plus size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "acrescimo" })}>Acréscimo</Button>
                   <Button size="sm" variant="secondary" onClick={() => alternarTaxa()} disabled={ocupado}>{pedido.taxaServicoRemovida ? "Reaplicar serviço" : "Remover serviço"}</Button>
                   <Button size="sm" variant="secondary" leadingIcon={<UserRound size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "consumidor" })}>
-                    {pedido.consumidorDocumento ? `${pedido.consumidorTipo} na nota` : "CPF/CNPJ"}
+                    {pedido.consumidorFinal ? `${pedido.consumidorTipo} final ${pedido.consumidorFinal}` : "CPF/CNPJ"}
                   </Button>
                   {pedido.comanda.mesa && <Button size="sm" variant="secondary" leadingIcon={<Repeat size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "mesa" })}>Mudar de mesa</Button>}
                   <Button size="sm" variant="secondary" leadingIcon={<Merge size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "juntar" })} disabled={temPagamento}>Juntar contas</Button>

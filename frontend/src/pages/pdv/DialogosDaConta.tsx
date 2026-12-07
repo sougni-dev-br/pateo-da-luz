@@ -127,7 +127,9 @@ function DialogoAcrescimo({ aberto, pedido, aoFechar, aoAtualizar }: Comum & { a
 function DialogoConsumidor({ aberto, pedido, aoFechar, aoAtualizar }: Comum & { aberto: boolean }) {
   const [documento, setDocumento] = useState("");
   const { ocupado, erro, setErro, rodar } = useAcao();
-  useEffect(() => { if (aberto) { setDocumento(pedido.consumidorDocumento ?? ""); setErro(null); } }, [aberto, pedido.consumidorDocumento, setErro]);
+  // O documento informado não volta da API (só o final): o campo abre vazio e serve para trocar.
+  useEffect(() => { if (aberto) { setDocumento(""); setErro(null); } }, [aberto, setErro]);
+  const atual = pedido.consumidorFinal ? `${pedido.consumidorTipo} final ${pedido.consumidorFinal}` : null;
 
   async function salvar(valor: string | null) {
     const digitos = valor === null ? null : somenteDigitos(valor);
@@ -139,10 +141,11 @@ function DialogoConsumidor({ aberto, pedido, aoFechar, aoAtualizar }: Comum & { 
   return (
     <Dialog open={aberto} onOpenChange={(a) => !a && aoFechar()} title="CPF ou CNPJ na nota" description="Opcional. Vai para a NFC-e quando ela for emitida." size="sm">
       <form className="pdv-form" onSubmit={(e) => { e.preventDefault(); void salvar(documento); }}>
-        <TextField label="CPF ou CNPJ" inputMode="numeric" autoComplete="off" value={documento} maxLength={18} onChange={(e) => setDocumento(e.target.value)} autoFocus />
+        <TextField label="CPF ou CNPJ" inputMode="numeric" autoComplete="off" value={documento} maxLength={18} onChange={(e) => setDocumento(e.target.value)} autoFocus
+          hint={atual ? `Na nota: ${atual}. Digite outro para trocar.` : undefined} />
         {erro && <Alert tone="error">{erro}</Alert>}
         <div className="pdv-acoes">
-          {pedido.consumidorDocumento && <Button type="button" variant="secondary" onClick={() => void salvar(null)} disabled={ocupado}>Tirar</Button>}
+          {atual && <Button type="button" variant="secondary" onClick={() => void salvar(null)} disabled={ocupado}>Tirar</Button>}
           <Button type="submit" disabled={ocupado}>Salvar</Button>
         </div>
       </form>

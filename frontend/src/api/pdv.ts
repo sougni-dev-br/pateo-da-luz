@@ -43,7 +43,7 @@ export type Pedido = {
   itens: ItemDoPedido[]; pagamentos: PagamentoDoPedido[];
   taxaServicoPercentual: string; taxaServicoRemovida: boolean;
   descontoTipo: "PERCENTUAL" | "VALOR" | null; descontoInformado: string | null;
-  consumidorDocumento: string | null; consumidorTipo: "CPF" | "CNPJ" | null;
+  consumidorFinal: string | null; consumidorTipo: "CPF" | "CNPJ" | null;
   totais: { subtotal: string; taxaServico: string; desconto: string; acrescimo: string; total: string };
   situacao: { pago: string; restante: string; troco: string };
   trocoValor: string; fechadoEm: string | null;
