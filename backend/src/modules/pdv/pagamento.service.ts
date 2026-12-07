@@ -1,0 +1,76 @@
+// Pagamento manual (sem maquininha integrada até a fase final), troco só em dinheiro e estorno antes do fechamento.
+import type { PdvFormaPagamento } from "@prisma/client";
+
+import { prisma } from "../../config/database.js";
+import { arredondar } from "../../shared/dinheiro.js";
+import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
+import { PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
+import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
+import { pagamentosAprovados, pedidoSerializado, totaisDoPedido, travarPedidoAberto } from "./pedido.base.js";
+import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
+
+export type NovoPagamento = {
+  clientId: string; forma: PdvFormaPagamento; valor: string;
+  bandeira?: string; autorizacao?: string; nsu?: string; pagadorRotulo?: string;
+};
+
+export async function registrarPagamento(pedidoId: string, dados: NovoPagamento, autor: Autor) {
+  const existente = await prisma.pdvPagamento.findUnique({ where: { clientId: dados.clientId }, select: { pedidoId: true } });
+  if (existente) {
+    if (existente.pedidoId !== pedidoId) throw conflito("Este pagamento já foi gravado em outra conta.");
+    return pedidoSerializado(pedidoId);
+  }
+  try {
+    await gravarPagamento(pedidoId, dados, autor);
+  } catch (erro) {
+    // Reenvio simultâneo com o mesmo clientId: o índice único barrou o segundo; responde como sucesso.
+    if (violouUnico(erro)) {
+      const gravado = await prisma.pdvPagamento.findUnique({ where: { clientId: dados.clientId }, select: { pedidoId: true } });
+      if (gravado?.pedidoId === pedidoId) return pedidoSerializado(pedidoId);
+    }
+    throw erro;
+  }
+  return pedidoSerializado(pedidoId);
+}
+
+async function gravarPagamento(pedidoId: string, dados: NovoPagamento, autor: Autor) {
+  await prisma.$transaction(async (tx) => {
+    const pedido = await travarPedidoAberto(tx, pedidoId);
+    const { total } = totaisDoPedido(pedido);
+    const aprovados = pagamentosAprovados(pedido.pagamentos);
+    try {
+      const antes = situacaoDoPagamento(total, aprovados);
+      if (antes.restante.isZero()) throw conflito("A conta já está paga. Feche a conta.");
+      situacaoDoPagamento(total, [...aprovados, { forma: dados.forma, valor: dados.valor }]);
+    } catch (erro) {
+      if (erro instanceof PagamentoInvalido) throw invalido(`${erro.message} Estorne o pagamento a mais antes de continuar.`);
+      throw erro;
+    }
+    await tx.pdvPagamento.create({
+      data: {
+        clientId: dados.clientId, pedidoId, forma: dados.forma, valor: arredondar(dados.valor),
+        bandeira: dados.bandeira || null, autorizacao: dados.autorizacao || null, nsu: dados.nsu || null,
+        pagadorRotulo: dados.pagadorRotulo || null, integrado: false, lancadoPorId: autor.userId,
+      },
+    });
+  });
+}
+
+export async function estornarPagamento(pagamentoId: string, dados: { clientId: string; motivo: string; autorizacao: Autorizacao }, autor: Autor) {
+  const feito = await ajusteJaFeito(prisma, dados.clientId);
+  if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
+  const pagamento = await prisma.pdvPagamento.findUnique({ where: { id: pagamentoId }, select: { pedidoId: true } });
+  if (!pagamento) throw naoEncontrado("Pagamento");
+  const supervisorId = await validarSupervisor(dados.autorizacao, autor);
+  await prisma.$transaction(async (tx) => {
+    const pedido = await travarPedidoAberto(tx, pagamento.pedidoId);
+    const atual = pedido.pagamentos.find((p) => p.id === pagamentoId);
+    if (!atual || atual.status !== "APROVADO") throw conflito("Este pagamento já foi estornado.");
+    await tx.pdvPagamento.update({ where: { id: pagamentoId }, data: { status: "CANCELADO" } });
+    await registrarAjuste(tx, {
+      clientId: dados.clientId, tipo: "ESTORNO_PAGAMENTO", pedidoId: pedido.id, turnoId: pedido.turnoId, motivo: dados.motivo, supervisorId,
+      valorAntes: atual.valor, valorDepois: 0, detalhe: { pagamentoId, forma: atual.forma },
+    }, autor);
+  });
+  return pedidoSerializado(pagamento.pedidoId);
+}

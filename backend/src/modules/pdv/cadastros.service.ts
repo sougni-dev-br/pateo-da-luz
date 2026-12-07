@@ -1,0 +1,155 @@
+// Cadastros do PDV. Sem exclusão física: desativar. Toda alteração vai para o AuditLog.
+import type { PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
+
+import { prisma } from "../../config/database.js";
+import { arredondar, comoTexto } from "../../shared/dinheiro.js";
+import { auditLog } from "../security/security-utils.js";
+import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
+
+async function registrar(autor: Autor, action: string, entity: string, entityId: string, newValue: unknown) {
+  await auditLog({ userId: autor.userId, action, entity, entityId, newValue, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+}
+
+async function unico<T>(acao: () => Promise<T>, mensagem: string) {
+  try {
+    return await acao();
+  } catch (erro) {
+    if (violouUnico(erro)) throw conflito(mensagem);
+    throw erro;
+  }
+}
+
+// ── Listas ──────────────────────────────────────────────────────────────────
+export async function listarCadastros() {
+  const [produtos, mesas, modificadores, tabelas, terminais, config, categorias] = await Promise.all([
+    prisma.pdvProduto.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }], include: { categoria: { select: { name: true } } } }),
+    prisma.pdvMesa.findMany({ orderBy: { numero: "asc" } }),
+    prisma.pdvModificadorOpcao.findMany({ orderBy: [{ ativo: "desc" }, { descricao: "asc" }] }),
+    prisma.pdvTabelaPreco.findMany({ orderBy: { nome: "asc" }, include: { itens: true } }),
+    prisma.pdvTerminal.findMany({ orderBy: { nome: "asc" } }),
+    prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } }),
+    prisma.dishCategory.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } }),
+  ]);
+  return {
+    produtos: produtos.map((p) => ({
+      id: p.id, codigo: p.codigo, nome: p.nome, categoriaId: p.categoriaId, categoria: p.categoria.name, tipo: p.tipo,
+      dishId: p.dishId, productId: p.productId, precoBase: comoTexto(p.precoBase), ativo: p.ativo, atalho: p.atalho,
+    })),
+    mesas,
+    modificadores: modificadores.map((m) => ({ ...m, precoAdicional: comoTexto(m.precoAdicional) })),
+    tabelas: tabelas.map((t) => ({ ...t, itens: t.itens.map((i) => ({ produtoId: i.produtoId, preco: comoTexto(i.preco) })) })),
+    terminais,
+    categorias,
+    configuracao: config && {
+      taxaServicoPercentual: comoTexto(config.taxaServicoPercentual),
+      descontoMaximoSemSupervisor: comoTexto(config.descontoMaximoSemSupervisor),
+      vendaPorPesoAtiva: config.vendaPorPesoAtiva,
+    },
+  };
+}
+
+// ── Produto ─────────────────────────────────────────────────────────────────
+type ProdutoEntrada = {
+  codigo: string; nome: string; categoriaId: string; tipo: PdvProdutoTipo; dishId?: string | null; productId?: string | null;
+  precoBase: string; ativo: boolean; atalho?: string | null;
+};
+
+async function validarVinculos(dados: ProdutoEntrada) {
+  const categoria = await prisma.dishCategory.findUnique({ where: { id: dados.categoriaId }, select: { id: true } });
+  if (!categoria) throw invalido("Categoria inexistente.");
+  if (dados.dishId && !(await prisma.dish.findUnique({ where: { id: dados.dishId }, select: { id: true } }))) throw invalido("Ficha técnica inexistente.");
+  if (dados.productId && !(await prisma.product.findUnique({ where: { id: dados.productId }, select: { id: true } }))) throw invalido("Insumo inexistente.");
+}
+
+const dadosDoProduto = (dados: ProdutoEntrada) => ({
+  codigo: dados.codigo, nome: dados.nome, categoriaId: dados.categoriaId, tipo: dados.tipo,
+  dishId: dados.dishId ?? null, productId: dados.productId ?? null, precoBase: arredondar(dados.precoBase),
+  ativo: dados.ativo, atalho: dados.atalho || null,
+});
+
+export async function salvarProduto(id: string | null, dados: ProdutoEntrada, autor: Autor) {
+  await validarVinculos(dados);
+  const produto = await unico(
+    () => (id ? prisma.pdvProduto.update({ where: { id }, data: dadosDoProduto(dados) }) : prisma.pdvProduto.create({ data: dadosDoProduto(dados) })),
+    "Já existe produto com este código ou atalho.",
+  );
+  await registrar(autor, id ? "PDV_PRODUTO_ALTERADO" : "PDV_PRODUTO_CRIADO", "PdvProduto", produto.id, dados);
+  return produto;
+}
+
+// ── Mesa ────────────────────────────────────────────────────────────────────
+type MesaEntrada = { numero: number; nome?: string | null; capacidade?: number | null; ativa: boolean };
+
+export async function salvarMesa(id: string | null, dados: MesaEntrada, autor: Autor) {
+  if (id && !dados.ativa) {
+    const aberta = await prisma.pdvComanda.count({ where: { mesaId: id, status: { in: ["ABERTA", "CONTA_PEDIDA"] } } });
+    if (aberta > 0) throw conflito("A mesa tem comanda aberta. Feche antes de desativar.");
+  }
+  const data = { numero: dados.numero, nome: dados.nome || null, capacidade: dados.capacidade ?? null, ativa: dados.ativa };
+  const mesa = await unico(() => (id ? prisma.pdvMesa.update({ where: { id }, data }) : prisma.pdvMesa.create({ data })), "Já existe mesa com este número.");
+  await registrar(autor, id ? "PDV_MESA_ALTERADA" : "PDV_MESA_CRIADA", "PdvMesa", mesa.id, dados);
+  return mesa;
+}
+
+// ── Modificador ─────────────────────────────────────────────────────────────
+type ModificadorEntrada = { produtoId?: string | null; categoriaId?: string | null; descricao: string; precoAdicional: string; ativo: boolean };
+
+export async function salvarModificador(id: string | null, dados: ModificadorEntrada, autor: Autor) {
+  if (dados.produtoId && !(await prisma.pdvProduto.findUnique({ where: { id: dados.produtoId }, select: { id: true } }))) throw invalido("Produto inexistente.");
+  if (dados.categoriaId && !(await prisma.dishCategory.findUnique({ where: { id: dados.categoriaId }, select: { id: true } }))) throw invalido("Categoria inexistente.");
+  const data = { produtoId: dados.produtoId ?? null, categoriaId: dados.categoriaId ?? null, descricao: dados.descricao, precoAdicional: arredondar(dados.precoAdicional), ativo: dados.ativo };
+  const opcao = id ? await prisma.pdvModificadorOpcao.update({ where: { id }, data }) : await prisma.pdvModificadorOpcao.create({ data });
+  await registrar(autor, id ? "PDV_MODIFICADOR_ALTERADO" : "PDV_MODIFICADOR_CRIADO", "PdvModificadorOpcao", opcao.id, dados);
+  return opcao;
+}
+
+// ── Tabela de preço ─────────────────────────────────────────────────────────
+type TabelaEntrada = { nome: string; diasSemana: number[]; horaInicio: string; horaFim: string; ativa: boolean; itens: Array<{ produtoId: string; preco: string }> };
+
+export async function salvarTabela(id: string | null, dados: TabelaEntrada, autor: Autor) {
+  const produtos = await prisma.pdvProduto.count({ where: { id: { in: dados.itens.map((i) => i.produtoId) } } });
+  if (produtos !== dados.itens.length) throw invalido("Há produto inexistente na tabela.");
+  const tabela = await prisma.$transaction(async (tx) => {
+    const base = { nome: dados.nome, diasSemana: [...new Set(dados.diasSemana)].sort(), horaInicio: dados.horaInicio, horaFim: dados.horaFim, ativa: dados.ativa };
+    const salva = id ? await tx.pdvTabelaPreco.update({ where: { id }, data: base }) : await tx.pdvTabelaPreco.create({ data: base });
+    // Itens da tabela são configuração, não venda: substituir é seguro (a venda congela o preço no item).
+    await tx.pdvTabelaPrecoItem.deleteMany({ where: { tabelaId: salva.id } });
+    await tx.pdvTabelaPrecoItem.createMany({ data: dados.itens.map((i) => ({ tabelaId: salva.id, produtoId: i.produtoId, preco: arredondar(i.preco) })) });
+    return salva;
+  });
+  await registrar(autor, id ? "PDV_TABELA_ALTERADA" : "PDV_TABELA_CRIADA", "PdvTabelaPreco", tabela.id, dados);
+  return tabela;
+}
+
+// ── Terminal ────────────────────────────────────────────────────────────────
+type TerminalEntrada = { nome: string; tipo: PdvTerminalTipo; ativo: boolean };
+
+export async function salvarTerminal(id: string | null, dados: TerminalEntrada, autor: Autor) {
+  const terminal = await unico(
+    () => (id ? prisma.pdvTerminal.update({ where: { id }, data: dados }) : prisma.pdvTerminal.create({ data: dados })),
+    "Já existe terminal com este nome.",
+  );
+  await registrar(autor, id ? "PDV_TERMINAL_ALTERADO" : "PDV_TERMINAL_CRIADO", "PdvTerminal", terminal.id, dados);
+  return terminal;
+}
+
+// ── Configuração ────────────────────────────────────────────────────────────
+export async function salvarConfiguracao(dados: { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean }, autor: Autor) {
+  const antes = await prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } });
+  if (!antes) throw naoEncontrado("Configuração");
+  const depois = await prisma.pdvConfiguracao.update({
+    where: { id: "unica" },
+    data: {
+      taxaServicoPercentual: arredondar(dados.taxaServicoPercentual),
+      descontoMaximoSemSupervisor: arredondar(dados.descontoMaximoSemSupervisor),
+      vendaPorPesoAtiva: dados.vendaPorPesoAtiva,
+      atualizadoPorId: autor.userId,
+    },
+  });
+  await auditLog({
+    userId: autor.userId, action: "PDV_CONFIGURACAO_ALTERADA", entity: "PdvConfiguracao", entityId: "unica",
+    previousValue: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva },
+    newValue: dados, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+  });
+  return depois;
+}

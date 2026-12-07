@@ -1,0 +1,40 @@
+{
+  "_comentario": "Casos compartilhados: o backend (Decimal) e a prévia do frontend (centavos) precisam dar o mesmo resultado. Regras aprovadas em 07/12/2026: taxa sobre os itens antes do desconto; desconto só sobre os itens; meio para cima, 2 casas.",
+  "totais": [
+    { "nome": "conta simples com taxa de 10%", "valoresBrutos": ["25.00", "18.50"], "taxa": "10", "taxaRemovida": false, "desconto": null, "acrescimo": "0",
+      "esperado": { "subtotal": "43.50", "taxaServico": "4.35", "desconto": "0.00", "acrescimo": "0.00", "total": "47.85" } },
+    { "nome": "taxa calculada antes do desconto", "valoresBrutos": ["100.00"], "taxa": "10", "taxaRemovida": false, "desconto": { "tipo": "PERCENTUAL", "valor": "10" }, "acrescimo": "0",
+      "esperado": { "subtotal": "100.00", "taxaServico": "10.00", "desconto": "10.00", "acrescimo": "0.00", "total": "100.00" } },
+    { "nome": "desconto em reais não passa do subtotal", "valoresBrutos": ["20.00"], "taxa": "10", "taxaRemovida": false, "desconto": { "tipo": "VALOR", "valor": "50" }, "acrescimo": "0",
+      "esperado": { "subtotal": "20.00", "taxaServico": "2.00", "desconto": "20.00", "acrescimo": "0.00", "total": "2.00" } },
+    { "nome": "meio centavo arredonda para cima", "valoresBrutos": ["0.05"], "taxa": "10", "taxaRemovida": false, "desconto": null, "acrescimo": "0",
+      "esperado": { "subtotal": "0.05", "taxaServico": "0.01", "desconto": "0.00", "acrescimo": "0.00", "total": "0.06" } },
+    { "nome": "taxa removida e acréscimo", "valoresBrutos": ["30.00", "12.35"], "taxa": "10", "taxaRemovida": true, "desconto": null, "acrescimo": "5.00",
+      "esperado": { "subtotal": "42.35", "taxaServico": "0.00", "desconto": "0.00", "acrescimo": "5.00", "total": "47.35" } },
+    { "nome": "desconto percentual com arredondamento", "valoresBrutos": ["33.33"], "taxa": "10", "taxaRemovida": false, "desconto": { "tipo": "PERCENTUAL", "valor": "15" }, "acrescimo": "0",
+      "esperado": { "subtotal": "33.33", "taxaServico": "3.33", "desconto": "5.00", "acrescimo": "0.00", "total": "31.66" } },
+    { "nome": "conta vazia", "valoresBrutos": [], "taxa": "10", "taxaRemovida": false, "desconto": null, "acrescimo": "0",
+      "esperado": { "subtotal": "0.00", "taxaServico": "0.00", "desconto": "0.00", "acrescimo": "0.00", "total": "0.00" } }
+  ],
+  "dividirIgual": [
+    { "total": "100.00", "partes": 3, "esperado": ["33.34", "33.33", "33.33"] },
+    { "total": "10.00", "partes": 4, "esperado": ["2.50", "2.50", "2.50", "2.50"] },
+    { "total": "0.05", "partes": 2, "esperado": ["0.03", "0.02"] },
+    { "total": "47.85", "partes": 1, "esperado": ["47.85"] }
+  ],
+  "ratear": [
+    { "total": "1.00", "pesos": ["1", "1", "1"], "esperado": ["0.34", "0.33", "0.33"] },
+    { "total": "10.00", "pesos": ["30", "10"], "esperado": ["7.50", "2.50"] },
+    { "total": "0.10", "pesos": ["1", "2"], "esperado": ["0.03", "0.07"] },
+    { "total": "4.35", "pesos": ["25.00", "18.50"], "esperado": ["2.50", "1.85"] },
+    { "total": "5.00", "pesos": ["0", "0"], "esperado": ["5.00", "0.00"] }
+  ],
+  "troco": [
+    { "nome": "dinheiro acima do total gera troco", "total": "47.85", "pagamentos": [{ "forma": "DINHEIRO", "valor": "50.00" }], "esperado": { "restante": "0.00", "troco": "2.15" } },
+    { "nome": "pagamento misto com troco", "total": "100.00", "pagamentos": [{ "forma": "CREDITO", "valor": "60.00" }, { "forma": "DINHEIRO", "valor": "50.00" }], "esperado": { "restante": "0.00", "troco": "10.00" } },
+    { "nome": "pagamento parcial", "total": "100.00", "pagamentos": [{ "forma": "CREDITO", "valor": "60.00" }], "esperado": { "restante": "40.00", "troco": "0.00" } },
+    { "nome": "troco limitado ao dinheiro", "total": "100.00", "pagamentos": [{ "forma": "CREDITO", "valor": "95.00" }, { "forma": "DINHEIRO", "valor": "10.00" }], "esperado": { "restante": "0.00", "troco": "5.00" } },
+    { "nome": "cartão acima do total é recusado", "total": "100.00", "pagamentos": [{ "forma": "CREDITO", "valor": "110.00" }], "erro": true },
+    { "nome": "cartão acima do restante, mesmo com dinheiro, é recusado", "total": "100.00", "pagamentos": [{ "forma": "DINHEIRO", "valor": "5.00" }, { "forma": "PIX_ESTATICO", "valor": "110.00" }], "erro": true }
+  ]
+}

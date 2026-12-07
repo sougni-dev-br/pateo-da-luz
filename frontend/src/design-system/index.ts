@@ -101,3 +101,6 @@ export { SidebarNav, withFavoritesGroup } from "./shell/SidebarNav";
 export type { SidebarNavProps } from "./shell/SidebarNav";
 
 export type { SidebarSection, SidebarSectionGroup } from "./shell/types";
+
+export { ObservacaoExpansivel } from "./components/ObservacaoExpansivel";
+export type { ObservacaoExpansivelProps } from "./components/ObservacaoExpansivel";

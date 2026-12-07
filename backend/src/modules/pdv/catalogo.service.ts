@@ -1,0 +1,64 @@
+// Catálogo do PDV: só o que a venda precisa. Nunca leva custo, ficha técnica nem insumo.
+import type { PdvTabelaPreco, Prisma } from "@prisma/client";
+
+import { prisma } from "../../config/database.js";
+import { diaDaSemanaEmSaoPaulo, horaEmSaoPaulo, horaNaFaixa } from "../../shared/fuso-sp.js";
+
+type Db = Prisma.TransactionClient | typeof prisma;
+
+/** Tabelas de preço que valem agora (dia da semana e faixa de horário em São Paulo). A mais recente ganha. */
+export function tabelasVigentes<T extends Pick<PdvTabelaPreco, "diasSemana" | "horaInicio" | "horaFim" | "ativa">>(tabelas: T[], agora = new Date()) {
+  const dia = diaDaSemanaEmSaoPaulo(agora);
+  const hora = horaEmSaoPaulo(agora);
+  return tabelas.filter((t) => t.ativa && t.diasSemana.includes(dia) && horaNaFaixa(hora, t.horaInicio, t.horaFim));
+}
+
+export async function precosVigentes(db: Db, agora: Date) {
+  const tabelas = await db.pdvTabelaPreco.findMany({
+    where: { ativa: true },
+    orderBy: { updatedAt: "desc" },
+    include: { itens: { select: { produtoId: true, preco: true } } },
+  });
+  const precos = new Map<string, { preco: Prisma.Decimal; tabela: string }>();
+  for (const tabela of tabelasVigentes(tabelas, agora)) {
+    for (const item of tabela.itens) {
+      if (!precos.has(item.produtoId)) precos.set(item.produtoId, { preco: item.preco, tabela: tabela.nome });
+    }
+  }
+  return precos;
+}
+
+/** Preço de venda de um produto agora: tabela vigente ou, sem tabela, o preço base. */
+export async function precoVigente(db: Db, produto: { id: string; precoBase: Prisma.Decimal }, agora = new Date()) {
+  const precos = await precosVigentes(db, agora);
+  return precos.get(produto.id)?.preco ?? produto.precoBase;
+}
+
+export async function catalogo(agora = new Date()) {
+  const [produtos, modificadores, precos, config] = await Promise.all([
+    prisma.pdvProduto.findMany({
+      where: { ativo: true },
+      orderBy: [{ categoria: { name: "asc" } }, { nome: "asc" }],
+      select: { id: true, codigo: true, nome: true, tipo: true, atalho: true, precoBase: true, categoriaId: true, categoria: { select: { name: true } } },
+    }),
+    prisma.pdvModificadorOpcao.findMany({
+      where: { ativo: true },
+      orderBy: { descricao: "asc" },
+      select: { id: true, produtoId: true, categoriaId: true, descricao: true, precoAdicional: true },
+    }),
+    precosVigentes(prisma, agora),
+    prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } }),
+  ]);
+  const vendaPorPeso = config?.vendaPorPesoAtiva ?? false;
+  return {
+    produtos: produtos
+      .filter((p) => vendaPorPeso || p.tipo !== "PESO")
+      .map((p) => ({
+        id: p.id, codigo: p.codigo, nome: p.nome, tipo: p.tipo, atalho: p.atalho,
+        categoriaId: p.categoriaId, categoria: p.categoria.name,
+        preco: (precos.get(p.id)?.preco ?? p.precoBase).toFixed(2),
+        tabela: precos.get(p.id)?.tabela ?? null,
+      })),
+    modificadores: modificadores.map((m) => ({ ...m, precoAdicional: m.precoAdicional.toFixed(2) })),
+  };
+}
