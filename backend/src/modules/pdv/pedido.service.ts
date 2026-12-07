@@ -33,7 +33,7 @@ export async function aplicarDesconto(
   const previsto = descontoAplicado(totaisDoPedido(atual).subtotal, informado);
   const config = await configuracao();
   // Acima do limite (padrão R$ 0,00: todo desconto), só com PIN de supervisor. Tirar o desconto não pede.
-  const supervisorId = previsto.gt(config.descontoMaximoSemSupervisor) ? await validarSupervisor(dados.autorizacao) : null;
+  const supervisorId = previsto.gt(config.descontoMaximoSemSupervisor) ? await validarSupervisor(dados.autorizacao, autor) : null;
 
   await prisma.$transaction(async (tx) => {
     const pedido = await travarPedidoAberto(tx, pedidoId);
@@ -42,7 +42,8 @@ export async function aplicarDesconto(
       where: { id: pedidoId },
       data: { descontoTipo: dados.tipo, descontoInformado: dados.tipo ? arredondar(dados.valor ?? "0") : null },
     });
-    const depois = await recalcular(tx, pedidoId);
+    // O valor aprovado agora vira o teto do desconto desta conta (ver recalcular).
+    const depois = await recalcular(tx, pedidoId, { descontoRecemAprovado: true });
     await registrarAjuste(tx, {
       clientId: dados.clientId, tipo: "DESCONTO", pedidoId, turnoId: pedido.turnoId, motivo: dados.motivo, supervisorId,
       valorAntes: antes, valorDepois: depois.descontoValor, detalhe: { tipo: dados.tipo, informado: dados.valor ?? null },
@@ -55,7 +56,7 @@ export async function alterarTaxa(pedidoId: string, dados: { clientId: string; r
   const repetido = await jaAplicado(dados.clientId);
   if (repetido) return repetido;
   // Tirar a taxa de serviço pede supervisor; devolver não.
-  const supervisorId = dados.removida ? await validarSupervisor(dados.autorizacao) : null;
+  const supervisorId = dados.removida ? await validarSupervisor(dados.autorizacao, autor) : null;
   await prisma.$transaction(async (tx) => {
     const pedido = await travarPedidoAberto(tx, pedidoId);
     if (pedido.taxaServicoRemovida === dados.removida) throw conflito(dados.removida ? "A taxa já está removida." : "A taxa já está aplicada.");
@@ -152,7 +153,7 @@ export async function fecharPedido(pedidoId: string, autor: Autor) {
 export async function cancelarPedido(pedidoId: string, dados: { clientId: string; motivo: string; autorizacao: Autorizacao }, autor: Autor) {
   const repetido = await jaAplicado(dados.clientId);
   if (repetido) return repetido;
-  const supervisorId = await validarSupervisor(dados.autorizacao);
+  const supervisorId = await validarSupervisor(dados.autorizacao, autor);
   await prisma.$transaction(async (tx) => {
     const pedido = await travarPedidoAberto(tx, pedidoId);
     if (pagamentosAprovados(pedido.pagamentos).length > 0) throw conflito("A conta tem pagamento. Estorne os pagamentos antes de cancelar.");

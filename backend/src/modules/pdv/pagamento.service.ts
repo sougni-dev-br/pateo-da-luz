@@ -5,7 +5,7 @@ import { prisma } from "../../config/database.js";
 import { arredondar } from "../../shared/dinheiro.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
-import { conflito, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
+import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
 import { pagamentosAprovados, pedidoSerializado, totaisDoPedido, travarPedidoAberto } from "./pedido.base.js";
 import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
 
@@ -20,16 +20,30 @@ export async function registrarPagamento(pedidoId: string, dados: NovoPagamento,
     if (existente.pedidoId !== pedidoId) throw conflito("Este pagamento já foi gravado em outra conta.");
     return pedidoSerializado(pedidoId);
   }
+  try {
+    await gravarPagamento(pedidoId, dados, autor);
+  } catch (erro) {
+    // Reenvio simultâneo com o mesmo clientId: o índice único barrou o segundo; responde como sucesso.
+    if (violouUnico(erro)) {
+      const gravado = await prisma.pdvPagamento.findUnique({ where: { clientId: dados.clientId }, select: { pedidoId: true } });
+      if (gravado?.pedidoId === pedidoId) return pedidoSerializado(pedidoId);
+    }
+    throw erro;
+  }
+  return pedidoSerializado(pedidoId);
+}
+
+async function gravarPagamento(pedidoId: string, dados: NovoPagamento, autor: Autor) {
   await prisma.$transaction(async (tx) => {
     const pedido = await travarPedidoAberto(tx, pedidoId);
     const { total } = totaisDoPedido(pedido);
     const aprovados = pagamentosAprovados(pedido.pagamentos);
-    const antes = situacaoDoPagamento(total, aprovados);
-    if (antes.restante.isZero()) throw conflito("A conta já está paga. Feche a conta.");
     try {
+      const antes = situacaoDoPagamento(total, aprovados);
+      if (antes.restante.isZero()) throw conflito("A conta já está paga. Feche a conta.");
       situacaoDoPagamento(total, [...aprovados, { forma: dados.forma, valor: dados.valor }]);
     } catch (erro) {
-      if (erro instanceof PagamentoInvalido) throw invalido(erro.message);
+      if (erro instanceof PagamentoInvalido) throw invalido(`${erro.message} Estorne o pagamento a mais antes de continuar.`);
       throw erro;
     }
     await tx.pdvPagamento.create({
@@ -40,7 +54,6 @@ export async function registrarPagamento(pedidoId: string, dados: NovoPagamento,
       },
     });
   });
-  return pedidoSerializado(pedidoId);
 }
 
 export async function estornarPagamento(pagamentoId: string, dados: { clientId: string; motivo: string; autorizacao: Autorizacao }, autor: Autor) {
@@ -48,7 +61,7 @@ export async function estornarPagamento(pagamentoId: string, dados: { clientId: 
   if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
   const pagamento = await prisma.pdvPagamento.findUnique({ where: { id: pagamentoId }, select: { pedidoId: true } });
   if (!pagamento) throw naoEncontrado("Pagamento");
-  const supervisorId = await validarSupervisor(dados.autorizacao);
+  const supervisorId = await validarSupervisor(dados.autorizacao, autor);
   await prisma.$transaction(async (tx) => {
     const pedido = await travarPedidoAberto(tx, pagamento.pedidoId);
     const atual = pedido.pagamentos.find((p) => p.id === pagamentoId);

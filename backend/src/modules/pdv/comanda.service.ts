@@ -3,7 +3,7 @@ import { prisma } from "../../config/database.js";
 import { comoTexto } from "../../shared/dinheiro.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { conflito, idempotente, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
-import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, type Tx } from "./pedido.base.js";
+import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, travarTurnoAberto, type Tx } from "./pedido.base.js";
 import { configuracao, turnoAberto } from "./turno.service.js";
 
 const ABERTAS = ["ABERTA", "CONTA_PEDIDA"] as const;
@@ -43,6 +43,7 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; p
     () => prisma.$transaction(async (tx) => {
       const turno = await turnoAberto(tx);
       if (!turno) throw conflito("Abra o turno do caixa antes de começar a vender.");
+      await travarTurnoAberto(tx, turno.id);
       const sessao = await tx.pdvSessao.findUnique({ where: { id: dados.sessaoId } });
       if (!sessao || sessao.fechadaEm || sessao.turnoId !== turno.id) throw conflito("Sua sessão no terminal não está aberta. Entre no terminal de novo.");
       if (sessao.operadorId !== autor.userId) throw conflito("Esta sessão é de outro operador.");
@@ -52,6 +53,8 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; p
         if (!mesa?.ativa) throw naoEncontrado("Mesa");
         numero = mesa.numero;
       } else {
+        // Dois caixas abrindo balcão ao mesmo tempo não pegam o mesmo número.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pdv-comanda-balcao'))`;
         numero = await proximoNumeroAvulso(tx);
       }
       const config = await configuracao(tx);
@@ -132,6 +135,10 @@ export async function juntarComandas(destinoId: string, dados: { clientId: strin
     const destino = travados.find((p) => p.id === destinoPedido.id)!;
     const origem = travados.find((p) => p.id === origemPedido.id)!;
     if (pagamentosAprovados(origem.pagamentos).length > 0) throw conflito("A comanda de origem já tem pagamento. Estorne antes de juntar.");
+    // Desconto, acréscimo e serviço removido da origem não se transferem: recusar em vez de sumir em silêncio.
+    if (origem.descontoTipo || !origem.acrescimoValor.isZero() || origem.taxaServicoRemovida !== destino.taxaServicoRemovida) {
+      throw conflito("A comanda de origem tem desconto, acréscimo ou serviço diferente desta. Desfaça esses ajustes antes de juntar.");
+    }
     await tx.pdvItemPedido.updateMany({ where: { pedidoId: origem.id }, data: { pedidoId: destino.id } });
     await recalcular(tx, origem.id);
     await recalcular(tx, destino.id);

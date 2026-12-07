@@ -201,6 +201,9 @@ export async function abrirSessao(terminalId: string, autor: Autor) {
   if (aberta && aberta.operadorId === autor.userId && aberta.turnoId === turno.id) return aberta;
   if (aberta && aberta.turnoId === turno.id) throw conflito("Este terminal está em uso por outro operador. Peça para encerrar a sessão dele.");
   return prisma.$transaction(async (tx) => {
+    // Mesma ordem de travas do resto do PDV (turno primeiro): não cruza com o fechamento do turno.
+    const linhas = await tx.$queryRaw<Array<{ status: string }>>`SELECT "status" FROM "TurnoCaixa" WHERE "id" = ${turno.id} FOR SHARE`;
+    if (linhas[0]?.status !== "ABERTO") throw conflito("O turno foi fechado agora há pouco. Abra um novo turno.");
     // Sessão esquecida de um turno já fechado: encerra antes de abrir a nova.
     if (aberta) await tx.pdvSessao.update({ where: { id: aberta.id }, data: { fechadaEm: new Date() } });
     // Um operador por vez em um terminal; o mesmo operador não fica com duas sessões abertas.

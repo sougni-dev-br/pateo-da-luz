@@ -1,0 +1,244 @@
+import { ArrowLeft, Ban, ChefHat, CreditCard, FileText, Merge, Percent, Plus, Printer, Receipt, Repeat, UserRound, Users } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { novoClientId, pdv, type Catalogo as CatalogoDados, type EstadoPdv, type ItemDoPedido, type Pedido, type ProdutoDoCatalogo } from "../../api/pdv";
+import { Alert, Button } from "../../design-system";
+import { reais } from "../../lib/dinheiro";
+import { Catalogo } from "./Catalogo";
+import { ContaDoPedido, quantidadeDoItem } from "./ContaDoPedido";
+import { DialogosDaConta, type Dialogo } from "./DialogosDaConta";
+import { Fechamento } from "./Fechamento";
+import { useImpressaoDaPreConta } from "./ImpressaoPreConta";
+import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
+import { Rascunho, type LinhaDoRascunho } from "./Rascunho";
+import { tentar, useAcao } from "./useAcao";
+
+type Props = {
+  pedidoId: string;
+  configuracao: EstadoPdv["configuracao"];
+  aoVoltar: () => void;
+  aoTrocarDeConta: (pedidoId: string) => void;
+};
+
+/** Teclas do PDV fora dos campos de texto. Exportada para teste. */
+export function acaoDaTecla(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">, digitando: boolean):
+  "buscar" | "pre-conta" | "pagar" | "lancar" | "mais" | "menos" | "voltar" | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (e.key === "F2") return "pre-conta";
+  if (e.key === "F4") return "pagar";
+  if (digitando) return null;
+  if (e.key === "/") return "buscar";
+  if (e.key === "Enter") return "lancar";
+  if (e.key === "+") return "mais";
+  if (e.key === "-") return "menos";
+  if (e.key === "Escape") return "voltar";
+  return null;
+}
+
+// Botões e links também: Enter num botão focado é o clique dele, não "lançar".
+const ehCampo = (alvo: EventTarget | null) => alvo instanceof HTMLElement
+  && (alvo.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(alvo.tagName) || alvo.getAttribute("role") === "button");
+
+export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }: Props) {
+  const [pedido, setPedido] = useState<Pedido | null>(null);
+  const [catalogo, setCatalogo] = useState<CatalogoDados | null>(null);
+  const [erroCatalogo, setErroCatalogo] = useState<string | null>(null);
+  const [rascunho, setRascunho] = useState<LinhaDoRascunho[]>([]);
+  const [painel, setPainel] = useState<"conta" | "pagar">("conta");
+  const [abaMobile, setAbaMobile] = useState<"produtos" | "conta">("produtos");
+  const [dialogo, setDialogo] = useState<Dialogo | null>(null);
+  const [autorizacao, setAutorizacao] = useState<PedidoDeAutorizacao | null>(null);
+  const buscaRef = useRef<HTMLInputElement>(null);
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  const { imprimir, portal } = useImpressaoDaPreConta();
+
+  const carregar = useCallback(() => rodar(async () => setPedido(await pdv.pedido(pedidoId))), [pedidoId, rodar]);
+  useEffect(() => { setPedido(null); setRascunho([]); setPainel("conta"); void carregar(); }, [carregar]);
+  useEffect(() => {
+    let ativo = true;
+    pdv.catalogo().then((c) => ativo && setCatalogo(c)).catch((e: Error) => ativo && setErroCatalogo(e.message));
+    return () => { ativo = false; };
+  }, []);
+
+  // A comanda foi juntada em outra: o pedido daqui foi cancelado, segue para o destino.
+  const atualizar = useCallback((proximo: Pedido) => {
+    if (proximo.id !== pedidoId) aoTrocarDeConta(proximo.id);
+    else setPedido(proximo);
+  }, [pedidoId, aoTrocarDeConta]);
+
+  const aberto = pedido?.status === "ABERTO";
+
+  const escolher = useCallback((produto: ProdutoDoCatalogo) => {
+    setRascunho((atual) => {
+      const igual = atual.find((l) => l.produto.id === produto.id && l.modificadorIds.length === 0 && !l.observacao && produto.tipo !== "PESO");
+      if (igual) return atual.map((l) => (l === igual ? { ...l, clientId: novoClientId(), quantidade: l.quantidade + 1 } : l));
+      return [...atual, { chave: novoClientId(), clientId: novoClientId(), produto, quantidade: produto.tipo === "PESO" ? 0 : 1, modificadorIds: [], observacao: "" }];
+    });
+  }, []);
+
+  const lancar = useCallback(async () => {
+    if (!pedido || rascunho.length === 0 || ocupado) return;
+    if (rascunho.some((l) => !(l.quantidade > 0))) return setErro("Informe o peso dos itens vendidos por quilo.");
+    const itens = rascunho.map((l) => ({
+      clientId: l.clientId, produtoId: l.produto.id, modificadorIds: l.modificadorIds,
+      quantidade: l.produto.tipo === "PESO" ? l.quantidade.toFixed(3) : String(l.quantidade),
+      observacao: l.observacao.trim() || undefined,
+    }));
+    const atualizado = await rodar(() => pdv.lancar(pedido.id, itens));
+    if (atualizado) { setPedido(atualizado); setRascunho([]); buscaRef.current?.focus(); return; }
+    // Falhou: a gravação pode ter chegado ao servidor. Relê a conta para o operador ver o que entrou;
+    // reenviar o rascunho igual não duplica (mesmo clientId), e mudar a linha gera um clientId novo.
+    void pdv.pedido(pedido.id).then(setPedido).catch(() => undefined);
+  }, [pedido, rascunho, ocupado, rodar, setErro]);
+
+  const preConta = useCallback(async () => {
+    if (!pedido) return;
+    const conta = await rodar(() => pdv.preConta(pedido.id, pedido.comanda.pessoas));
+    if (conta) imprimir(conta);
+  }, [pedido, rodar, imprimir]);
+
+  const ultimoDoRascunho = (delta: number) => setRascunho((atual) => {
+    const ultimo = atual[atual.length - 1];
+    if (!ultimo || ultimo.produto.tipo === "PESO") return atual;
+    const quantidade = ultimo.quantidade + delta;
+    return quantidade < 1 ? atual.slice(0, -1) : [...atual.slice(0, -1), { ...ultimo, clientId: novoClientId(), quantidade: Math.min(999, quantidade) }];
+  });
+
+  useEffect(() => {
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (dialogo || autorizacao || document.querySelector("[role='dialog']")) return;
+      const acao = acaoDaTecla(e, ehCampo(e.target));
+      if (!acao) return;
+      e.preventDefault();
+      if (acao === "buscar") { setAbaMobile("produtos"); buscaRef.current?.focus(); }
+      else if (acao === "pre-conta") void preConta();
+      else if (acao === "pagar" && aberto) { setPainel("pagar"); setAbaMobile("conta"); }
+      else if (acao === "lancar") void lancar();
+      else if (acao === "mais") ultimoDoRascunho(1);
+      else if (acao === "menos") ultimoDoRascunho(-1);
+      else if (acao === "voltar") { if (painel === "pagar") setPainel("conta"); else if (rascunho.length === 0) aoVoltar(); }
+    };
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, [dialogo, autorizacao, preConta, lancar, aberto, painel, rascunho.length, aoVoltar]);
+
+  if (!pedido) {
+    return erro
+      ? <Alert tone="error">{erro} <Button size="sm" variant="secondary" onClick={aoVoltar}>Voltar às mesas</Button></Alert>
+      : <p className="pdv-muted">Carregando a conta…</p>;
+  }
+
+  const titulo = pedido.comanda.mesa ? `Mesa ${pedido.comanda.mesa.numero}` : `Balcão · comanda ${pedido.comanda.numero}`;
+  const naoEnviados = pedido.itens.filter((i) => i.status === "ATIVO" && !i.enviadoProducaoEm).map((i) => i.id);
+  const temPagamento = pedido.pagamentos.some((p) => p.status === "APROVADO");
+
+  // Cada ação com PIN leva o clientId gerado quando o diálogo abre: errar o PIN e tentar de novo reusa o mesmo.
+  const cancelarItem = (item: ItemDoPedido, clientId = novoClientId()) => setAutorizacao({
+    titulo: item.enviadoProducaoEm ? "Cancelar item já enviado (perda)" : "Cancelar item",
+    resumo: `${quantidadeDoItem(item)} ${item.descricao} · ${reais(item.valorBruto)}`,
+    pedeMotivo: true,
+    executar: (a, motivo) => tentar(async () => atualizar(await pdv.cancelarItem(clientId, item.id, motivo, a))),
+  });
+  const cancelarConta = (clientId = novoClientId()) => setAutorizacao({
+    titulo: "Cancelar a conta inteira",
+    resumo: `${titulo} · ${reais(pedido.totais.total)}. Itens enviados à cozinha viram perda.`,
+    pedeMotivo: true,
+    executar: (a, motivo) => tentar(async () => { await pdv.cancelar(clientId, pedido.id, motivo, a); aoVoltar(); }),
+  });
+  const alternarTaxa = (clientId = novoClientId()) => {
+    if (pedido.taxaServicoRemovida) {
+      void rodar(async () => atualizar(await pdv.taxa(clientId, pedido.id, false, "taxa de serviço reaplicada")));
+      return;
+    }
+    setAutorizacao({
+      titulo: "Remover a taxa de serviço",
+      resumo: `Serviço de ${reais(pedido.totais.taxaServico)} sai da conta.`,
+      pedeMotivo: true,
+      executar: (a, motivo) => tentar(async () => atualizar(await pdv.taxa(clientId, pedido.id, true, motivo, a))),
+    });
+  };
+  const mudarPessoas = (delta: number) => {
+    const pessoas = Math.min(99, Math.max(1, pedido.comanda.pessoas + delta));
+    if (pessoas !== pedido.comanda.pessoas) void rodar(async () => atualizar(await pdv.pessoas(pedido.comanda.id, pessoas)));
+  };
+
+  return (
+    <div className="pdv-lancamento">
+      <header className="pdv-lancamento-topo">
+        <button type="button" className="pdv-link" onClick={aoVoltar}><ArrowLeft size={16} aria-hidden /> Mesas</button>
+        <h1>{titulo}</h1>
+        <span className={`pdv-selo pdv-selo-${pedido.status.toLowerCase()}`}>{pedido.status === "ABERTO" ? (pedido.comanda.status === "CONTA_PEDIDA" ? "Conta pedida" : "Aberta") : pedido.status === "FECHADO" ? "Fechada" : "Cancelada"}</span>
+        <div className="pdv-contador pdv-contador-pequeno" role="group" aria-label="Pessoas na mesa">
+          <Users size={14} aria-hidden />
+          <button type="button" aria-label="Menos uma pessoa" onClick={() => mudarPessoas(-1)} disabled={!aberto || ocupado}>−</button>
+          <output aria-live="polite">{pedido.comanda.pessoas}</output>
+          <button type="button" aria-label="Mais uma pessoa" onClick={() => mudarPessoas(1)} disabled={!aberto || ocupado}>+</button>
+        </div>
+      </header>
+
+      <nav className="pdv-abas-mobile" aria-label="Seções da conta">
+        <button type="button" aria-pressed={abaMobile === "produtos"} onClick={() => setAbaMobile("produtos")}>Produtos{rascunho.length ? ` (${rascunho.length})` : ""}</button>
+        <button type="button" aria-pressed={abaMobile === "conta"} onClick={() => setAbaMobile("conta")}>Conta · {reais(pedido.totais.total)}</button>
+      </nav>
+
+      {erro && <Alert tone="error">{erro}</Alert>}
+
+      <div className="pdv-lancamento-corpo">
+        <div className={`pdv-coluna-produtos${abaMobile === "produtos" ? " ativa" : ""}`}>
+          {aberto ? (
+            <>
+              <Catalogo ref={buscaRef} catalogo={catalogo} erro={erroCatalogo} desabilitado={ocupado} aoEscolher={escolher} />
+              <Rascunho linhas={rascunho} modificadores={catalogo?.modificadores ?? []} enviando={ocupado}
+                aoMudar={(id, mudanca) => setRascunho((atual) => atual.map((l) => (l.chave === id ? { ...l, ...mudanca, clientId: novoClientId() } : l)))}
+                aoRemover={(id) => setRascunho((atual) => atual.filter((l) => l.chave !== id))}
+                aoLancar={() => void lancar()} />
+            </>
+          ) : <Alert tone="info">Esta conta está {pedido.status === "FECHADO" ? "fechada" : "cancelada"}: não aceita itens.</Alert>}
+        </div>
+
+        <div className={`pdv-coluna-conta${abaMobile === "conta" ? " ativa" : ""}`}>
+          <div className="pdv-conta-abas" role="tablist" aria-label="Conta ou pagamento">
+            <button type="button" role="tab" aria-selected={painel === "conta"} onClick={() => setPainel("conta")}><Receipt size={15} aria-hidden /> Conta</button>
+            <button type="button" role="tab" aria-selected={painel === "pagar"} onClick={() => setPainel("pagar")} disabled={pedido.status === "CANCELADO"}><CreditCard size={15} aria-hidden /> Pagar (F4)</button>
+          </div>
+
+          {painel === "conta" ? (
+            <>
+              <ContaDoPedido pedido={pedido} editavel={Boolean(aberto)}
+                aoCancelarItem={cancelarItem}
+                aoTransferirItem={(item) => setDialogo({ tipo: "item", itemId: item.id, descricao: `${quantidadeDoItem(item)} ${item.descricao}` })}
+                aoObservar={(item) => setDialogo({ tipo: "observacao", itemId: item.id, descricao: item.descricao, atual: item.observacao ?? "" })} />
+              {aberto && (
+                <div className="pdv-acoes-conta">
+                  <Button size="sm" variant="secondary" leadingIcon={<ChefHat size={14} aria-hidden />} disabled={ocupado || naoEnviados.length === 0}
+                    onClick={() => void rodar(async () => setPedido(await pdv.enviar(pedido.id, naoEnviados)))}>
+                    Enviar para produção{naoEnviados.length ? ` (${naoEnviados.length})` : ""}
+                  </Button>
+                  <Button size="sm" variant="secondary" leadingIcon={<Printer size={14} aria-hidden />} onClick={() => void preConta()} disabled={ocupado}>Pré-conta (F2)</Button>
+                  <Button size="sm" variant="secondary" leadingIcon={<FileText size={14} aria-hidden />} disabled={ocupado || pedido.comanda.status === "CONTA_PEDIDA"}
+                    onClick={() => void rodar(async () => setPedido(await pdv.pedirConta(pedido.comanda.id)))}>Pedir a conta</Button>
+                  <Button size="sm" variant="secondary" leadingIcon={<Percent size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "desconto" })}>Desconto</Button>
+                  <Button size="sm" variant="secondary" leadingIcon={<Plus size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "acrescimo" })}>Acréscimo</Button>
+                  <Button size="sm" variant="secondary" onClick={() => alternarTaxa()} disabled={ocupado}>{pedido.taxaServicoRemovida ? "Reaplicar serviço" : "Remover serviço"}</Button>
+                  <Button size="sm" variant="secondary" leadingIcon={<UserRound size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "consumidor" })}>
+                    {pedido.consumidorDocumento ? `${pedido.consumidorTipo} na nota` : "CPF/CNPJ"}
+                  </Button>
+                  {pedido.comanda.mesa && <Button size="sm" variant="secondary" leadingIcon={<Repeat size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "mesa" })}>Mudar de mesa</Button>}
+                  <Button size="sm" variant="secondary" leadingIcon={<Merge size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "juntar" })} disabled={temPagamento}>Juntar contas</Button>
+                  <Button size="sm" variant="danger" leadingIcon={<Ban size={14} aria-hidden />} onClick={() => cancelarConta()} disabled={temPagamento}
+                    title={temPagamento ? "Estorne os pagamentos antes de cancelar" : undefined}>Cancelar conta</Button>
+                </div>
+              )}
+            </>
+          ) : (
+            <Fechamento pedido={pedido} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} aoFechar={aoVoltar} />
+          )}
+        </div>
+      </div>
+
+      <DialogosDaConta dialogo={dialogo} configuracao={configuracao} pedido={pedido} aoFechar={() => setDialogo(null)} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} />
+      <PinDeSupervisor pedido={autorizacao} aoFechar={() => setAutorizacao(null)} />
+      {portal}
+    </div>
+  );
+}

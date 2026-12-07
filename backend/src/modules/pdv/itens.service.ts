@@ -3,7 +3,7 @@ import type { PdvProdutoTipo, PdvUnidade } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
-import { precoVigente } from "./catalogo.service.js";
+import { precosVigentes } from "./catalogo.service.js";
 import { valorBrutoDoItem } from "./calculo.js";
 import { conflito, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, type Tx } from "./pedido.base.js";
@@ -26,7 +26,8 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
     const config = await configuracao(tx);
     const produtos = await tx.pdvProduto.findMany({ where: { id: { in: novos.map((i) => i.produtoId) } } });
     const opcoes = await tx.pdvModificadorOpcao.findMany({ where: { id: { in: novos.flatMap((i) => i.modificadorIds) }, ativo: true } });
-    const agora = new Date();
+    // Tabelas de preço lidas uma vez por lote, não uma vez por item.
+    const precos = await precosVigentes(tx, new Date());
 
     for (const item of novos) {
       const produto = produtos.find((p) => p.id === item.produtoId);
@@ -38,7 +39,7 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
         if (!opcao || (opcao.produtoId !== produto.id && opcao.categoriaId !== produto.categoriaId)) throw invalido(`Modificador não pertence a "${produto.nome}".`);
         return opcao;
       });
-      const preco = await precoVigente(tx, produto, agora);
+      const preco = precos.get(produto.id)?.preco ?? produto.precoBase;
       await tx.pdvItemPedido.create({
         data: {
           clientId: item.clientId, pedidoId, produtoId: produto.id,
@@ -68,7 +69,7 @@ async function itemDoPedido(tx: Tx, itemId: string) {
 export async function cancelarItem(itemId: string, dados: { clientId: string; motivo: string; autorizacao: Autorizacao }, autor: Autor) {
   const feito = await ajusteJaFeito(prisma, dados.clientId);
   if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
-  const supervisorId = await validarSupervisor(dados.autorizacao);
+  const supervisorId = await validarSupervisor(dados.autorizacao, autor);
   const pedidoId = await prisma.$transaction(async (tx) => {
     const { pedido, item } = await itemDoPedido(tx, itemId);
     if (item.status !== "ATIVO") throw conflito("Este item já foi cancelado.");

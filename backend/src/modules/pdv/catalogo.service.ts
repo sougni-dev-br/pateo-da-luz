@@ -13,7 +13,7 @@ export function tabelasVigentes<T extends Pick<PdvTabelaPreco, "diasSemana" | "h
   return tabelas.filter((t) => t.ativa && t.diasSemana.includes(dia) && horaNaFaixa(hora, t.horaInicio, t.horaFim));
 }
 
-async function precosVigentes(db: Db, agora: Date) {
+export async function precosVigentes(db: Db, agora: Date) {
   const tabelas = await db.pdvTabelaPreco.findMany({
     where: { ativa: true },
     orderBy: { updatedAt: "desc" },

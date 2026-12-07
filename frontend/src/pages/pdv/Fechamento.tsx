@@ -1,0 +1,182 @@
+import { CheckCircle2, Undo2 } from "lucide-react";
+import { useMemo, useState } from "react";
+
+import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type Forma, type Pedido } from "../../api/pdv";
+import { Alert, Button, TextField } from "../../design-system";
+import { centavos, dividirIgual, emTexto, ratear, reais, situacaoDoPagamento } from "../../lib/dinheiro";
+import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
+import { tentar, useAcao } from "./useAcao";
+
+type Modo = "valor" | "pessoas" | "itens";
+
+/** Parte de cada item no total da conta (com serviço, desconto e acréscimo), para dividir por item. */
+export function partesPorItem(pedido: Pedido): Map<string, number> {
+  const ativos = pedido.itens.filter((i) => i.status === "ATIVO");
+  const partes = ratear(centavos(pedido.totais.total), ativos.map((i) => centavos(i.valorBruto)));
+  return new Map(ativos.map((item, indice) => [item.id, partes[indice]]));
+}
+
+/** Prévia do que vai acontecer ao registrar este pagamento: troco só em dinheiro. */
+export function previaDoPagamento(restante: number, forma: Forma, valor: number) {
+  return situacaoDoPagamento(restante, [{ forma, valor: emTexto(valor) }]);
+}
+
+type Props = {
+  pedido: Pedido;
+  aoAtualizar: (pedido: Pedido) => void;
+  aoFechar: () => void;
+  pedirAutorizacao: (pedido: PedidoDeAutorizacao) => void;
+};
+
+export function Fechamento({ pedido, aoAtualizar, aoFechar, pedirAutorizacao }: Props) {
+  const restante = centavos(pedido.situacao.restante);
+  const [modo, setModo] = useState<Modo>("valor");
+  const [pessoas, setPessoas] = useState(Math.max(1, pedido.comanda.pessoas));
+  const [itensEscolhidos, setItensEscolhidos] = useState<string[]>([]);
+  const [forma, setForma] = useState<Forma>("DINHEIRO");
+  const [valorTexto, setValorTexto] = useState("");
+  const [pagador, setPagador] = useState("");
+  // Um clientId por tentativa: reenviar o mesmo pagamento (rede caiu) não cobra duas vezes.
+  const [clientId, setClientId] = useState(novoClientId);
+  const [clientIdDoFechamento] = useState(novoClientId);
+  const { ocupado, erro, setErro, rodar } = useAcao();
+
+  const partes = useMemo(() => partesPorItem(pedido), [pedido]);
+  const ativos = pedido.itens.filter((i) => i.status === "ATIVO");
+  const aprovados = pedido.pagamentos.filter((p) => p.status === "APROVADO");
+
+  const sugerido = (() => {
+    if (modo === "pessoas") return dividirIgual(restante, Math.max(1, pessoas))[0] ?? 0;
+    if (modo === "itens") return Math.min(restante, itensEscolhidos.reduce((s, id) => s + (partes.get(id) ?? 0), 0));
+    return restante;
+  })();
+  const valor = valorTexto.trim() ? centavos(valorTexto) : sugerido;
+  const previa = Number.isNaN(valor) ? null : previaDoPagamento(restante, forma, valor);
+
+  async function pagar() {
+    if (Number.isNaN(valor) || valor <= 0) return setErro("Informe um valor maior que zero, por exemplo 50,00.");
+    if (previa?.erro) return setErro(previa.erro);
+    const atualizado = await rodar(() => pdv.pagar(pedido.id, { clientId, forma, valor: emTexto(valor), pagadorRotulo: pagador.trim() || undefined }));
+    if (!atualizado) return;
+    aoAtualizar(atualizado);
+    setClientId(novoClientId());
+    // Quem pagou sai da divisão: o próximo divide o que falta pelos que restam.
+    if (modo === "pessoas") setPessoas((p) => Math.max(1, p - 1));
+    setValorTexto("");
+    setPagador("");
+    setItensEscolhidos([]);
+  }
+
+  async function fechar() {
+    const fechado = await rodar(() => pdv.fechar(clientIdDoFechamento, pedido.id));
+    if (fechado) { aoAtualizar(fechado); aoFechar(); }
+  }
+
+  const estornar = (pagamentoId: string, rotulo: string, clientIdDoEstorno = novoClientId()) => pedirAutorizacao({
+    titulo: "Estornar pagamento",
+    resumo: `${rotulo}. Informe o motivo e o PIN de quem autoriza.`,
+    pedeMotivo: true,
+    executar: (autorizacao, motivo) => tentar(async () => aoAtualizar(await pdv.estornar(clientIdDoEstorno, pagamentoId, motivo, autorizacao))),
+  });
+
+  return (
+    <section className="pdv-fechamento" aria-labelledby="pdv-fechamento-titulo">
+      <h2 id="pdv-fechamento-titulo">Pagamento</h2>
+      <dl className="pdv-resumo-pagamento">
+        <div><dt>Total</dt><dd>{reais(pedido.totais.total)}</dd></div>
+        <div><dt>Pago</dt><dd>{reais(pedido.situacao.pago)}</dd></div>
+        <div className="pdv-destaque"><dt>Falta</dt><dd>{reais(restante)}</dd></div>
+        {centavos(pedido.situacao.troco) > 0 && <div className="pdv-troco"><dt>Troco</dt><dd>{reais(pedido.situacao.troco)}</dd></div>}
+      </dl>
+
+      {aprovados.length > 0 && (
+        <ul className="pdv-pagamentos">
+          {aprovados.map((p) => (
+            <li key={p.id}>
+              <span>{ROTULO_FORMA[p.forma]}{p.pagadorRotulo ? ` · ${p.pagadorRotulo}` : ""}</span>
+              <strong>{reais(p.valor)}</strong>
+              {pedido.status === "ABERTO" && (
+                <button type="button" className="pdv-icone" aria-label={`Estornar ${ROTULO_FORMA[p.forma]} de ${reais(p.valor)}`} onClick={() => estornar(p.id, `${ROTULO_FORMA[p.forma]} de ${reais(p.valor)}`)}>
+                  <Undo2 size={15} aria-hidden />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {restante > 0 && pedido.status === "ABERTO" && (
+        <div className="pdv-form">
+          <fieldset className="pdv-segmentos">
+            <legend>Dividir</legend>
+            {([["valor", "Valor livre"], ["pessoas", "Por pessoa"], ["itens", "Por item"]] as const).map(([m, rotulo]) => (
+              <label key={m} className={modo === m ? "ativo" : ""}>
+                <input type="radio" name="pdv-modo" checked={modo === m} onChange={() => { setModo(m); setValorTexto(""); }} /> {rotulo}
+              </label>
+            ))}
+          </fieldset>
+
+          {modo === "pessoas" && (
+            <div className="pdv-campo">
+              <span id="pdv-dividir-pessoas">Dividir o que falta entre</span>
+              <div className="pdv-contador" role="group" aria-labelledby="pdv-dividir-pessoas">
+                <button type="button" aria-label="Menos uma pessoa" onClick={() => setPessoas((p) => Math.max(1, p - 1))}>−</button>
+                <output aria-live="polite">{pessoas}</output>
+                <button type="button" aria-label="Mais uma pessoa" onClick={() => setPessoas((p) => Math.min(99, p + 1))}>+</button>
+              </div>
+              <small className="pdv-muted">{dividirIgual(restante, Math.max(1, pessoas)).map((v) => reais(v)).join(" · ")}</small>
+            </div>
+          )}
+
+          {modo === "itens" && (
+            <fieldset className="pdv-itens-divisao">
+              <legend>Itens que esta pessoa paga</legend>
+              {ativos.map((item) => (
+                <label key={item.id}>
+                  <input type="checkbox" checked={itensEscolhidos.includes(item.id)}
+                    onChange={(e) => { setValorTexto(""); setItensEscolhidos((atual) => (e.target.checked ? [...atual, item.id] : atual.filter((x) => x !== item.id))); }} />
+                  <span>{Number(item.quantidade).toLocaleString("pt-BR")}x {item.descricao}</span>
+                  <span className="pdv-num">{reais(partes.get(item.id) ?? 0)}</span>
+                </label>
+              ))}
+              <small className="pdv-muted">O valor de cada item já inclui o serviço, o desconto e o acréscimo, proporcionalmente.</small>
+            </fieldset>
+          )}
+
+          <fieldset className="pdv-formas">
+            <legend>Forma de pagamento</legend>
+            {FORMAS.map((f) => (
+              <label key={f} className={forma === f ? "ativo" : ""}>
+                <input type="radio" name="pdv-forma" checked={forma === f} onChange={() => setForma(f)} /> {ROTULO_FORMA[f]}
+              </label>
+            ))}
+          </fieldset>
+
+          <div className="pdv-linha-campos">
+            <TextField label="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(sugerido).replace(".", ",")} onChange={(e) => setValorTexto(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void pagar(); } }}
+              hint={forma === "DINHEIRO" ? "Em dinheiro, digite o que o cliente entregou: o troco aparece abaixo." : `Sugerido: ${reais(sugerido)}`} />
+            <TextField label="Quem paga (opcional)" value={pagador} maxLength={60} placeholder="Ex.: cliente 1" onChange={(e) => setPagador(e.target.value)} />
+          </div>
+
+          {previa && !previa.erro && previa.troco > 0 && <p className="pdv-troco-previa" role="status">Troco: <strong>{reais(previa.troco)}</strong></p>}
+          {previa?.erro && <Alert tone="warning">{previa.erro}</Alert>}
+          {erro && <Alert tone="error">{erro}</Alert>}
+          <Button onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>
+            {ocupado ? "Registrando…" : `Registrar ${ROTULO_FORMA[forma]} de ${reais(Number.isNaN(valor) ? 0 : valor)}`}
+          </Button>
+        </div>
+      )}
+
+      {restante === 0 && pedido.status === "ABERTO" && (
+        <div className="pdv-form">
+          {erro && <Alert tone="error">{erro}</Alert>}
+          <Button onClick={() => void fechar()} disabled={ocupado || ativos.length === 0} leadingIcon={<CheckCircle2 size={16} aria-hidden />}>
+            {ocupado ? "Fechando…" : "Fechar a conta"}
+          </Button>
+        </div>
+      )}
+      {pedido.status === "FECHADO" && <Alert tone="success">Conta fechada.</Alert>}
+    </section>
+  );
+}

@@ -46,7 +46,8 @@ import {
   Banknote,
   Bus,
   Clock3,
-  Target
+  Target,
+  Store
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -131,6 +132,9 @@ const ConversoesDeUnidade = lazy(() => import("./pages/ConversoesDeUnidade").the
 const Users = lazy(() => import("./pages/Users").then((module) => ({ default: module.Users })));
 const FichasTecnicas = lazy(() => import("./pages/cardapio/fichas/FichasTecnicas").then((module) => ({ default: module.FichasTecnicas })));
 const PainelEventos = lazy(() => import("./pages/operacao/eventos/PainelEventos").then((module) => ({ default: module.PainelEventos })));
+const Pdv = lazy(() => import("./pages/pdv/Pdv").then((module) => ({ default: module.Pdv })));
+const TurnoDoCaixa = lazy(() => import("./pages/pdv/TurnoDoCaixa").then((module) => ({ default: module.TurnoDoCaixa })));
+const CadastrosDoPdv = lazy(() => import("./pages/pdv/CadastrosDoPdv").then((module) => ({ default: module.CadastrosDoPdv })));
 const Calendario = lazy(() => import("./pages/calendario/Calendario").then((module) => ({ default: module.Calendario })));
 const LousaDaEquipe = lazy(() => import("./pages/calendario/lousa/LousaDaEquipe").then((module) => ({ default: module.LousaDaEquipe })));
 const RadarInsumos = lazy(() => import("./pages/cardapio/radar/RadarInsumos").then((module) => ({ default: module.RadarInsumos })));
@@ -188,6 +192,9 @@ const sections = [
   { id: "dashboard", label: "Dashboard", icon: BarChart3, showInSidebar: true, group: "Visão geral", path: "/", matchers: ["/", "/dashboard"], hidePageHeader: true },
   { id: "calendar", label: "Calendário", icon: CalendarDays, showInSidebar: true, group: "Visão geral", path: "/calendario", matchers: ["/calendario"], description: "O mês do restaurante: eventos, folgas, anotações e datas comemorativas", hidePageHeader: true },
   { id: "calendar-board", label: "Modo Lousa", icon: CalendarDays, showInSidebar: false, group: "Visão geral", path: "/calendario/lousa", matchers: ["/calendario/lousa"], hidePageHeader: true },
+  { id: "pdv", label: "PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv", matchers: ["/pdv"], hidePageHeader: true },
+  { id: "pdv-turno", label: "Turno do caixa", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv/turno", matchers: ["/pdv/turno"], hidePageHeader: true },
+  { id: "pdv-cadastros", label: "Cadastros do PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv/cadastros", matchers: ["/pdv/cadastros"], hidePageHeader: true },
   { id: "purchases", label: "Compras", icon: ReceiptText, showInSidebar: true, group: "Operação", path: "/compras", matchers: ["/compras", "/compras/nova", "/compras/:id/editar"], description: "Registro e controle de compras do período", hidePageHeaderPaths: ["/compras"] },
   { id: "purchase-orders", label: "Pedidos de compra", icon: ClipboardList, showInSidebar: true, group: "Operação", path: "/compras/pedidos", matchers: ["/compras/pedidos"], description: "Do pedido gerado pela requisição ou pelo planejamento até a entrega: revisão, aprovação, envio ao fornecedor e recebimento." },
   { id: "events", label: "Painel de eventos", icon: CalendarDays, showInSidebar: true, group: "Operação", path: "/operacao/eventos", matchers: ["/operacao/eventos"], description: "Eventos do centro de convenções, do teatro e grupos: histórico de cada um e sugestão de buffet para cada dia" },
@@ -644,7 +651,8 @@ export function App() {
             initial={{ x: "-104%" }}
             animate={{ x: 0 }}
             exit={{ x: "-104%" }}
-            transition={{ type: "spring", stiffness: 420, damping: 38, mass: 0.8 }}
+            // No PDV o menu abre na hora (operação de caixa não espera animação).
+            transition={location.pathname.startsWith("/pdv") ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 38, mass: 0.8 }}
           >
             <div className="mobile-drawer-header">
               <div className="ds-sidebar-brand">
@@ -845,6 +853,9 @@ export function App() {
               <Route path="/cardapio/fichas-tecnicas" element={<FichasTecnicas />} />
               <Route path="/cardapio/radar-insumos" element={<RadarInsumos />} />
               <Route path="/cardapio/plaquinhas" element={<Plaquinhas />} />
+              <Route path="/pdv" element={<Pdv />} />
+              <Route path="/pdv/turno" element={<TurnoDoCaixa />} />
+              <Route path="/pdv/cadastros" element={<CadastrosDoPdv />} />
               <Route path="/calendario" element={<Calendario />} />
               <Route path="/calendario/lousa" element={<LousaDaEquipe />} />
               <Route path="/operacao/eventos" element={<PainelEventos />} />

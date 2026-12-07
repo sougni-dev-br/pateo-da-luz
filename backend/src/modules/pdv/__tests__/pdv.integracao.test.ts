@@ -339,4 +339,38 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", () =>
       { tipo: "ESTORNO_PAGAMENTO", supervisorId: USUARIOS.gerente.id },
     ]));
   }, 30_000);
+
+  test("tentativas de PIN simultâneas não passam do limite de 5", async () => {
+    const c = como("caixa");
+    await prisma.pdvSupervisorPin.update({ where: { userId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    const sessao = (await c.post("/pdv/sessoes", { terminalId: ids.terminal }).expect(201)).body.id;
+    const pedido = (await c.post("/pdv/comandas", { clientId: uid(), pessoas: 1, sessaoId: sessao }).expect(201)).body.id;
+    const respostas = await Promise.all(Array.from({ length: 12 }, () =>
+      c.post(`/pdv/pedidos/${pedido}/cancelar`, { clientId: uid(), motivo: "ataque em paralelo", autorizacao: { supervisorId: USUARIOS.gerente.id, pin: "907312" } })));
+    const status = respostas.map((r) => r.status);
+    // Só 5 tentativas chegam ao bcrypt: 4 recusadas (403) e a 5ª bloqueia; o resto já encontra o bloqueio (423).
+    expect(status.filter((x) => x === 403)).toHaveLength(4);
+    expect(status.filter((x) => x === 423)).toHaveLength(8);
+    const falhas = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM "AuditLog" WHERE "action" IN ('PDV_PIN_FALHA', 'PDV_PIN_BLOQUEADO') AND "entityId" = ${USUARIOS.gerente.id}`;
+    expect(Number(falhas[0].n)).toBeGreaterThanOrEqual(5);
+    await prisma.pdvSupervisorPin.update({ where: { userId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    ids.pedidoParalelo = pedido;
+  }, 30_000);
+
+  test("desconto aprovado não cresce sozinho quando a conta cresce", async () => {
+    const g = como("gerente");
+    const c = como("caixa");
+    const p = ids.pedidoParalelo;
+    await g.put("/pdv/cadastros/configuracao", { taxaServicoPercentual: "10", descontoMaximoSemSupervisor: "10.00", vendaPorPesoAtiva: false }).expect(200);
+    const cc = como("caixa");
+    await cc.post(`/pdv/pedidos/${p}/itens`, { itens: [{ clientId: uid(), produtoId: ids.suco, quantidade: 2 }] }).expect(201);
+    // 50% de R$ 19,00 = R$ 9,50: abaixo do limite, sem PIN.
+    const comDesconto = await cc.post(`/pdv/pedidos/${p}/desconto`, { clientId: uid(), tipo: "PERCENTUAL", valor: "50", motivo: "cortesia" }).expect(200);
+    expect(comDesconto.body.totais.desconto).toBe("9.50");
+    const maior = await c.post(`/pdv/pedidos/${p}/itens`, { itens: [{ clientId: uid(), produtoId: ids.prato, quantidade: 4 }] }).expect(201);
+    // Sem o teto, viraria 50% de R$ 119,00 = R$ 59,50 sem ninguém autorizar.
+    expect(maior.body.totais).toMatchObject({ subtotal: "119.00", desconto: "9.50" });
+    expect(maior.body).toMatchObject({ descontoTipo: "VALOR", descontoInformado: "9.50" });
+    await g.put("/pdv/cadastros/configuracao", { taxaServicoPercentual: "10", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false }).expect(200);
+  }, 30_000);
 });

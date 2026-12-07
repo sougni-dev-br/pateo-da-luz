@@ -15,6 +15,8 @@ export const BLOQUEIO_MS = 15 * 60 * 1000;
 const PIN_FRACO = new Set(["000000", "111111", "222222", "333333", "444444", "555555", "666666", "777777", "888888", "999999", "123456", "654321", "012345", "543210"]);
 
 const NEGADO = "PIN de supervisor inválido.";
+// Hash de um PIN que ninguém tem, só para igualar o tempo quando o supervisor não tem PIN.
+const HASH_FALSO = bcrypt.hashSync("x-sem-pin-x", CUSTO_BCRYPT);
 
 async function podeSupervisionar(userId: string) {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, isActive: true } });
@@ -56,27 +58,48 @@ export async function meuPin(userId: string) {
 
 export type Autorizacao = { supervisorId: string; pin: string };
 
-/** Confere o PIN e a permissão do supervisor. Devolve o id de quem autorizou. */
-export async function validarSupervisor(autorizacao: Autorizacao | undefined | null, agora = new Date()): Promise<string> {
+const BLOQUEADO = "PIN bloqueado por excesso de tentativas. Tente de novo em alguns minutos.";
+
+/**
+ * Confere o PIN e a permissão do supervisor. Devolve o id de quem autorizou.
+ * A tentativa é reservada ANTES do bcrypt, num UPDATE atômico: pedidos simultâneos não passam de
+ * MAX_TENTATIVAS por janela (o contador não é lido e regravado), e quem está bloqueado nem chega ao bcrypt.
+ */
+export async function validarSupervisor(autorizacao: Autorizacao | undefined | null, autor?: Autor, agora = new Date()): Promise<string> {
   if (!autorizacao) throw new ErroDoPdv(403, "Esta ação precisa da autorização de um supervisor.");
-  const registro = await prisma.pdvSupervisorPin.findUnique({ where: { userId: autorizacao.supervisorId } });
-  if (!registro) throw new ErroDoPdv(403, NEGADO);
-  if (registro.bloqueadoAte && registro.bloqueadoAte > agora) {
-    throw new ErroDoPdv(423, "PIN bloqueado por excesso de tentativas. Tente de novo em alguns minutos.");
+  const reservada = await prisma.$queryRaw<Array<{ pinHash: string; tentativasFalhas: number }>>`
+    UPDATE "PdvSupervisorPin"
+       SET "tentativasFalhas" = "tentativasFalhas" + 1
+     WHERE "userId" = ${autorizacao.supervisorId}
+       AND ("bloqueadoAte" IS NULL OR "bloqueadoAte" <= ${agora})
+       AND "tentativasFalhas" < ${MAX_TENTATIVAS}
+    RETURNING "pinHash", "tentativasFalhas"`;
+  const registro = reservada[0];
+  if (!registro) {
+    const existe = await prisma.pdvSupervisorPin.findUnique({ where: { userId: autorizacao.supervisorId }, select: { userId: true } });
+    if (!existe) {
+      // Mesmo custo de quem tem PIN: o tempo de resposta não revela quem tem cadastro.
+      await bcrypt.compare(autorizacao.pin, HASH_FALSO);
+      throw new ErroDoPdv(403, NEGADO);
+    }
+    throw new ErroDoPdv(423, BLOQUEADO);
   }
   const confere = /^\d{6}$/.test(autorizacao.pin) && (await bcrypt.compare(autorizacao.pin, registro.pinHash));
   if (!confere) {
-    const tentativas = registro.tentativasFalhas + 1;
-    const bloqueia = tentativas >= MAX_TENTATIVAS;
-    await prisma.pdvSupervisorPin.update({
-      where: { userId: registro.userId },
-      data: { tentativasFalhas: bloqueia ? 0 : tentativas, bloqueadoAte: bloqueia ? new Date(agora.getTime() + BLOQUEIO_MS) : registro.bloqueadoAte },
+    const bloqueia = registro.tentativasFalhas >= MAX_TENTATIVAS;
+    if (bloqueia) {
+      await prisma.pdvSupervisorPin.update({
+        where: { userId: autorizacao.supervisorId },
+        data: { tentativasFalhas: 0, bloqueadoAte: new Date(agora.getTime() + BLOQUEIO_MS) },
+      });
+    }
+    await auditLog({
+      userId: autor?.userId ?? null, action: bloqueia ? "PDV_PIN_BLOQUEADO" : "PDV_PIN_FALHA", entity: "PdvSupervisorPin",
+      entityId: autorizacao.supervisorId, newValue: { tentativa: registro.tentativasFalhas }, ipAddress: autor?.ipAddress, userAgent: autor?.userAgent,
     });
-    throw new ErroDoPdv(bloqueia ? 423 : 403, bloqueia ? "PIN bloqueado por excesso de tentativas. Tente de novo em alguns minutos." : NEGADO);
+    throw new ErroDoPdv(bloqueia ? 423 : 403, bloqueia ? BLOQUEADO : NEGADO);
   }
-  if (!(await podeSupervisionar(registro.userId))) throw new ErroDoPdv(403, "Este supervisor não tem permissão para autorizar.");
-  if (registro.tentativasFalhas > 0 || registro.bloqueadoAte) {
-    await prisma.pdvSupervisorPin.update({ where: { userId: registro.userId }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
-  }
-  return registro.userId;
+  await prisma.pdvSupervisorPin.update({ where: { userId: autorizacao.supervisorId }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+  if (!(await podeSupervisionar(autorizacao.supervisorId))) throw new ErroDoPdv(403, "Este supervisor não tem permissão para autorizar.");
+  return autorizacao.supervisorId;
 }

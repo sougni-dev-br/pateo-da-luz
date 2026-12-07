@@ -28,8 +28,20 @@ export async function travarPedido(tx: Tx, pedidoId: string): Promise<PedidoComp
   return pedido;
 }
 
+/**
+ * Trava o turno em modo compartilhado: várias vendas seguem em paralelo, mas o fechamento do turno
+ * (FOR UPDATE) espera todas terminarem, e nenhuma começa depois dele. Ordem de travas: turno → pedido.
+ */
+export async function travarTurnoAberto(tx: Tx, turnoId: string) {
+  const linhas = await tx.$queryRaw<Array<{ status: string }>>`SELECT "status" FROM "TurnoCaixa" WHERE "id" = ${turnoId} FOR SHARE`;
+  if (linhas[0]?.status !== "ABERTO") throw conflito("O turno desta conta já foi fechado.");
+}
+
 /** Pedido que ainda aceita mudança: aberto e com o turno aberto. */
 export async function travarPedidoAberto(tx: Tx, pedidoId: string) {
+  const turno = await tx.pdvPedido.findUnique({ where: { id: pedidoId }, select: { turnoId: true } });
+  if (!turno) throw naoEncontrado("Pedido");
+  await travarTurnoAberto(tx, turno.turnoId);
   const pedido = await travarPedido(tx, pedidoId);
   if (pedido.status !== "ABERTO") throw conflito(pedido.status === "FECHADO" ? "Esta conta já foi fechada." : "Esta conta foi cancelada.");
   if (pedido.turno.status !== "ABERTO") throw conflito("O turno desta conta já foi fechado.");
@@ -51,11 +63,24 @@ export function totaisDoPedido(pedido: PedidoCompleto) {
   });
 }
 
-/** Regrava subtotal, taxa, desconto e total a partir dos itens ativos. */
-export async function recalcular(tx: Tx, pedidoId: string) {
-  const pedido = await buscarPedido(tx, pedidoId);
+/**
+ * Regrava subtotal, taxa, desconto e total a partir dos itens ativos.
+ * O desconto nunca passa do valor aprovado quando foi dado (último ajuste DESCONTO): um percentual
+ * aprovado sobre R$ 18 não vira R$ 259 porque a conta cresceu. Se passaria, vira valor fixo no teto.
+ */
+export async function recalcular(tx: Tx, pedidoId: string, opcoes: { descontoRecemAprovado?: boolean } = {}) {
+  let pedido = await buscarPedido(tx, pedidoId);
   if (!pedido) throw naoEncontrado("Pedido");
-  const t = totaisDoPedido(pedido);
+  let t = totaisDoPedido(pedido);
+  if (pedido.descontoTipo && !opcoes.descontoRecemAprovado) {
+    const aprovado = await tx.pdvAjusteAuditoria.findFirst({ where: { pedidoId, tipo: "DESCONTO" }, orderBy: { em: "desc" }, select: { valorDepois: true } });
+    const teto = aprovado?.valorDepois ?? null;
+    if (teto !== null && t.desconto.gt(teto)) {
+      await tx.pdvPedido.update({ where: { id: pedidoId }, data: { descontoTipo: "VALOR", descontoInformado: teto } });
+      pedido = { ...pedido, descontoTipo: "VALOR", descontoInformado: teto };
+      t = totaisDoPedido(pedido);
+    }
+  }
   return tx.pdvPedido.update({
     where: { id: pedidoId },
     data: { subtotal: t.subtotal, taxaServicoValor: t.taxaServico, descontoValor: t.desconto, total: t.total },

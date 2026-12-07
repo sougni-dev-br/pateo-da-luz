@@ -1,0 +1,118 @@
+import { Delete, ShieldCheck } from "lucide-react";
+import { useEffect, useState, type KeyboardEvent } from "react";
+
+import { pdv, type Autorizacao, type Supervisor } from "../../api/pdv";
+import { Dialog } from "../../components/ui/Dialog";
+import { Alert, Button } from "../../design-system";
+
+export type PedidoDeAutorizacao = {
+  titulo: string;
+  /** O que vai acontecer, em uma linha, para o supervisor saber o que autoriza. */
+  resumo: string;
+  /** Mostra um campo de motivo (obrigatório, 3+ letras) antes do PIN. */
+  pedeMotivo?: boolean;
+  /** Chamado com o PIN digitado; devolve a mensagem de erro (PIN errado, bloqueio) ou null se deu certo. */
+  executar: (autorizacao: Autorizacao, motivo: string) => Promise<string | null>;
+};
+
+type Props = { pedido: PedidoDeAutorizacao | null; aoFechar: () => void };
+
+const TECLAS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+const TAMANHO = 6;
+
+/** O PIN fica só neste diálogo, em memória, e é apagado ao fechar ou ao errar. Nunca vai para storage nem para log. */
+export function PinDeSupervisor({ pedido, aoFechar }: Props) {
+  const [supervisores, setSupervisores] = useState<Supervisor[] | null>(null);
+  const [supervisorId, setSupervisorId] = useState("");
+  const [pin, setPin] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const aberto = pedido !== null;
+
+  useEffect(() => {
+    if (!aberto) {
+      setPin("");
+      setMotivo("");
+      setErro(null);
+      return;
+    }
+    let ativo = true;
+    setSupervisores(null);
+    pdv.supervisores()
+      .then((lista) => {
+        if (!ativo) return;
+        setSupervisores(lista);
+        setSupervisorId((atual) => (lista.some((s) => s.id === atual) ? atual : lista.length === 1 ? lista[0].id : ""));
+      })
+      .catch((e: Error) => ativo && setErro(e.message));
+    return () => { ativo = false; };
+  }, [aberto]);
+
+  const digitar = (tecla: string) => setPin((atual) => (atual.length < TAMANHO ? atual + tecla : atual));
+  const apagar = () => setPin((atual) => atual.slice(0, -1));
+
+  async function confirmar() {
+    if (!pedido || pin.length !== TAMANHO || !supervisorId || enviando) return;
+    if (pedido.pedeMotivo && motivo.trim().length < 3) return setErro("Informe o motivo (pelo menos 3 letras).");
+    setEnviando(true);
+    setErro(null);
+    const mensagem = await pedido.executar({ supervisorId, pin }, motivo.trim());
+    setEnviando(false);
+    setPin("");
+    if (mensagem) setErro(mensagem);
+    else aoFechar();
+  }
+
+  const aoTeclar = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (/^\d$/.test(e.key)) { e.preventDefault(); digitar(e.key); }
+    else if (e.key === "Backspace") { e.preventDefault(); apagar(); }
+    else if (e.key === "Enter") { e.preventDefault(); void confirmar(); }
+  };
+
+  return (
+    <Dialog open={aberto} onOpenChange={(abrir) => !abrir && !enviando && aoFechar()} title={pedido?.titulo ?? "Autorização"} description={pedido?.resumo} size="sm">
+      <div className="pdv-pin" onKeyDown={aoTeclar}>
+        {supervisores === null && !erro && <p className="pdv-muted">Carregando supervisores…</p>}
+        {supervisores?.length === 0 && (
+          <Alert tone="warning">
+            Nenhum supervisor com PIN cadastrado. Quem tem a permissão “PDV: supervisão” cadastra o próprio PIN em PDV › Turno do caixa.
+          </Alert>
+        )}
+        {supervisores && supervisores.length > 0 && (
+          <label className="pdv-campo">
+            <span>Supervisor</span>
+            <select value={supervisorId} onChange={(e) => setSupervisorId(e.target.value)} autoFocus={supervisores.length > 1}>
+              <option value="" disabled>Escolha quem autoriza</option>
+              {supervisores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+            </select>
+          </label>
+        )}
+        {pedido?.pedeMotivo && (
+          <label className="pdv-campo">
+            <span>Motivo</span>
+            <input value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: cliente desistiu" autoFocus
+              onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+          </label>
+        )}
+        <div className="pdv-pin-visor" role="status" aria-label={`${pin.length} de ${TAMANHO} dígitos digitados`} tabIndex={0} autoFocus={supervisores?.length === 1 && !pedido?.pedeMotivo}>
+          {Array.from({ length: TAMANHO }, (_v, i) => <span key={i} className={i < pin.length ? "cheio" : ""} />)}
+        </div>
+        {erro && <Alert tone="error">{erro}</Alert>}
+        <div className="pdv-pin-teclado">
+          {TECLAS.map((t) => <button key={t} type="button" onClick={() => digitar(t)} disabled={enviando}>{t}</button>)}
+          <button type="button" className="pdv-pin-apagar" onClick={apagar} disabled={enviando} aria-label="Apagar dígito"><Delete size={18} aria-hidden /></button>
+          <button type="button" onClick={() => digitar("0")} disabled={enviando}>0</button>
+          <span aria-hidden />
+        </div>
+        <div className="pdv-acoes">
+          <Button variant="secondary" onClick={aoFechar} disabled={enviando}>Cancelar</Button>
+          <Button onClick={() => void confirmar()} disabled={pin.length !== TAMANHO || !supervisorId || enviando || (pedido?.pedeMotivo === true && motivo.trim().length < 3)} leadingIcon={<ShieldCheck size={16} aria-hidden />}>
+            {enviando ? "Conferindo…" : "Autorizar"}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}

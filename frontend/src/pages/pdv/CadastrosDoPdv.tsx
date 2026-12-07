@@ -1,0 +1,369 @@
+import { ArrowLeft, Pencil, Plus } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+
+import { pdv, type CadastrosDoPdv as Dados } from "../../api/pdv";
+import { useSession } from "../../context/SessionContext";
+import { Alert, Button, EmptyState, Switch, Tabs, TextField, abaDoPainel, idDoPainel } from "../../design-system";
+import { centavos, emTexto, reais } from "../../lib/dinheiro";
+import { hasPermission } from "../../lib/permissions";
+import "./pdv.css";
+import { useAcao } from "./useAcao";
+
+const ABAS = [
+  { value: "produtos", label: "Produtos" },
+  { value: "mesas", label: "Mesas" },
+  { value: "modificadores", label: "Modificadores" },
+  { value: "tabelas", label: "Tabelas de preço" },
+  { value: "terminais", label: "Terminais" },
+  { value: "configuracao", label: "Configuração" },
+] as const;
+type Aba = (typeof ABAS)[number]["value"];
+const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const TIPOS_PRODUTO = { UNITARIO: "Unidade", POR_PESSOA: "Por pessoa", FAIXA_HORARIO: "Faixa de horário", PESO: "Por quilo" } as const;
+
+/** "12,50" → "12.50"; inválido ou negativo → null. */
+export function valorParaEnvio(texto: string): string | null {
+  const c = centavos(texto);
+  return Number.isNaN(c) || c < 0 ? null : emTexto(c);
+}
+
+type Props<T> = { dados: Dados; podeEditar: boolean; aoSalvar: () => void; editar?: T };
+
+export function CadastrosDoPdv() {
+  const { user } = useSession();
+  const [parametros, setParametros] = useSearchParams();
+  const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "produtos") as Aba;
+  const [dados, setDados] = useState<Dados | null>(null);
+  const { erro, rodar } = useAcao();
+  const podeEditar = hasPermission(user, "pdv-cadastros", "edit") || hasPermission(user, "pdv-cadastros", "create");
+  const podeConfigurar = hasPermission(user, "pdv-cadastros", "admin");
+
+  const carregar = useCallback(() => rodar(async () => setDados(await pdv.cadastros())), [rodar]);
+  useEffect(() => { void carregar(); }, [carregar]);
+
+  const comum = dados ? { dados, podeEditar, aoSalvar: () => void carregar() } : null;
+  return (
+    <div className="pdv pdv-cadastros">
+      <header className="pdv-barra">
+        <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>
+        <h1>Cadastros do PDV</h1>
+      </header>
+      <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-cad" aria-label="Cadastros do PDV" />
+      <div id={idDoPainel("pdv-cad")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-cad", aba)} className="pdv-cad-painel">
+        {erro && <Alert tone="error">{erro}</Alert>}
+        {!dados && !erro && <p className="pdv-muted">Carregando…</p>}
+        {comum && aba === "produtos" && <Produtos {...comum} />}
+        {comum && aba === "mesas" && <Mesas {...comum} />}
+        {comum && aba === "modificadores" && <Modificadores {...comum} />}
+        {comum && aba === "tabelas" && <Tabelas {...comum} />}
+        {comum && aba === "terminais" && <Terminais {...comum} />}
+        {comum && aba === "configuracao" && <Configuracao {...comum} podeEditar={podeConfigurar} />}
+      </div>
+    </div>
+  );
+}
+
+/** Lista + formulário de um cadastro: "novo" abre vazio, uma linha abre com os dados dela. */
+function useEdicao<T extends { id: string }>() {
+  const [editando, setEditando] = useState<T | "novo" | null>(null);
+  return { editando, novo: () => setEditando("novo"), editar: (r: T) => setEditando(r), fechar: () => setEditando(null) };
+}
+
+function Lista({ titulo, vazio, podeEditar, aoNovo, children, formulario }: { titulo: string; vazio: boolean; podeEditar: boolean; aoNovo: () => void; children: ReactNode; formulario: ReactNode }) {
+  return (
+    <section className="pdv-cad">
+      <div className="pdv-cad-topo">
+        <h2>{titulo}</h2>
+        {podeEditar && <Button size="sm" leadingIcon={<Plus size={14} aria-hidden />} onClick={aoNovo}>Novo</Button>}
+      </div>
+      {formulario}
+      {vazio ? <EmptyState title={`Nenhum registro em ${titulo.toLowerCase()}`} description={podeEditar ? "Use “Novo” para cadastrar." : "Peça a quem cuida dos cadastros do PDV."} /> : <ul className="pdv-cad-lista">{children}</ul>}
+    </section>
+  );
+}
+
+function Linha({ titulo, detalhe, ativo, podeEditar, aoEditar }: { titulo: ReactNode; detalhe: ReactNode; ativo: boolean; podeEditar: boolean; aoEditar: () => void }) {
+  return (
+    <li className={ativo ? "" : "pdv-inativo"}>
+      <div><strong>{titulo}</strong><small>{detalhe}{ativo ? "" : " · inativo"}</small></div>
+      {podeEditar && <button type="button" className="pdv-icone" aria-label={`Editar ${typeof titulo === "string" ? titulo : ""}`} onClick={aoEditar}><Pencil size={15} aria-hidden /></button>}
+    </li>
+  );
+}
+
+function Formulario({ titulo, aoSalvar, aoCancelar, ocupado, erro, children }: { titulo: string; aoSalvar: () => void; aoCancelar: () => void; ocupado: boolean; erro: string | null; children: ReactNode }) {
+  return (
+    <form className="pdv-cartao pdv-form" onSubmit={(e: FormEvent) => { e.preventDefault(); aoSalvar(); }} aria-label={titulo}>
+      <h3>{titulo}</h3>
+      {children}
+      {erro && <Alert tone="error">{erro}</Alert>}
+      <div className="pdv-acoes">
+        <Button type="button" variant="secondary" onClick={aoCancelar}>Cancelar</Button>
+        <Button type="submit" disabled={ocupado}>{ocupado ? "Salvando…" : "Salvar"}</Button>
+      </div>
+    </form>
+  );
+}
+
+function CampoAtivo({ ativo, aoMudar }: { ativo: boolean; aoMudar: (v: boolean) => void }) {
+  return <label className="pdv-campo pdv-campo-linha"><Switch checked={ativo} onChange={aoMudar} label="Ativo" /> <span>Ativo</span></label>;
+}
+
+type Produto = Dados["produtos"][number];
+function Produtos({ dados, podeEditar, aoSalvar }: Props<Produto>) {
+  const { editando, novo, editar, fechar } = useEdicao<Produto>();
+  return (
+    <Lista titulo="Produtos" vazio={dados.produtos.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormProduto key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} dados={dados} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+      {dados.produtos.map((p) => (
+        <Linha key={p.id} titulo={p.nome} ativo={p.ativo} podeEditar={podeEditar} aoEditar={() => editar(p)}
+          detalhe={`${p.codigo}${p.atalho ? ` · atalho ${p.atalho}` : ""} · ${p.categoria} · ${TIPOS_PRODUTO[p.tipo as keyof typeof TIPOS_PRODUTO] ?? p.tipo} · ${reais(p.precoBase)}`} />
+      ))}
+    </Lista>
+  );
+}
+
+function FormProduto({ registro, dados, aoFechar, aoSalvar }: { registro: Produto | null; dados: Dados; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ codigo: registro?.codigo ?? "", nome: registro?.nome ?? "", categoriaId: registro?.categoriaId ?? "", tipo: registro?.tipo ?? "UNITARIO", preco: registro ? registro.precoBase.replace(".", ",") : "", atalho: registro?.atalho ?? "", ativo: registro?.ativo ?? true });
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  const salvar = async () => {
+    const precoBase = valorParaEnvio(f.preco);
+    if (!precoBase) return setErro("Informe o preço, por exemplo 39,90.");
+    if (!f.categoriaId) return setErro("Escolha a categoria.");
+    const ok = await rodar(() => pdv.salvar("produtos", registro?.id ?? null, {
+      codigo: f.codigo.trim(), nome: f.nome.trim(), categoriaId: f.categoriaId, tipo: f.tipo, precoBase, ativo: f.ativo,
+      atalho: f.atalho.trim() || null, dishId: registro?.dishId ?? null, productId: registro?.productId ?? null,
+    }));
+    if (ok !== null) aoSalvar();
+  };
+  return (
+    <Formulario titulo={registro ? `Editar ${registro.nome}` : "Novo produto"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+      <div className="pdv-linha-campos">
+        <TextField label="Código" value={f.codigo} maxLength={20} onChange={(e) => setF({ ...f, codigo: e.target.value })} autoFocus />
+        <TextField label="Atalho (opcional)" value={f.atalho} maxLength={10} onChange={(e) => setF({ ...f, atalho: e.target.value })} hint="Digitado na busca, lança direto" />
+      </div>
+      <TextField label="Nome" value={f.nome} maxLength={120} onChange={(e) => setF({ ...f, nome: e.target.value })} />
+      <div className="pdv-linha-campos">
+        <label className="pdv-campo">
+          <span>Categoria</span>
+          <select value={f.categoriaId} onChange={(e) => setF({ ...f, categoriaId: e.target.value })}>
+            <option value="" disabled>{dados.categorias.length ? "Escolha" : "Nenhuma categoria de prato ativa"}</option>
+            {dados.categorias.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+        <label className="pdv-campo">
+          <span>Tipo de venda</span>
+          <select value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value })}>
+            {Object.entries(TIPOS_PRODUTO).map(([v, r]) => <option key={v} value={v}>{r}</option>)}
+          </select>
+        </label>
+        <TextField label={f.tipo === "PESO" ? "Preço por kg (R$)" : "Preço (R$)"} inputMode="decimal" value={f.preco} onChange={(e) => setF({ ...f, preco: e.target.value })} />
+      </div>
+      {dados.categorias.length === 0 && <Alert tone="warning">Não há categoria de prato ativa. Cadastre uma em Cardápio antes de criar produtos.</Alert>}
+      <CampoAtivo ativo={f.ativo} aoMudar={(ativo) => setF({ ...f, ativo })} />
+    </Formulario>
+  );
+}
+
+type Mesa = Dados["mesas"][number];
+function Mesas({ dados, podeEditar, aoSalvar }: Props<Mesa>) {
+  const { editando, novo, editar, fechar } = useEdicao<Mesa>();
+  return (
+    <Lista titulo="Mesas" vazio={dados.mesas.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormMesa key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} proximo={Math.max(0, ...dados.mesas.map((m) => m.numero)) + 1} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+      {dados.mesas.map((m) => <Linha key={m.id} titulo={`Mesa ${m.numero}`} ativo={m.ativa} podeEditar={podeEditar} aoEditar={() => editar(m)} detalhe={`${m.nome ?? "sem apelido"}${m.capacidade ? ` · ${m.capacidade} lugares` : ""}`} />)}
+    </Lista>
+  );
+}
+
+function FormMesa({ registro, proximo, aoFechar, aoSalvar }: { registro: Mesa | null; proximo: number; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ numero: String(registro?.numero ?? proximo), nome: registro?.nome ?? "", capacidade: registro?.capacidade ? String(registro.capacidade) : "", ativa: registro?.ativa ?? true });
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  const salvar = async () => {
+    const numero = Number(f.numero);
+    if (!Number.isInteger(numero) || numero < 1) return setErro("Informe o número da mesa.");
+    const capacidade = f.capacidade ? Number(f.capacidade) : null;
+    if (capacidade !== null && (!Number.isInteger(capacidade) || capacidade < 1 || capacidade > 99)) return setErro("Lugares: de 1 a 99.");
+    const ok = await rodar(() => pdv.salvar("mesas", registro?.id ?? null, { numero, nome: f.nome.trim() || null, capacidade, ativa: f.ativa }));
+    if (ok !== null) aoSalvar();
+  };
+  return (
+    <Formulario titulo={registro ? `Editar mesa ${registro.numero}` : "Nova mesa"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+      <div className="pdv-linha-campos">
+        <TextField label="Número" inputMode="numeric" value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value.replace(/\D/g, "") })} autoFocus />
+        <TextField label="Lugares (opcional)" inputMode="numeric" value={f.capacidade} onChange={(e) => setF({ ...f, capacidade: e.target.value.replace(/\D/g, "") })} />
+      </div>
+      <TextField label="Apelido (opcional)" value={f.nome} maxLength={40} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: varanda" />
+      <CampoAtivo ativo={f.ativa} aoMudar={(ativa) => setF({ ...f, ativa })} />
+    </Formulario>
+  );
+}
+
+type Modificador = Dados["modificadores"][number];
+function Modificadores({ dados, podeEditar, aoSalvar }: Props<Modificador>) {
+  const { editando, novo, editar, fechar } = useEdicao<Modificador>();
+  const alvo = (m: Modificador) => m.produtoId ? dados.produtos.find((p) => p.id === m.produtoId)?.nome ?? "produto" : `categoria ${dados.categorias.find((c) => c.id === m.categoriaId)?.name ?? ""}`;
+  return (
+    <Lista titulo="Modificadores" vazio={dados.modificadores.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormModificador key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} dados={dados} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+      {dados.modificadores.map((m) => <Linha key={m.id} titulo={m.descricao} ativo={m.ativo} podeEditar={podeEditar} aoEditar={() => editar(m)} detalhe={`${alvo(m)} · ${centavos(m.precoAdicional) > 0 ? `+${reais(m.precoAdicional)}` : "sem custo"}`} />)}
+    </Lista>
+  );
+}
+
+function FormModificador({ registro, dados, aoFechar, aoSalvar }: { registro: Modificador | null; dados: Dados; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ vinculo: registro?.categoriaId ? "categoria" : "produto", alvoId: registro?.produtoId ?? registro?.categoriaId ?? "", descricao: registro?.descricao ?? "", preco: registro ? registro.precoAdicional.replace(".", ",") : "0", ativo: registro?.ativo ?? true });
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  const opcoes = f.vinculo === "produto" ? dados.produtos.map((p) => ({ id: p.id, nome: p.nome })) : dados.categorias.map((c) => ({ id: c.id, nome: c.name }));
+  const salvar = async () => {
+    const precoAdicional = valorParaEnvio(f.preco || "0");
+    if (precoAdicional === null) return setErro("Preço adicional inválido.");
+    if (!f.alvoId) return setErro(f.vinculo === "produto" ? "Escolha o produto." : "Escolha a categoria.");
+    const ok = await rodar(() => pdv.salvar("modificadores", registro?.id ?? null, {
+      produtoId: f.vinculo === "produto" ? f.alvoId : null, categoriaId: f.vinculo === "categoria" ? f.alvoId : null, descricao: f.descricao.trim(), precoAdicional, ativo: f.ativo,
+    }));
+    if (ok !== null) aoSalvar();
+  };
+  return (
+    <Formulario titulo={registro ? `Editar ${registro.descricao}` : "Novo modificador"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+      <TextField label="Descrição" value={f.descricao} maxLength={60} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="Ex.: sem cebola, ao ponto, borda recheada" autoFocus />
+      <fieldset className="pdv-segmentos">
+        <legend>Vale para</legend>
+        <label className={f.vinculo === "produto" ? "ativo" : ""}><input type="radio" name="pdv-mod-vinculo" checked={f.vinculo === "produto"} onChange={() => setF({ ...f, vinculo: "produto", alvoId: "" })} /> Um produto</label>
+        <label className={f.vinculo === "categoria" ? "ativo" : ""}><input type="radio" name="pdv-mod-vinculo" checked={f.vinculo === "categoria"} onChange={() => setF({ ...f, vinculo: "categoria", alvoId: "" })} /> Uma categoria</label>
+      </fieldset>
+      <div className="pdv-linha-campos">
+        <label className="pdv-campo">
+          <span>{f.vinculo === "produto" ? "Produto" : "Categoria"}</span>
+          <select value={f.alvoId} onChange={(e) => setF({ ...f, alvoId: e.target.value })}>
+            <option value="" disabled>{opcoes.length ? "Escolha" : f.vinculo === "produto" ? "Nenhum produto cadastrado" : "Nenhuma categoria ativa"}</option>
+            {opcoes.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
+          </select>
+        </label>
+        <TextField label="Preço adicional (R$)" inputMode="decimal" value={f.preco} onChange={(e) => setF({ ...f, preco: e.target.value })} />
+      </div>
+      <CampoAtivo ativo={f.ativo} aoMudar={(ativo) => setF({ ...f, ativo })} />
+    </Formulario>
+  );
+}
+
+type Tabela = Dados["tabelas"][number];
+function Tabelas({ dados, podeEditar, aoSalvar }: Props<Tabela>) {
+  const { editando, novo, editar, fechar } = useEdicao<Tabela>();
+  return (
+    <Lista titulo="Tabelas de preço" vazio={dados.tabelas.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormTabela key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} dados={dados} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+      {dados.tabelas.map((t) => <Linha key={t.id} titulo={t.nome} ativo={t.ativa} podeEditar={podeEditar} aoEditar={() => editar(t)} detalhe={`${t.diasSemana.map((d) => DIAS[d]).join(", ")} · ${t.horaInicio}–${t.horaFim} · ${t.itens.length} produto(s)`} />)}
+    </Lista>
+  );
+}
+
+function FormTabela({ registro, dados, aoFechar, aoSalvar }: { registro: Tabela | null; dados: Dados; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ nome: registro?.nome ?? "", dias: registro?.diasSemana ?? [1, 2, 3, 4, 5], inicio: registro?.horaInicio ?? "11:00", fim: registro?.horaFim ?? "15:00", ativa: registro?.ativa ?? true });
+  const [precos, setPrecos] = useState<Record<string, string>>(() => Object.fromEntries((registro?.itens ?? []).map((i) => [i.produtoId, i.preco.replace(".", ",")])));
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  const salvar = async () => {
+    const itens: Array<{ produtoId: string; preco: string }> = [];
+    for (const [produtoId, texto] of Object.entries(precos)) {
+      if (!texto.trim()) continue;
+      const preco = valorParaEnvio(texto);
+      if (!preco) return setErro(`Preço inválido em ${dados.produtos.find((p) => p.id === produtoId)?.nome ?? "um produto"}.`);
+      itens.push({ produtoId, preco });
+    }
+    if (f.dias.length === 0) return setErro("Escolha ao menos um dia.");
+    const ok = await rodar(() => pdv.salvar("tabelas", registro?.id ?? null, { nome: f.nome.trim(), diasSemana: [...f.dias].sort(), horaInicio: f.inicio, horaFim: f.fim, ativa: f.ativa, itens }));
+    if (ok !== null) aoSalvar();
+  };
+  return (
+    <Formulario titulo={registro ? `Editar ${registro.nome}` : "Nova tabela de preço"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+      <TextField label="Nome" value={f.nome} maxLength={60} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: almoço executivo" autoFocus />
+      <fieldset className="pdv-dias">
+        <legend>Dias</legend>
+        {DIAS.map((d, i) => (
+          <label key={d} className={f.dias.includes(i) ? "ativo" : ""}>
+            <input type="checkbox" checked={f.dias.includes(i)} onChange={(e) => setF({ ...f, dias: e.target.checked ? [...f.dias, i] : f.dias.filter((x) => x !== i) })} /> {d}
+          </label>
+        ))}
+      </fieldset>
+      <div className="pdv-linha-campos">
+        <TextField label="Das" type="time" value={f.inicio} onChange={(e) => setF({ ...f, inicio: e.target.value })} />
+        <TextField label="Até" type="time" value={f.fim} onChange={(e) => setF({ ...f, fim: e.target.value })} hint="Até antes de “das” atravessa a meia-noite" />
+      </div>
+      <fieldset className="pdv-tabela-precos">
+        <legend>Preço nesta tabela (vazio = preço normal)</legend>
+        {dados.produtos.length === 0 && <p className="pdv-muted">Cadastre produtos primeiro.</p>}
+        {dados.produtos.filter((p) => p.ativo).map((p) => (
+          <label key={p.id}>
+            <span>{p.nome} <small className="pdv-muted">({reais(p.precoBase)})</small></span>
+            <input inputMode="decimal" value={precos[p.id] ?? ""} placeholder="—" onChange={(e) => setPrecos({ ...precos, [p.id]: e.target.value })} aria-label={`Preço de ${p.nome} nesta tabela`} />
+          </label>
+        ))}
+      </fieldset>
+      <CampoAtivo ativo={f.ativa} aoMudar={(ativa) => setF({ ...f, ativa })} />
+    </Formulario>
+  );
+}
+
+type Terminal = Dados["terminais"][number];
+function Terminais({ dados, podeEditar, aoSalvar }: Props<Terminal>) {
+  const { editando, novo, editar, fechar } = useEdicao<Terminal>();
+  return (
+    <Lista titulo="Terminais" vazio={dados.terminais.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormTerminal key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+      {dados.terminais.map((t) => <Linha key={t.id} titulo={t.nome} ativo={t.ativo} podeEditar={podeEditar} aoEditar={() => editar(t)} detalhe={t.tipo === "CAIXA" ? "Caixa" : "Garçom"} />)}
+    </Lista>
+  );
+}
+
+function FormTerminal({ registro, aoFechar, aoSalvar }: { registro: Terminal | null; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ nome: registro?.nome ?? "", tipo: registro?.tipo ?? "CAIXA", ativo: registro?.ativo ?? true });
+  const { ocupado, erro, rodar } = useAcao();
+  const salvar = async () => {
+    const ok = await rodar(() => pdv.salvar("terminais", registro?.id ?? null, { nome: f.nome.trim(), tipo: f.tipo, ativo: f.ativo }));
+    if (ok !== null) aoSalvar();
+  };
+  return (
+    <Formulario titulo={registro ? `Editar ${registro.nome}` : "Novo terminal"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+      <TextField label="Nome" value={f.nome} maxLength={40} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: Caixa 1" autoFocus />
+      <fieldset className="pdv-segmentos">
+        <legend>Tipo</legend>
+        <label className={f.tipo === "CAIXA" ? "ativo" : ""}><input type="radio" name="pdv-term-tipo" checked={f.tipo === "CAIXA"} onChange={() => setF({ ...f, tipo: "CAIXA" })} /> Caixa</label>
+        <label className={f.tipo === "GARCOM" ? "ativo" : ""}><input type="radio" name="pdv-term-tipo" checked={f.tipo === "GARCOM"} onChange={() => setF({ ...f, tipo: "GARCOM" })} /> Garçom</label>
+      </fieldset>
+      <CampoAtivo ativo={f.ativo} aoMudar={(ativo) => setF({ ...f, ativo })} />
+    </Formulario>
+  );
+}
+
+function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
+  const atual = dados.configuracao ?? { taxaServicoPercentual: "10.00", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false };
+  const [f, setF] = useState({ taxa: atual.taxaServicoPercentual.replace(".", ","), desconto: atual.descontoMaximoSemSupervisor.replace(".", ","), peso: atual.vendaPorPesoAtiva });
+  const [salvo, setSalvo] = useState(false);
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  async function salvar(e: FormEvent) {
+    e.preventDefault();
+    setSalvo(false);
+    const taxa = valorParaEnvio(f.taxa);
+    const desconto = valorParaEnvio(f.desconto);
+    if (!taxa || Number(taxa) > 100) return setErro("Taxa de serviço: de 0 a 100%.");
+    if (!desconto) return setErro("Desconto sem supervisor inválido.");
+    const ok = await rodar(() => pdv.salvarConfiguracao({ taxaServicoPercentual: taxa, descontoMaximoSemSupervisor: desconto, vendaPorPesoAtiva: f.peso }));
+    if (ok !== null) { setSalvo(true); aoSalvar(); }
+  }
+  return (
+    <form className="pdv-cartao pdv-form pdv-cad" onSubmit={salvar}>
+      <h2>Configuração</h2>
+      {!dados.configuracao && <Alert tone="info">Ainda sem configuração salva: valem os valores padrão abaixo.</Alert>}
+      {!podeEditar && <Alert tone="warning">Só quem tem a permissão de administrar os cadastros do PDV muda a configuração.</Alert>}
+      <div className="pdv-linha-campos">
+        <TextField label="Taxa de serviço (%)" inputMode="decimal" value={f.taxa} onChange={(e) => setF({ ...f, taxa: e.target.value })} disabled={!podeEditar} hint="Opcional para o cliente; vale para as contas abertas depois" />
+        <TextField label="Desconto sem supervisor até (R$)" inputMode="decimal" value={f.desconto} onChange={(e) => setF({ ...f, desconto: e.target.value })} disabled={!podeEditar} hint="0,00: todo desconto pede o PIN" />
+      </div>
+      <label className="pdv-campo pdv-campo-linha"><Switch checked={f.peso} onChange={(peso) => setF({ ...f, peso })} disabled={!podeEditar} label="Venda por quilo" /> <span>Venda por quilo ligada</span></label>
+      {erro && <Alert tone="error">{erro}</Alert>}
+      {salvo && <Alert tone="success">Configuração salva.</Alert>}
+      {podeEditar && <Button type="submit" disabled={ocupado}>Salvar</Button>}
+    </form>
+  );
+}
