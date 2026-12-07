@@ -1,11 +1,11 @@
 import { Prisma, type UserRole } from "@prisma/client";
 
 import {
-  combinarPermissoes, getModuleOverridesDeUsuarios, getRoleModulePermissions,
+  combinarPermissoes, getModuleOverridesDeUsuarios, getRoleModulePermissions, isMenuId,
   type ModulePermissionMap,
 } from "../security/menu-permissions.js";
 import { compararAcesso } from "./diferenca-acesso.js";
-import { marcarModulosNovos, notifyUsers, removerSelos } from "./notifications.service.js";
+import { encerrarAvisosDeModulos, marcarModulosNovos, notifyUsers, removerSelos } from "./notifications.service.js";
 import { comSalvaguarda } from "./salvaguarda.js";
 import { avisoDeTrocaDePerfil, avisosDeMudancaDeAcesso, type ConteudoDoAviso } from "./textos.js";
 
@@ -76,6 +76,9 @@ async function avisarMudancas(tx: Prisma.TransactionClient, antes: Retrato, auto
   for (const grupo of agruparIguais(mudancas)) {
     const userIds = grupo.map((mudanca) => mudanca.userId);
     const [{ avisos, liberados, ocultados }] = grupo;
+    // Antes de gravar os novos: só os avisos antigos são encerrados.
+    await encerrarAvisosDeModulos(tx, userIds, ocultados,
+      (userId, chave) => isMenuId(chave) && Boolean(depois.get(userId)?.permissoes[chave].view));
     for (const aviso of avisos) await notifyUsers(tx, { ...aviso, userIds, createdById: autorId });
     await marcarModulosNovos(tx, userIds, liberados);
     await removerSelos(tx, userIds, ocultados);

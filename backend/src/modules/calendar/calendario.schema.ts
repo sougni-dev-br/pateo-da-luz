@@ -23,8 +23,10 @@ export const ICONES = [
 /** Duração máxima de cada ocorrência, para a série não se sobrepor a si mesma. */
 const DURACAO_MAXIMA = { NENHUMA: MAX_DIAS_DA_ANOTACAO, SEMANAL: 7, MENSAL: 28, ANUAL: MAX_DIAS_DA_ANOTACAO - 1 } as const;
 
+const datasValidas = (texto: string) => !Number.isNaN(dataDoDia(texto).getTime()) && diaDe(dataDoDia(texto)) === texto;
+
 export const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data inválida")
-  .refine((d) => !Number.isNaN(dataDoDia(d).getTime()) && diaDe(dataDoDia(d)) === d, "data inválida")
+  .refine((d) => datasValidas(d), "data inválida")
   .refine((d) => d >= "2000-01-01" && d <= "2100-12-31", "data fora do intervalo aceito");
 const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "horário inválido");
 export const idValido = /^[A-Za-z0-9_-]{1,40}$/;
@@ -68,6 +70,8 @@ export type DadosDaAnotacao = z.output<typeof anotacaoCompleta>;
 
 function conferirAnotacao(a: DadosDaAnotacao, ctx: z.RefinementCtx) {
   const recusar = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+  // Data que não existe (30/02) já foi recusada no campo; as contas abaixo não valem para ela (Invalid Date quebraria em 500).
+  if (![a.startDate, a.endDate, a.recurrenceUntil].every((d) => d === null || datasValidas(d))) return;
   const duracao = diasEntre(a.startDate, a.endDate) + 1;
   if (duracao < 1) return recusar("endDate", "o fim é antes do início");
   if (duracao > DURACAO_MAXIMA[a.recurrence]) recusar("endDate", "período longo demais para esta anotação");
@@ -108,7 +112,10 @@ export const novaAnotacaoSchema = z.preprocess((entrada) => {
 }, anotacaoCompleta.superRefine(conferirAnotacao));
 
 /** Edição substitui o registro: exige todos os campos. */
-export const edicaoDeAnotacaoSchema = anotacaoCompleta.superRefine(conferirAnotacao);
+export const edicaoDeAnotacaoSchema = anotacaoCompleta
+  // Quando foi lida a ficha que a pessoa está editando: se mudou desde então, a gravação é recusada em vez de sobrescrever.
+  .extend({ updatedAt: z.string().datetime().transform((v) => new Date(v)).optional() })
+  .superRefine(conferirAnotacao);
 
 export const conclusaoSchema = z.object({ done: z.boolean(), date: dia.optional() }).strict();
 

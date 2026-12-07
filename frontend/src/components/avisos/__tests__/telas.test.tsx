@@ -69,6 +69,15 @@ describe("painel", () => {
     expect(screen.getByRole("button", { name: /Aviso com-link/ }).textContent).toContain("· Lido");
   });
 
+  test("recarga por aviso que chegou é automática; a abertura é do usuário", async () => {
+    const props = { total: 1, expandidoInicial: null, onFechar: vi.fn(), onAbrir: vi.fn(), onLido: vi.fn(), onMarcarTodos: vi.fn() };
+    const { rerender } = render(<PainelDeAvisos {...props} chegadas={3} />);
+    await screen.findByText("Aviso com-link");
+    expect(api.listarAvisos).toHaveBeenLastCalledWith(null, { automatica: false });
+    rerender(<PainelDeAvisos {...props} chegadas={4} />);
+    await waitFor(() => expect(api.listarAvisos).toHaveBeenLastCalledWith(null, { automatica: true }));
+  });
+
   test("carrega a página seguinte sem perder a primeira", async () => {
     vi.mocked(api.listarAvisos).mockImplementation(async (cursor) => cursor
       ? { itens: [aviso("antigo")], proximoCursor: null }
