@@ -1,0 +1,34 @@
+/* Indicadores de reservas — prefixo in-. Tabela e cartões trocam pelas regras de reservas.css. */
+.in-periodo { display: flex; align-items: end; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+.in-atalhos { display: flex; gap: 6px; flex-wrap: wrap; }
+.in-atalhos .ds-button[aria-pressed="true"]:not(:disabled), .in-atalhos .ds-button[aria-pressed="true"]:not(:disabled):hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.in-datas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; flex: 0 1 360px; }
+/* Três por linha no computador: com seis, um valor grande em R$ terminava em reticências. */
+.in-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.in-kpis > * { min-width: 0; }
+.rs-tela .in-kpis .ds-kpi-card { min-height: 0; }
+/* Dois cartões por linha no celular: o valor encolhe para caber inteiro, sem reticências. */
+@container (max-width: 700px) {
+  .in-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .in-kpis > :only-child { grid-column: 1 / -1; }
+  .rs-tela .in-kpis .ds-kpi-card { padding: 12px; }
+  .rs-tela .in-kpis .ds-kpi-card-value { font-size: clamp(1.125rem, 5.6cqi, 1.5rem); letter-spacing: 0; }
+}
+.in-eventos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.rs-tela .in-secao { margin: 0; font-size: 1.125rem; }
+.in-colunas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; align-items: start; }
+.in-bloco { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.rs-tela .in-titulo { margin: 0; font-size: var(--fs-base); }
+.rs-tabela .in-numero { text-align: right; font-variant-numeric: tabular-nums; }
+.in-totais { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); gap: 8px; margin: 0; }
+.in-totais div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); min-width: 0; }
+.in-totais dt { font-size: var(--fs-sm); color: var(--muted); }
+.in-totais dd { margin: 0; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.in-pares { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; margin: 0; }
+.in-pares div { display: flex; justify-content: space-between; gap: 6px; }
+.in-pares dt { color: var(--muted); font-size: var(--fs-sm); }
+.in-pares dd { margin: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.in-meses { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.in-meses li { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); }
+.in-meses span { color: var(--muted); font-size: var(--fs-sm); }
+.in-meses li > span:nth-child(2) { margin-right: auto; }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { comTodasAsChaves, limpar, opcional, SEM_CONTROLE, telefone, telefoneOpcional, texto } from "../../shared/zod-texto.js";
+import { comTodasAsChaves, instante, limpar, opcional, SEM_CONTROLE, telefone, telefoneOpcional, texto } from "../../shared/zod-texto.js";
 
 export const CANAIS_DE_CONTATO = ["TELEFONE", "WHATSAPP", "INSTAGRAM", "PRESENCIAL", "SITE", "OUTRO"] as const;
 
@@ -10,6 +10,7 @@ const ANO_MINIMO = 1900;
 const ANO_BISSEXTO = 2000;
 const TAMANHO_DE_PAGINA = 30;
 const TAMANHO_DE_PAGINA_MAXIMO = 100;
+const MAX_DIAS_INATIVO = 3650;
 
 export const normalizarTag = (s: string) => limpar(s).toLowerCase();
 
@@ -60,17 +61,33 @@ export const novoClienteSchema = z
     }
   });
 
+/** `updatedAt` é a versão que a tela leu: sem ela, uma tela antiga apagaria a edição de outra pessoa. */
+const camposDaEdicao = { ...campos, updatedAt: instante("versão da ficha inválida") };
+
 /** `strict`: o consentimento só muda pela rota própria, que grava a prova. */
-export const edicaoDeClienteSchema = comTodasAsChaves(Object.keys(campos), "a ficha completa").pipe(z.object(campos).strict().superRefine(conferirAniversario));
+export const edicaoDeClienteSchema = comTodasAsChaves(Object.keys(camposDaEdicao), "a ficha completa").pipe(z.object(camposDaEdicao).strict().superRefine(conferirAniversario));
+
+/** A anonimização não tem volta: o corpo precisa dizer que é isso mesmo. */
+export const anonimizacaoSchema = z.object({ confirm: z.literal(true) }).strict();
 
 export const consentimentoSchema = z.object({ granted: z.boolean(), channel: z.enum(CANAIS_DE_CONTATO) }).strict();
 
+const filtros = {
+  q: texto(80).transform((v) => v.trim()).optional(),
+  tag: texto(40).optional(),
+  sourceId: texto(40).optional(),
+  birthMonth: z.number().int().min(1).max(12).optional(),
+  /** Já veio, não vem há este número de dias e não tem reserva marcada. */
+  inactiveDays: z.number().int().min(1).max(MAX_DIAS_INATIVO).optional(),
+  withNoShow: z.boolean().optional(),
+};
+
+/** Sem `consent`: a exportação é sempre só de quem consentiu. */
+export const exportacaoSchema = z.object(filtros).strict();
+
 export const buscaSchema = z
   .object({
-    q: texto(80).transform((v) => v.trim()).optional(),
-    tag: texto(40).optional(),
-    sourceId: texto(40).optional(),
-    birthMonth: z.number().int().min(1).max(12).optional(),
+    ...filtros,
     consent: z.boolean().optional(),
     page: z.number().int().min(1).max(10_000).default(1),
     pageSize: z.number().int().min(1).max(TAMANHO_DE_PAGINA_MAXIMO).default(TAMANHO_DE_PAGINA),
@@ -81,3 +98,4 @@ export type NovoCliente = z.output<typeof novoClienteSchema>;
 export type EdicaoDeCliente = z.output<typeof edicaoDeClienteSchema>;
 export type Consentimento = z.output<typeof consentimentoSchema>;
 export type Busca = z.output<typeof buscaSchema>;
+export type FiltroDeClientes = z.output<typeof exportacaoSchema>;

@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
+import { resumoDoConsumo } from "./reservations.consumption.js";
+import { sinalParaTela } from "./reservations.deposit.js";
 import { ErroDeReserva, NAO_ENCONTRADA } from "./reservations.errors.js";
 import { dataDoDia, DESFAZER, diaDe, lotacao, PROXIMOS, totalPrevisto } from "./reservations.rules.js";
 import type { FiltroDaAgenda } from "./reservations.schema.js";
@@ -9,6 +11,7 @@ const comRelacoes = {
   type: { select: { id: true, name: true, color: true, isEvent: true } },
   area: { select: { id: true, name: true } },
   customer: { select: { id: true, name: true, phone: true, isWhatsapp: true, anonymizedAt: true } },
+  event: { select: { id: true, commercialStatus: true } },
 } satisfies Prisma.ReservationInclude;
 
 type ComRelacoes = Prisma.ReservationGetPayload<{ include: typeof comRelacoes }>;
@@ -16,24 +19,34 @@ type ComRelacoes = Prisma.ReservationGetPayload<{ include: typeof comRelacoes }>
 function paraTela(reserva: ComRelacoes) {
   const {
     clientRequestId: _pedido, customerId: _cliente, typeId: _tipo, areaId: _area, createdById: _criou, confirmedById: _confirmou,
-    pdvSaleRef: _pdv, customer: { anonymizedAt, ...cliente }, date, ...dados
+    pdvSaleRef: _pdv, customer: { anonymizedAt, ...cliente }, date,
+    depositAmount, depositDate, depositMethodId, depositMethodLabel, depositNotes, event, ...dados
   } = reserva;
-  return { ...dados, date: diaDe(date), expectedPeople: totalPrevisto(reserva), customer: { ...cliente, anonymized: anonymizedAt !== null } };
+  const deposit = sinalParaTela({ depositAmount, depositDate, depositMethodId, depositMethodLabel, depositNotes });
+  return { ...dados, deposit, hasEvent: Boolean(event), date: diaDe(date), expectedPeople: totalPrevisto(reserva), customer: { ...cliente, anonymized: anonymizedAt !== null } };
 }
 
 export async function fichaDaReserva(id: string) {
   const reserva = await prisma.reservation.findUnique({
     where: { id },
-    include: { ...comRelacoes, statusHistory: { orderBy: { createdAt: "desc" } } },
+    include: {
+      ...comRelacoes,
+      statusHistory: { orderBy: { createdAt: "desc" } },
+      consumptionItems: { orderBy: { sortOrder: "asc" } },
+      payments: { orderBy: { sortOrder: "asc" } },
+    },
   });
   if (!reserva) throw new ErroDeReserva(404, NAO_ENCONTRADA);
-  const { statusHistory, ...dados } = reserva;
+  const { statusHistory, consumptionItems, payments, ...dados } = reserva;
   const ids = [dados.createdById, dados.confirmedById, ...statusHistory.map((h) => h.userId)].filter((v): v is string => Boolean(v));
   const usuarios = await prisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true } });
   const nomes = new Map(usuarios.map((u) => [u.id, u.name]));
   const nomeDe = (userId: string | null) => (userId ? nomes.get(userId) ?? null : null);
   return {
     ...paraTela(dados),
+    // Só a etapa: a tela precisa saber que cancelar pede o motivo da perda. Valores ficam em Eventos.
+    eventStatus: dados.event?.commercialStatus ?? null,
+    consumption: resumoDoConsumo({ ...dados, consumptionItems, payments }),
     createdByName: nomeDe(dados.createdById),
     confirmedByName: nomeDe(dados.confirmedById),
     nextStatuses: PROXIMOS[dados.status],
