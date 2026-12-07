@@ -171,7 +171,7 @@ Prefixo `Pdv` em tudo que colide com nomes já usados no ERP: "Pedido" já é pe
 
 ### 4.0 Conferência da 4.1 (Etapa B)
 
-A modelagem de 4.1 entregue no commit `0757c176` foi conferida contra o roteiro revisado. **Resultado: divergências encontradas.** A 4.1 abaixo já vem ajustada e **aguarda aprovação**. Nenhuma migration foi criada.
+A modelagem de 4.1 entregue no commit `0757c176` foi conferida contra o roteiro revisado. **Resultado: havia divergências.** A 4.1 abaixo foi ajustada e **aprovada pelo dono do produto em 07/12/2026**, incluindo `TurnoCaixaMovimento` e `PdvConfiguracao`.
 
 | Exigência do roteiro | Versão `0757c176` | Situação | Ajuste |
 |---|---|---|---|
@@ -423,4 +423,4 @@ Todas só adicionam (CREATE TABLE/TYPE/INDEX, ADD COLUMN em tabela nova). Nenhum
 
 ## 12. Próximo passo
 
-**Etapa B parada.** A 4.1 tinha divergências (§4.0) e foi ajustada. Para seguir para a Etapa C (plano da Fase 1 + migration `pdv_nucleo`, que também precisa de autorização), falta aprovar a 4.1 revisada, inclusive os dois acréscimos: `TurnoCaixaMovimento` (sangria e suprimento) e `PdvConfiguracao`.
+**4.1 conferida e aprovada em 07/12/2026.** Próximo: Etapa C (plano da Fase 1 + migration `pdv_nucleo`, que aguarda autorização), na branch `feat/pdv-fase-1`.
