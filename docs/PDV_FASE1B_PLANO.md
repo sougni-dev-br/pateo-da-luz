@@ -2,13 +2,9 @@
 
 Data: 07/12/2026 · Branch: `feat/pdv-fase-1b` (a partir de `feat/pdv-fase-1`, PR #380) · Migration proposta: `20261211090000_pdv_operadores`
 
-**Nada foi implementado ainda.** Este documento é o plano. Ele foi revisado uma vez por um revisor independente (§13) e incorpora as decisões do Eli de 07/12/2026 (§11), inclusive o login próprio do PDV (D7, §3.2).
+**Implementação autorizada em 07/12/2026 (§14), em quatro PRs empilhados.** Este documento é o plano. Ele foi revisado uma vez por um revisor independente (§13) e incorpora as decisões do Eli de 07/12/2026 (§11), inclusive o login próprio do PDV (D7, §3.2).
 
-A implementação começa só depois de três autorizações:
-
-1. a migration, que será aplicada **só no banco local**, como na Fase 1;
-2. as mudanças fora do PDV descritas na §6 (agora só a rota do PDV fora do login do ERP e, se houver provedor, o e-mail);
-3. as escolhas que ainda faltam na §11.
+As três autorizações (migration só no banco local, mudanças fora do PDV da §6 e escolhas da §11) foram dadas; ver §14.
 
 ## 1. Por que esta fase vem antes da Fase 2
 
@@ -583,16 +579,18 @@ No celular em modo pessoal, a pessoa se identifica uma vez no começo do turno; 
 | D4 | O caixa é batido diariamente; depois de conferido e fechado cada turno, mandar e-mail ou WhatsApp com o resumo | conferência obrigatória, turno só fecha conferido, dia seguinte só abre com o anterior batido, resumo do turno e do dia (§3.3 e §3.4) |
 | D7 | O PDV fica logado sem cair; login separado só para o PDV | aparelho pareado com token próprio, sem expiração e revogável; rota `/pdv-terminal` fora do login do ERP; a "conta do terminal" e a mudança de inatividade do ERP saíram do plano (§3.2) |
 
-**Ainda faltam** (recomendação entre parênteses):
+**Seguindo as recomendações, autorizado pelo Eli em 07/12/2026 ("Sim, pode seguir"):**
 
-| # | Pergunta | Recomendação |
+| # | Pergunta | Decidido |
 |---|---|---|
-| D2b | Janela da identificação no PC compartilhado | 90 segundos, renovados a cada ação, mais o "trocar" |
-| D5 | Senha do PDV: 6 dígitos numéricos? | sim, cabe no teclado touch, e o bloqueio por pessoa a torna segura |
-| D6 | Cada pessoa precisa de usuário no ERP? | sim nesta fase, só com permissões do PDV (a tela "duplicar usuário" ajuda); ela usa só a senha do PDV e não precisa entrar no ERP no dia a dia |
-| D8 | E-mail do resumo: qual provedor? | Resend ou Amazon SES, conta do Pateo, credencial só no servidor. Até lá, WhatsApp e aviso no ERP |
-| D9 | Para quem vai o resumo e por qual canal | cadastrado na tela (§7); o Eli define as pessoas |
-| D10 | Limite de diferença de caixa que vira alerta | R$ 5,00 por caixa, ajustável |
+| D2b | Janela da identificação no PC compartilhado | 90 segundos, renovados a cada ação, mais o "trocar"; ajustável por terminal |
+| D5 | Formato da senha do PDV | 6 dígitos numéricos, com bloqueio por pessoa |
+| D6 | Cada pessoa precisa de usuário no ERP? | sim nesta fase, só com permissões do PDV; no dia a dia usa só a senha do PDV |
+| D8 | E-mail do resumo | Resend ou Amazon SES, em conta do Pateo, credencial só no servidor. **F3 só é feita quando a conta existir**; até lá, WhatsApp e aviso no ERP |
+| D9 | Para quem vai o resumo | cadastrado na tela de destinatários (§7); o Eli define as pessoas |
+| D10 | Limite de diferença que vira alerta | R$ 5,00 por caixa, ajustável |
+
+**Autorizado no mesmo dia:** a migration `pdv_operadores` **só no banco local** e a F1 (rota `/pdv-terminal` em `App.tsx`). Sem deploy.
 
 ## 12. Riscos
 
@@ -630,8 +628,6 @@ A primeira versão deste plano foi revisada antes de chegar ao Eli. O que contin
 | TRUNCATE e `ON UPDATE CASCADE` | `BEFORE TRUNCATE`, `ON UPDATE RESTRICT`, limpeza só no `_teste` |
 | Afirmações erradas sobre o código atual | corrigidas na §2 e na §4 |
 
-## 14. Para autorizar
+## 14. Autorizações
 
-1. As decisões que faltam (D2b, D5, D6, D8–D10), ou "siga as recomendações".
-2. A migration `pdv_operadores` **no banco local**, com o preenchimento da §4.3.
-3. As mudanças fora do PDV: F1 (rota `/pdv-terminal` fora do login do ERP, em `App.tsx`) e, se houver provedor, F3 (e-mail).
+Dadas pelo Eli em 07/12/2026: decisões pelas recomendações (§11), migration `pdv_operadores` no banco local e F1. Pendente: F3 (e-mail), quando houver conta no provedor. Deploy continua exigindo autorização própria.
