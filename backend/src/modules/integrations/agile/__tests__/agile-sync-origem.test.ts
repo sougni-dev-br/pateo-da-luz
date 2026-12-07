@@ -114,3 +114,47 @@ describe("importAgileSync — qual linha de Salao o sync assume (caracterizacao)
     expect(busca.sql).toMatch(/"status" <> 'CANCELLED'/);
   });
 });
+
+// A linha do PDV nativo e a outra metade do Salao num dia misto: o total do dia e
+// AGILE_PDV + PDV_NATIVO, e cada venda vive num sistema so. Adotar a linha nativa
+// apagaria a receita dela. Decisao do dono do produto, opcao (a), 07/12/2026.
+describe("importAgileSync — nao adota a linha do PDV nativo", () => {
+  test("a busca exclui PDV_NATIVO sem deixar de enxergar linha sem origem", async () => {
+    await importAgileSync(payload());
+
+    const [busca] = buscas();
+    expect(busca.sql).toMatch(/"sourcePlatform" IS DISTINCT FROM \?/);
+    expect(busca.valores).toContain("PDV_NATIVO");
+  });
+
+  test("so existe a linha nativa no dia: cria a linha AGILE_PDV ao lado e nao toca na nativa", async () => {
+    // Com a exclusao no SQL, o banco nao devolve a linha nativa.
+    buscaDevolve([]);
+
+    const r = await importAgileSync(payload());
+
+    expect(inserts()).toHaveLength(1);
+    expect(inserts()[0].valores).toContain("AGILE_PDV");
+    expect(updates()).toHaveLength(0);
+    expect(r.avisos.join(" ")).not.toMatch(/assumidos/);
+    expect(adocoes()).toHaveLength(0);
+  });
+
+  test("desempate fixo: a linha do proprio Agile primeiro, mesmo havendo linha sem origem", async () => {
+    await importAgileSync(payload());
+
+    const [busca] = buscas();
+    // `= 'AGILE_PDV'` da NULL para linha sem origem, e NULL vem primeiro em DESC no
+    // Postgres: a linha manual passaria na frente da do Agile.
+    expect(busca.sql).toMatch(/ORDER BY \("sourcePlatform" IS NOT DISTINCT FROM \?\) DESC, "createdAt" ASC, "id" ASC/);
+  });
+});
+
+describe("importAgileSync — busca (sanidade do conjunto)", () => {
+  test("continua havendo uma unica busca de RevenueEntry por dia", async () => {
+    await importAgileSync(payload());
+
+    expect(buscas()).toHaveLength(1);
+    expect(buscas()[0].sql).toMatch(/LIMIT 1/);
+  });
+});
