@@ -71,8 +71,7 @@ export function secoesComSelo(chaves: readonly string[], telas: readonly TelaDoM
   return new Set(chaves.flatMap((chave) => telaDoModulo(chave, telas)?.id ?? []));
 }
 
-/** Módulos com selo que a tela aberta atende: abrir a tela é o primeiro acesso. */
-export function selosDaSecao(tela: TelaDoMenu, chaves: readonly string[]): string[] {
-  const atendidos = tela.permissionAnyOf ?? [tela.id, tela.permissionId];
-  return chaves.filter((chave) => atendidos.includes(chave));
+/** Selos que a tela aberta mostra no menu: abrir uma tela irmã, do mesmo módulo, não é o primeiro acesso. */
+export function selosDaSecao(tela: TelaDoMenu, chaves: readonly string[], telas: readonly TelaDoMenu[]): string[] {
+  return chaves.filter((chave) => telaDoModulo(chave, telas)?.id === tela.id);
 }
