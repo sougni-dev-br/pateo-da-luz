@@ -18,6 +18,10 @@ import { gerarPareamento, listarAparelhos, revogarAparelho } from "./aparelho.se
 import { definirSenha, gerirSenha, minhaSenha, pessoasDoPdv } from "./senha.service.js";
 import { listarSupervisores } from "./supervisao.service.js";
 import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
+import { consultarTrilha, historicoDaConta, opcoesDaTrilha, trilhaEmCsv } from "./rastreabilidade.service.js";
+import {
+  configuracaoDoResumo, enviarResumoDoDia, enviarTeste, enviosDoTurno, reenviarResumoDoTurno, salvarDestinatario, salvarLimiteDeAlerta,
+} from "./resumo.service.js";
 import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 
 // No /pdv do ERP, o módulo de cada prefixo (pdv, pdv-turno, pdv-cadastros, pdv-supervisao) e a ação são conferidos
@@ -97,6 +101,17 @@ function leitura(acao: (autor: Autor, request: Request) => Promise<unknown>) {
 
 const p = (request: Request) => request.params.id;
 
+/** Leitura com filtros na query string, validados como um corpo. */
+function consulta<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, request: Request, response: Response) => Promise<unknown>) {
+  return async (request: Request, response: Response) => {
+    const autor = await autorDaSessao(request, response);
+    if (!autor) return;
+    const dados = parseBody(schema, request.query ?? {}, response);
+    if (!dados) return;
+    await responder(response, 200, () => acao(dados, autor, request, response));
+  };
+}
+
 export const validarId = (_request: Request, response: Response, next: () => void, id: string) => {
   if (s.idValido.test(id)) next();
   else response.status(404).json({ message: "Registro não encontrado." });
@@ -126,6 +141,7 @@ export function registrarAtendimento(router: Router) {
 
   // ── Pedido e itens ────────────────────────────────────────────────────────
   router.get("/pedidos/:id", leitura((_a, r) => pedidoSerializado(p(r))));
+  router.get("/pedidos/:id/historico", leitura((a, r) => historicoDaConta(p(r), a)));
   // Pré-conta é POST: imprime e deixa rastro na trilha.
   router.post("/pedidos/:id/pre-conta", atendimento(s.preContaSchema, (d, a, r) => preConta(p(r), d, a)));
   router.post("/pedidos/:id/itens", atendimento(s.lancarItensSchema, (d, a, r) => lancarItens(p(r), d.itens, a), 201));
@@ -161,10 +177,39 @@ registrarCaixas(pdvRouter);
 // ── Turno e sessão ──────────────────────────────────────────────────────────
 pdvRouter.post("/turno/abrir", escrita(s.abrirTurnoSchema, (d, a) => abrirTurno(d, a), 201));
 pdvRouter.get("/turno/:id/resumo", leitura((a, r) => resumoDoTurno(p(r), a)));
+pdvRouter.get("/turno/:id/resumo/envios", leitura((_a, r) => enviosDoTurno(p(r))));
+pdvRouter.post("/turno/:id/resumo/reenviar", escrita(s.vazioSchema, (_d, a, r) => reenviarResumoDoTurno(p(r), a)));
+pdvRouter.post("/turno/dia/:dia/resumo", escrita(s.vazioSchema, async (_d, a, r) => {
+  const dia = s.dia.safeParse(r.params.dia);
+  if (!dia.success) throw new ErroDoPdv(422, "Dia inválido.");
+  return enviarResumoDoDia(dia.data, a);
+}));
 pdvRouter.post("/turno/:id/encerrar", escrita(s.encerrarVendasSchema, (d, a, r) => encerrarVendas(p(r), d, a)));
 pdvRouter.get("/sessoes", leitura((autor) => sessoesAbertas(autor.userId)));
 pdvRouter.post("/sessoes", escrita(s.abrirSessaoSchema, (d, a) => abrirSessao(d.terminalId, a), 201));
 pdvRouter.post("/sessoes/:id/encerrar", escrita(s.encerrarSessaoSchema, (d, a, r) => encerrarSessao(p(r), d.motivo, a)));
+
+// ── Rastreabilidade (pdv-turno ver) ─────────────────────────────────────────
+pdvRouter.get("/turno/rastreabilidade", consulta(s.paginaTrilhaSchema, (d, a) => consultarTrilha(d, a)));
+pdvRouter.get("/turno/rastreabilidade/opcoes", consulta(s.filtroTrilhaSchema, (d) => {
+  if (!d.dia) throw new ErroDoPdv(422, "Escolha o dia.");
+  return opcoesDaTrilha(d.dia);
+}));
+pdvRouter.get("/turno/rastreabilidade/csv", async (request, response) => {
+  const autor = await autorDaSessao(request, response);
+  if (!autor) return;
+  const dados = parseBody(s.filtroTrilhaSchema, request.query ?? {}, response);
+  if (!dados) return;
+  try {
+    const csv = await trilhaEmCsv(dados, autor);
+    response.setHeader("Content-Type", "text/csv; charset=utf-8");
+    response.setHeader("Content-Disposition", `attachment; filename="pdv-rastreabilidade-${dados.dia ?? "turno"}.csv"`);
+    response.status(200).send(csv);
+  } catch (erro) {
+    if (!(erro instanceof ErroDoPdv)) throw erro;
+    response.status(erro.status).json({ message: erro.message });
+  }
+});
 
 // ── Senha do PDV (a própria) ────────────────────────────────────────────────
 pdvRouter.get("/senha", leitura((autor) => minhaSenha(autor.userId)));
@@ -184,6 +229,11 @@ pdvRouter.post("/cadastros/terminais", escrita(s.terminalSchema, (d, a) => salva
 pdvRouter.put("/cadastros/terminais/:id", escrita(s.terminalSchema, (d, a, r) => salvarTerminal(p(r), d, a)));
 pdvRouter.post("/cadastros/pontos-caixa", escrita(s.pontoCaixaSchema, (d, a) => salvarPontoCaixa(null, d, a), 201));
 pdvRouter.put("/cadastros/pontos-caixa/:id", escrita(s.pontoCaixaSchema, (d, a, r) => salvarPontoCaixa(p(r), d, a)));
+pdvRouter.get("/cadastros/resumo", leitura((a) => configuracaoDoResumo(a)));
+pdvRouter.post("/cadastros/resumo/destinatarios", escrita(s.destinatarioSchema, (d, a) => salvarDestinatario(null, d, a), 201));
+pdvRouter.put("/cadastros/resumo/destinatarios/:id", escrita(s.destinatarioSchema, (d, a, r) => salvarDestinatario(p(r), d, a)));
+pdvRouter.post("/cadastros/resumo/destinatarios/:id/teste", escrita(s.vazioSchema, (_d, a, r) => enviarTeste(p(r), a)));
+pdvRouter.put("/cadastros/resumo/limite", escrita(s.limiteAlertaSchema, (d, a) => salvarLimiteDeAlerta(d.limiteAlertaDiferenca, a)));
 pdvRouter.put("/cadastros/configuracao", escrita(s.configuracaoSchema, (d, a) => salvarConfiguracao(d, a)));
 
 // ── Pessoas e aparelhos (o serviço exige "pdv-cadastros" administrar) ─────────

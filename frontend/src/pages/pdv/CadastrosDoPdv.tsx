@@ -9,6 +9,7 @@ import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { hasPermission } from "../../lib/permissions";
 import "./pdv.css";
 import { Aparelhos, PessoasDoPdv } from "./AparelhosEPessoas";
+import { ResumoDoPdv } from "./ResumoDoPdv";
 import { useAcao } from "./useAcao";
 
 const ABAS = [
@@ -20,6 +21,7 @@ const ABAS = [
   { value: "terminais", label: "Terminais" },
   { value: "aparelhos", label: "Aparelhos" },
   { value: "pessoas", label: "Pessoas do PDV" },
+  { value: "resumo", label: "Resumo" },
   { value: "configuracao", label: "Configuração" },
 ] as const;
 type Aba = (typeof ABAS)[number]["value"];
@@ -65,6 +67,7 @@ export function CadastrosDoPdv() {
         {comum && aba === "terminais" && <Terminais {...comum} />}
         {comum && aba === "aparelhos" && <Aparelhos terminais={comum.dados.terminais} podeGerir={podeConfigurar} />}
         {aba === "pessoas" && <PessoasDoPdv podeGerir={podeConfigurar} />}
+        {aba === "resumo" && <ResumoDoPdv podeGerir={podeConfigurar} />}
         {comum && aba === "configuracao" && <Configuracao {...comum} podeEditar={podeConfigurar} />}
       </div>
     </div>

@@ -1,15 +1,17 @@
 import { ArrowLeft, Lock } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { FORMAS, ROTULO_FORMA, pdv, type CaixasDoTurno as ListaDeCaixas, type EstadoPdv, type ResumoDoTurno, type SessaoAberta } from "../../api/pdv";
 import { useSession } from "../../context/SessionContext";
-import { Alert, Button, EmptyState, TextField } from "../../design-system";
+import { Alert, Button, EmptyState, Tabs, TextField, abaDoPainel, idDoPainel } from "../../design-system";
 import { reais } from "../../lib/dinheiro";
 import { hasPermission } from "../../lib/permissions";
 import "./pdv.css";
 import { CaixasDoTurno, Movimento } from "./CaixasDoTurno";
 import { MinhaSenhaDoPdv } from "./MinhaSenhaDoPdv";
+import { Rastreabilidade } from "./Rastreabilidade";
+import { ResumosEnviados } from "./ResumosEnviados";
 import { useAcao } from "./useAcao";
 
 export { diferencaDaContagem } from "./CaixasDoTurno";
@@ -17,8 +19,17 @@ export { diferencaDaContagem } from "./CaixasDoTurno";
 const STATUS = { ABERTO: "vendendo", EM_CONFERENCIA: "vendas encerradas, em conferência", FECHADO: "fechado" } as const;
 const dataCurta = (dia: string) => dia.split("-").reverse().slice(0, 2).join("/");
 
+const ABAS = [
+  { value: "turno", label: "Turno atual" },
+  { value: "resumos", label: "Resumos enviados" },
+  { value: "rastreabilidade", label: "Rastreabilidade" },
+] as const;
+type Aba = (typeof ABAS)[number]["value"];
+
 export function TurnoDoCaixa() {
   const { user } = useSession();
+  const [parametros, setParametros] = useSearchParams();
+  const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "turno") as Aba;
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [resumo, setResumo] = useState<ResumoDoTurno | null>(null);
@@ -48,8 +59,13 @@ export function TurnoDoCaixa() {
         <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>
         <h1>Turno do caixa</h1>
       </header>
+      <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-turno" aria-label="Turno do caixa" />
+      <div id={idDoPainel("pdv-turno")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-turno", aba)} className="pdv-cad-painel">
+      {aba === "resumos" && <ResumosEnviados podeReenviar={pode.conferir} />}
+      {aba === "rastreabilidade" && <Rastreabilidade />}
+      {aba === "turno" && <>
       {erro && <Alert tone="error">{erro}</Alert>}
-      {estado && turnos.length === 0 && <EmptyState title="Nenhum turno aberto nem em conferência" description="Abra o turno na tela do PDV." />}
+      {estado && turnos.length === 0 && <EmptyState title="Nenhum turno aberto nem em conferência" description="Abra o turno na tela do PDV. Turnos fechados ficam em “Resumos enviados” e “Rastreabilidade”." />}
       {turnos.length > 1 && (
         <fieldset className="pdv-segmentos">
           <legend>Turno</legend>
@@ -71,6 +87,8 @@ export function TurnoDoCaixa() {
         </div>
       )}
       <MinhaSenhaDoPdv />
+      </>}
+      </div>
     </div>
   );
 }

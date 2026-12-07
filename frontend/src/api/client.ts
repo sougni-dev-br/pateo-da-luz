@@ -4280,6 +4280,11 @@ export function downloadPurchaseOrderCsv(id: string, code?: string) {
   return download(`/purchase-orders/${id}/export.csv`, `${code ?? "pedido-compra"}.csv`);
 }
 
+/** Rastreabilidade do PDV em CSV, com os mesmos filtros da consulta na tela. */
+export function downloadPdvRastreabilidadeCsv(query: string, filename: string) {
+  return download(`/pdv/turno/rastreabilidade/csv?${query}`, filename);
+}
+
 export function previewMonthlyInventory(file: File, sheetName?: string | null) {
   const formData = new FormData();
   formData.append("file", file);

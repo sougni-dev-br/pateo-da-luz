@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { ItemDoPedido, Pedido } from "../../api/pdv";
 import { RowMenu } from "../../design-system";
 import { centavos, reais } from "../../lib/dinheiro";
+import { HistoricoDaConta } from "./HistoricoDaConta";
 
 const ROTULO_STATUS: Record<ItemDoPedido["status"], string> = { ATIVO: "", CANCELADO: "Cancelado", PERDA: "Perda" };
 
@@ -68,6 +69,7 @@ export function ContaDoPedido({ pedido, editavel, aoCancelarItem, aoTransferirIt
         <div className="pdv-total"><dt>Total</dt><dd>{reais(t.total)}</dd></div>
         {centavos(pedido.situacao.pago) > 0 && <div><dt>Falta pagar</dt><dd>{reais(pedido.situacao.restante)}</dd></div>}
       </dl>
+      <HistoricoDaConta key={pedido.id} pedidoId={pedido.id} />
     </section>
   );
 }

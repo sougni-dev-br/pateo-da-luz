@@ -8,6 +8,7 @@ import { dataDaColuna, diaDaColuna, diaEmSaoPaulo } from "../../shared/fuso-sp.j
 import { auditLog } from "../security/security-utils.js";
 import { abrirCaixasFixos, fecharTurnoSeConferido } from "./caixa.service.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
+import { aposAbrirTurno, aposFecharTurno } from "./resumo.service.js";
 import { conflito, ErroDoPdv, invalido, naoEncontrado, sessaoEhDoAutor, type Autor, type SessaoDoAutor } from "./pdv.erros.js";
 import { conferirSenha, temPermissao } from "./senha.service.js";
 
@@ -118,7 +119,7 @@ export async function abrirTurno(dados: AbrirTurno, autor: Autor) {
   const fundos = config.modoCaixa === "FIXO" ? await fundosDosPontos(dados) : new Map<string, ReturnType<typeof arredondar>>();
   const fundoTotal = arredondar(somar(ZERO, ...fundos.values()));
   try {
-    return await prisma.$transaction(async (tx) => {
+    const criado = await prisma.$transaction(async (tx) => {
       const turno = await tx.turnoCaixa.create({
         data: {
           dataOperacional: dataDaColuna(dia), numero: dados.numero, fundoTroco: fundoTotal, abertoPorId: autor.userId, observacao: dados.observacao || null,
@@ -137,6 +138,8 @@ export async function abrirTurno(dados: AbrirTurno, autor: Autor) {
       await abrirCaixasFixos(tx, turno.id, fundos, autor);
       return turno;
     });
+    aposAbrirTurno(dia, autor);
+    return criado;
   } catch (erro) {
     // Dois cliques ao mesmo tempo: o índice parcial de "um turno aberto" recusa o segundo.
     const agora = await turnoAberto();
@@ -168,6 +171,7 @@ export async function encerrarVendas(turnoId: string, dados: { observacao?: stri
     await auditLog({ userId: autor.userId, action: "PDV_VENDAS_ENCERRADAS", entity: "TurnoCaixa", entityId: turnoId, newValue: { observacao: dados.observacao || null }, ipAddress: autor.ipAddress, userAgent: autor.userAgent }, tx);
     await fecharTurnoSeConferido(tx, atualizado, autor);
   }));
+  aposFecharTurno(turnoId, autor);
   return resumoDoTurno(turnoId, autor);
 }
 
