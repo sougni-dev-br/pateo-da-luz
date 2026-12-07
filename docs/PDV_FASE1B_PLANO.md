@@ -1,218 +1,310 @@
-# PDV — Fase 1B: operadores, modos de caixa e rastreabilidade (para autorização)
+# PDV — Fase 1B: operadores, caixas, rastreabilidade e resumo do dia (para autorização)
 
 Data: 07/12/2026 · Branch: `feat/pdv-fase-1b` (a partir de `feat/pdv-fase-1`, PR #380) · Migration proposta: `20261211090000_pdv_operadores`
 
-**Nada foi implementado ainda.** Este documento é o plano, já revisado uma vez por um revisor independente (os achados estão incorporados; ver §12). A implementação começa só depois de três coisas:
+**Nada foi implementado ainda.** Este documento é o plano. Ele foi revisado uma vez por um revisor independente (§13) e incorpora as decisões do Eli de 07/12/2026 (§11).
 
-- as decisões da §10;
-- a autorização da migration, que será aplicada **só no banco local**, como na Fase 1;
-- a autorização da pequena mudança fora do PDV descrita na §5.4.
+A implementação começa só depois de três autorizações:
+
+1. a migration, que será aplicada **só no banco local**, como na Fase 1;
+2. as duas mudanças fora do PDV descritas na §6;
+3. as escolhas que ainda faltam na §11.
 
 ## 1. Por que esta fase vem antes da Fase 2
 
-Cada casa opera de um jeito:
+O sistema é pensado para atender **outros restaurantes também**, e cada casa opera de um jeito:
 
-- **Atendimento calmo:** pelo celular, cada pessoa com o próprio login.
-- **Atendimento rápido:** num PC, quase sempre com tela touch.
-- **Terminal compartilhado:** alguém liga a máquina, várias pessoas lançam e um responsável fecha o caixa.
-- **Caixa por pessoa:** cada um entra com o próprio login, fecha o próprio caixa e entrega ao gestor.
+- atendimento calmo pelo celular, cada pessoa com o próprio login;
+- atendimento rápido num PC, quase sempre com tela touch;
+- terminal compartilhado, em que várias pessoas lançam e um responsável fecha;
+- **um ou mais caixas** (por exemplo, salão e bar), ou um caixa por pessoa, que fecha e entrega ao gestor.
 
 O Pateo ainda tem o efeito sanfona: dias cheios e dias parados.
 
-Hoje o PDV só sabe **quem está logado**. Num terminal compartilhado, tudo cai no nome de uma pessoa só. A regra "ninguém aprova a própria ação" (já em vigor no PR #380) só protege de verdade se o sistema souber quem fez cada ação.
+Hoje o PDV só sabe **quem está logado**. A regra "ninguém aprova a própria ação" (em vigor no PR #380) só protege de verdade se o sistema souber quem fez cada ação.
 
-Isso precisa estar resolvido antes da NFC-e (Fase 2): depois que houver nota autorizada, mudar quem registrou a venda fica muito mais caro.
+Isso tem que estar resolvido antes da NFC-e (Fase 2): depois que houver nota autorizada, mudar quem registrou a venda fica muito mais caro.
+
+**Fora desta fase:** várias empresas separadas no mesmo banco (multiempresa). O padrão do ERP hoje é uma operação só. Cada restaurante novo terá a própria instalação e configurará o PDV pelas telas desta fase.
 
 ## 2. O que existe hoje (Fase 1), conferido no código
 
 | Onde | Como é hoje | Consequência |
 |---|---|---|
-| `PdvItemPedido.lancadoPorId`, `PdvPagamento.lancadoPorId`, `PdvAjusteAuditoria.usuarioId` | usuário logado | não sabe quem estava no terminal |
+| `lancadoPorId` (itens e pagamentos), `usuarioId` (ajustes) | usuário logado | não sabe quem estava no terminal |
 | Trilha | só os ajustes (`PdvAjusteAuditoria`) | lançar, observação, enviar à produção, pré-conta e fechar não deixam rastro |
-| `PdvSessao` | exigida só para abrir a comanda; abrir uma sessão fecha as outras do mesmo usuário (`turno.service.ts:210`) | escritas sem sessão; o gerente que abre o PDV no celular derruba a sessão do PC |
-| Login do ERP | uma sessão por usuário (409 `SESSION_CONFLICT`, `security/auth.routes.ts`) e queda após 30 min sem uso (`security-utils.ts:22`) | um PC logado na conta de uma pessoa cai sozinho no dia parado e conflita com o celular dela |
-| Turno | um turno para a casa inteira; o resumo devolve o valor esperado a quem vê o turno; a sangria acima do esperado é recusada (`turno.service.ts:85-87`) | não há caixa por pessoa; a contagem não é às cegas, e a recusa da sangria revela o esperado |
-| Troco | um valor só no pedido (`PdvPedido.trocoValor`) | não dá para saber de qual gaveta saiu o troco; na conta dividida ele nem é gravado |
-| PIN de supervisor | bcrypt, lista de PINs fracos, 5 erros bloqueiam **aquele supervisor** por 15 min | está bom; esta fase **não** mexe nisso |
-| FKs para `User` | a Fase 1 não tem nenhuma; os ids são conferidos pelo serviço | esta fase segue o mesmo padrão (§4.5) |
+| `PdvSessao` | exigida só para abrir a comanda; abrir uma sessão fecha as outras do mesmo usuário (`turno.service.ts:210`) | escritas sem sessão; o gerente que abre o PDV no celular derruba o PC |
+| Login do ERP | uma sessão por usuário (409 `SESSION_CONFLICT`) e queda depois de 30 minutos sem uso (`security-utils.ts:22`) | um PC logado na conta de uma pessoa cai sozinho no dia parado e conflita com o celular dela |
+| Turno | um caixa só para a casa; o esperado sai para quem vê o turno; a sangria acima do esperado é recusada (`turno.service.ts:85-87`) | não há vários caixas nem caixa por pessoa; a contagem não é às cegas, e a recusa da sangria revela o esperado |
+| Troco | um valor só, no pedido | não dá para saber de qual gaveta saiu; na conta dividida, nem é gravado |
+| PIN de supervisor | 6 dígitos, bcrypt, lista de fracos, 5 erros bloqueiam aquele supervisor por 15 minutos | vira a **senha do PDV** de cada pessoa (§3.1) |
+| Resumos | o ERP já envia WhatsApp pelo Baileys (`notifications/whatsapp.service.ts`), com lista de destinatários, e manda um resumo diário montado sobre o Agile | o PDV pode **reaproveitar o envio** sem mexer nele; **não existe e-mail** no backend |
 
 ## 3. O que a Fase 1B entrega
 
-### 3.1 Dois modos de terminal
+### 3.1 Senha do PDV: uma chave por pessoa
+
+Cada pessoa que usa o PDV tem **uma senha do PDV só**, decisão do Eli (D2 e D3). A mesma senha serve para duas coisas:
+
+- **identificar quem está lançando**, no terminal compartilhado;
+- **autorizar**, se a pessoa tiver a permissão de supervisão (gerente, supervisor): desconto, cancelamento, estorno, remoção da taxa e conferência de caixa.
+
+**Como funciona:**
+
+- **Escolhida pela própria pessoa**, logada no celular ou num terminal individual.
+- **6 dígitos numéricos**, para caber no teclado touch.
+- Lista de senhas fracas recusadas (000000, 123456, datas óbvias…).
+- Guardada com **bcrypt**, como o PIN de hoje. O gestor pode bloquear ou zerar a senha, mas nunca a vê.
+- **A pessoa escolhe o nome e digita a senha.** Como a senha não é única, o sistema precisa saber de quem é. A grade mostra só quem pode lançar naquele terminal, com botões grandes.
+- **Erros contam por pessoa:** 5 erros bloqueiam aquela pessoa por 5 minutos, com evento e aviso ao gestor.
+  - Assim ninguém varre senhas: cada nome tem só 5 tentativas.
+  - Ninguém trava o terminal inteiro de propósito.
+  - Quem fica bloqueado é só quem errou, e o gestor pode desbloquear.
+- **A senha nunca vai** para log, evento, resposta ou resumo.
+- **O PIN de supervisor atual passa a ser a senha do PDV** dessas pessoas. A migration copia o hash; ninguém precisa recadastrar.
+
+**Autoaprovação:** quem autoriza não pode ser **nem quem fez a ação nem a conta logada no terminal**. Na prática: o atendente pede o desconto, o gerente toca no próprio nome e digita a senha dele. Se o gerente pedir o desconto, outra pessoa com supervisão precisa autorizar.
+
+### 3.2 Dois modos de terminal
 
 | Modo | Para quem | Quem está logado | Quem fez a ação |
 |---|---|---|---|
-| **Individual** | celular do atendente, caixa de quem trabalha sozinho | a própria pessoa | a pessoa logada; nada muda na tela |
-| **Compartilhado** | PC do salão ou do caixa, touch | a **conta do terminal** (ex.: "PC do salão"), não uma pessoa | quem digitou o **código de operador** |
+| **Individual** | celular do atendente; caixa de quem trabalha sozinho | a própria pessoa | a pessoa logada; nada muda na tela |
+| **Compartilhado** | PC do salão ou do caixa, touch | a **conta do terminal** (ex.: "PC do salão") | quem tocou no nome e digitou a senha |
 
-**A conta do terminal** é um usuário criado na tela de Usuários que já existe, com uma única permissão: lançar no PDV (`pdv` criar e editar). Ela não supervisiona, não mexe no turno nem nos cadastros e não vê nenhum outro menu. O PDV **recusa vincular** ao terminal uma conta que tenha qualquer outra permissão.
+**A conta do terminal** é um usuário criado na tela de Usuários que já existe, com uma permissão só: lançar no PDV. Ela não supervisiona, não mexe no turno nem nos cadastros e não vê nenhum outro menu. O PDV **recusa vincular** uma conta que tenha qualquer outra permissão. Com isso:
 
-Isso resolve três problemas de uma vez:
-
-- quem digita o código no PC não herda permissões de gerente;
-- não há mais conflito com o login da pessoa no celular;
+- quem usa o PC não herda permissões de gerente;
+- não há conflito com o login da pessoa no celular;
 - o PC não depende de uma pessoa logada.
 
-O tempo de inatividade dessa conta é próprio (§5.4).
+**Na tela do PC compartilhado:**
 
-**O código de operador:**
+- a grade **"Quem está lançando?"** mostra os nomes, e em seguida vem o teclado da senha;
+- no topo fica **"Lançando como: Atendente A · trocar"**;
+- a identificação vale por uma **janela** (D2b), renovada a cada ação. "Trocar", ou a janela vencer, pede de novo **sem perder o rascunho**;
+- a identificação ativa fica no servidor (§4.2), então bloquear a senha ou tocar em "trocar" vale na hora.
 
-- **Gerado pelo sistema**, com 6 dígitos aleatórios. Ninguém escolhe o próprio código, então não existe mensagem de "código já em uso" que entregue o código de outra pessoa.
-- É mostrado **uma vez**, à própria pessoa, logada no celular. Ela pode pedir outro, também gerado. O gestor pode bloquear ou zerar, mas nunca vê o código.
-- **Identifica, não autoriza.** Desconto, cancelamento, estorno e remoção da taxa continuam pedindo o PIN de supervisor.
-- Quem se identifica precisa estar ativo e ter permissão de lançar no PDV. Isso é conferido **a cada ação**, não só na hora de digitar o código.
+**Ações de gestão no PC compartilhado:** abrir turno, entregar e conferir caixa usam a mesma grade, só que **sem janela**. Cada uma pede nome e senha na hora e confere a permissão **da pessoa**, não da conta do terminal. Assim o gerente fecha o caixa no próprio PC sem fazer login no ERP.
 
-**Na tela do terminal compartilhado:**
+**Cadastros, senha própria e configuração de terminal** continuam só com login individual.
 
-- O teclado **"Quem está lançando?"** ocupa a tela, com botões grandes.
-- No topo fica **"Lançando como: Atendente A · trocar"**.
-- A identificação vale por uma **janela** (D2), renovada a cada ação. "Trocar", ou a janela vencer, pede o código de novo **sem perder o rascunho**.
-- A identificação ativa fica guardada no servidor (§4.2), não só num token. Assim, o bloqueio do código pelo gestor ou o "trocar" valem **na hora**.
+### 3.3 Caixas: um ou mais, fixos ou por pessoa
 
-**Ações de gestão** (abrir e fechar turno, conferir caixa, cadastros, PIN, código) **não acontecem no modo compartilhado.** São feitas com login individual: no celular do gestor ou num PC em modo individual.
-
-**Autoaprovação:** o supervisor não pode ser **nem o operador identificado nem a conta logada**. Com a conta do terminal, a conta logada nunca é supervisora; a segunda condição só protege contra um terminal mal configurado.
-
-### 3.2 Dois modos de caixa
+Cada casa escolhe o modo em Cadastros. O modo é copiado para o turno quando ele abre e não muda com o turno aberto.
 
 | Modo | Como funciona |
 |---|---|
-| **Caixa único** (o atual) | Um caixa por turno. Cada pagamento é registrado em nome de quem recebeu. No fim, um responsável **entrega** com contagem às cegas e o turno pode fechar. A **conferência por outra pessoa** pode ficar para depois (fim de noite com uma pessoa só) e aparece como pendência até ser feita. |
-| **Caixa por operador** | Cada pessoa abre o próprio caixa com fundo de troco, recebe e faz sangria nele, e **entrega** com contagem às cegas. O gestor **confere**, podendo recontar, e quem confere não pode ser quem entregou. O turno só fecha quando todos os caixas foram entregues; a conferência segue a mesma regra do caixa único. |
+| **Caixas fixos** (o atual, ampliado) | A casa cadastra **um ou mais pontos de caixa** (ex.: "Caixa do salão", "Caixa do bar"). Cada terminal pertence a um ponto. Em cada turno, cada ponto tem o seu caixa, com fundo de troco e um responsável. O que é recebido num terminal entra no caixa do ponto dele, em nome de quem recebeu. O Pateo começa com um ponto. |
+| **Caixa por pessoa** | Cada pessoa abre o próprio caixa (com fundo), recebe e faz sangria nele, e entrega. Só recebe pagamento quem tem caixa aberto. |
 
-O modo é **copiado para o turno quando ele abre** e não muda com o turno aberto.
+**Fechamento obrigatório, todo dia** (decisão do Eli, D4: "o caixa tem que ser batido diariamente"):
 
-**Contagem às cegas garantida pela API, não só pela tela:**
+1. **Entrega com contagem às cegas.** Quem entrega conta a gaveta forma por forma sem ver o esperado. A API não devolve o esperado antes disso, e há teste provando.
+2. **Conferência por outra pessoa.** Quem confere não pode ser quem entregou. Ela vê o esperado, a contagem e a diferença, pode recontar (a recontagem fica gravada) e registra a justificativa de qualquer diferença.
+3. **O turno só fecha** com todos os caixas **conferidos**. A conferência pode ser feita no PC, com nome e senha, ou no celular do gestor.
+4. **O dia seguinte não abre com o anterior por bater.** Abrir o primeiro turno do dia é recusado enquanto houver turno de dia anterior sem fechar. Quem tem supervisão pode liberar com senha e motivo, para não parar a casa, e a liberação vira evento e sai no resumo como alerta.
 
-- O valor esperado e a diferença só saem do servidor depois da entrega, e só para quem tem permissão de aprovar no turno.
-- A sangria acima do esperado **deixa de ser recusada**, porque a recusa revelava o esperado. Ela é aceita e marcada para o gestor.
-- Um teste de API prova que o esperado não sai antes da entrega.
+**A sangria acima do esperado** deixa de ser recusada, porque a recusa revelava o esperado. Ela é aceita e marcada para quem confere.
 
-**O esperado de cada caixa** soma os pagamentos **aprovados naquele caixa**, com o troco **de cada pagamento**. Isso vale também para conta ainda aberta: se alguém recebeu e entregou o caixa antes de a conta fechar, não aparece diferença falsa. O troco por pagamento também resolve a pendência da Fase 1 "troco da conta dividida não gravado".
+**O esperado de cada caixa** soma os pagamentos aprovados **naquele caixa**, com o troco **de cada pagamento**. Isso vale também para conta ainda aberta, então não aparece diferença falsa. O troco por pagamento também resolve a pendência "troco da conta dividida não gravado".
 
-### 3.3 Trilha completa
+### 3.4 Resumo do turno e do dia (D4)
 
-- Toda ação do PDV gera um **evento** que o banco impede de alterar ou apagar.
-- **Que ações:** abrir conta, lançar item (um evento por item), observação, pessoas, enviar à produção, pré-conta, pedir a conta, transferir, juntar, desconto, acréscimo, taxa, CPF/CNPJ, cancelar, receber, estornar, fechar a conta, abrir caixa, sangria, suprimento, entregar, conferir, sessões, identificações e falhas de identificação.
-- **O que cada evento grava:**
-  - hora;
-  - terminal e sessão, quando houver;
-  - conta logada;
-  - **quem fez**;
-  - como se identificou;
-  - quem autorizou;
-  - motivo;
-  - antes e depois.
-  - **Nunca** grava o CPF completo, o PIN ou o código.
-- Cada conta ganha a aba **"Histórico"**, com a linha do tempo em linguagem simples, por exemplo: "19:42 · Atendente B lançou 2× Prato executivo · PC do salão".
-- **Consulta de rastreabilidade** (somente leitura): filtros por dia, turno, operador, terminal e tipo, e exportação em CSV.
+Quando um turno é **conferido e fechado**, o sistema manda o **resumo do turno**. Quando o último turno do dia fecha, manda o **resumo do dia**.
 
-### 3.4 Pendências da Fase 1 que esta fase fecha
+**O que o resumo traz:**
+
+- **Vendas:** total, número de contas, pessoas, ticket médio e taxa de serviço.
+- **Por forma de pagamento:** dinheiro, Pix, crédito, débito e vales.
+- **Caixas:** por caixa, o esperado, o contado e a diferença, quem entregou e quem conferiu, e a justificativa.
+- **Sangrias e suprimentos**, com destaque para sangria acima do esperado.
+- **Descontos, cancelamentos, estornos e remoções de taxa:** quantidade e valor, e quem pediu e quem autorizou.
+- **Alertas:**
+  - diferença de caixa acima de um limite configurável;
+  - liberação de dia sem fechar;
+  - pessoa bloqueada por erro de senha;
+  - autoaprovação recusada.
+- **Não traz:** CPF, senha, PIN nem dados de cliente.
+
+**Canais:**
+
+| Canal | Como | Situação |
+|---|---|---|
+| **Aviso no ERP** | módulo de avisos que já existe | pronto para usar |
+| **WhatsApp** | `sendWhatsAppText`, que já existe, para os destinatários cadastrados | funciona hoje pelo Baileys. A migração para a API oficial da Meta está parada (perfil restrito); quando sair, o resumo passa a ir por ela sem mudar o PDV |
+| **E-mail** | **não existe no backend**; precisa de um provedor de envio com credencial guardada fora do repositório (`<REDACTED>`) | depende da decisão D8 |
+
+**Regras de envio:**
+
+- O envio acontece **depois** do fechamento, fora da transação. Falha no envio nunca impede o fechamento.
+- Cada envio fica registrado, com o resultado: enviado, falhou ou pulado. Há uma retentativa e um botão **"reenviar resumo"** no turno.
+- O mesmo resumo não é enviado duas vezes.
+- Os destinatários são configurados no PDV, com nome, canal e se recebem o do turno, o do dia ou os dois.
+
+### 3.5 Trilha completa
+
+Toda ação do PDV gera um **evento** que o banco impede de alterar ou apagar. Isso cobre:
+
+- **Conta:** abrir conta, lançar item (um evento por item), observação, pessoas, enviar à produção, pré-conta e pedir a conta.
+- **Ajustes:** transferir, juntar, desconto, acréscimo, taxa, CPF/CNPJ e cancelar.
+- **Pagamento:** receber, estornar e fechar a conta.
+- **Caixa:**
+  - abrir caixa, sangria e suprimento;
+  - entregar e conferir;
+  - liberar dia anterior.
+- **Acesso:**
+  - abrir e encerrar sessões;
+  - identificações e erros de senha;
+  - bloqueios.
+- **Resumo:** envio de cada resumo.
+
+Cada evento grava:
+
+- hora;
+- terminal e sessão;
+- conta logada;
+- **quem fez**, e se foi por login ou por senha do PDV;
+- quem autorizou;
+- motivo;
+- antes e depois.
+
+**Nunca** grava CPF completo nem senha.
+
+Cada conta ganha a aba **"Histórico"**, por exemplo: "19:42 · Atendente B lançou 2× Prato executivo · PC do salão".
+
+Há também uma **consulta de rastreabilidade**, somente leitura, com filtros por dia, turno, caixa, pessoa, terminal e tipo, e exportação em CSV.
+
+### 3.6 Pendências da Fase 1 que esta fase fecha
 
 | Pendência | Como fecha |
 |---|---|
-| Escritas sem sessão | toda escrita de atendimento exige sessão válida (§5.2), com a lista explícita de rotas isentas |
+| Escritas sem sessão | toda escrita de atendimento exige sessão válida (§5.2) |
 | Sem triggers anti-DELETE | triggers em venda, item, pagamento, ajuste e evento (§4.4) |
-| Fechamento de turno não é às cegas | §3.2, garantido pela API |
+| Fechamento não é às cegas | §3.3, garantido pela API |
 | Sessão presa num terminal | o gestor encerra, com motivo e evento |
-| Sem limite de tentativas no código | §4.4 |
-| Troco da conta dividida não gravado | troco por pagamento (§4.3) |
+| Troco da conta dividida não gravado | troco por pagamento |
 
-**Ficam para depois, de propósito:**
+**Ficam para depois:**
 
-- CPF mascarado na API: um PR pequeno separado, antes da Fase 2.
-- Numeração de comanda de balcão.
-- Vínculo do operador com o cadastro de funcionários do RH (gorjeta por atendente).
+- CPF mascarado na API, num PR pequeno antes da Fase 2;
+- numeração de comanda de balcão;
+- vínculo da pessoa com o cadastro de funcionários do RH (gorjeta por atendente).
 
 ## 4. Migration `20261211090000_pdv_operadores`
 
-**Só toca tabelas do PDV.** Datas em `TIMESTAMP(3)`, como no resto do PDV. Ids de usuário sem FK para `User`, também como na Fase 1: o serviço confere que o usuário existe. Antes do preenchimento, uma consulta procura ids órfãos; se houver algum, a migration para e avisa.
+**Só toca tabelas do PDV.** Segue o padrão da Fase 1:
+
+- datas em `TIMESTAMP(3)`;
+- ids de usuário sem FK para `User`, conferidos pelo serviço.
+
+Antes do preenchimento, uma consulta procura ids órfãos. Se houver algum, a migration para e avisa.
 
 ### 4.1 Enums novos
 
 | Enum | Valores |
 |---|---|
 | `PdvModoTerminal` | INDIVIDUAL, COMPARTILHADO |
-| `PdvModoCaixa` | UNICO, POR_OPERADOR |
+| `PdvModoCaixa` | FIXO, POR_PESSOA |
 | `PdvCaixaStatus` | ABERTO, ENTREGUE, CONFERIDO |
-| `PdvIdentificacaoForma` | LOGIN, CODIGO |
-| `PdvEventoTipo` | os da §3.3 (lista fechada na implementação) |
+| `PdvIdentificacaoForma` | LOGIN, SENHA_PDV |
+| `PdvCanalResumo` | AVISO, WHATSAPP, EMAIL |
+| `PdvEnvioStatus` | PENDENTE, ENVIADO, FALHOU, PULADO |
+| `PdvEventoTipo` | os da §3.5 (lista fechada na implementação) |
 
 ### 4.2 Tabelas novas
 
-**`PdvCodigoOperador`**: o código de quem lança.
+**`PdvSenha`** substitui `PdvSupervisorPin`, que é renomeada com os dados mantidos:
 
-- **Colunas:** `userId` (PK), `codigoHmac` (UNIQUE), `ativo`, `geradoEm`.
-- **Como guarda o código:** HMAC-SHA256 com uma chave do servidor (`PDV_CODIGO_PEPPER`, só em variável de ambiente, `<REDACTED>`).
-- **Por que HMAC:** o servidor precisa achar a pessoa só pelo código, o que o bcrypt não permite. O HMAC permite, e sem a chave não dá para reverter.
-- **Unicidade:** como o código é gerado, o servidor sorteia outro até achar um livre, sem que ninguém veja a colisão.
+- **Colunas:** `userId` (PK), `senhaHash` (bcrypt), `tentativasFalhas`, `bloqueadoAte`, `ativo`, `definidaEm`.
+- **Permissões:** quem pode autorizar continua vindo da permissão de supervisão, nunca da senha nem do cargo.
 
-**`PdvIdentificacao`**: quem está lançando agora em cada sessão compartilhada.
+**`PdvIdentificacao`** guarda quem está lançando agora em cada sessão compartilhada:
 
 - **Colunas:** `id`, `sessaoId`, `operadorId`, `criadaEm`, `expiraEm`, `revogadaEm`.
 - **Regras:**
-  - uma identificação ativa por sessão (índice único parcial em `sessaoId` onde `revogadaEm IS NULL`);
+  - uma identificação ativa por sessão, com índice único parcial;
   - a renovação acontece dentro da transação da ação.
 
-**`PdvCaixa`**: a gaveta do turno.
+**`PdvPontoCaixa`** é o ponto de caixa fixo:
+
+- **Colunas:** `id`, `nome` (UNIQUE), `ativo`.
+- A migration cria **"Caixa principal"**, para os dados da Fase 1.
+
+**`PdvCaixa`** é a gaveta de um turno:
 
 - **Colunas:**
-  - `id`, `turnoId`, `responsavelId`, `modo`, `fundoTroco` e `status`;
-  - `abertoEm`, `entregueEm`, `entreguePorId`, `conferidoEm` e `conferidoPorId`;
-  - `legado` e `observacao`.
+  - `id`, `turnoId`, `modo`, `pontoCaixaId` (no modo fixo) e `responsavelId`;
+  - `fundoTroco`, `status`, `legado` e `observacao`;
+  - abertura: `abertoEm`;
+  - entrega: `entregueEm` e `entreguePorId`;
+  - conferência: `conferidoEm`, `conferidoPorId` e `justificativaDiferenca`.
 - **Regras:**
-  - `UNIQUE (turnoId, responsavelId)`;
-  - um caixa só no modo único: `UNIQUE (turnoId) WHERE modo = 'UNICO'`;
-  - CHECK por status: ENTREGUE ou CONFERIDO exigem `entreguePorId` e `entregueEm`; CONFERIDO exige `conferidoPorId`, `conferidoEm` e (`legado` **ou** `conferidoPorId <> entreguePorId`).
+  - modo fixo: `UNIQUE (turnoId, pontoCaixaId) WHERE modo='FIXO'`;
+  - modo por pessoa: `UNIQUE (turnoId, responsavelId) WHERE modo='POR_PESSOA'`;
+  - CHECK por status: ENTREGUE e CONFERIDO exigem quem entregou e quando;
+  - CONFERIDO exige quem conferiu e quando, e (`legado` **ou** `conferidoPorId <> entreguePorId`).
 
-**`PdvEvento`**: a trilha. Só aceita inclusão.
+**`PdvEvento`** é a trilha e só aceita inclusão:
 
 - **Colunas:**
-  - `id`, `chave` (UNIQUE), `em` e `tipo`;
-  - `turnoId`, `caixaId`, `pedidoId`, `comandaId`, `itemId` e `pagamentoId`, opcionais;
-  - `terminalId` e `sessaoId`, nulos nas ações de gestão;
-  - `usuarioSessaoId` e `operadorId`;
-  - `forma` (`PdvIdentificacaoForma`);
+  - `id`, `chave` (UNIQUE, derivada do `clientId` da ação: `<clientId>:evt:<n>`), `em` e `tipo`;
+  - referências opcionais: `turnoId`, `caixaId`, `pedidoId`, `comandaId`, `itemId` e `pagamentoId`;
+  - `terminalId`, `sessaoId`, `usuarioSessaoId`, `operadorId` e `forma`;
   - `supervisorId`, `motivo`, `antes` e `depois` (JSONB).
-- **A chave:** é derivada do `clientId` da ação (`<clientId>:evt:<n>`), de modo que reenviar a mesma ação não duplica o evento.
-- **Índices:** `(pedidoId, em)`, `(turnoId, em)`, `(operadorId, em)` e `(terminalId, em)`.
-- **FKs** com `ON UPDATE RESTRICT`, para o banco nunca gerar um UPDATE em evento.
+- **Índices:** por `(pedidoId, em)`, `(turnoId, em)`, `(operadorId, em)` e `(terminalId, em)`.
+- **FKs** com `ON UPDATE RESTRICT`.
+
+**`PdvDestinatarioResumo`**: `id`, `nome`, `canal`, `destino` (telefone ou e-mail), `recebeTurno`, `recebeDia`, `ativo`.
+
+**`PdvEnvioResumo`**:
+
+- **Colunas:** `id`, `chave` (UNIQUE: turno ou dia + destinatário), `turnoId`, `dataOperacional`, `destinatarioId`, `canal`, `status`, `tentativas`, `erro`, `enviadoEm`.
+- **O que guarda:** só a situação do envio. O texto é sempre montado de novo, a partir do banco.
 
 ### 4.3 Colunas novas em tabelas do PDV
 
 | Tabela | Colunas |
 |---|---|
-| `PdvTerminal` | `modo` (default INDIVIDUAL), `janelaSegundos`, `contaTerminalId`, `segredoAparelhoHash` (o terminal fica preso ao aparelho, §4.4) |
-| `PdvConfiguracao` | `modoCaixa` (default UNICO) |
-| `TurnoCaixa` | `modoCaixa` (copiado na abertura) |
+| `PdvTerminal` | `modo` (default INDIVIDUAL), `janelaSegundos`, `contaTerminalId`, `pontoCaixaId`, `segredoAparelhoHash` (prende o terminal compartilhado ao aparelho) |
+| `PdvConfiguracao` | `modoCaixa` (default FIXO), `limiteAlertaDiferenca` |
+| `TurnoCaixa` | `modoCaixa` (copiado na abertura), `liberadoComDiaAbertoPorId`, `motivoLiberacao` |
 | `PdvItemPedido`, `PdvPagamento`, `PdvAjusteAuditoria`, `TurnoCaixaMovimento` | `operadorId` |
 | `PdvPagamento` | `caixaId`, `trocoValor` |
-| `TurnoCaixaMovimento` | `caixaId`, `acimaDoEsperado` (sangria marcada para o gestor) |
-| `TurnoCaixaContagem` | `caixaId`, `contadoConferencia` (recontagem do gestor). Unicidade `(caixaId, forma)` no lugar de `(turnoId, forma)` |
+| `TurnoCaixaMovimento` | `caixaId`, `acimaDoEsperado` |
+| `TurnoCaixaContagem` | `caixaId`, `contadoConferencia`; unicidade `(caixaId, forma)` no lugar de `(turnoId, forma)` |
 
 **Preenchimento (só banco local):**
 
 - `operadorId` recebe o valor de `lancadoPorId` ou de `usuarioId`.
-- Cada turno existente ganha um `PdvCaixa` com o modo UNICO e `legado = true`, e com o status do turno: turno fechado vira CONFERIDO legado, com `entreguePorId` e `conferidoPorId` iguais a quem fechou. Pagamentos, movimentos e contagens passam a apontar para esse caixa.
-- `PdvPagamento.trocoValor`: o troco do pedido vai para o último pagamento em dinheiro desse pedido.
-- Depois do preenchimento, as colunas viram NOT NULL.
-- `TurnoCaixa.fundoTroco` e `PdvPedido.trocoValor` deixam de ser lidos e ficam para remoção numa fase seguinte, sem migration destrutiva agora.
+- Os terminais vão para o "Caixa principal".
+- Cada turno existente ganha um `PdvCaixa` FIXO e `legado`:
+  - o turno fechado vira CONFERIDO legado, com quem fechou;
+  - pagamentos, movimentos e contagens passam a apontar para esse caixa.
+- O troco do pedido vai para o último pagamento em dinheiro desse pedido.
+- `PdvSupervisorPin` é renomeada para `PdvSenha`, sem perder os hashes.
+- Depois do preenchimento, as colunas novas viram NOT NULL.
+- `TurnoCaixa.fundoTroco` e `PdvPedido.trocoValor` deixam de ser lidos e ficam para remoção numa fase seguinte.
 
 ### 4.4 Regras garantidas pelo banco e pelo serviço
 
 | Regra | Onde |
 |---|---|
-| Evento não se altera nem se apaga | trigger `BEFORE UPDATE OR DELETE` e `BEFORE TRUNCATE` em `PdvEvento` |
+| Evento não se altera nem se apaga | trigger `BEFORE UPDATE OR DELETE` e `BEFORE TRUNCATE` |
 | Venda, item, pagamento e ajuste não se apagam | trigger `BEFORE DELETE` e `BEFORE TRUNCATE` |
-| Testes continuam limpando o banco | a suíte desliga essas triggers **só no banco cujo nome termina em `_teste`**, antes do `TRUNCATE`, e as religa depois. `PdvEvento` e `PdvCaixa` entram na lista de tabelas da limpeza |
-| Terminal preso ao aparelho | o cadastro do terminal gera um segredo que fica gravado no navegador daquele aparelho; o servidor guarda só o hash. Abrir sessão num terminal compartilhado exige o segredo, e um aparelho qualquer não "vira" o PC do salão |
-| Tentativas de código | espera progressiva (1 s, 2 s, 4 s… até 60 s) em vez de bloqueio duro, que travaria o salão num dia cheio. Contadores por terminal, por conta e um global por hora. Passou do limite global, o gestor recebe um aviso. Toda falha vira evento |
-| PIN de supervisor | continua como está: bloqueio **por supervisor**. Não passa a ser por terminal, o que daria tentativas extras a cada terminal |
-| Quem autoriza não é quem opera | serviço: o supervisor não pode ser o operador nem a conta logada |
-| Quem confere não é quem entregou | CHECK em `PdvCaixa` e serviço |
+| A limpeza dos testes continua funcionando | a suíte desliga as triggers **só no banco cujo nome termina em `_teste`** antes do `TRUNCATE`; `PdvEvento`, `PdvCaixa` e as tabelas do resumo entram na limpeza |
+| Terminal compartilhado preso ao aparelho | segredo gravado no navegador do aparelho; o servidor guarda só o hash |
+| Senha do PDV | 5 erros bloqueiam **aquela pessoa** por 5 minutos; evento e aviso ao gestor |
+| Permissão da pessoa, não da conta do terminal | serviço: no modo compartilhado, a permissão conferida é a de quem se identificou; a conta do terminal só lança |
+| Pessoa ativa e com permissão a cada ação | serviço |
+| Quem autoriza não é quem fez nem a conta logada | serviço |
+| Quem confere não é quem entregou | CHECK e serviço |
 | Esperado só depois da entrega | serviço, com teste de API |
+| Turno só fecha com todos os caixas conferidos | serviço |
+| Dia seguinte só abre com o anterior batido, ou liberado por supervisão com motivo | serviço |
 | Modo de caixa não muda com turno aberto | serviço |
-| Ação, colunas e evento juntos | mesma transação: se o evento falhar, a ação não acontece |
+| Ação, colunas e evento juntos | mesma transação |
+| Resumo não trava o fechamento | envio depois da transação, com registro e retentativa |
 
 ### 4.5 Permissões (UPSERT idempotente)
 
@@ -220,23 +312,29 @@ Nenhum menu novo.
 
 | Ação | Permissão |
 |---|---|
-| Ver e gerar o próprio código | `pdv` criar, com login individual |
-| Bloquear ou zerar código, configurar terminal e conta do terminal, encerrar a sessão de outra pessoa | `pdv-cadastros` admin |
-| Entregar o próprio caixa | `pdv-turno` criar |
-| Conferir caixa e ver o esperado | `pdv-turno` aprovar |
+| Definir a própria senha do PDV | `pdv` criar, com login individual |
+| Bloquear, desbloquear ou zerar senha; terminais, pontos de caixa, modo de caixa e destinatários do resumo | `pdv-cadastros` admin |
+| Abrir caixa e entregar | `pdv-turno` criar |
+| Conferir, ver o esperado, liberar o dia anterior e reenviar o resumo | `pdv-turno` aprovar |
 | Consulta de rastreabilidade | `pdv-turno` ver |
 
-No modo compartilhado, o servidor confere a permissão **do operador identificado** e também a da conta do terminal. Nenhum dropdown fica vazio em silêncio: sem operador com código, o terminal mostra o aviso e o caminho para cadastrar.
+Nenhum dropdown fica vazio em silêncio. Se não houver ninguém com senha, sem ponto de caixa ou sem destinatário de resumo, a tela mostra o aviso e o caminho para cadastrar.
 
 ## 5. Backend
 
-### 5.1 Serviços novos
+### 5.1 Serviços
+
+**Novos:**
 
 | Serviço | O que faz |
 |---|---|
-| `identificacao.service.ts` | gera o código; identifica; renova e revoga a identificação; bloqueia ou zera |
-| `evento.service.ts` | `registrarEvento(tx, …)`, chamado por todos os serviços dentro da transação |
-| `caixa.service.ts` | abrir; sangria e suprimento; entregar às cegas; conferir com recontagem; esperado por caixa |
+| `senha.service.ts` | substitui o PIN: definir, identificar, autorizar, bloquear e desbloquear |
+| `identificacao.service.ts` | janela e revogação |
+| `evento.service.ts` | `registrarEvento(tx, …)`, dentro da transação de toda ação |
+| `caixa.service.ts` | pontos de caixa; abrir; sangria; entregar às cegas; conferir com recontagem; esperado por caixa; fechar turno; liberar o dia anterior |
+| `resumo.service.ts` | monta os resumos do turno e do dia **só com dados do PDV**, sem ler Agile nem faturamento; envia pelos canais, registra e reenvia |
+
+**Alterado:** `supervisao.service.ts` passa a usar a senha do PDV, com a autoaprovação comparando com quem fez e com a conta logada.
 
 ### 5.2 Sessão obrigatória, com isenções explícitas
 
@@ -244,7 +342,7 @@ No modo compartilhado, o servidor confere a permissão **do operador identificad
 
 - abrir conta;
 - lançar, observação, pessoas e enviar;
-- pré-conta, que passa de GET para **POST** para registrar a impressão;
+- pré-conta, que passa de GET para **POST**;
 - pedir a conta;
 - transferir e juntar;
 - desconto, acréscimo, taxa e CPF/CNPJ;
@@ -252,182 +350,217 @@ No modo compartilhado, o servidor confere a permissão **do operador identificad
 - receber e estornar;
 - fechar a conta.
 
-**Isentas** (feitas com login individual; o evento grava terminal e sessão como nulos):
+**Isentas de sessão de atendimento:**
 
-- abrir e fechar o turno;
-- abrir, entregar e conferir caixa;
-- sangria e suprimento;
-- cadastros;
-- PIN e código;
-- abrir e encerrar sessão;
+- abrir e fechar turno;
+- caixa: abrir, sangria, entregar e conferir;
+- liberar dia;
+- cadastros, senha própria e sessões;
 - consultas.
 
-**Ganham `clientId`**, para não duplicar evento quando reenviadas: pedir a conta, pessoas, enviar, observação, consumidor, fechar e pré-conta. Os serviços que hoje não recebem o `Autor` passam a receber.
+Quando uma dessas é feita no PC compartilhado, o evento grava o terminal e quem se identificou com nome e senha.
+
+**Ganham `clientId`:** pedir a conta, pessoas, enviar, observação, consumidor, fechar e pré-conta.
 
 ### 5.3 Sessão do PDV
 
-Abrir uma sessão **não fecha mais** as sessões do mesmo usuário em outros terminais. A regra passa a ser uma sessão aberta por terminal, que já existe no banco. Assim, o gerente abrir o PDV no celular não derruba o PC.
+Abrir uma sessão **não fecha mais** as sessões do mesmo usuário em outros terminais. A regra é uma sessão aberta por terminal, que já existe no banco.
 
-### 5.4 Mudança fora do PDV (precisa de autorização própria)
+## 6. Mudanças fora do PDV (cada uma precisa de autorização)
 
-A queda por inatividade de 30 minutos fica em `security/security-utils.ts`. A **conta do terminal** precisa de um tempo próprio, senão o PC do salão cai sozinho a cada dia parado.
+| # | Onde | O quê | Sem ela |
+|---|---|---|---|
+| F1 | `security/security-utils.ts` | A conta vinculada a um terminal compartilhado ganha inatividade própria: `PDV_TERMINAL_INATIVIDADE_HORAS`, padrão 12 h. As outras contas continuam em 30 min, com teste. | O PC do salão pede login de novo depois de 30 minutos parado |
+| F2 | `notifications/` | **Só uso**, sem alteração: o PDV chama `sendWhatsAppText` e o módulo de avisos que já existem. | Não se aplica |
+| F3 | E-mail (novo) | Um serviço de envio de e-mail com o provedor escolhido (D8), credencial só em variável de ambiente. Fica em `notifications/` para servir ao ERP inteiro. | O resumo vai só por WhatsApp e aviso no ERP |
 
-Proposta: quando a conta logada estiver vinculada a um `PdvTerminal` compartilhado, a inatividade dela passa a ser `PDV_TERMINAL_INATIVIDADE_HORAS` (padrão 12 h). Seria uma leitura a mais e um ramo a mais, sem mudar nada para as outras contas, com testes de que as contas comuns continuam caindo em 30 min.
+**Continua intocado:** Agile, faturamento do dia, Caixa Operacional Diário, estoque, DRE e Cartões. O resumo do PDV **não substitui** o resumo diário que existe hoje (que usa o Agile). Os dois convivem até a sessão do Agile decidir o contrário.
 
-Se não for autorizada, a alternativa é o PC pedir o login da conta do terminal de novo depois de 30 minutos parado, o que funciona mas incomoda.
-
-**Continua intocado:** Agile, faturamento do dia, Caixa Operacional Diário, estoque, DRE e Cartões.
-
-## 6. Telas
+## 7. Telas
 
 | Tela | Muda |
 |---|---|
-| Terminal compartilhado | teclado "Quem está lançando?" (botões grandes, touch); chip "Lançando como … · trocar"; janela vencida não perde o rascunho; aviso claro se não houver operador com código |
+| PC compartilhado | grade de nomes e teclado da senha (touch, alvos de 44 px ou mais); chip "Lançando como … · trocar"; a janela vencida não perde o rascunho |
+| Autorizar (desconto, cancelamento…) | a mesma grade, só com quem tem supervisão e sem quem fez a ação |
 | Conta | aba **Histórico** |
-| Turno do caixa | caixa único: entregar às cegas e, depois, a conferência (pode ficar pendente). Caixa por operador: "Meu caixa" (abrir, sangria, entregar) e "Caixas do turno" para o gestor (status, conferir, recontagem, diferença) |
-| Cadastros › Terminais | modo, janela, conta do terminal, "preparar este aparelho" (grava o segredo) |
-| Cadastros › Operadores | quem pode lançar, se tem código, último uso; bloquear ou zerar |
-| Meu código | a pessoa vê o código gerado uma vez e pode gerar outro |
+| Turno do caixa | caixas do turno (status, quem é o responsável); "Entregar" às cegas; "Conferir" com esperado, contado, diferença, recontagem e justificativa; "Fechar turno" só com tudo conferido; "Reenviar resumo"; ao abrir com o dia anterior por bater, aviso e "Liberar com motivo" |
+| Minha senha do PDV | definir ou trocar (substitui "Meu PIN") |
+| Cadastros › Terminais | modo, janela, ponto de caixa, conta do terminal, "preparar este aparelho" |
+| Cadastros › Pontos de caixa | um ou mais |
+| Cadastros › Pessoas do PDV | quem pode lançar ou autorizar, se tem senha, bloqueio, último uso |
+| Cadastros › Resumo | destinatários, canais, limite de alerta da diferença, "enviar teste" |
 | Rastreabilidade | filtros e CSV |
 
-Os alvos de toque têm no mínimo 44 px. No celular em modo individual, nada novo entra no caminho do atendimento.
+No celular em modo individual, nada novo entra no caminho do atendimento.
 
-## 7. Testes
+## 8. Testes
 
-**Código e identificação:**
-- o código é gerado e único, sem mensagem de "em uso";
-- a espera progressiva funciona e os três contadores funcionam;
-- falhas viram evento;
+**Senha:**
+- definir e trocar; senhas fracas recusadas;
+- 5 erros bloqueiam **só aquela pessoa**; desbloqueio pelo gestor;
+- a senha não aparece em log, evento, resposta nem resumo;
+- o PIN migrado continua funcionando.
+
+**Modo compartilhado:**
+- a permissão conferida é a da pessoa;
+- a conta do terminal não consegue gestão;
+- o PDV recusa vincular uma conta com outra permissão;
 - identificação revogada ou vencida é recusada;
-- bloqueio do código pelo gestor vale na hora;
-- operador inativo ou sem permissão é recusado a cada ação.
-
-**Permissões:**
-- no modo compartilhado, operador sem `pdv` criar é recusado;
-- a conta do terminal não consegue PIN, código, turno, cadastros nem conferência;
-- o PDV recusa vincular uma conta com outra permissão.
+- pessoa inativa ou sem permissão é recusada a cada ação;
+- terminal sem o segredo do aparelho é recusado.
 
 **Autoaprovação:**
-- supervisor igual ao operador é recusado;
-- supervisor igual à conta logada é recusado;
-- outra pessoa autoriza.
+- é recusada quando quem autoriza é quem fez a ação;
+- é recusada quando quem autoriza é a conta logada no terminal;
+- passa quando outra pessoa autoriza.
 
-**Sessão:**
-- rota de atendimento sem sessão, com sessão de outro terminal ou com sessão de turno fechado é recusada;
-- rotas isentas funcionam sem sessão;
-- abrir sessão no celular não derruba o PC;
-- terminal compartilhado sem o segredo do aparelho é recusado.
+**Sessão:** rotas de atendimento sem sessão, com sessão de outro terminal ou com turno fechado são recusadas; as rotas isentas funcionam; abrir sessão no celular não derruba o PC.
 
 **Eventos:**
-- cada ação gera os eventos certos (um por item lançado), na mesma transação;
-- falha simulada no evento desfaz a ação;
-- reenvio com o mesmo `clientId` não duplica.
+- cada ação gera os eventos certos, na mesma transação;
+- se o evento falhar, a ação é desfeita;
+- reenviar a mesma ação não duplica o evento.
 
 **Triggers:** recusam UPDATE, DELETE e TRUNCATE onde devem, e a limpeza dos testes continua funcionando no banco `_teste`.
 
-**Caixa:**
-- **Às cegas:** a API não devolve o esperado antes da entrega.
-- **Sangria acima do esperado:** é aceita e fica marcada para o gestor.
-- **Esperado por caixa:** confere com o troco por pagamento e com conta ainda aberta.
-- **Caixa único:** fecha o turno com a conferência pendente.
-- **Caixa por operador:** quem entregou não confere.
-- **Recontagem:** fica gravada.
-- **Modo de caixa:** não muda com turno aberto.
+**Caixas:**
+- Dois pontos fixos no mesmo turno: cada pagamento entra no caixa do ponto do terminal.
+- Caixa por pessoa:
+  - só recebe quem tem caixa aberto;
+  - às cegas, a API não mostra o esperado antes da entrega;
+  - sangria acima do esperado é aceita e fica marcada;
+  - o esperado confere com o troco por pagamento e com conta aberta.
+- Conferência:
+  - quem entregou não confere;
+  - a recontagem e a justificativa ficam gravadas.
+- Fechamento:
+  - o turno não fecha com caixa sem conferir;
+  - o dia seguinte não abre com o anterior por bater;
+  - a liberação exige supervisão e motivo;
+  - o modo de caixa não muda com turno aberto.
 
-**Não regressão:** o fluxo inteiro da Fase 1 continua passando no caixa único.
+**Resumo:**
+- O conteúdo confere com os dados do turno e do dia, sem CPF nem senha.
+- Envio:
+  - a falha no envio não trava o fechamento;
+  - envio bem-sucedido não se repete;
+  - o reenvio manual funciona;
+  - envio pulado sem destinatário fica registrado.
+- O WhatsApp é testado com o envio simulado.
 
-**Migration:**
-- o preenchimento roda em cópia do banco local com os dados da Fase 1, incluindo turno fechado (legado);
-- ids órfãos fazem a migration parar.
+**Não regressão:** o fluxo inteiro da Fase 1 continua passando com um ponto de caixa.
 
-**Fora do PDV (se a §5.4 for autorizada):** contas comuns continuam caindo em 30 minutos.
+**Migration:** o preenchimento roda numa cópia do banco local com os dados da Fase 1 (incluindo o caixa legado e o PIN virando senha), e para se houver ids órfãos.
 
-**Telas:** teclado e janela; Histórico; entrega às cegas; avisos.
+**Fora do PDV:** as contas comuns continuam caindo em 30 minutos (F1).
 
-**Suítes completas** de backend e frontend, `tsc` e build.
+**Suítes completas, `tsc` e build.**
 
-## 8. Validação e entrega
+## 9. Validação e entrega
 
 **Fluxo no Chrome com a extensão:**
-- PC compartilhado com a conta do terminal e dois operadores de teste fictícios lançando na mesma conta;
-- o atendente pede um desconto e um supervisor de verdade autoriza;
-- tentativa de autoaprovação recusada;
-- tentativa de ação de gestão no PC compartilhado recusada;
-- Histórico mostrando quem fez o quê;
-- caixa por operador com entrega às cegas e conferência por outra pessoa;
-- caixa único sem regressão;
-- consulta e CSV.
+
+- **PC compartilhado:** a conta do terminal com duas pessoas fictícias lançando na mesma conta.
+- **Autorização:**
+  - desconto pedido por uma pessoa e autorizado por outra, com nome e senha;
+  - autoaprovação recusada.
+- **Caixas:**
+  - dois pontos de caixa;
+  - entrega às cegas, conferência por outra pessoa com diferença e justificativa;
+  - turno fechado e resumo gerado.
+  - **Envio real do WhatsApp só para um número de teste autorizado pelo Eli**; sem isso, o envio fica simulado e isso é declarado.
+- **Dia seguinte:** bloqueado com o anterior por bater, e liberação com motivo.
+- **Histórico, consulta e CSV.**
 
 **Telas:** 1366 de largura (o máximo desta máquina; 1440×900 não é possível) e 390×844 no iframe do mesmo Chrome, **declarando os limites**. Falta celular real.
 
-**Diff:** prova de que Agile, faturamento do dia, `Cash.tsx`, estoque, DRE e Cartões ficaram intocados, e de que a única mudança fora do PDV é a da §5.4, se autorizada.
+**Diff:** mostra que Agile, faturamento do dia, `Cash.tsx`, estoque, DRE e Cartões ficaram intocados, e que fora do PDV só mudou o que foi autorizado na §6.
 
-**Entrega:** relatório e `ROLLBACK.md` (que remove as triggers antes de qualquer reversão). **Sem deploy.** Depois, parar.
+**Entrega:** relatório e `ROLLBACK.md` (que remove as triggers antes de reverter). **Sem deploy.** Depois, parar.
 
-**Em 3 PRs empilhados**, cada um revisado e validado:
-- (a) migration, eventos, sessão obrigatória e triggers;
-- (b) modo compartilhado, conta do terminal e código;
-- (c) caixa por operador, contagem às cegas e consulta.
+**Quatro PRs empilhados:**
 
-## 9. O que muda para quem opera no Pateo
+1. (a) migration, eventos, sessão obrigatória e triggers;
+2. (b) senha do PDV, modo compartilhado e conta do terminal;
+3. (c) caixas fixos e por pessoa, entrega e conferência, fechamento diário;
+4. (d) resumo do turno e do dia, e consulta de rastreabilidade.
 
-**Celular:** nada no caminho do atendimento. Ganha a aba Histórico.
+## 10. O que muda para quem opera no Pateo
+
+**Celular:** nada muda no atendimento. Cada conta ganha a aba Histórico.
 
 **PC compartilhado:**
-- liga, já está na conta "PC do salão";
-- quem vai lançar digita os 6 dígitos;
-- lança à vontade enquanto a janela estiver aberta;
-- a próxima pessoa toca em "trocar".
+- liga, e ele já está na conta "PC do salão";
+- a pessoa toca no próprio nome e digita a senha do PDV;
+- lança enquanto a janela estiver aberta;
+- quem vem depois toca em "trocar".
 
-**Fim do turno:** quem fecha conta a gaveta sem ver o esperado. Quem confere vê a diferença.
+**Desconto ou cancelamento:** o gerente toca no nome dele e digita a mesma senha.
 
-## 10. Decisões para o Eli
+**Fim do turno:**
+- quem fecha conta a gaveta sem ver o esperado;
+- outra pessoa confere;
+- o turno fecha e o resumo chega no WhatsApp.
+
+**Dia seguinte:** só abre com o dia anterior batido.
+
+## 11. Decisões
+
+**Tomadas pelo Eli em 07/12/2026:**
+
+| # | Decisão | Como entrou no plano |
+|---|---|---|
+| D1 | O sistema é para outros restaurantes também; pode ter um ou mais caixas | modos "caixas fixos" (um ou mais pontos) e "caixa por pessoa", configuráveis (§3.3) |
+| D2 | A mesma chave serve para supervisor, gerente etc. | uma senha do PDV por pessoa, para identificar e para autorizar (§3.1) |
+| D3 | Senha em vez de código gerado | escolhida pela pessoa, com nome mais senha e bloqueio por pessoa (§3.1) |
+| D4 | O caixa é batido diariamente; depois de conferido e fechado cada turno, mandar e-mail ou WhatsApp com o resumo | conferência obrigatória, turno só fecha conferido, dia seguinte só abre com o anterior batido, resumo do turno e do dia (§3.3 e §3.4) |
+
+**Ainda faltam** (recomendação entre parênteses):
 
 | # | Pergunta | Recomendação |
 |---|---|---|
-| D1 | Modo de caixa do Pateo hoje | **Caixa único**, que é como o Caixa Operacional Diário funciona. O caixa por operador fica pronto para quando quiser |
-| D2 | Janela da identificação no PC compartilhado | **90 segundos**, renovados a cada ação, mais o "trocar" |
-| D3 | Código | **6 dígitos gerados pelo sistema** (seguro e ainda rápido no touch). A alternativa, nome + 4 dígitos escolhidos, é mais lenta |
-| D4 | Conferência do caixa único | Pode ficar **pendente** e ser feita por outra pessoa depois. Mais rígido: o turno só fecha conferido |
-| D5 | Atendente sem caixa recebe pagamento? | **Caixa único: sim**, em nome de quem recebeu. **Por operador: só quem tem caixa aberto** |
-| D6 | Operador precisa de login no ERP? | **Sim nesta fase**. Cada pessoa tem um usuário só com as permissões do PDV (a tela "duplicar usuário" ajuda) |
-| D7 | Tempo próprio de inatividade para a conta do terminal (§5.4, fora do PDV) | **Autorizar, com 12 h** |
+| D2b | Janela da identificação no PC compartilhado | 90 segundos, renovados a cada ação, mais o "trocar" |
+| D5 | Senha do PDV: 6 dígitos numéricos? | sim, cabe no teclado touch, e o bloqueio por pessoa a torna segura |
+| D6 | Cada pessoa precisa de usuário no ERP? | sim nesta fase, só com permissões do PDV (a tela "duplicar usuário" ajuda) |
+| D7 | Inatividade própria da conta do terminal (F1, fora do PDV) | autorizar, 12 h |
+| D8 | E-mail do resumo: qual provedor? | Resend ou Amazon SES, conta do Pateo, credencial só no servidor. Até lá, WhatsApp e aviso no ERP |
+| D9 | Para quem vai o resumo e por qual canal | cadastrado na tela (§7); o Eli define as pessoas |
+| D10 | Limite de diferença de caixa que vira alerta | R$ 5,00 por caixa, ajustável |
 
-## 11. Riscos
+## 12. Riscos
 
 | Risco | Contenção |
 |---|---|
-| Na janela de 90 s, outra pessoa lança no nome de quem se identificou | janela curta, chip visível, "trocar" num toque; ajustável por terminal |
-| Código visto por cima do ombro | não autoriza nada sensível; a pessoa gera outro na hora; tudo fica preso ao terminal e registrado |
-| Conta do terminal com permissão demais | o PDV recusa o vínculo, e há teste |
-| Mudar a contagem do turno para o caixa quebra a Fase 1 | preenchimento em cópia do banco local; teste de não regressão do caixa único |
-| A trilha cresce | índices por data; arquivamento depois (volume baixo no Pateo) |
-| Fase grande | 3 PRs empilhados (§8) |
+| Na janela, outra pessoa lança no nome de quem se identificou | janela curta, chip visível, "trocar" num toque; ajustável |
+| Senha vista por cima do ombro | a pessoa troca na hora; bloqueio por pessoa; tudo preso ao terminal e registrado; autorização sensível exige permissão de supervisão |
+| Alguém erra de propósito a senha de um colega | o bloqueio é de 5 minutos, gera evento e aviso, e o gestor desbloqueia |
+| O dia seguinte travado por falta de conferência | liberação com supervisão e motivo, que vira alerta no resumo |
+| WhatsApp pelo Baileys cai (não é a API oficial) | o envio registra a falha, o aviso no ERP continua, e há "reenviar" |
+| Mudar a contagem do turno para o caixa quebra a Fase 1 | preenchimento em cópia do banco local e teste de não regressão |
+| A fase é grande | quatro PRs empilhados (§9) |
 
-## 12. Revisão independente deste plano
+## 13. Revisão independente
 
-A primeira versão foi revisada antes de chegar ao Eli. Mudou:
+A primeira versão deste plano foi revisada antes de chegar ao Eli. O que continua valendo, já adaptado à senha do PDV:
 
-| Achado | O que mudou |
+| Achado | Resposta no plano |
 |---|---|
-| Quem digitava o código no PC herdava as permissões da conta logada, até para trocar o PIN do gerente | conta do terminal só com lançar; gestão só com login individual; permissão do operador conferida |
-| O código escolhido pela pessoa e único revelava o código alheio ("já em uso") | código gerado pelo sistema, com 6 dígitos |
-| Com o PC logado no gerente, a autoaprovação ficava presa a 4 dígitos | o supervisor não pode ser nem o operador nem a conta logada |
-| O bloqueio por terminal era fácil de contornar e travava o salão | espera progressiva, 3 contadores, terminal preso ao aparelho |
-| Um token sem estado não se revogava | identificação guardada no servidor (`PdvIdentificacao`) |
-| "Toda escrita com sessão" quebrava turno e gestão; a pré-conta era GET | lista de isenções; pré-conta vira POST |
-| O evento sem `clientId` em várias rotas | chave derivada; `clientId` nas rotas que faltavam |
-| O índice do caixa único dependia de outra tabela | modo copiado para turno e caixa |
-| O preenchimento de turnos fechados não cabia no CHECK | caixa legado e CHECK por status |
-| A contagem às cegas só valia na tela; a sangria revelava o esperado | esperado escondido na API; sangria aceita e marcada |
-| O troco estava só no pedido e a conta aberta dava diferença falsa | troco por pagamento; esperado por caixa |
-| Caixa único com uma pessoa só nunca fechava; não havia recontagem | conferência pendente; `contadoConferencia` |
-| O login único e a queda de 30 min derrubavam o PC compartilhado | conta do terminal; inatividade própria (§5.4); abrir sessão não derruba outras |
-| TRUNCATE escapava das triggers e o `ON UPDATE CASCADE` | `BEFORE TRUNCATE`, `ON UPDATE RESTRICT`, limpeza só no `_teste` |
-| Afirmações erradas: lista de PINs fracos, limite do PIN, FKs para `User`, tipo de data | corrigidas na §2 e na §4 |
+| Quem usava o PC herdava as permissões da conta logada (até para trocar o PIN do gerente) | conta do terminal só com lançar; permissão conferida na pessoa; gestão no PC só com nome e senha de quem tem a permissão |
+| Código único escolhido revelava o código alheio | a senha não precisa ser única: a pessoa escolhe o nome antes |
+| Força bruta contra um código curto | bloqueio por pessoa (5 tentativas por nome) |
+| Token sem estado não era revogável | identificação guardada no servidor |
+| "Toda escrita com sessão" quebrava turno e gestão; pré-conta era GET | isenções explícitas; pré-conta vira POST |
+| Evento sem `clientId` em várias rotas | chave derivada; `clientId` acrescentado |
+| Índice do caixa dependia de outra tabela | modo copiado para turno e caixa |
+| Preenchimento de turno fechado não cabia no CHECK | caixa legado e CHECK por status |
+| Contagem às cegas só valia na tela; sangria revelava o esperado | esperado escondido na API; sangria aceita e marcada |
+| Troco só no pedido; conta aberta dava diferença falsa | troco por pagamento; esperado por caixa |
+| Login único e queda de 30 minutos derrubavam o PC | conta do terminal; F1; abrir sessão não derruba outras |
+| TRUNCATE e `ON UPDATE CASCADE` | `BEFORE TRUNCATE`, `ON UPDATE RESTRICT`, limpeza só no `_teste` |
+| Afirmações erradas sobre o código atual | corrigidas na §2 e na §4 |
 
-## 13. Para autorizar
+## 14. Para autorizar
 
-1. As decisões D1–D7 (ou "siga as recomendações").
+1. As decisões que faltam (D2b, D5–D10), ou "siga as recomendações".
 2. A migration `pdv_operadores` **no banco local**, com o preenchimento da §4.3.
-3. A mudança fora do PDV da §5.4 (D7).
+3. As mudanças fora do PDV: F1 (inatividade da conta do terminal) e, se houver provedor, F3 (e-mail).
