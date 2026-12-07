@@ -9,6 +9,8 @@ import { useGravacao } from "../useGravacao";
 import { RodapeDaEdicao, useRascunho, type ControleDaSecao } from "./edicao";
 import { oQueFaltaNoOrcamento, orcamentoParaEnvio, rascunhoDoOrcamento, soDigitos, type RascunhoDoOrcamento } from "./orcamento";
 
+export const CONVIDADOS_SEM_VALORES = "Mínimo e convidados confirmados mudam o total do evento: só quem edita os valores de eventos altera.";
+
 type Props = { ficha: FichaDoEvento; editaValores: boolean; controle: ControleDaSecao };
 
 export function EditarOrcamento({ ficha, editaValores, controle }: Props) {
@@ -58,12 +60,13 @@ export function EditarOrcamento({ ficha, editaValores, controle }: Props) {
         </div>
       )}
       <div className="rs-linha">
-        <TextField label="Mínimo garantido (pessoas)" inputMode="numeric" autoComplete="off" value={r.minimo}
+        <TextField label="Mínimo garantido (pessoas)" inputMode="numeric" autoComplete="off" value={r.minimo} disabled={!editaValores}
           onChange={(e) => mudar({ minimo: soDigitos(e.target.value) })} />
-        <TextField label="Convidados confirmados" inputMode="numeric" autoComplete="off" value={r.confirmados}
+        <TextField label="Convidados confirmados" inputMode="numeric" autoComplete="off" value={r.confirmados} disabled={!editaValores}
           onChange={(e) => mudar({ confirmados: soDigitos(e.target.value) })} />
         <TextField label="Confirmar convidados até" type="date" value={r.prazo} onChange={(e) => mudar({ prazo: e.target.value })} />
       </div>
+      {!editaValores && <p className="rs-sub">{CONVIDADOS_SEM_VALORES}</p>}
       <TextField label="Link do orçamento ou contrato" type="url" maxLength={500} autoComplete="off" placeholder="https://"
         value={r.link} onChange={(e) => mudar({ link: e.target.value })} />
       <RodapeDaEdicao falha={falha} gravando={gravando} pendente={pendente} salvar="Salvar orçamento" onSalvar={salvar}

@@ -133,8 +133,8 @@ export async function alterarParcela(reservationId: string, installmentId: strin
 }
 
 export async function pagarParcela(reservationId: string, installmentId: string, { updatedAt, paidDate, paymentMethodId }: PagamentoDeParcela, autor: Autor) {
-  const { evento, parcela } = await parcelaDoEvento(reservationId, installmentId, updatedAt);
-  if (evento.commercialStatus === "PERDIDO") throw new ErroDeReserva(409, EVENTO_PERDIDO);
+  const { reserva, evento, parcela } = await parcelaDoEvento(reservationId, installmentId, updatedAt);
+  conferirAberto(reserva, evento);
   exigirStatus(parcela, "PENDENTE", "Esta parcela não está pendente.");
   if (paidDate > hojeEmSaoPaulo()) throw new ErroDeReserva(400, "A data do pagamento não pode ser futura.");
   if (paymentMethodId) {

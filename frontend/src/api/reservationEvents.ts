@@ -33,7 +33,11 @@ export type Evento = {
   guestConfirmDeadline: string | null; responsibleUserId: string | null; responsibleName: string | null; documentUrl: string | null;
   updatedAt: string; nextStatuses: EtapaDoEvento[]; items: ItemDoEvento[]; schedule: Momento[]; history: PassagemDeEtapa[];
   pricePerPerson?: number | null; discountAmount?: number; totals?: TotaisDoEvento;
+  /** Houve devolução ao cliente que não compareceu. Data, valor e observação só vêm com a permissão de valores. */
+  hasRefund: boolean; refund?: DevolucaoDoEvento | null;
 };
+
+export type DevolucaoDoEvento = { date: string; amount: number; notes: string | null };
 export type ReservaDoEvento = {
   id: string; code: string; date: string; shift: Turno; arrivalTime: string | null; status: StatusDaReserva;
   adults: number; childrenPaid: number; childrenFree: number; actualPeople: number | null; expectedPeople: number;
@@ -90,6 +94,8 @@ export const salvarProgramacao = (id: string, dados: { updatedAt: string; items:
   request<FichaDoEvento>(doEvento(id, "/schedule"), comoJson("PUT", dados));
 export const mudarEtapa = (id: string, dados: MudancaDeEtapa) => request<FichaDoEvento>(doEvento(id, "/status"), comoJson("POST", dados));
 
+export const registrarDevolucao = (id: string, dados: { updatedAt: string; refund: DevolucaoDoEvento | null }) =>
+  request<FichaDoEvento>(doEvento(id, "/refund"), comoJson("PUT", dados));
 export const getParcelas = (id: string, signal?: AbortSignal) => request<ParcelasDoEvento>(doEvento(id, "/installments"), { signal });
 export const lancarParcela = (id: string, dados: DadosDaParcela & { eventUpdatedAt: string }) =>
   request<ParcelasDoEvento>(doEvento(id, "/installments"), comoJson("POST", dados));

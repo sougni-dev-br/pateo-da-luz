@@ -152,6 +152,31 @@ describe("acessos da TV", () => {
   });
 });
 
+describe("impressão da semana: sem dado de cliente no papel", () => {
+  const comCliente = {
+    ...visao,
+    itens: [
+      ...visao.itens,
+      { id: "reservas:r1", origem: "reservas" as const, tipo: "reserva" as const, titulo: "Cliente Exemplo · Aniversário · 12 pessoas", inicio: "2026-12-04T20:00", fim: "2026-12-04", diaInteiro: false, turno: "JANTAR" as const, ambiente: null, pessoas: 12, status: "CONFIRMADA", cor: "#2F5F98", prioridade: "NORMAL" as const, linkOrigem: "/reservas/r1", sensivel: true },
+      { id: "prazos:p1", origem: "prazos" as const, tipo: "prazo" as const, titulo: "Sinal a receber · Cliente Exemplo", inicio: "2026-12-04", fim: "2026-12-04", diaInteiro: true, turno: "DIA_TODO" as const, ambiente: null, pessoas: null, status: null, cor: "#B54708", prioridade: "IMPORTANTE" as const, linkOrigem: "/reservas/eventos/r1", sensivel: true },
+    ],
+  };
+
+  test("reserva sai sem o nome do cliente e prazos não saem", async () => {
+    vi.mocked(getCalendar).mockResolvedValue(comCliente);
+    const janela = vi.fn();
+    vi.stubGlobal("print", janela);
+    abrir("/calendario?mes=2026-12&vista=semana&ref=2026-12-04");
+    fireEvent.click(await achar("button", "Imprimir semana"));
+    await waitFor(() => expect(janela).toHaveBeenCalled());
+    const folha = document.querySelector<HTMLElement>(".cal-impressao")!;
+    expect(within(folha).getByText("Aniversário · 12 pessoas")).toBeInTheDocument();
+    expect(folha.textContent).not.toMatch(/Cliente Exemplo/);
+    expect(folha.textContent).not.toMatch(/a receber/);
+    expect(within(folha).getByText("Entrega de bebidas")).toBeInTheDocument();
+  });
+});
+
 describe("impressão da semana", () => {
   const imprimir = async () => {
     const janela = vi.fn();

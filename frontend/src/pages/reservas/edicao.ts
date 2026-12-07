@@ -36,7 +36,7 @@ export function oQueFaltaNaEdicao(v: ValoresDaEdicao, hoje: string): string | nu
 
 const ouNada = (texto: string) => texto.trim() || null;
 
-export function edicaoParaEnvio(v: ValoresDaEdicao, updatedAt: string): EdicaoDeReserva {
+export function edicaoParaEnvio(v: ValoresDaEdicao, updatedAt: string, semSinal = false): EdicaoDeReserva {
   const cobranca = cobrancaParaEnvio(v);
   return {
     typeId: v.tipo, date: v.data, shift: v.turno, arrivalTime: v.chegada || null,
@@ -48,5 +48,6 @@ export function edicaoParaEnvio(v: ValoresDaEdicao, updatedAt: string): EdicaoDe
     billingMode: cobranca.billingMode ?? null, courtesyPeople: cobranca.courtesyPeople ?? 0,
     courtesyNotes: cobranca.courtesyNotes ?? null, deposit: cobranca.deposit ?? null,
     updatedAt,
+    ...(semSinal ? { keepDeposit: true as const } : {}),
   };
 }

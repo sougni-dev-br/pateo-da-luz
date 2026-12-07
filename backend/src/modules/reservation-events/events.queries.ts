@@ -43,8 +43,11 @@ const buscarEvento = (reservationId: string) =>
 
 /** Sem permissão de valores, preço, desconto, subtotais e totais nem chegam à resposta. */
 function eventoParaTela(evento: Evento, reserva: Awaited<ReturnType<typeof reservaDoEvento>>, nomeDe: (id: string | null) => string | null, comValores: boolean) {
+  const devolucao = evento.refundDate
+    ? { refund: { date: diaDe(evento.refundDate), amount: evento.refundAmount?.toNumber() ?? null, notes: evento.refundNotes } }
+    : { refund: null };
   const valores = comValores
-    ? { pricePerPerson: evento.pricePerPerson?.toNumber() ?? null, discountAmount: evento.discountAmount.toNumber(), totals: totaisDoEvento({ ...evento, reservation: reserva }) }
+    ? { pricePerPerson: evento.pricePerPerson?.toNumber() ?? null, discountAmount: evento.discountAmount.toNumber(), totals: totaisDoEvento({ ...evento, reservation: reserva }), ...devolucao }
     : {};
   return {
     commercialStatus: evento.commercialStatus, lostReason: evento.lostReason, lostNotes: evento.lostNotes,
@@ -52,6 +55,8 @@ function eventoParaTela(evento: Evento, reserva: Awaited<ReturnType<typeof reser
     guestConfirmDeadline: evento.guestConfirmDeadline ? diaDe(evento.guestConfirmDeadline) : null,
     responsibleUserId: evento.responsibleUserId, responsibleName: nomeDe(evento.responsibleUserId), documentUrl: evento.documentUrl,
     updatedAt: evento.updatedAt,
+    // Sem valores, só se sabe que houve devolução: data, valor e observação ficam de fora.
+    hasRefund: evento.refundDate !== null,
     nextStatuses: PROXIMOS_DO_EVENTO[evento.commercialStatus].filter((para) => !erroDeEtapa(evento.commercialStatus, para, reserva.status)),
     items: evento.items.map((i) => ({
       kind: i.kind, dishId: i.dishId, description: i.description, quantity: i.quantity.toNumber(),

@@ -7,7 +7,7 @@ import type { FichaDaReserva } from "../../api/reservations";
 import { useSession } from "../../context/SessionContext";
 import { Alert, Button, Money } from "../../design-system";
 import { hasPermission } from "../../lib/permissions";
-import { ROTULO_DA_COMANDA, textoDeCortesias } from "./cobranca";
+import { ROTULO_DA_COMANDA, SINAL_OCULTO, textoDeCortesias } from "./cobranca";
 import { ROTULO_DO_CANAL, ROTULO_DO_TURNO, composicaoDasPessoas, diaBr, digitosDoTelefone, telefoneLegivel, textoDePessoas } from "./formato";
 
 type Props = { ficha: FichaDaReserva; aviso: string | null; podeEditar: boolean; bloqueado: boolean; onEditar: () => void };
@@ -54,6 +54,7 @@ export function DadosDaReserva({ ficha, aviso, podeEditar, bloqueado, onEditar }
         <Dado rotulo="Observações">{ficha.notes}</Dado>
         <Dado rotulo="Comanda">{ficha.billingMode && ROTULO_DA_COMANDA[ficha.billingMode]}</Dado>
         <Dado rotulo="Sinal">
+          {ficha.depositHidden && SINAL_OCULTO}
           {deposit && (
             <>
               <Money value={deposit.amount} /> em {diaBr(deposit.date)}

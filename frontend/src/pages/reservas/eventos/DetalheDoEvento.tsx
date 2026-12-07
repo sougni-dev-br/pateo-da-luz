@@ -12,6 +12,7 @@ import { FalhaDeCarga } from "../FalhaDeCarga";
 import { ROTULO_DO_TURNO, diaPorExtenso } from "../formato";
 import { useCarga } from "../useCarga";
 import { CardapioEExtras } from "./CardapioEExtras";
+import { DevolucaoDoEvento } from "./DevolucaoDoEvento";
 import { AVISO_DE_DESCARTE, type ControleDaSecao, type Secao } from "./edicao";
 import { EtapaComercial } from "./EtapaComercial";
 import { HistoricoDoEvento } from "./HistoricoDoEvento";
@@ -105,6 +106,9 @@ function Ficha({ ficha, erro, relendo, onNova, onRecarregar }: FichaProps) {
           <div className="ev-coluna">
             <CardapioEExtras ficha={ficha} podeEditar={podeEditar} editaValores={editaValores} aviso={avisoDe("itens")} controle={controle("itens")} />
             <ParcelasDoEvento ficha={ficha} controle={controle("parcelas")} onGravando={mudouGravacao} onGravou={onRecarregar} />
+            {(r.status === "NO_SHOW" || evento.hasRefund) && (
+              <DevolucaoDoEvento ficha={ficha} podeEditar={editaValores && !r.customer.anonymized} aviso={avisoDe("devolucao")} controle={controle("devolucao")} />
+            )}
           </div>
         )}
       </div>
