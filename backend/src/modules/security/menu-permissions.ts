@@ -640,8 +640,12 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   // Abrir caixa, sangria, suprimento e entregar a própria contagem ficam em "criar" (regra geral do POST).
   if (menuId === "pdv-turno" && method === "POST" && /^\/pdv\/turno\/[^/]+\/encerrar$/.test(path)) return "approve";
   if (menuId === "pdv-turno" && method === "POST" && /^\/pdv\/turno\/caixas\/[^/]+\/conferir$/.test(path)) return "approve";
+  // Reenviar o resumo do turno e mandar o do dia: de quem confere.
+  if (menuId === "pdv-turno" && method === "POST" && /^\/pdv\/turno\/([^/]+\/resumo\/reenviar|dia\/[^/]+\/resumo)$/.test(path)) return "approve";
   // Taxa de serviço e desconto sem supervisor mudam o que todo pedido cobra: configuração do módulo.
   if (menuId === "pdv-cadastros" && path === "/pdv/cadastros/configuracao" && method !== "GET" && method !== "HEAD") return "admin";
+  // Destinatários do resumo e limite de alerta: configuração do módulo (a leitura também é conferida no serviço).
+  if (menuId === "pdv-cadastros" && /^\/pdv\/cadastros\/resumo(\/|$)/.test(path)) return "admin";
 
   // O limite do aviso de desperdício e configuração do módulo: administrar, não lançar.
   if (menuId === "inventory-waste" && path.startsWith("/waste/settings")) return "admin";

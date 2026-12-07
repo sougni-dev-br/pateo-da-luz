@@ -5232,6 +5232,7 @@ model TurnoCaixa {
   sessoes                   PdvSessao[]
   pedidos                   PdvPedido[]
   eventos                   PdvEvento[]
+  enviosResumo              PdvEnvioResumo[]
   createdAt                 DateTime              @default(now())
   updatedAt                 DateTime              @updatedAt
 
@@ -5644,6 +5645,7 @@ enum PdvEventoTipo {
   CAIXA_CONFERIDO
   VENDAS_ENCERRADAS
   DIA_ANTERIOR_LIBERADO
+  RESUMO_ENVIADO
 }
 
 /// Trilha do PDV. Só inclusão: trigger no banco recusa UPDATE, DELETE e TRUNCATE.
@@ -5687,6 +5689,7 @@ model PdvEvento {
   @@index([terminalId, em])
   @@index([aparelhoId, em])
   @@index([caixaId, em])
+  @@index([em])
 }
 
 /// Senha do PDV: uma por pessoa, para se identificar no aparelho e para autorizar. Só o hash (bcrypt).
@@ -5755,6 +5758,66 @@ model PdvConfiguracao {
   vendaPorPesoAtiva           Boolean      @default(false)
   /// Copiado para o turno na abertura. Só muda sem turno aberto ou em conferência.
   modoCaixa                   PdvModoCaixa @default(FIXO)
+  /// Diferença de caixa acima disto (para mais ou para menos) vira alerta no resumo.
+  limiteAlertaDiferenca       Decimal      @default(5) @db.Decimal(14, 2)
   atualizadoEm                DateTime     @updatedAt
   atualizadoPorId             String?
+}
+
+enum PdvCanalResumo {
+  AVISO
+  WHATSAPP
+  EMAIL
+}
+
+enum PdvResumoTipo {
+  TURNO
+  DIA
+}
+
+enum PdvEnvioStatus {
+  ENVIADO
+  /// WhatsApp sem PDV_RESUMO_WHATSAPP_REAL=1: nada sai do servidor.
+  SIMULADO
+  FALHOU
+  PULADO
+}
+
+/// Quem recebe o resumo do PDV. AVISO: destino é o id do usuário do ERP; WHATSAPP: telefone só com dígitos.
+model PdvDestinatarioResumo {
+  id          String           @id @default(cuid())
+  nome        String
+  canal       PdvCanalResumo
+  destino     String
+  recebeTurno Boolean          @default(true)
+  recebeDia   Boolean          @default(true)
+  ativo       Boolean          @default(true)
+  envios      PdvEnvioResumo[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@unique([canal, destino])
+}
+
+/// Situação de cada envio do resumo. O texto não é guardado: é montado de novo a partir do banco.
+model PdvEnvioResumo {
+  id              String                 @id @default(cuid())
+  /// Resumo (turno ou dia) + destinatário: o envio que deu certo não se repete.
+  chave           String                 @unique
+  tipo            PdvResumoTipo
+  turnoId         String?
+  turno           TurnoCaixa?            @relation(fields: [turnoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  dataOperacional DateTime               @db.Date
+  destinatarioId  String?
+  destinatario    PdvDestinatarioResumo? @relation(fields: [destinatarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  canal           PdvCanalResumo?
+  status          PdvEnvioStatus
+  tentativas      Int                    @default(0)
+  erro            String?
+  enviadoEm       DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([turnoId])
+  @@index([dataOperacional])
 }

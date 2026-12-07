@@ -1,4 +1,5 @@
 // Entradas do PDV. Toda escrita leva `clientId` (UUID gerado no cliente): reenviar não duplica.
+import type { PdvEventoTipo } from "@prisma/client";
 import { z } from "zod";
 
 export const idValido = /^[A-Za-z0-9_-]{1,40}$/;
@@ -199,3 +200,43 @@ export const vazioSchema = z.object({}).passthrough().transform(() => ({}));
 export const pessoasSchema = z.object({ clientId, pessoas: z.number().int().min(1).max(99) });
 export const pedirContaSchema = z.object({ clientId });
 export const encerrarSessaoSchema = z.object({ motivo: motivo.optional() });
+
+// ── Resumo e rastreabilidade (Fase 1B, PR d) ────────────────────────────────
+export const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dia inválido (AAAA-MM-DD)")
+  .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), "dia inválido");
+
+/** WhatsApp: só dígitos, com DDI 55. Aceita "(11) 98888-7777" e completa o 55. */
+const telefone = z.string().transform((v) => v.replace(/\D/g, "")).transform((v) => (v.length === 10 || v.length === 11 ? `55${v}` : v))
+  .refine((v) => /^55\d{10,11}$/.test(v), "telefone inválido: DDD e número, como (11) 98888-7777");
+
+export const destinatarioSchema = z.discriminatedUnion("canal", [
+  z.object({ canal: z.literal("WHATSAPP"), destino: telefone }),
+  z.object({ canal: z.literal("AVISO"), destino: id }),
+]).and(z.object({
+  nome: texto(60).refine((v) => v.length >= 2, "informe o nome"),
+  recebeTurno: z.boolean().default(true),
+  recebeDia: z.boolean().default(true),
+  ativo: z.boolean().default(true),
+})).refine((d) => d.recebeTurno || d.recebeDia, "escolha ao menos um resumo: do turno ou do dia");
+
+export const limiteAlertaSchema = z.object({ limiteAlertaDiferenca: valor });
+
+const TIPOS_DE_EVENTO = [
+  "CONTA_ABERTA", "ITEM_LANCADO", "OBSERVACAO", "PESSOAS", "ENVIO_PRODUCAO", "PRE_CONTA", "CONTA_PEDIDA", "TRANSFERENCIA_ITEM",
+  "TRANSFERENCIA_MESA", "JUNCAO", "DESCONTO", "ACRESCIMO", "TAXA_SERVICO", "CONSUMIDOR", "CANCELAMENTO_ITEM", "CANCELAMENTO_PEDIDO",
+  "PAGAMENTO", "ESTORNO_PAGAMENTO", "CONTA_FECHADA", "TURNO_ABERTO", "TURNO_FECHADO", "SANGRIA", "SUPRIMENTO", "SESSAO_ABERTA",
+  "SESSAO_ENCERRADA", "PAREAMENTO_GERADO", "PAREAMENTO_FALHOU", "APARELHO_PAREADO", "APARELHO_REVOGADO", "IDENTIFICACAO",
+  "IDENTIFICACAO_ENCERRADA", "SENHA_DEFINIDA", "SENHA_FALHOU", "SENHA_BLOQUEADA", "SENHA_LIBERADA", "SENHA_ZERADA", "CAIXA_ABERTO",
+  "CAIXA_ENTREGUE", "CAIXA_CONFERIDO", "VENDAS_ENCERRADAS", "DIA_ANTERIOR_LIBERADO", "RESUMO_ENVIADO",
+] as const satisfies readonly PdvEventoTipo[];
+
+const opcional = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((v) => (v === "" ? undefined : v), schema.optional());
+
+export const filtroTrilhaSchema = z.object({
+  dia: opcional(dia), turnoId: opcional(id), caixaId: opcional(id), operadorId: opcional(id), terminalId: opcional(id), pedidoId: opcional(id),
+  tipo: opcional(z.enum(TIPOS_DE_EVENTO)),
+});
+export const paginaTrilhaSchema = filtroTrilhaSchema.extend({
+  cursor: opcional(id),
+  limite: z.coerce.number().int().min(1).max(200).default(100),
+});

@@ -9,6 +9,7 @@ import { auditLog } from "../security/security-utils.js";
 import { registrarAjuste } from "./auditoria.service.js";
 import { esperadoDoTurno, PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
+import { aposFecharTurno } from "./resumo.service.js";
 import { conflito, ErroDoPdv, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { conferirSenha, temPermissao } from "./senha.service.js";
 
@@ -325,6 +326,7 @@ export async function conferirCaixa(caixaId: string, dados: { recontagens?: Cont
     });
     await fecharTurnoSeConferido(tx, turno, autor);
   }));
+  aposFecharTurno(atual.turnoId, autor);
   return caixaSerializado(await prisma.pdvCaixa.findUniqueOrThrow({ where: { id: caixaId } }), autor, true);
 }
 

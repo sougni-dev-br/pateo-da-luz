@@ -246,3 +246,30 @@ COMMIT;
 ```
 
 Reverta esta antes da Fase 1B (b).
+
+## Fase 1B (d) — resumo do turno e do dia, rastreabilidade
+
+Migration `20261214090000_pdv_resumo`. Tabelas novas `PdvDestinatarioResumo` e `PdvEnvioResumo`, coluna
+`PdvConfiguracao.limiteAlertaDiferenca`, índice `PdvEvento_em_idx` e valor `RESUMO_ENVIADO` no enum `PdvEventoTipo`.
+Nada fora do PDV é escrito: o aviso no ERP usa a tabela de notificações que já existe (tipo `ANNOUNCEMENT`).
+
+Antes: `pg_dump` obrigatório. Para desligar sem reverter o banco, basta voltar o código: as tabelas ficam sem uso.
+
+```sql
+BEGIN;
+DROP INDEX IF EXISTS "PdvEvento_em_idx";
+DROP TABLE IF EXISTS "PdvEnvioResumo";
+DROP TABLE IF EXISTS "PdvDestinatarioResumo";
+ALTER TABLE "PdvConfiguracao" DROP CONSTRAINT IF EXISTS "PdvConfiguracao_limiteAlerta_check";
+ALTER TABLE "PdvConfiguracao" DROP COLUMN IF EXISTS "limiteAlertaDiferenca";
+DROP TYPE IF EXISTS "PdvEnvioStatus";
+DROP TYPE IF EXISTS "PdvResumoTipo";
+DROP TYPE IF EXISTS "PdvCanalResumo";
+-- Os eventos RESUMO_ENVIADO ficam na trilha (sem exclusão física de histórico).
+-- O PostgreSQL não remove valor de enum: 'RESUMO_ENVIADO' continua em "PdvEventoTipo", inofensivo.
+-- Recriar o enum sem ele só se for indispensável, e com os eventos desse tipo preservados à parte.
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261214090000_pdv_resumo';
+COMMIT;
+```
+
+Reverta esta antes da Fase 1B (c).

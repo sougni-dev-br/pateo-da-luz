@@ -399,10 +399,10 @@ export async function sendText(to: string, text: string): Promise<SendResult> {
     const jid = normalizeJid(to);
     const msg = await state.socket.sendMessage(jid, { text });
     const id = msg?.key?.id ?? null;
-    console.info(`[baileys] enviado para ${jid} (msg=${id ?? "?"})`);
+    console.info(`[baileys] enviado para final ${jid.split("@")[0].slice(-2)} (msg=${id ?? "?"})`);
     return { ok: true, messageId: id };
   } catch (error) {
-    const message = safeErrorMessage(error, String(error));
+    const message = safeErrorMessage(error, String(error)).replace(/\d{8,}/g, "[número]");
     console.error(`[baileys] falha ao enviar: ${message}`);
     return { ok: false, reason: message };
   }

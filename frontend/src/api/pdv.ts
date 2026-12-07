@@ -1,5 +1,5 @@
 // Chamadas do PDV nativo. Valores em dinheiro chegam como texto ("12.50"); a tela converte com lib/dinheiro.
-import { API_BASE_URL, ApiError, request } from "./client";
+import { API_BASE_URL, ApiError, downloadPdvRastreabilidadeCsv, request } from "./client";
 
 export const FORMAS = ["DINHEIRO", "CREDITO", "DEBITO", "PIX_ESTATICO", "VALE_REFEICAO", "VALE_ALIMENTACAO", "OUTRO"] as const;
 export type Forma = (typeof FORMAS)[number];
@@ -101,6 +101,35 @@ export type CadastrosDoPdv = {
  * assim a rede que cai depois do commit não grava duas vezes.
  */
 export type SessaoAberta = { id: string; abertaEm: string; terminal: string; operadorId: string; operador: string };
+
+// ── Resumo e rastreabilidade (Fase 1B, PR d) ──────────────────────────────────
+export type CanalResumo = "AVISO" | "WHATSAPP" | "EMAIL";
+export type StatusEnvio = "ENVIADO" | "SIMULADO" | "FALHOU" | "PULADO";
+export type EnvioDoResumo = {
+  id: string; tipo: "TURNO" | "DIA"; canal: CanalResumo | null; destinatario: string | null; status: StatusEnvio;
+  tentativas: number; erro: string | null; enviadoEm: string | null; atualizadoEm: string;
+};
+export type EnviosDoTurno = { turnoFechado: boolean; dia: string; diaFechado: boolean; turno: EnvioDoResumo[]; doDia: EnvioDoResumo[] };
+export type DestinatarioDoResumo = { id: string; nome: string; canal: CanalResumo; destino: string; recebeTurno: boolean; recebeDia: boolean; ativo: boolean };
+export type ConfiguracaoDoResumo = {
+  limiteAlertaDiferenca: string; whatsappReal: boolean; pessoas: Array<{ id: string; nome: string }>; destinatarios: DestinatarioDoResumo[];
+};
+export type DestinatarioEntrada = Omit<DestinatarioDoResumo, "id" | "canal"> & { canal: "AVISO" | "WHATSAPP" };
+export type EventoDaTrilha = {
+  id: string; em: string; hora: string; tipo: string; acao: string; detalhe: string; operador: string | null; supervisor: string | null;
+  terminal: string | null; forma: "LOGIN" | "SENHA_PDV"; turnoId: string | null; caixaId: string | null; pedidoId: string | null;
+};
+export type FiltroDaTrilha = { dia?: string; turnoId?: string; caixaId?: string; operadorId?: string; terminalId?: string; tipo?: string };
+export type OpcoesDaTrilha = {
+  turnos: Array<{ id: string; numero: number; status: StatusDoTurno }>;
+  caixas: Array<{ id: string; turnoId: string; nome: string }>;
+  pessoas: Array<{ id: string; nome: string }>;
+  terminais: Array<{ id: string; nome: string }>;
+  tipos: Array<{ tipo: string; acao: string }>;
+};
+
+const consulta = (filtro: Record<string, string | number | undefined>) =>
+  new URLSearchParams(Object.entries(filtro).filter((par): par is [string, string | number] => par[1] !== undefined && par[1] !== "").map(([k, v]) => [k, String(v)])).toString();
 
 export const novoClientId = () => crypto.randomUUID();
 
@@ -228,6 +257,22 @@ export const pdv = {
   aparelhos: () => chamar<AparelhoPareado[]>("/pdv/cadastros/aparelhos"),
   gerarPareamento: (terminalId: string) => post<{ codigo: string; expiraEm: string; terminal: string }>(`/pdv/cadastros/terminais/${id(terminalId)}/pareamento`),
   revogarAparelho: (aparelhoId: string, motivo: string) => post(`/pdv/cadastros/aparelhos/${id(aparelhoId)}/revogar`, { motivo }),
+
+  configuracaoDoResumo: () => chamar<ConfiguracaoDoResumo>("/pdv/cadastros/resumo"),
+  salvarDestinatario: (registroId: string | null, dados: DestinatarioEntrada) =>
+    chamar<ConfiguracaoDoResumo>(`/pdv/cadastros/resumo/destinatarios${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
+  testarDestinatario: (registroId: string) => post<{ status: StatusEnvio; erro: string | null }>(`/pdv/cadastros/resumo/destinatarios/${id(registroId)}/teste`),
+  salvarLimiteDeAlerta: (limiteAlertaDiferenca: string) => chamar<ConfiguracaoDoResumo>("/pdv/cadastros/resumo/limite", json("PUT", { limiteAlertaDiferenca })),
+
+  enviosDoTurno: (turnoId: string) => chamar<EnviosDoTurno>(`/pdv/turno/${id(turnoId)}/resumo/envios`),
+  reenviarResumo: (turnoId: string) => post<EnviosDoTurno>(`/pdv/turno/${id(turnoId)}/resumo/reenviar`),
+  enviarResumoDoDia: (dia: string) => post<EnvioDoResumo[]>(`/pdv/turno/dia/${id(dia)}/resumo`),
+
+  historicoDaConta: (pedidoId: string) => chamar<EventoDaTrilha[]>(`/pdv/pedidos/${id(pedidoId)}/historico`),
+  trilha: (filtro: FiltroDaTrilha, cursor?: string) =>
+    chamar<{ eventos: EventoDaTrilha[]; proximo: string | null }>(`/pdv/turno/rastreabilidade?${consulta({ ...filtro, cursor, limite: 100 })}`),
+  opcoesDaTrilha: (dia: string) => chamar<OpcoesDaTrilha>(`/pdv/turno/rastreabilidade/opcoes?${consulta({ dia })}`),
+  baixarTrilha: (filtro: FiltroDaTrilha) => downloadPdvRastreabilidadeCsv(consulta(filtro), `pdv-rastreabilidade-${filtro.dia ?? "turno"}.csv`),
 };
 
 export type PessoaDoPdv = {

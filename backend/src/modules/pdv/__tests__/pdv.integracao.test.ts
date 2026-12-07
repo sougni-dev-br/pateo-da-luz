@@ -29,6 +29,7 @@ import { ipDoAparelho, pdvAparelhoRouter } from "../pdv.acesso.js";
 import { MAX_FALHAS_GERAL, zerarLimitesDePareamento } from "../pareamento.limite.js";
 import { conferirSenha, MAX_ERROS_POR_APARELHO, MAX_TENTATIVAS } from "../senha.service.js";
 import { pdvRouter } from "../pdv.routes.js";
+import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
 const app = express();
 app.use(express.json());
@@ -69,7 +70,20 @@ const TABELAS_PDV = [
   "PdvEvento", "PdvAjusteAuditoria", "PdvPagamento", "PdvItemModificador", "PdvItemPedido", "PdvPedido", "PdvComanda", "PdvSessao",
   "TurnoCaixaContagem", "TurnoCaixaMovimento", "TurnoCaixa", "PdvTabelaPrecoItem", "PdvTabelaPreco", "PdvModificadorOpcao",
   "PdvProduto", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
+  "PdvEnvioResumo", "PdvDestinatarioResumo",
 ];
+
+/** Envio do resumo simulado: guarda o que sairia e falha quando o teste pede. */
+const enviados: Array<{ canal: string; destino: string; texto: string }> = [];
+let falharWhatsapp = 0;
+const remetenteDeTeste: Remetente = async (canal, destino, _titulo, texto) => {
+  if (canal === "WHATSAPP" && falharWhatsapp > 0) {
+    falharWhatsapp -= 1;
+    return { status: "FALHOU", erro: "sem conexão com 5511988887777" };
+  }
+  enviados.push({ canal, destino, texto });
+  return { status: "ENVIADO" };
+};
 
 // bcrypt custo 12 em cada senha: na suíte inteira, com outros arquivos em paralelo, 5 s não bastam.
 describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { timeout: 30_000 }, () => {
@@ -95,11 +109,16 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await prisma.userMenuPermission.create({
       data: { userId: USUARIOS.caixa.id, menuId: "pdv-supervisao", accessLevel: "NONE", canView: false, canCreate: false, canEdit: false, canDelete: false, canApprove: false, canAdmin: false },
     });
+    usarRemetente(remetenteDeTeste);
+    definirEsperaDaRetentativa(0);
     const categoria = await prisma.dishCategory.create({ data: { name: `Categoria de teste ${uid().slice(0, 6)}` } });
     ids.categoria = categoria.id;
   });
 
   afterAll(async () => {
+    await aguardarEnviosDoResumo();
+    usarRemetente();
+    definirEsperaDaRetentativa();
     await prisma.$disconnect();
   });
 
@@ -400,6 +419,108 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(finalDoCaixa.body.totalVendido).not.toBeNull();
     const tipos = (await prisma.pdvEvento.findMany({ where: { turnoId: ids.turno }, select: { tipo: true } })).map((e) => e.tipo);
     for (const tipo of ["CAIXA_ABERTO", "CAIXA_ENTREGUE", "CAIXA_CONFERIDO", "VENDAS_ENCERRADAS", "TURNO_FECHADO"]) expect(tipos).toContain(tipo);
+  });
+
+  test("resumo do turno: sem destinatário fica pulado; cadastro, falha com retentativa e reenvio sem repetir", async () => {
+    await aguardarEnviosDoResumo();
+    const pulado = await prisma.pdvEnvioResumo.findUniqueOrThrow({ where: { chave: `turno:${ids.turno}:sem-destinatario` } });
+    expect(pulado).toMatchObject({ status: "PULADO", tipo: "TURNO" });
+
+    // Destinatários: só quem administra os cadastros do PDV.
+    await como("leitor").get("/pdv/cadastros/resumo").expect(403);
+    await como("gerente").post("/pdv/cadastros/resumo/destinatarios", { nome: "Gerência", canal: "WHATSAPP", destino: "1234" }).expect(400);
+    await como("gerente").post("/pdv/cadastros/resumo/destinatarios", { nome: "Gerência", canal: "WHATSAPP", destino: "(11) 98888-7777", recebeTurno: false, recebeDia: false }).expect(400);
+    const zap = await como("gerente").post("/pdv/cadastros/resumo/destinatarios", { nome: "Gerência", canal: "WHATSAPP", destino: "(11) 98888-7777" }).expect(201);
+    expect(zap.body.destinatarios).toEqual([expect.objectContaining({ canal: "WHATSAPP", destino: "5511988887777" })]);
+    await como("gerente").post("/pdv/cadastros/resumo/destinatarios", { nome: "Repetido", canal: "WHATSAPP", destino: "11988887777" }).expect(409);
+    await como("gerente").post("/pdv/cadastros/resumo/destinatarios", { nome: "Ninguém", canal: "AVISO", destino: "nao-existe" }).expect(422);
+    await como("gerente").post("/pdv/cadastros/resumo/destinatarios", { nome: "Gerente no ERP", canal: "AVISO", destino: USUARIOS.gerente.id }).expect(201);
+    const auditoria = await prisma.auditLog.findMany({ where: { action: "PDV_DESTINATARIO_RESUMO_CRIADO" } });
+    expect(JSON.stringify(auditoria)).not.toContain("988887777");
+
+    // Reenviar é de quem confere; o WhatsApp falha duas vezes (tentativa + retentativa) e fica registrado sem o número.
+    await como("leitor").post(`/pdv/turno/${ids.turno}/resumo/reenviar`, {}).expect(403);
+    falharWhatsapp = 2;
+    enviados.length = 0;
+    const primeira = await como("gerente").post(`/pdv/turno/${ids.turno}/resumo/reenviar`, {}).expect(200);
+    expect(primeira.body.turno).toEqual(expect.arrayContaining([
+      expect.objectContaining({ canal: "WHATSAPP", status: "FALHOU", tentativas: 2 }),
+      expect.objectContaining({ canal: "AVISO", status: "ENVIADO", tentativas: 1 }),
+    ]));
+    expect(JSON.stringify(primeira.body)).not.toContain("988887777");
+    expect(enviados.map((e) => e.canal)).toEqual(["AVISO"]);
+    // Com destinatário de verdade, o "ninguém cadastrado" sai da lista.
+    expect(primeira.body.turno.every((e: { destinatario: string | null }) => e.destinatario)).toBe(true);
+
+    // O texto: vendas, caixa com diferença, quem entregou e conferiu, justificativa; nunca CPF nem senha.
+    const texto = enviados[0].texto;
+    expect(texto).toMatch(/turno de \d{2}\/\d{2}\/\d{4}/);
+    expect(texto).toContain("Caixa principal: esperado R$ 252,50, contado R$ 250,00, diferença -R$ 2,50");
+    expect(texto).toContain(`entregou ${USUARIOS.caixa.name}, conferiu ${USUARIOS.gerente.name}`);
+    expect(texto).toContain('justificativa: "faltaram R$ 2,50 no troco"');
+    expect(texto).toContain("Sangrias: R$ 40,00 (1)");
+    expect(texto).not.toMatch(/52998224725|529\.982|482915|730184/);
+
+    // Reenviar de novo: só o que falhou sai; o aviso que deu certo não se repete.
+    enviados.length = 0;
+    const segunda = await como("gerente").post(`/pdv/turno/${ids.turno}/resumo/reenviar`, {}).expect(200);
+    expect(segunda.body.turno).toEqual(expect.arrayContaining([expect.objectContaining({ canal: "WHATSAPP", status: "ENVIADO", tentativas: 3 })]));
+    expect(enviados.map((e) => e.canal)).toEqual(["WHATSAPP"]);
+    await como("gerente").post(`/pdv/turno/${ids.turno}/resumo/reenviar`, {}).expect(200);
+    expect(enviados).toHaveLength(1);
+    expect(await prisma.pdvEvento.count({ where: { turnoId: ids.turno, tipo: "RESUMO_ENVIADO" } })).toBe(4);
+
+    // "Enviar teste" com o remetente de verdade: aviso no ERP grava a notificação; WhatsApp fica simulado fora de produção.
+    usarRemetente();
+    const inicioDoTeste = new Date();
+    try {
+      const lista = await como("gerente").get("/pdv/cadastros/resumo").expect(200);
+      expect(lista.body.whatsappReal).toBe(false);
+      for (const d of lista.body.destinatarios as Array<{ id: string; canal: string }>) {
+        const teste = await como("gerente").post(`/pdv/cadastros/resumo/destinatarios/${d.id}/teste`, {}).expect(200);
+        expect(teste.body.status).toBe(d.canal === "AVISO" ? "ENVIADO" : "SIMULADO");
+      }
+      expect(await prisma.notificationRecipient.count({ where: { userId: USUARIOS.gerente.id, notification: { title: "PDV · teste do resumo", createdAt: { gte: inicioDoTeste } } } })).toBe(1);
+    } finally {
+      usarRemetente(remetenteDeTeste);
+    }
+  });
+
+  test("rastreabilidade: consulta com filtros, detalhe de caixa só para quem confere, histórico da conta e CSV", async () => {
+    await como("gerente").get("/pdv/turno/rastreabilidade").expect(422);
+    await como("estoque").get(`/pdv/turno/rastreabilidade?turnoId=${ids.turno}`).expect(403);
+    const doGerente = await como("gerente").get(`/pdv/turno/rastreabilidade?turnoId=${ids.turno}&tipo=SANGRIA`).expect(200);
+    expect(doGerente.body.eventos).toEqual([expect.objectContaining({ acao: "fez sangria", detalhe: "R$ 40,00 · depósito no cofre", operador: USUARIOS.caixa.name })]);
+    const doLeitor = await como("leitor").get(`/pdv/turno/rastreabilidade?turnoId=${ids.turno}&tipo=SANGRIA`).expect(200);
+    expect(doLeitor.body.eventos[0].detalhe).toBe("");
+    // Recebimentos: o valor na trilha só para quem confere (a soma estimaria o esperado da gaveta).
+    const pagosGerente = (await como("gerente").get(`/pdv/turno/rastreabilidade?turnoId=${ids.turno}&tipo=PAGAMENTO`).expect(200)).body.eventos;
+    expect(pagosGerente.length).toBeGreaterThan(0);
+    expect(pagosGerente[0].detalhe).toMatch(/R\$/);
+    const pagosLeitor = (await como("leitor").get(`/pdv/turno/rastreabilidade?turnoId=${ids.turno}&tipo=PAGAMENTO`).expect(200)).body.eventos;
+    expect(pagosLeitor.every((e: { detalhe: string }) => e.detalhe === "")).toBe(true);
+    // Com o turno escolhido, o dia civil não corta o que passou da meia-noite.
+    const comDiaQualquer = await como("gerente").get(`/pdv/turno/rastreabilidade?dia=2000-01-01&turnoId=${ids.turno}&tipo=SANGRIA`).expect(200);
+    expect(comDiaQualquer.body.eventos).toHaveLength(1);
+
+    // Página por cursor, sem repetir nem pular.
+    const todos = (await como("gerente").get(`/pdv/turno/rastreabilidade?turnoId=${ids.turno}&limite=200`).expect(200)).body.eventos as Array<{ id: string }>;
+    const p1 = await como("gerente").get(`/pdv/turno/rastreabilidade?turnoId=${ids.turno}&limite=5`).expect(200);
+    const p2 = await como("gerente").get(`/pdv/turno/rastreabilidade?turnoId=${ids.turno}&limite=5&cursor=${p1.body.proximo}`).expect(200);
+    expect([...p1.body.eventos, ...p2.body.eventos].map((e: { id: string }) => e.id)).toEqual(todos.slice(0, 10).map((e) => e.id));
+
+    const historico = await como("caixa").get(`/pdv/pedidos/${ids.pedidoBalcao}/historico`).expect(200);
+    const acoes = historico.body.map((e: { acao: string; detalhe: string }) => `${e.acao} ${e.detalhe}`);
+    expect(acoes).toEqual(expect.arrayContaining(["abriu a conta ", "informou CPF/CNPJ CPF final 25", expect.stringMatching(/^cancelou a conta aberta por engano/)]));
+    expect(JSON.stringify(historico.body)).not.toContain("52998224725");
+
+    const opcoes = await como("gerente").get(`/pdv/turno/rastreabilidade/opcoes?dia=${todos.length ? new Date().toISOString().slice(0, 10) : ""}`).expect(200);
+    expect(opcoes.body.tipos.length).toBeGreaterThan(30);
+
+    const csv = await como("gerente").get(`/pdv/turno/rastreabilidade/csv?turnoId=${ids.turno}`).expect(200);
+    expect(csv.headers["content-type"]).toMatch(/text\/csv/);
+    expect(csv.text.startsWith("\uFEFFData e hora;Ação;Detalhe;Quem")).toBe(true);
+    expect(csv.text.split("\r\n").filter(Boolean)).toHaveLength(todos.length + 1);
   });
 
   test("todo ajuste sensível ficou auditado", async () => {
@@ -870,4 +991,29 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(fechado.body.turno.status).toBe("FECHADO");
     await prisma.pdvConfiguracao.update({ where: { id: "unica" }, data: { modoCaixa: "FIXO" } });
   }, 60_000);
+
+  test("resumo do dia: sai quando todos os turnos do dia fecham, com os alertas do turno", async () => {
+    await aguardarEnviosDoResumo();
+    const turno = await prisma.turnoCaixa.findFirstOrThrow({ orderBy: { createdAt: "desc" } });
+    const dia = turno.dataOperacional.toISOString().slice(0, 10);
+    // O turno por pessoa fechou: o resumo dele saiu para os dois destinatários, com os alertas.
+    const doTurno = await prisma.pdvEnvioResumo.findMany({ where: { turnoId: turno.id } });
+    expect(doTurno.map((e) => e.status).sort()).toEqual(["ENVIADO", "ENVIADO"]);
+    const textoDoTurno = enviados.find((e) => e.texto.includes(`${turno.numero}º turno de`) && e.texto.includes("liberado por"))!.texto;
+    expect(textoDoTurno).toContain(`liberado por ${USUARIOS.gerente.name}: "contador confere amanhã"`);
+    expect(textoDoTurno).toContain("1 sangria acima do dinheiro esperado na gaveta.");
+    expect(textoDoTurno).toMatch(/Diferença de \+R\$ 439,55 no Caixa de Operador de caixa \(limite R\$ 5,00\)/);
+
+    // Dia de um turno só: o resumo do dia sai no turno do dia seguinte ou à mão.
+    expect(await prisma.pdvEnvioResumo.count({ where: { tipo: "DIA", dataOperacional: turno.dataOperacional } })).toBe(0);
+    await como("leitor").post(`/pdv/turno/dia/${dia}/resumo`, {}).expect(403);
+    await como("gerente").post("/pdv/turno/dia/2026-02-30/resumo", {}).expect(422);
+    enviados.length = 0;
+    const doDia = await como("gerente").post(`/pdv/turno/dia/${dia}/resumo`, {}).expect(200);
+    expect(doDia.body.map((e: { status: string }) => e.status)).toEqual(["ENVIADO", "ENVIADO"]);
+    expect(enviados[0].texto).toContain("Resumo do dia");
+    expect(enviados[0].texto).toMatch(/1º turno: R\$ 10,45 · diferença dos caixas \+R\$ 439,55/);
+    await como("gerente").post(`/pdv/turno/dia/${dia}/resumo`, {}).expect(200);
+    expect(enviados).toHaveLength(2);
+  });
 });
