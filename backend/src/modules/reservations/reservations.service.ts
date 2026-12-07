@@ -12,11 +12,24 @@ import type { EdicaoDeReserva, NovaReserva } from "./reservations.schema.js";
 
 const SEM_VALORES = "Esta reserva tem evento: para mudar sinal ou cortesias é preciso a permissão de valores de eventos.";
 
-/** Num evento, sinal e cortesias mudam o total e o saldo: pedem a mesma permissão das parcelas. */
-async function conferirQuemMexeNoDinheiro(reservationId: string, mudados: string[], podeMudarValores: () => Promise<boolean>) {
-  if (!mudados.some((campo) => campo === "deposit" || campo === "courtesyPeople")) return;
-  if (!(await prisma.reservationEvent.findUnique({ where: { reservationId }, select: { id: true } }))) return;
-  if (!(await podeMudarValores())) throw new ErroDeReserva(403, SEM_VALORES);
+const SINAL_OCULTO = "O sinal desta reserva com evento só pode ser alterado por quem vê os valores de eventos.";
+
+export type NosValores = { ver: () => Promise<boolean>; editar: () => Promise<boolean> };
+
+/**
+ * Num evento, sinal e cortesias mudam o total e o saldo: pedem a mesma permissão das parcelas. Quem não
+ * vê o sinal manda o campo vazio, e o gravado fica como está; mandar qualquer valor é recusado, mesmo
+ * o igual, para a resposta não servir de adivinhação.
+ */
+async function conferirQuemMexeNoDinheiro(reservationId: string, mudados: string[], mandouSinal: boolean, valores: NosValores) {
+  if (!(await prisma.reservationEvent.findUnique({ where: { reservationId }, select: { id: true } }))) return { sinalOculto: false };
+  const sinalOculto = !(await valores.ver());
+  if (sinalOculto && mandouSinal) throw new ErroDeReserva(403, SINAL_OCULTO);
+  const mudou = mudados.filter((campo) => !(sinalOculto && campo === "deposit"));
+  if (mudou.some((campo) => campo === "deposit" || campo === "courtesyPeople") && !(await valores.editar())) {
+    throw new ErroDeReserva(403, SEM_VALORES);
+  }
+  return { sinalOculto };
 }
 
 /** Cliente, reserva e número saem juntos; duas tentativas resolvem a corrida pelo mesmo telefone ou toque duplo. */
@@ -118,13 +131,15 @@ async function gravar(dados: NovaReserva, autor: Autor) {
 async function jaCriada(dados: NovaReserva, autor: Autor) {
   const anterior = await prisma.reservation.findUnique({
     where: { clientRequestId: dados.clientRequestId },
-    include: { customer: { select: { phone: true } } },
+    include: { customer: { select: { phone: true } }, event: { select: { id: true } } },
   });
   if (!anterior) return null;
   // Tudo o que veio no formulário: devolver como salva uma alteração que não foi gravada a faria sumir.
   const { clientRequestId: _pedido, customerId, customer, date, ...campos } = dados;
   const gravados: Record<string, unknown> = { ...anterior, deposit: sinalDe(anterior) };
-  const mesmoPedido = anterior.createdById === autor.userId
+  // Com evento, não se compara: a resposta revelaria o sinal a quem não pode vê-lo.
+  const mesmoPedido = !anterior.event
+    && anterior.createdById === autor.userId
     && diaDe(anterior.date) === date
     && Object.entries(campos).every(([campo, valor]) => mesmoValor(gravados[campo], valor))
     && (customer ? anterior.customer.phone === customer.phone : anterior.customerId === customerId);
@@ -148,7 +163,7 @@ export async function criarReserva(dados: NovaReserva, autor: Autor): Promise<{ 
   }
 }
 
-export async function editarReserva(id: string, { updatedAt, ...dados }: EdicaoDeReserva, autor: Autor, podeMudarValores: () => Promise<boolean>) {
+export async function editarReserva(id: string, { updatedAt, keepDeposit, ...dados }: EdicaoDeReserva, autor: Autor, valores: NosValores) {
   const atual = await prisma.reservation.findUnique({ where: { id }, include: { customer: { select: { anonymizedAt: true } } } });
   if (!atual) throw new ErroDeReserva(404, NAO_ENCONTRADA);
   if (atual.customer.anonymizedAt) throw new ErroDeReserva(409, ANONIMIZADA);
@@ -161,10 +176,13 @@ export async function editarReserva(id: string, { updatedAt, ...dados }: EdicaoD
   await conferirAmbiente(dados.areaId, atual.areaId);
 
   const gravados: Record<string, unknown> = { ...atual, date: diaDe(atual.date), deposit: sinalDe(atual) };
-  const campos = Object.entries(dados).filter(([campo, valor]) => !mesmoValor(valor, gravados[campo])).map(([campo]) => campo);
-  await conferirQuemMexeNoDinheiro(id, campos, podeMudarValores);
+  const mudados = Object.entries(dados).filter(([campo, valor]) => !mesmoValor(valor, gravados[campo])).map(([campo]) => campo);
   const { deposit, ...resto } = dados;
-  const sinal = await colunasDoSinal(deposit, atual);
+  const aConferir = keepDeposit ? mudados.filter((campo) => campo !== "deposit") : mudados;
+  const { sinalOculto } = await conferirQuemMexeNoDinheiro(id, aConferir, deposit !== null, valores);
+  const manterSinal = sinalOculto || keepDeposit === true;
+  const campos = manterSinal ? mudados.filter((campo) => campo !== "deposit") : mudados;
+  const sinal = manterSinal ? {} : await colunasDoSinal(deposit, atual);
 
   await prisma.$transaction(async (tx) => {
     // A condição no próprio UPDATE barra o que cruzou no meio do caminho (outra edição, status, anonimização).

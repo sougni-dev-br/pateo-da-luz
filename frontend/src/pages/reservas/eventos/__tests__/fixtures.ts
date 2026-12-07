@@ -30,7 +30,7 @@ export const alertas = (o: Partial<AlertasDeEventos> = {}): AlertasDeEventos => 
 export const evento = (o: Partial<Evento> = {}): Evento => ({
   commercialStatus: "ORCAMENTO", lostReason: null, lostNotes: null, packageName: "Pacote Exemplo", menuDescription: "Cardápio fictício",
   minGuests: 30, finalGuests: null, guestConfirmDeadline: "2026-12-10", responsibleUserId: "u1", responsibleName: "Operador Um",
-  documentUrl: "https://exemplo.test/orcamento", updatedAt: VERSAO,
+  documentUrl: "https://exemplo.test/orcamento", updatedAt: VERSAO, hasRefund: false, refund: null,
   nextStatuses: ["ORCAMENTO_ENVIADO", "APROVADO", "CONTRATO_ASSINADO", "PERDIDO"],
   items: [
     { kind: "CARDAPIO", dishId: "p1", description: "Prato Exemplo", quantity: 40, unitPrice: null, subtotal: null },
@@ -44,7 +44,7 @@ export const evento = (o: Partial<Evento> = {}): Evento => ({
 
 /** Como o servidor responde a quem não pode ver valores: sem preços, subtotais nem totais. */
 export const eventoSemValores = (o: Partial<Evento> = {}): Evento => {
-  const { pricePerPerson: _p, discountAmount: _d, totals: _t, ...resto } = evento(o);
+  const { pricePerPerson: _p, discountAmount: _d, totals: _t, refund: _r, ...resto } = evento(o);
   return { ...resto, items: resto.items.map(({ unitPrice: _u, subtotal: _s, ...i }) => i) };
 };
 
