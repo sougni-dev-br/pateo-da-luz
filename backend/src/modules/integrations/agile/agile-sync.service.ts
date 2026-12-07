@@ -322,15 +322,19 @@ type DayEntryPayload = {
   voucherAmount: number;
   shift1Cash: number;
   shift1Pix: number;
-  shift1Card: number;
+  shift1Card: number; // credito + debito, mantido para quem ja le o campo
+  shift1Credit: number;
+  shift1Debit: number;
   shift1Service: number;
   shift2Cash: number;
   shift2Pix: number;
   shift2Card: number;
+  shift2Credit: number;
+  shift2Debit: number;
   shift2Service: number;
 };
 
-function calcularDia(agg: DayAggregate): DayEntryPayload {
+export function calcularDia(agg: DayAggregate): DayEntryPayload {
   let grossAmount = 0;
   let serviceAmount = 0;
   let discounts = 0;
@@ -374,10 +378,12 @@ function calcularDia(agg: DayAggregate): DayEntryPayload {
   let voucherAmount = 0;
   let shift1Cash = 0;
   let shift1Pix = 0;
-  let shift1Card = 0;
+  let shift1Credit = 0;
+  let shift1Debit = 0;
   let shift2Cash = 0;
   let shift2Pix = 0;
-  let shift2Card = 0;
+  let shift2Credit = 0;
+  let shift2Debit = 0;
 
   for (const pgto of agg.pagamentos) {
     // Só considera pagamento cuja venda entrou como RECEBIDA no agregado.
@@ -391,15 +397,16 @@ function calcularDia(agg: DayAggregate): DayEntryPayload {
     else voucherAmount += valor;
 
     const turno = normalizarTurno(pgto.turno);
-    const cartao = bucket === "debit" || bucket === "credit";
     if (turno === "PRIMEIRO") {
       if (bucket === "cash") shift1Cash += valor;
       else if (bucket === "pix") shift1Pix += valor;
-      else if (cartao) shift1Card += valor;
+      else if (bucket === "credit") shift1Credit += valor;
+      else if (bucket === "debit") shift1Debit += valor;
     } else if (turno === "SEGUNDO") {
       if (bucket === "cash") shift2Cash += valor;
       else if (bucket === "pix") shift2Pix += valor;
-      else if (cartao) shift2Card += valor;
+      else if (bucket === "credit") shift2Credit += valor;
+      else if (bucket === "debit") shift2Debit += valor;
     }
   }
 
@@ -431,11 +438,15 @@ function calcularDia(agg: DayAggregate): DayEntryPayload {
     voucherAmount: round2(voucherAmount),
     shift1Cash: round2(shift1Cash),
     shift1Pix: round2(shift1Pix),
-    shift1Card: round2(shift1Card),
+    shift1Card: round2(shift1Credit + shift1Debit),
+    shift1Credit: round2(shift1Credit),
+    shift1Debit: round2(shift1Debit),
     shift1Service: round2(shift1Service),
     shift2Cash: round2(shift2Cash),
     shift2Pix: round2(shift2Pix),
-    shift2Card: round2(shift2Card),
+    shift2Card: round2(shift2Credit + shift2Debit),
+    shift2Credit: round2(shift2Credit),
+    shift2Debit: round2(shift2Debit),
     shift2Service: round2(shift2Service)
   };
 }
@@ -642,10 +653,14 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
             "shift1Cash" = ${dia.shift1Cash},
             "shift1Pix" = ${dia.shift1Pix},
             "shift1Card" = ${dia.shift1Card},
+            "shift1Credit" = ${dia.shift1Credit},
+            "shift1Debit" = ${dia.shift1Debit},
             "shift1Service" = ${dia.shift1Service},
             "shift2Cash" = ${dia.shift2Cash},
             "shift2Pix" = ${dia.shift2Pix},
             "shift2Card" = ${dia.shift2Card},
+            "shift2Credit" = ${dia.shift2Credit},
+            "shift2Debit" = ${dia.shift2Debit},
             "shift2Service" = ${dia.shift2Service},
             "status" = 'ACTIVE',
             "importBatchId" = ${batchId},
@@ -667,6 +682,7 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
             "cashAmount", "pixAmount", "debitAmount", "creditAmount", "voucherAmount",
             "shift1Cash", "shift1Pix", "shift1Card", "shift1Ticket", "shift1Service", "shift1Tcs",
             "shift2Cash", "shift2Pix", "shift2Card", "shift2Ticket", "shift2Service", "shift2Tcs",
+            "shift1Credit", "shift1Debit", "shift2Credit", "shift2Debit",
             "tcsAmount", "status", "importBatchId", "createdAt", "updatedAt"
           ) VALUES (
             ${crypto.randomUUID()}, ${dia.date}, ${dia.competenceYear}, ${dia.competenceMonth},
@@ -680,6 +696,7 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
             ${dia.cashAmount}, ${dia.pixAmount}, ${dia.debitAmount}, ${dia.creditAmount}, ${dia.voucherAmount},
             ${dia.shift1Cash}, ${dia.shift1Pix}, ${dia.shift1Card}, 0, ${dia.shift1Service}, 0,
             ${dia.shift2Cash}, ${dia.shift2Pix}, ${dia.shift2Card}, 0, ${dia.shift2Service}, 0,
+            ${dia.shift1Credit}, ${dia.shift1Debit}, ${dia.shift2Credit}, ${dia.shift2Debit},
             0, 'ACTIVE', ${batchId}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
           )
         `;

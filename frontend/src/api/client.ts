@@ -587,12 +587,16 @@ export type RevenueEntry = {
   shift1Cash?: string | number;
   shift1Pix?: string | number;
   shift1Card?: string | number;
+  shift1Credit?: string | number | null;
+  shift1Debit?: string | number | null;
   shift1Ticket?: string | number;
   shift1Service?: string | number;
   shift1Tcs?: string | number;
   shift2Cash?: string | number;
   shift2Pix?: string | number;
   shift2Card?: string | number;
+  shift2Credit?: string | number | null;
+  shift2Debit?: string | number | null;
   shift2Ticket?: string | number;
   shift2Service?: string | number;
   shift2Tcs?: string | number;
