@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import type { ModificadorDoCatalogo, Pedido, ProdutoDoCatalogo } from "../../../api/pdv";
+import { pdv, type ModificadorDoCatalogo, type Pedido, type ProdutoDoCatalogo } from "../../../api/pdv";
 import { ObservacaoExpansivel } from "../../../design-system";
 import { valorParaEnvio } from "../CadastrosDoPdv";
 import { buscarProdutos, Catalogo } from "../Catalogo";
@@ -199,6 +199,17 @@ describe("PIN do supervisor", () => {
     for (const d of "135790") fireEvent.keyDown(document.activeElement!, { key: d });
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "Enter" }); });
     expect(executar).toHaveBeenCalledWith({ supervisorId: "sup-1", pin: "135790" }, "");
+  });
+
+  test("sem outro supervisor (quem opera não se autoriza), avisa e não oferece autorizar", async () => {
+    vi.mocked(pdv.supervisores).mockResolvedValueOnce([]);
+    const executar = vi.fn<PedidoDeAutorizacao["executar"]>(async () => null);
+    render(<PinDeSupervisor pedido={{ titulo: "Desconto", resumo: "10%", executar }} aoFechar={() => {}} />);
+    expect(await screen.findByText(/quem está operando não autoriza a própria ação/i)).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /autorizar/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "1" })).toBeNull();
+    expect(executar).not.toHaveBeenCalled();
   });
 
   test("com motivo obrigatório, não autoriza sem motivo", async () => {

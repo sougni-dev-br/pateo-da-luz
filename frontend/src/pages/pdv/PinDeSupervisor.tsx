@@ -30,6 +30,8 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
   const [enviando, setEnviando] = useState(false);
   const aberto = pedido !== null;
   const visorRef = useRef<HTMLDivElement>(null);
+  // Sem outra pessoa que autorize (quem opera nunca aparece na lista), não há PIN a digitar.
+  const temQuemAutorize = Boolean(supervisores && supervisores.length > 0);
   const focarVisor = Boolean(supervisores?.length === 1 && !pedido?.pedeMotivo);
 
   // A lista chega depois de abrir; sem isto o foco fica no "Fechar" do diálogo, os dígitos se perdem e o Enter fecha.
@@ -85,10 +87,11 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
         {supervisores === null && !erro && <p className="pdv-muted">Carregando supervisores…</p>}
         {supervisores?.length === 0 && (
           <Alert tone="warning">
-            Nenhum supervisor com PIN cadastrado. Quem tem a permissão “PDV: supervisão” cadastra o próprio PIN em PDV › Turno do caixa.
+            Nenhum outro supervisor disponível. Quem está operando não autoriza a própria ação: chame outra pessoa com a
+            permissão “PDV: supervisão” e PIN cadastrado (o PIN se cadastra em PDV › Turno do caixa).
           </Alert>
         )}
-        {supervisores && supervisores.length > 0 && (
+        {temQuemAutorize && supervisores && (
           <label className="pdv-campo">
             <span>Supervisor</span>
             <select value={supervisorId} onChange={(e) => setSupervisorId(e.target.value)} autoFocus={supervisores.length > 1}>
@@ -97,6 +100,7 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
             </select>
           </label>
         )}
+        {temQuemAutorize && (<>
         {pedido?.pedeMotivo && (
           <label className="pdv-campo">
             <span>Motivo</span>
@@ -114,11 +118,13 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
           <button type="button" onClick={() => digitar("0")} disabled={enviando}>0</button>
           <span aria-hidden />
         </div>
+        </>)}
+        {erro && !temQuemAutorize && <Alert tone="error">{erro}</Alert>}
         <div className="pdv-acoes">
           <Button variant="secondary" onClick={aoFechar} disabled={enviando}>Cancelar</Button>
-          <Button onClick={() => void confirmar()} disabled={pin.length !== TAMANHO || !supervisorId || enviando || (pedido?.pedeMotivo === true && motivo.trim().length < 3)} leadingIcon={<ShieldCheck size={16} aria-hidden />}>
+          {temQuemAutorize && <Button onClick={() => void confirmar()} disabled={pin.length !== TAMANHO || !supervisorId || enviando || (pedido?.pedeMotivo === true && motivo.trim().length < 3)} leadingIcon={<ShieldCheck size={16} aria-hidden />}>
             {enviando ? "Conferindo…" : "Autorizar"}
-          </Button>
+          </Button>}
         </div>
       </div>
     </Dialog>

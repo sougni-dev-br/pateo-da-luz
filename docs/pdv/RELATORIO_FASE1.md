@@ -75,7 +75,6 @@ em `/pdv`), `design-system/index.ts` (+3) e `RowMenu.tsx` (opção nova, opt-in)
 
 Das revisões de código, ainda abertas:
 
-- **Autoaprovação do supervisor:** quem opera pode aprovar o próprio desconto com o próprio PIN (visto ao vivo).
 - Escritas aceitas sem sessão de terminal ativa.
 - Sem triggers anti-DELETE e sem alguns índices únicos parciais; `turnoId` ausente em `PdvComanda`.
 - Desfazer importação de produtos pode cair em erro de chave estrangeira (P2003).
@@ -94,6 +93,17 @@ Vistos na validação:
 - No diálogo de PIN com motivo, é preciso Tab para chegar ao visor.
 - Débito e crédito aparecem como formas de pagamento só com registro manual (maquininha fica para a fase final).
 
-## 6. Reversão
+## 6. Autoaprovação corrigida (antes da Fase 2)
+
+Ninguém aprova a própria ação, nem quem tem a permissão de supervisão:
+
+- **Backend:** `validarSupervisor` recusa com 403 quando o supervisor indicado é quem está operando, antes de
+  conferir o PIN (não gasta tentativa nem revela se o PIN estava certo) e grava `PDV_AUTOAPROVACAO_RECUSADA`
+  no log de auditoria. `GET /pdv/supervisores` não lista quem está operando.
+- **Tela:** sem outra pessoa disponível, o diálogo explica e não mostra teclado nem botão de autorizar.
+- **Conferido:** teste de integração no banco local, teste de tela, e no Chrome a chamada direta à API
+  (contornando a tela) voltou 403 com a trilha gravada.
+
+## 7. Reversão
 
 Ver [ROLLBACK.md](ROLLBACK.md).

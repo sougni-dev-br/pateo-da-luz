@@ -73,7 +73,7 @@ pdvRouter.param("id", (_request, response, next, id: string) => {
 pdvRouter.get("/estado", leitura((autor) => estado(autor.userId)));
 pdvRouter.get("/mapa", leitura(() => mapa()));
 pdvRouter.get("/catalogo", leitura(() => catalogo()));
-pdvRouter.get("/supervisores", leitura(() => listarSupervisores()));
+pdvRouter.get("/supervisores", leitura((autor) => listarSupervisores(autor.userId)));
 
 // ── Turno e sessão ──────────────────────────────────────────────────────────
 pdvRouter.post("/turno/abrir", escrita(s.abrirTurnoSchema, (d, a) => abrirTurno(d, a), 201));

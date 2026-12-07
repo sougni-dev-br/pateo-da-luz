@@ -311,6 +311,22 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", () =>
     ids.pedidoTurno2 = pedido;
   }, 30_000);
 
+  test("ninguém aprova a própria ação: supervisor operando não usa o próprio PIN", async () => {
+    const g = como("gerente");
+    await prisma.pdvSupervisorPin.update({ where: { userId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    const recusada = await g.post(`/pdv/pedidos/${ids.pedidoTurno2}/cancelar`, { clientId: uid(), motivo: "autoaprovação", autorizacao: { supervisorId: USUARIOS.gerente.id, pin: PIN } }).expect(403);
+    expect(recusada.body.message).toMatch(/outra pessoa/i);
+    // A recusa não gasta tentativa do PIN e fica registrada.
+    const registro = await prisma.pdvSupervisorPin.findUnique({ where: { userId: USUARIOS.gerente.id } });
+    expect(registro?.tentativasFalhas).toBe(0);
+    const trilha = await prisma.auditLog.findFirst({ where: { action: "PDV_AUTOAPROVACAO_RECUSADA", userId: USUARIOS.gerente.id } });
+    expect(trilha).not.toBeNull();
+    // A lista de quem pode autorizar não mostra quem está operando.
+    expect((await g.get("/pdv/supervisores").expect(200)).body).toEqual([]);
+    const pedidoContinua = await prisma.pdvPedido.findUnique({ where: { id: ids.pedidoTurno2 }, select: { status: true } });
+    expect(pedidoContinua?.status).not.toBe("CANCELADO");
+  });
+
   test("taxa removida com PIN, acréscimo e estorno de pagamento antes de fechar", async () => {
     const c = como("caixa");
     const autorizacao = { supervisorId: USUARIOS.gerente.id, pin: PIN };

@@ -38,9 +38,9 @@ export async function definirPin(pin: string, autor: Autor) {
   return { ok: true };
 }
 
-/** Quem pode autorizar agora: tem PIN cadastrado, está ativo e tem a permissão. */
-export async function listarSupervisores() {
-  const comPin = await prisma.pdvSupervisorPin.findMany({ select: { userId: true } });
+/** Quem pode autorizar agora: tem PIN cadastrado, está ativo, tem a permissão e não é quem está operando. */
+export async function listarSupervisores(quemOpera: string) {
+  const comPin = await prisma.pdvSupervisorPin.findMany({ where: { userId: { not: quemOpera } }, select: { userId: true } });
   const usuarios = await prisma.user.findMany({
     where: { id: { in: comPin.map((p) => p.userId) }, isActive: true },
     select: { id: true, name: true, role: true },
@@ -58,6 +58,8 @@ export async function meuPin(userId: string) {
 
 export type Autorizacao = { supervisorId: string; pin: string };
 
+const AUTOAPROVACAO = "Quem autoriza precisa ser outra pessoa, não quem está operando. Chame um supervisor.";
+
 const BLOQUEADO = "PIN bloqueado por excesso de tentativas. Tente de novo em alguns minutos.";
 
 /**
@@ -65,8 +67,17 @@ const BLOQUEADO = "PIN bloqueado por excesso de tentativas. Tente de novo em alg
  * A tentativa é reservada ANTES do bcrypt, num UPDATE atômico: pedidos simultâneos não passam de
  * MAX_TENTATIVAS por janela (o contador não é lido e regravado), e quem está bloqueado nem chega ao bcrypt.
  */
-export async function validarSupervisor(autorizacao: Autorizacao | undefined | null, autor?: Autor, agora = new Date()): Promise<string> {
+export async function validarSupervisor(autorizacao: Autorizacao | undefined | null, autor: Autor, agora = new Date()): Promise<string> {
   if (!autorizacao) throw new ErroDoPdv(403, "Esta ação precisa da autorização de um supervisor.");
+  // Ninguém aprova a própria ação, nem quem tem a permissão de supervisão. A recusa vem antes do PIN:
+  // não gasta tentativa e não revela se o PIN digitado estava certo.
+  if (autorizacao.supervisorId === autor.userId) {
+    await auditLog({
+      userId: autor.userId, action: "PDV_AUTOAPROVACAO_RECUSADA", entity: "PdvSupervisorPin",
+      entityId: autorizacao.supervisorId, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+    });
+    throw new ErroDoPdv(403, AUTOAPROVACAO);
+  }
   const reservada = await prisma.$queryRaw<Array<{ pinHash: string; tentativasFalhas: number }>>`
     UPDATE "PdvSupervisorPin"
        SET "tentativasFalhas" = "tentativasFalhas" + 1
@@ -94,8 +105,8 @@ export async function validarSupervisor(autorizacao: Autorizacao | undefined | n
       });
     }
     await auditLog({
-      userId: autor?.userId ?? null, action: bloqueia ? "PDV_PIN_BLOQUEADO" : "PDV_PIN_FALHA", entity: "PdvSupervisorPin",
-      entityId: autorizacao.supervisorId, newValue: { tentativa: registro.tentativasFalhas }, ipAddress: autor?.ipAddress, userAgent: autor?.userAgent,
+      userId: autor.userId, action: bloqueia ? "PDV_PIN_BLOQUEADO" : "PDV_PIN_FALHA", entity: "PdvSupervisorPin",
+      entityId: autorizacao.supervisorId, newValue: { tentativa: registro.tentativasFalhas }, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
     });
     throw new ErroDoPdv(bloqueia ? 423 : 403, bloqueia ? BLOQUEADO : NEGADO);
   }
