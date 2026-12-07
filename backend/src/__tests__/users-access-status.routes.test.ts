@@ -143,7 +143,13 @@ describe("modelo de acesso: quem não é Admin Geral só acrescenta o que tem", 
     .send({ name: "Novo Teste", email: "novo@exemplo.local", password: "Senha-Nova-123", role: "VISUALIZACAO" })
   const trocar = (role: string, previousRole = "ESTOQUISTA") => {
     const auth = sessaoDe(GESTOR)
-    qRaw().mockResolvedValueOnce([{ id: "alvo", name: "Alvo", email: "alvo@exemplo.local", role: previousRole, isActive: true }])
+    const doAlvo = { id: "alvo", name: "Alvo", email: "alvo@exemplo.local", role: previousRole, isActive: true }
+    qRaw().mockResolvedValueOnce([doAlvo])
+    // Já dentro da transação, quem envia e o alvo são relidos.
+    qRaw().mockImplementation((async (...call: unknown[]) => [call[1] === GESTOR.id ? { role: GESTOR.role } : doAlvo]) as never)
+    const administra = vi.mocked(getEffectiveModulePermissions).getMockImplementation()
+    vi.mocked(getEffectiveModulePermissions).mockImplementation((async (u: { id: string }) =>
+      u.id === GESTOR.id ? { users: { view: true, admin: true } } : (await administra?.(u as never)) ?? {}) as never)
     return request(app).put("/users/alvo").set("Authorization", auth).send({ name: "Alvo", email: "alvo@exemplo.local", role })
   }
 
@@ -161,7 +167,7 @@ describe("modelo de acesso: quem não é Admin Geral só acrescenta o que tem", 
   it("recusa trocar o modelo quando a troca dá permissão que falta a quem troca", async () => {
     modeloComDre()
     expect((await trocar("VISUALIZACAO")).status).toBe(403)
-    expect(escritas()).toEqual([])
+    expect(escritas().filter((sql) => sql.includes('UPDATE "User"') || sql.includes('INSERT INTO "AuditLog"'))).toEqual([])
   })
 
   it("aceita trocar para um modelo que só retira acesso", async () => {
@@ -176,13 +182,105 @@ describe("modelo de acesso: quem não é Admin Geral só acrescenta o que tem", 
   })
 })
 
+/** Banco de mentira por SQL; o alvo é "alvo" e os outros ADMIN ativos são contados por `outros`. */
+function bancoDoStatus(alvo: { role: string; isActive: boolean }, outros = 1n) {
+  qRaw().mockImplementation((async (...call: unknown[]) => {
+    const sql = sqlDe(call)
+    if (sql.includes('"UserSession"')) return [{ ...ADMIN, mustChangePassword: false, lastActivityAt: new Date(), sessionCreatedAt: new Date() }]
+    if (sql.includes("COUNT(*)")) return [{ count: outros }]
+    if (sql.includes('FROM "User"')) return call[1] === ADMIN.id ? [{ ...ADMIN }] : [{ id: "alvo", ...alvo }]
+    return []
+  }) as never)
+  return `Bearer ${createToken(ADMIN)}`
+}
+const registrou = (acao: string) => vi.mocked(prisma.$executeRaw).mock.calls.some((call) =>
+  sqlDe(call as unknown[]).includes('INSERT INTO "AuditLog"') && (call as unknown[]).includes(acao))
+const alterouUsuario = () => vi.mocked(prisma.$executeRaw).mock.calls.some((call) => sqlDe(call as unknown[]).includes('UPDATE "User"'))
+
 describe("PATCH /users/:id/status repetido", () => {
   it("não grava nem registra quando o usuário já está assim", async () => {
-    const auth = sessaoDe(ADMIN)
-    qRaw().mockResolvedValueOnce([{ id: "alvo", role: "ESTOQUISTA", isActive: true }])
+    const auth = bancoDoStatus({ role: "ESTOQUISTA", isActive: true })
     const res = await request(app).patch("/users/alvo/status").set("Authorization", auth).send({ isActive: true })
     expect(res.status).toBe(200)
-    expect(prisma.$executeRaw).not.toHaveBeenCalled()
+    expect(alterouUsuario()).toBe(false)
+    expect(registrou("REACTIVATE")).toBe(false)
+  })
+
+  it("reativações simultâneas: a segunda enxerga o alvo já ativo e não duplica o histórico", async () => {
+    const alvo = { role: "ESTOQUISTA", isActive: false }
+    const auth = bancoDoStatus(alvo)
+    const [primeira, segunda] = [
+      await request(app).patch("/users/alvo/status").set("Authorization", auth).send({ isActive: true }),
+      (alvo.isActive = true, await request(app).patch("/users/alvo/status").set("Authorization", auth).send({ isActive: true })),
+    ]
+    expect(primeira.status).toBe(200)
+    expect(segunda.status).toBe(200)
+    const reativacoes = vi.mocked(prisma.$executeRaw).mock.calls.filter((call) =>
+      sqlDe(call as unknown[]).includes('INSERT INTO "AuditLog"') && (call as unknown[]).includes("REACTIVATE"))
+    expect(reativacoes).toHaveLength(1)
+  })
+})
+
+describe("PATCH /users/:id/status: quem envia e o último ADMIN são conferidos dentro da transação", () => {
+  it("recusa a reativação de quem deixou de administrar usuários", async () => {
+    const auth = bancoDoStatus({ role: "ESTOQUISTA", isActive: false })
+    const doBanco = qRaw().getMockImplementation() as unknown as (...args: unknown[]) => unknown
+    qRaw().mockImplementation(((...call: unknown[]) => {
+      // Depois da trava, quem envia já não é ADMIN nem administra usuários.
+      if (sqlDe(call).includes('FROM "User"') && call[1] === ADMIN.id && sqlDe(call).includes('"isActive" = true')) return [{ role: "VISUALIZACAO" }]
+      return doBanco(...call)
+    }) as never)
+    vi.mocked(getEffectiveModulePermissions).mockResolvedValue({} as never)
+    const res = await request(app).patch("/users/alvo/status").set("Authorization", auth).send({ isActive: true })
+    expect(res.status).toBe(403)
+    expect(alterouUsuario()).toBe(false)
+    expect(registrou("REACTIVATE")).toBe(false)
+  })
+
+  it("recusa a inativação de quem deixou de administrar usuários", async () => {
+    const auth = bancoDoStatus({ role: "ESTOQUISTA", isActive: true })
+    const doBanco = qRaw().getMockImplementation() as unknown as (...args: unknown[]) => unknown
+    qRaw().mockImplementation(((...call: unknown[]) => {
+      if (sqlDe(call).includes('FROM "User"') && call[1] === ADMIN.id && sqlDe(call).includes('"isActive" = true')) return [{ role: "VISUALIZACAO" }]
+      return doBanco(...call)
+    }) as never)
+    const res = await request(app).patch("/users/alvo/status").set("Authorization", auth).send({ isActive: false })
+    expect(res.status).toBe(403)
+    expect(alterouUsuario()).toBe(false)
+  })
+
+  it("não inativa o único ADMIN ativo", async () => {
+    const auth = bancoDoStatus({ role: "ADMIN", isActive: true }, 0n)
+    const res = await request(app).patch("/users/alvo/status").set("Authorization", auth).send({ isActive: false })
+    expect(res.status).toBe(400)
+    expect(alterouUsuario()).toBe(false)
+  })
+
+  it("conta os outros ADMIN pela transação, depois da trava", async () => {
+    const auth = bancoDoStatus({ role: "ADMIN", isActive: true }, 0n)
+    let travou = false
+    let contouAntes = false
+    vi.mocked(prisma.$executeRaw).mockImplementation((async (...call: unknown[]) => {
+      if (sqlDe(call).includes("pg_advisory_xact_lock")) travou = true
+      return 1
+    }) as never)
+    const doBanco = qRaw().getMockImplementation() as unknown as (...args: unknown[]) => unknown
+    qRaw().mockImplementation(((...call: unknown[]) => {
+      if (sqlDe(call).includes("COUNT(*)") && !travou) contouAntes = true
+      return doBanco(...call)
+    }) as never)
+    await request(app).patch("/users/alvo/status").set("Authorization", auth).send({ isActive: false })
+    expect(travou).toBe(true)
+    expect(contouAntes).toBe(false)
+  })
+
+  it("inativar encerra as sessões na mesma transação e registra", async () => {
+    const auth = bancoDoStatus({ role: "ESTOQUISTA", isActive: true })
+    const res = await request(app).patch("/users/alvo/status").set("Authorization", auth).send({ isActive: false })
+    expect(res.status).toBe(200)
+    const comandos = vi.mocked(prisma.$executeRaw).mock.calls.map((call) => sqlDe(call as unknown[]))
+    expect(comandos.some((sql) => sql.includes('DELETE FROM "UserSession"'))).toBe(true)
+    expect(registrou("INACTIVATE")).toBe(true)
   })
 })
 

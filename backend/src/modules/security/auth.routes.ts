@@ -27,7 +27,8 @@ import {
   type MenuAccessLevel,
   type MenuId,
   type ModulePermission,
-  type ModulePermissionMap
+  type ModulePermissionMap,
+  type ClienteDoBanco,
 } from "./menu-permissions.js";
 import { safeErrorMessage } from "../../shared/http-error.js";
 import { OPCOES_DA_TRANSACAO, idsAtivosDoPerfil, observarAcesso } from "../avisos/gatilhos.service.js";
@@ -73,8 +74,8 @@ function lockedMessage(lockedUntil: Date) {
 }
 
 // Quem ainda está com senha temporária não conta: ela pode vencer antes de a pessoa entrar.
-async function hasOtherActiveAdmin(userId: string) {
-  const [others] = await prisma.$queryRaw<Array<{ count: bigint }>>`
+async function hasOtherActiveAdmin(userId: string, db: ClienteDoBanco = prisma) {
+  const [others] = await db.$queryRaw<Array<{ count: bigint }>>`
     SELECT COUNT(*)::bigint AS count
     FROM "User"
     WHERE "role" = 'ADMIN'
@@ -106,6 +107,19 @@ function parsePermissions(value: unknown) {
     permissions[menu.id] = normalizePermission(current as Partial<ModulePermission>);
   }
   return permissions;
+}
+
+function isObjeto(value: unknown) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// Um objeto sem nenhum módulo conhecido seria lido como "sem acesso" em tudo: a tela sempre envia o mapa completo.
+function temModuloConhecido(value: unknown) {
+  return isObjeto(value) && menuCatalog.some((menu) => menu.id in (value as Record<string, unknown>));
+}
+
+function todasAsPermissoes() {
+  return Object.fromEntries(menuCatalog.map((menu) => [menu.id, normalizePermission({ admin: true })])) as Partial<Record<MenuId, ModulePermission>>;
 }
 
 function diffPermissions(previous: Partial<Record<MenuId, ModulePermission>>, next: Partial<Record<MenuId, ModulePermission>>) {
@@ -174,10 +188,10 @@ async function assertUserAdministrationTarget(actor: SessionUser, targetUserId: 
   return target;
 }
 
-async function assertDelegablePermissions(actor: SessionUser, permissions: Partial<Record<MenuId, ModulePermission>>, response: { status: (code: number) => { json: (body: unknown) => void } }, recusa = "Voce nao pode delegar") {
+async function assertDelegablePermissions(actor: SessionUser, permissions: Partial<Record<MenuId, ModulePermission>>, response: { status: (code: number) => { json: (body: unknown) => void } }, recusa = "Voce nao pode delegar", db?: Prisma.TransactionClient) {
   if (actor.role === "ADMIN") return true;
 
-  const actorPermissions = await getEffectiveModulePermissions(actor);
+  const actorPermissions = await getEffectiveModulePermissions(actor, db);
   for (const menu of menuCatalog) {
     const requested = normalizePermission(permissions[menu.id]);
     for (const action of permissionActions) {
@@ -193,18 +207,81 @@ async function assertDelegablePermissions(actor: SessionUser, permissions: Parti
   return true;
 }
 
+// So o que passa a valer e nao valia antes.
+function permissoesGanhas(antes: Partial<Record<MenuId, ModulePermission>>, depois: Partial<Record<MenuId, ModulePermission>>) {
+  return Object.fromEntries(menuCatalog.map((menu) => {
+    const passaATer = normalizePermission(depois[menu.id]);
+    const tinha = normalizePermission(antes[menu.id]);
+    return [menu.id, Object.fromEntries(permissionActions.map((action) => [action, passaATer[action] && !tinha[action]]))];
+  })) as Partial<Record<MenuId, ModulePermission>>;
+}
+
 // Modelo de acesso novo ou trocado: quem nao e Admin Geral so acrescenta o que tem. Retirar pode.
-async function assertDelegableRole(actor: SessionUser, userId: string | null, antes: Partial<Record<MenuId, ModulePermission>>, role: SessionUser["role"], response: Parameters<typeof assertDelegablePermissions>[2]) {
+async function assertDelegableRole(actor: SessionUser, userId: string | null, antes: Partial<Record<MenuId, ModulePermission>>, role: SessionUser["role"], response: Parameters<typeof assertDelegablePermissions>[2], db?: Prisma.TransactionClient) {
   if (actor.role === "ADMIN") return true;
 
-  const modelo = await getRoleModulePermissions(role);
-  const individuais: Partial<Record<MenuId, ModulePermission>> = userId ? await getUserModuleOverrides(userId) : {};
-  const ganhos = Object.fromEntries(menuCatalog.map((menu) => {
-    const depois = normalizePermission(individuais[menu.id] ?? modelo[menu.id]);
-    const tinha = normalizePermission(antes[menu.id]);
-    return [menu.id, Object.fromEntries(permissionActions.map((action) => [action, depois[action] && !tinha[action]]))];
-  })) as Partial<Record<MenuId, ModulePermission>>;
-  return assertDelegablePermissions(actor, ganhos, response);
+  const modelo = await getRoleModulePermissions(role, db);
+  const individuais: Partial<Record<MenuId, ModulePermission>> = userId ? await getUserModuleOverrides(userId, db) : {};
+  return assertDelegablePermissions(actor, permissoesGanhas(antes, { ...modelo, ...individuais }), response, undefined, db);
+}
+
+// Mudanca no padrao de um perfil: alcanca todos que o usam, inclusive quem esta mudando.
+async function assertDelegableRoleDefault(actor: SessionUser, role: SessionUser["role"], antes: Partial<Record<MenuId, ModulePermission>>, depois: Partial<Record<MenuId, ModulePermission>>, response: Parameters<typeof assertDelegablePermissions>[2], db?: Prisma.TransactionClient) {
+  if (actor.role === "ADMIN") return true;
+
+  if (role === "ADMIN") {
+    response.status(403).json({ message: "Somente o Admin Geral pode alterar o perfil ADMIN." });
+    return false;
+  }
+
+  const ganhos = permissoesGanhas(antes, depois);
+  if (role === actor.role && Object.values(ganhos).some((permission) => permissionActions.some((action) => permission?.[action]))) {
+    response.status(403).json({ message: "Voce nao pode ampliar o proprio perfil." });
+    return false;
+  }
+
+  return assertDelegablePermissions(actor, ganhos, response, undefined, db);
+}
+
+// Reativar devolve o acesso inteiro do alvo: vale a mesma regra de conceder esse acesso.
+async function assertDelegableReactivation(actor: SessionUser, target: Pick<SessionUser, "id" | "role">, response: Parameters<typeof assertDelegablePermissions>[2], db?: Prisma.TransactionClient) {
+  if (actor.role === "ADMIN") return true;
+
+  return assertDelegablePermissions(actor, await getEffectiveModulePermissions(target, db), response, "Voce nao pode reativar quem acessa", db);
+}
+
+// Dentro de uma transacao a recusa precisa desfaze-la: vira excecao, e a resposta sai depois.
+class Recusa extends Error {
+  constructor(readonly status: number, readonly corpo: unknown) {
+    super("Alteracao recusada.");
+  }
+}
+
+const recusaNaTransacao: Parameters<typeof assertDelegablePermissions>[2] = {
+  status: (status) => ({ json: (corpo) => { throw new Recusa(status, corpo); } })
+};
+
+async function gravarSeAutorizado(response: Parameters<typeof assertDelegablePermissions>[2], gravar: () => Promise<unknown>) {
+  try {
+    await gravar();
+    return true;
+  } catch (error) {
+    if (!(error instanceof Recusa)) throw error;
+    response.status(error.status).json(error.corpo);
+    return false;
+  }
+}
+
+// Quem envia pode ter perdido o direito de administrar usuarios enquanto o pedido esperava a trava.
+async function reconferirQuemEnvia(actor: SessionUser, db: Prisma.TransactionClient): Promise<SessionUser> {
+  const [linha] = await db.$queryRaw<Array<{ role: SessionUser["role"] }>>`
+    SELECT "role"::text AS "role" FROM "User" WHERE "id" = ${actor.id} AND "isActive" = true
+  `;
+  const atual = linha ? { ...actor, role: linha.role } : null;
+  if (!atual || (atual.role !== "ADMIN" && !hasModulePermission((await getEffectiveModulePermissions(atual, db)).users, "admin"))) {
+    throw new Recusa(403, { message: "Usuario sem permissao para administrar usuarios." });
+  }
+  return atual;
 }
 
 authRouter.post("/login", async (request, response) => {
@@ -683,7 +760,8 @@ authRouter.patch("/menu-favorites/order", async (request, response) => {
 });
 
 authRouter.get("/me", async (request, response) => {
-  const user = await getSessionUser(request);
+  // `?automatica=1`: a tela relendo o acesso sozinha (chegou um aviso) não mantém viva uma sessão parada.
+  const user = await getSessionUser(request, { renovarAtividade: request.query.automatica !== "1" });
   if (!user) {
     response.status(401).json({ message: "Sessao invalida." });
     return;
@@ -844,41 +922,45 @@ userRouter.patch("/:id/status", async (request, response) => {
   if (!admin) return;
 
   const isActive = Boolean(request.body.isActive);
-  const [previous] = await prisma.$queryRaw<Array<Record<string, unknown>>>`
-    SELECT "id", "name", "email", "role"::text AS "role", "isActive" FROM "User" WHERE "id" = ${request.params.id}
-  `;
-  if (!previous) {
-    response.status(404).json({ message: "Usuario nao encontrado." });
-    return;
+  let previous: Record<string, unknown> | undefined;
+  let mudou = false;
+  const gravado = await gravarSeAutorizado(response, () => prisma.$transaction((tx) => observarAcesso(tx, { selecionar: async () => [request.params.id], autorId: admin.id }, async () => {
+    // Tudo conferido depois da trava, com a linha presa: quem envia, o alvo e os outros administradores podem ter mudado durante a espera.
+    const quemEnvia = await reconferirQuemEnvia(admin, tx);
+    const [atual] = await tx.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT "id", "name", "email", "role"::text AS "role", "isActive" FROM "User" WHERE "id" = ${request.params.id} FOR UPDATE
+    `;
+    if (!atual) throw new Recusa(404, { message: "Usuario nao encontrado." });
+    previous = atual;
+    if (quemEnvia.role !== "ADMIN" && atual.role === "ADMIN") {
+      throw new Recusa(403, { message: "Somente o Admin Geral pode alterar um usuario ADMIN." });
+    }
+    if (!isActive && atual.role === "ADMIN" && !(await hasOtherActiveAdmin(request.params.id, tx))) {
+      throw new Recusa(400, { message: "Nao e permitido inativar o unico Administrador ativo." });
+    }
+    // Pedido repetido nao muda nada nem entra no historico (um "reativar" falso apagaria o alerta).
+    if (atual.isActive === isActive) return;
+    if (isActive) await assertDelegableReactivation(quemEnvia, { id: request.params.id, role: atual.role as SessionUser["role"] }, recusaNaTransacao, tx);
+    await tx.$executeRaw`
+      UPDATE "User" SET "isActive" = ${isActive}, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ${request.params.id}
+    `;
+    // Sem isto, a sessao aberta antes voltaria a valer numa reativacao dentro do prazo.
+    if (!isActive) await tx.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${request.params.id}`;
+    mudou = true;
+  }), OPCOES_DA_TRANSACAO));
+  if (!gravado) return;
+  if (mudou) {
+    await auditLog({
+      action: isActive ? "REACTIVATE" : "INACTIVATE",
+      entity: "User",
+      entityId: request.params.id,
+      previousValue: previous,
+      newValue: { isActive },
+      userId: admin.id,
+      ipAddress: requestIp(request),
+      userAgent: String(request.headers["user-agent"] ?? "")
+    });
   }
-  if (admin.role !== "ADMIN" && previous.role === "ADMIN") {
-    response.status(403).json({ message: "Somente o Admin Geral pode alterar um usuario ADMIN." });
-    return;
-  }
-  if (!isActive && previous.role === "ADMIN" && !(await hasOtherActiveAdmin(request.params.id))) {
-    response.status(400).json({ message: "Nao e permitido inativar o unico Administrador ativo." });
-    return;
-  }
-  // Pedido repetido nao muda nada nem entra no historico (um "reativar" falso apagaria o alerta).
-  if (previous.isActive === isActive) {
-    response.json({ id: request.params.id, isActive });
-    return;
-  }
-  await prisma.$executeRaw`
-    UPDATE "User" SET "isActive" = ${isActive}, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ${request.params.id}
-  `;
-  // Sem isto, a sessao aberta antes voltaria a valer numa reativacao dentro do prazo.
-  if (!isActive) await prisma.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${request.params.id}`;
-  await auditLog({
-    action: isActive ? "REACTIVATE" : "INACTIVATE",
-    entity: "User",
-    entityId: request.params.id,
-    previousValue: previous,
-    newValue: { isActive },
-    userId: admin.id,
-    ipAddress: requestIp(request),
-    userAgent: String(request.headers["user-agent"] ?? "")
-  });
   response.json({ id: request.params.id, isActive });
 });
 
@@ -932,21 +1014,35 @@ userRouter.put("/:id", async (request, response) => {
       return;
     }
   }
-  if (previous.role === "ADMIN" && (isActive === false || role !== "ADMIN") && !(await hasOtherActiveAdmin(request.params.id))) {
-    response.status(400).json({
-      message: isActive === false
-        ? "Nao e permitido inativar o unico Administrador ativo."
-        : "Nao e permitido mudar o perfil do unico Administrador ativo."
-    });
-    return;
-  }
-
-  if (role !== previous.role && admin.role !== "ADMIN") {
-    const atual = await getEffectiveModulePermissions({ id: request.params.id, role: previous.role as SessionUser["role"] });
-    if (!(await assertDelegableRole(admin, request.params.id, atual, role as SessionUser["role"], response))) return;
-  }
-
-  await prisma.$transaction((tx) => observarAcesso(tx, { selecionar: async () => [request.params.id], autorId: admin.id }, async () => {
+  let anterior = previous;
+  let reativou = false;
+  const gravado = await gravarSeAutorizado(response, () => prisma.$transaction((tx) => observarAcesso(tx, { selecionar: async () => [request.params.id], autorId: admin.id }, async () => {
+    const quemEnvia = await reconferirQuemEnvia(admin, tx);
+    // Relido aqui, com a linha presa: o formulario pode ter sido aberto antes de outra alteracao.
+    const [atual] = await tx.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT "id", "name", "email", "role"::text AS "role", "mustChangePassword", "isActive" FROM "User" WHERE "id" = ${request.params.id} FOR UPDATE
+    `;
+    if (!atual) throw new Recusa(404, { message: "Usuario nao encontrado." });
+    anterior = atual;
+    const perfilAtual = atual.role as SessionUser["role"];
+    if (quemEnvia.role !== "ADMIN") {
+      if (perfilAtual === "ADMIN") throw new Recusa(403, { message: "Somente o Admin Geral pode alterar um usuario ADMIN." });
+      if (role === "ADMIN") throw new Recusa(403, { message: "Somente o Admin Geral pode promover usuarios para ADMIN." });
+      if (role !== perfilAtual) {
+        if (request.params.id === quemEnvia.id) throw new Recusa(403, { message: "Voce nao pode alterar o proprio perfil base." });
+        const acessoAtual = await getEffectiveModulePermissions({ id: request.params.id, role: perfilAtual }, tx);
+        await assertDelegableRole(quemEnvia, request.params.id, acessoAtual, role as SessionUser["role"], recusaNaTransacao, tx);
+      }
+    }
+    if (perfilAtual === "ADMIN" && (isActive === false || role !== "ADMIN") && !(await hasOtherActiveAdmin(request.params.id, tx))) {
+      throw new Recusa(400, {
+        message: isActive === false
+          ? "Nao e permitido inativar o unico Administrador ativo."
+          : "Nao e permitido mudar o perfil do unico Administrador ativo."
+      });
+    }
+    reativou = isActive === true && atual.isActive === false;
+    if (reativou) await assertDelegableReactivation(quemEnvia, { id: request.params.id, role: role as SessionUser["role"] }, recusaNaTransacao, tx);
     await tx.$executeRaw`
       UPDATE "User"
       SET "name" = ${name},
@@ -960,19 +1056,20 @@ userRouter.put("/:id", async (request, response) => {
       WHERE "id" = ${request.params.id}
     `;
     if (isActive === false) await tx.$executeRaw`DELETE FROM "UserSession" WHERE "userId" = ${request.params.id}`;
-  }), OPCOES_DA_TRANSACAO);
+  }), OPCOES_DA_TRANSACAO));
+  if (!gravado) return;
   await auditLog({
     userId: admin.id,
     action: "UPDATE_USER",
     entity: "User",
     entityId: request.params.id,
-    previousValue: previous,
+    previousValue: anterior,
     newValue: { name, email, role, isActive, mustChangePassword },
     ipAddress: requestIp(request),
     userAgent: String(request.headers["user-agent"] ?? "")
   });
   // Reativar pelo formulário vale o mesmo que pelo botão: fica no histórico e encerra o alerta antigo.
-  if (previous.isActive === false && isActive === true) {
+  if (reativou) {
     await auditLog({
       userId: admin.id,
       action: "REACTIVATE",
@@ -1007,18 +1104,42 @@ userRouter.put("/:id/menu-permissions", async (request, response) => {
     return;
   }
 
-  const previous = await getUserModuleOverrides(request.params.id);
-  const permissions = target.role === "ADMIN"
-    ? Object.fromEntries(menuCatalog.map((menu) => [menu.id, normalizePermission({ admin: true })])) as Partial<Record<MenuId, ModulePermission>>
-    : parsePermissions(request.body.permissions);
-  if (!(await assertDelegablePermissions(admin, permissions, response))) return;
-  await prisma.$transaction((tx) => observarAcesso(
+  // Sem o objeto, tudo seria lido como "sem acesso" e os ajustes do usuario ficariam zerados.
+  const enviadas: unknown = request.body?.permissions;
+  if (!temModuloConhecido(enviadas)) {
+    response.status(400).json({ message: "Informe as permissoes do usuario." });
+    return;
+  }
+
+  let alvo = target;
+  let previous: Awaited<ReturnType<typeof getUserModuleOverrides>> = {};
+  let permissions: Partial<Record<MenuId, ModulePermission>> = {};
+  const gravado = await gravarSeAutorizado(response, () => prisma.$transaction((tx) => observarAcesso(
     tx,
     { selecionar: async () => [request.params.id], autorId: admin.id },
-    () => replaceUserModulePermissions(request.params.id, permissions, tx)
-  ), OPCOES_DA_TRANSACAO);
-  const effectivePermissions = await getEffectiveMenuPermissions(target);
-  const effectiveModulePermissions = await getEffectiveModulePermissions(target);
+    async () => {
+      // Lido e conferido depois da trava: outra alteracao pode ter terminado enquanto este pedido esperava.
+      const quemEnvia = await reconferirQuemEnvia(admin, tx);
+      if (quemEnvia.role !== "ADMIN" && request.params.id === quemEnvia.id) {
+        throw new Recusa(403, { message: "Voce nao pode alterar as proprias permissoes." });
+      }
+      const [atual] = await tx.$queryRaw<Array<typeof target>>`
+        SELECT "id", "name", "email", "role"::text AS "role" FROM "User" WHERE "id" = ${request.params.id} FOR UPDATE
+      `;
+      if (!atual) throw new Recusa(404, { message: "Usuario nao encontrado." });
+      if (quemEnvia.role !== "ADMIN" && atual.role === "ADMIN") {
+        throw new Recusa(403, { message: "Somente o Admin Geral pode alterar permissoes de um usuario ADMIN." });
+      }
+      alvo = atual;
+      permissions = atual.role === "ADMIN" ? todasAsPermissoes() : parsePermissions(enviadas);
+      previous = await getUserModuleOverrides(request.params.id, tx);
+      await assertDelegablePermissions(quemEnvia, permissions, recusaNaTransacao, undefined, tx);
+      await replaceUserModulePermissions(request.params.id, permissions, tx);
+    }
+  ), OPCOES_DA_TRANSACAO));
+  if (!gravado) return;
+  const effectivePermissions = await getEffectiveMenuPermissions(alvo);
+  const effectiveModulePermissions = await getEffectiveModulePermissions(alvo);
   const changes = diffPermissions(previous, permissions);
   await auditLog({
     userId: admin.id,
@@ -1050,15 +1171,27 @@ userRouter.put("/roles/:role/menu-permissions", async (request, response) => {
     return;
   }
 
-  const previous = await getRoleModulePermissions(role);
-  const permissions = role === "ADMIN"
-    ? Object.fromEntries(menuCatalog.map((menu) => [menu.id, normalizePermission({ admin: true })])) as Partial<Record<MenuId, ModulePermission>>
-    : parsePermissions(request.body.permissions);
-  await prisma.$transaction((tx) => observarAcesso(
+  // Sem a lista, tudo seria lido como "sem acesso" e o perfil ficaria zerado.
+  const enviadas: unknown = request.body?.permissions;
+  if (!temModuloConhecido(enviadas)) {
+    response.status(400).json({ message: "Informe as permissoes do perfil." });
+    return;
+  }
+
+  const permissions = role === "ADMIN" ? todasAsPermissoes() : parsePermissions(enviadas);
+  let previous: Awaited<ReturnType<typeof getRoleModulePermissions>> | undefined;
+  const gravado = await gravarSeAutorizado(response, () => prisma.$transaction((tx) => observarAcesso(
     tx,
     { selecionar: () => idsAtivosDoPerfil(tx, role), autorId: admin.id },
-    () => replaceRoleModulePermissions(role, permissions, tx)
-  ), OPCOES_DA_TRANSACAO);
+    async () => {
+      // Lido e conferido depois da trava: outra alteracao pode ter terminado enquanto este pedido esperava.
+      const quemEnvia = await reconferirQuemEnvia(admin, tx);
+      previous = await getRoleModulePermissions(role, tx);
+      await assertDelegableRoleDefault(quemEnvia, role, previous, permissions, recusaNaTransacao, tx);
+      await replaceRoleModulePermissions(role, permissions, tx);
+    }
+  ), OPCOES_DA_TRANSACAO));
+  if (!gravado || !previous) return;
   const changes = diffPermissions(previous, permissions);
   await auditLog({
     userId: admin.id,

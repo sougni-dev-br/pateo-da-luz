@@ -35,6 +35,7 @@ export function MonthHeader({ eyebrow, competence, loading, updatedAt, onChange,
   const info = monthInfo(competence, new Date());
   const progress = info.daysInMonth > 0 ? (info.elapsedDays / info.daysInMonth) * 100 : 0;
   const showingRange = rangeTitle !== undefined;
+  const showTodayButton = !info.isCurrent || showingRange;
 
   return (
     <header className="mh">
@@ -63,7 +64,7 @@ export function MonthHeader({ eyebrow, competence, loading, updatedAt, onChange,
 
       <div className="mh-controls">
         {actions && <div className="mh-actions">{actions}</div>}
-        <div className="mh-stepper" role="group" aria-label="Competência">
+        <div className={showTodayButton ? "mh-stepper mh-stepper--linha" : "mh-stepper"} role="group" aria-label="Competência">
           <button type="button" className="mh-stepper-btn" onClick={() => onStep(-1)} aria-label="Mês anterior">
             <ChevronLeft size={16} />
           </button>
@@ -83,7 +84,7 @@ export function MonthHeader({ eyebrow, competence, loading, updatedAt, onChange,
             <ChevronRight size={16} />
           </button>
         </div>
-        {(!info.isCurrent || showingRange) && (
+        {showTodayButton && (
           <button type="button" className="mh-today-btn" onClick={onToday}>
             Mês atual
           </button>

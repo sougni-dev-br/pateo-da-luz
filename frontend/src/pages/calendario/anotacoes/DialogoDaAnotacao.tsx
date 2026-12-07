@@ -104,7 +104,8 @@ function Editor({ id, dataInicial, ocorrencia, pode, euId, carga, ocupado, aoOcu
     setErros(encontrados);
     if (Object.keys(encontrados).length) return;
     const dados = paraEnvio(valor);
-    void executar(() => (id ? updateCalendarNote(id, dados) : createCalendarNote(dados)), () => { aoLimpar(); aoGravar(dados); }, "Não foi possível salvar.");
+    const lidaEm = nota?.updatedAt;
+    void executar(() => (id ? updateCalendarNote(id, lidaEm ? { ...dados, updatedAt: lidaEm } : dados) : createCalendarNote(dados)), () => { aoLimpar(); aoGravar(dados); }, "Não foi possível salvar.");
   }
 
   const diaDaConclusao = serie ? ocorrencia : null;

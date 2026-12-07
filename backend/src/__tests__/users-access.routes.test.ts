@@ -156,30 +156,53 @@ describe("POST /users duplicando um usuário", () => {
 describe("último administrador", () => {
   const edicao = { name: ADMIN.name, email: ADMIN.email, role: "VISUALIZACAO", mustChangePassword: false }
 
+  /** Banco de mentira por SQL: o que vale é a consulta feita, não a ordem. */
+  function bancoComOutrosAdmins(outros: bigint) {
+    qRaw().mockImplementation((async (...call: unknown[]) => {
+      const sql = sqlDe(call)
+      if (sql.includes('"UserSession"')) return [{ ...ADMIN, mustChangePassword: false, lastActivityAt: new Date(), sessionCreatedAt: new Date() }]
+      if (sql.includes("COUNT(*)")) return [{ count: outros }]
+      if (sql.includes('lower("email")')) return []
+      if (sql.includes('FROM "User"')) return [{ ...ADMIN, mustChangePassword: false, isActive: true }]
+      return []
+    }) as never)
+    return `Bearer ${createToken(ADMIN)}`
+  }
+
   it("não deixa o único ADMIN ativo mudar de perfil", async () => {
-    const auth = sessao(ADMIN)
-    qRaw()
-      .mockResolvedValueOnce([{ ...ADMIN, mustChangePassword: false }])
-      .mockResolvedValueOnce([{ count: 0n }])
+    const auth = bancoComOutrosAdmins(0n)
     const res = await request(app).put(`/users/${ADMIN.id}`).set("Authorization", auth).send(edicao)
     expect(res.status).toBe(400)
-    expect(eRaw()).not.toHaveBeenCalled()
+    expect(res.body.message).toContain("unico Administrador")
+    expect(comandos().some((sql) => sql.includes('UPDATE "User"'))).toBe(false)
+  })
+
+  it("conta o outro ADMIN pela própria transação, depois da trava", async () => {
+    const auth = bancoComOutrosAdmins(0n)
+    let contouAntesDaTrava = false
+    let travou = false
+    eRaw().mockImplementation((async (...call: unknown[]) => {
+      if (sqlDe(call).includes("pg_advisory_xact_lock")) travou = true
+      return 1
+    }) as never)
+    const doBanco = qRaw().getMockImplementation() as unknown as (...args: unknown[]) => unknown
+    qRaw().mockImplementation(((...call: unknown[]) => {
+      if (sqlDe(call).includes("COUNT(*)") && !travou) contouAntesDaTrava = true
+      return doBanco(...call)
+    }) as never)
+    await request(app).put(`/users/${ADMIN.id}`).set("Authorization", auth).send(edicao)
+    expect(travou).toBe(true)
+    expect(contouAntesDaTrava).toBe(false)
   })
 
   it("ADMIN que ainda está com senha temporária não conta como segundo", async () => {
-    const auth = sessao(ADMIN)
-    qRaw()
-      .mockResolvedValueOnce([{ ...ADMIN, mustChangePassword: false }])
-      .mockResolvedValueOnce([{ count: 0n }])
+    const auth = bancoComOutrosAdmins(0n)
     await request(app).put(`/users/${ADMIN.id}`).set("Authorization", auth).send(edicao)
     expect(qRaw().mock.calls.map((call) => sqlDe(call as unknown[])).join(" ")).toContain('"temporaryPasswordExpiresAt" IS NULL')
   })
 
   it("permite mudar o perfil quando há outro ADMIN ativo", async () => {
-    const auth = sessao(ADMIN)
-    qRaw()
-      .mockResolvedValueOnce([{ ...ADMIN, mustChangePassword: false }])
-      .mockResolvedValueOnce([{ count: 1n }])
+    const auth = bancoComOutrosAdmins(1n)
     const res = await request(app).put(`/users/${ADMIN.id}`).set("Authorization", auth).send(edicao)
     expect(res.status).toBe(200)
   })

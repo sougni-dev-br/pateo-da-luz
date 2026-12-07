@@ -14,9 +14,10 @@ export const avisosRouter = Router();
 type Acao = (user: SessionUser, request: Request, response: Response) => Promise<unknown>;
 
 /** `automatica`: chamada que a tela faz sozinha e que não conta como atividade na sessão. */
-function doUsuario(acao: Acao, { automatica = false } = {}) {
+function doUsuario(acao: Acao, { automatica = false }: { automatica?: boolean | ((request: Request) => boolean) } = {}) {
   return async (request: Request, response: Response) => {
-    const user = await getSessionUser(request, { renovarAtividade: !automatica });
+    const sozinha = typeof automatica === "function" ? automatica(request) : automatica;
+    const user = await getSessionUser(request, { renovarAtividade: !sozinha });
     if (!user) {
       response.status(401).json({ message: "Sessao obrigatoria." });
       return;
@@ -34,7 +35,7 @@ const naoEncontrado = (response: Response) => response.status(404).json({ messag
 avisosRouter.get("/", doUsuario(async (user, request, response) => {
   const pagina = parseBody(paginacaoSchema, request.query, response);
   if (pagina) response.json(await listarAvisos(user.id, { cursor: pagina.cursor, limit: pagina.limit ?? 20 }));
-}));
+}, { automatica: (request) => request.query.automatica === "1" }));
 
 avisosRouter.get("/unread-count", doUsuario(async (user, _request, response) => {
   response.json(await resumoDeNaoLidos(user.id));
@@ -64,7 +65,7 @@ avisosRouter.post("/modulos/:key/visit", doUsuario(async (user, request, respons
   if (!isMenuId(request.params.key)) return response.status(404).json({ message: "Módulo não encontrado." });
   await registrarVisita(user.id, request.params.key);
   response.json({ ok: true });
-}));
+}, { automatica: true }));
 
 // ─── Comunicados (módulo "announcements") ─────────────────────────────────
 

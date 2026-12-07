@@ -43,6 +43,8 @@ export function useAvisos({ usuarioId, onAcessoMudou }: Opcoes) {
   const geracao = useRef(0);
   const jaMostrados = useRef(new Set<string>());
   const ultimoTotal = useRef<number | null>(null);
+  /** Data do aviso mais novo já visto nesta sessão: só cresce. */
+  const maisNovoVisto = useRef("");
   const reconsultar = useRef<() => void>(() => undefined);
 
   // Ajuste durante o render: nada do usuário anterior chega a aparecer para o próximo.
@@ -59,6 +61,7 @@ export function useAvisos({ usuarioId, onAcessoMudou }: Opcoes) {
     let relogio: number | undefined;
     jaMostrados.current = new Set();
     ultimoTotal.current = null;
+    maisNovoVisto.current = "";
 
     // Só a carga e a volta do foco podem abrir o modal; a volta do relógio nunca interrompe quem está trabalhando.
     async function consultar(podeInterromper = false) {
@@ -77,8 +80,12 @@ export function useAvisos({ usuarioId, onAcessoMudou }: Opcoes) {
         const criticos = podeAbrirModal ? resumo.criticos.filter(naoMostrado) : [];
         const destaques = resumo.destaques.filter(naoMostrado);
         [...criticos, ...destaques].forEach((aviso) => jaMostrados.current.add(aviso.id));
-        const chegouAviso = ultimoTotal.current !== null && (resumo.total > ultimoTotal.current || destaques.length > 0);
+        const ultimoEm = resumo.ultimoEm ?? "";
+        const temMaisNovo = ultimoEm > maisNovoVisto.current;
+        const chegouAviso = ultimoTotal.current !== null
+          && (resumo.total > ultimoTotal.current || temMaisNovo || destaques.length > 0);
         ultimoTotal.current = resumo.total;
+        if (temMaisNovo) maisNovoVisto.current = ultimoEm;
         setEstado((anterior) => ({
           total: resumo.total,
           selos: selos ?? anterior.selos,

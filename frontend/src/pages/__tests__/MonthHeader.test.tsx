@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MonthHeader } from "../../components/MonthHeader";
+import css from "../../components/MonthHeader.css?raw";
 
 function setup(overrides: Partial<Parameters<typeof MonthHeader>[0]> = {}) {
   const handlers = { onChange: vi.fn(), onStep: vi.fn(), onToday: vi.fn(), onRefresh: vi.fn() };
@@ -38,6 +39,19 @@ describe("MonthHeader", () => {
     expect(handlers.onChange).toHaveBeenCalledWith("2020-07");
     fireEvent.change(input, { target: { value: "2010-01" } });
     expect(handlers.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("com o atalho \"Mês atual\" na tela, o seletor ocupa a linha inteira no celular", () => {
+    setup();
+    expect(screen.getByRole("group", { name: "Competência" }).className).toContain("mh-stepper--linha");
+    const celular = css.slice(css.indexOf("@media (max-width: 720px)"));
+    expect(celular).toMatch(/\.mh-stepper--linha\s*\{\s*flex-basis:\s*100%/);
+  });
+
+  it("no mês atual não há atalho, e o seletor divide a linha com o atualizar", () => {
+    const hoje = new Date();
+    setup({ competence: `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}` });
+    expect(screen.getByRole("group", { name: "Competência" }).className).toBe("mh-stepper");
   });
 
   it("atualizar fica desabilitado enquanto carrega", () => {

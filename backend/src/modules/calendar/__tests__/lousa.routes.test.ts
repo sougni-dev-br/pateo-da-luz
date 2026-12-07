@@ -71,7 +71,7 @@ beforeEach(() => {
   db.$queryRaw.mockResolvedValue([]);
   for (const modelo of Object.values(db) as Array<{ findMany?: ReturnType<typeof vi.fn> }>) modelo.findMany?.mockResolvedValue([]);
   db.eventSettings.findUnique.mockResolvedValue(null);
-  db.user.findUnique.mockResolvedValue({ isActive: true });
+  db.user.findUnique.mockResolvedValue({ isActive: true, role: "ADMIN" });
   db.calendarBoardAccess.findUnique.mockResolvedValue(acesso());
   db.calendarBoardAccess.updateMany.mockResolvedValue({ count: 1 });
   db.calendarBoardAccess.count.mockResolvedValue(0);
@@ -101,8 +101,22 @@ describe("lousa pela TV (código de exibição)", () => {
   test.each([["desativado", { isActive: false }], ["que não existe mais", null]])("código de quem foi %s: 401", async (_nome, criador) => {
     db.user.findUnique.mockResolvedValue(criador);
     await daTv().expect(401);
-    expect(db.user.findUnique).toHaveBeenCalledWith({ where: { id: "u1" }, select: { isActive: true } });
+    expect(db.user.findUnique).toHaveBeenCalledWith({ where: { id: "u1" }, select: { isActive: true, role: true } });
     expect(db.calendarNote.findMany).not.toHaveBeenCalled();
+  });
+
+  test("código de quem perdeu o acesso ao Modo Lousa: 401; com o acesso, 200", async () => {
+    db.user.findUnique.mockResolvedValue({ isActive: true, role: "VISUALIZACAO" });
+    db.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => (sql.join(" ").includes("RoleMenuPermission")
+      ? [{ menuId: "calendar", accessLevel: "NONE", canView: true, canCreate: true, canEdit: true, canDelete: true, canApprove: false, canAdmin: false }]
+      : []));
+    await daTv().expect(401);
+    expect(db.calendarNote.findMany).not.toHaveBeenCalled();
+    db.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => (sql.join(" ").includes("RoleMenuPermission")
+      ? [{ menuId: "calendar-board", accessLevel: "NONE", canView: true, canCreate: false, canEdit: false, canDelete: false, canApprove: false, canAdmin: false }]
+      : []));
+    ip += 1;
+    await daTv().expect(200);
   });
 
   test("procura pelo hash, nunca pelo código; sem cache", async () => {
@@ -157,6 +171,12 @@ describe("o que a lousa mostra", () => {
     for (const proibido of ["Anotação reservada", "Pessoa", "Folga", "area-interna", "/rh/", "/calendario?"]) expect(texto).not.toContain(proibido);
     expect(db.employee.findMany).not.toHaveBeenCalled();
     expect(db.payrollItem.findMany).not.toHaveBeenCalled();
+  });
+
+  test("não calcula a previsão de almoço, que a TV descarta: só a consulta dos eventos do período", async () => {
+    await daTv().expect(200);
+    expect(db.eventSettings.findUnique).not.toHaveBeenCalled();
+    expect(db.eventEdition.findMany).toHaveBeenCalledTimes(1);
   });
 
   test("grupo com pacote aparece com o nome cadastrado, como no Calendário", async () => {
@@ -246,14 +266,22 @@ describe("lousa e acessos para quem está logado", () => {
   test("link de quem foi desativado aparece como parado", async () => {
     entrarComo("ADMIN");
     db.calendarBoardAccess.findMany.mockResolvedValueOnce([acesso()]).mockResolvedValueOnce([]);
-    db.user.findMany.mockResolvedValue([{ id: "u1", isActive: false }]);
+    db.user.findMany.mockResolvedValue([{ id: "u1", isActive: false, role: "ADMIN" }]);
     const { body } = await request(app).get("/calendario/lousa/acessos").expect(200);
     expect(body.acessos[0].situacao).toBe("sem-responsavel");
   });
 
+  test("link de quem perdeu o acesso ao Modo Lousa também aparece como parado", async () => {
+    entrarComo("ADMIN");
+    db.calendarBoardAccess.findMany.mockResolvedValueOnce([acesso(), acesso({ id: "acc2", createdById: "u2" })]).mockResolvedValueOnce([]);
+    db.user.findMany.mockResolvedValue([{ id: "u1", isActive: true, role: "ADMIN" }, { id: "u2", isActive: true, role: "VISUALIZACAO" }]);
+    const { body } = await request(app).get("/calendario/lousa/acessos").expect(200);
+    expect(body.acessos.map((a: { situacao: string }) => a.situacao)).toEqual(["ativo", "sem-responsavel"]);
+  });
+
   test("listar não devolve o hash e diz a situação", async () => {
     entrarComo("ADMIN");
-    db.user.findMany.mockResolvedValue([{ id: "u1", isActive: true }]);
+    db.user.findMany.mockResolvedValue([{ id: "u1", isActive: true, role: "ADMIN" }]);
     db.calendarBoardAccess.findMany.mockResolvedValueOnce([acesso()]).mockResolvedValueOnce([
       acesso({ id: "acc2", revokedAt: new Date("2026-12-05T00:00:00Z") }), acesso({ id: "acc3", expiresAt: new Date("2026-12-01T00:00:00Z") }),
     ]);

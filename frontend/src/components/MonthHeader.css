@@ -146,6 +146,8 @@
   .mh-actions { width: 100%; margin-right: 0; }
   .mh-actions > * { flex: 1 1 auto; }
   .mh-stepper { flex: 1 1 0; min-width: 0; }
+  /* Com "Mês atual" ao lado, sobrava tão pouco que o campo mostrava só o começo do mês. */
+  .mh-stepper--linha { flex-basis: 100%; }
   .mh-stepper-field { flex: 1; justify-content: center; }
   .mh-stepper-field input { width: 100%; text-align: center; }
   .mh-today-btn { flex: 1; }
