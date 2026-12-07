@@ -87,6 +87,13 @@ export const menuCatalog = [
   // Painel de eventos: histórico dos eventos vizinhos e decisão do dia (buffet, reservas).
   // Mudar os limites do P/M/G e a capacidade do salão é configuração do módulo: pede admin.
   { id: "events", label: "Painel de eventos", group: "Operacao" },
+  // Reservas & Eventos. "Valores de eventos" e "Exportar clientes" não têm tela própria: são módulos à
+  // parte para o admin liberar pessoa a pessoa quem vê preço e parcelas e quem tira a base de contatos.
+  { id: "reservations", label: "Reservas (agenda)", group: "Reservas & Eventos" },
+  { id: "reservation-events", label: "Eventos reservados", group: "Reservas & Eventos" },
+  { id: "reservation-events-values", label: "Valores de eventos (preços e parcelas)", group: "Reservas & Eventos" },
+  { id: "customers", label: "Clientes", group: "Reservas & Eventos" },
+  { id: "customers-export", label: "Exportar clientes (CSV)", group: "Reservas & Eventos" },
   { id: "notifications", label: "Notificações WhatsApp", group: "Configuracoes" },
   { id: "doc-intake", label: "Leitura de documentos", group: "Dados" }
 ] as const;
@@ -504,6 +511,12 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/reimbursements")) return "reimbursements";
   if (path.startsWith("/oil-collections")) return "oil-collections";
   if (path.startsWith("/planning")) return "planning";
+  // Reservas & Eventos: prefixos de topo. Sem estas linhas as rotas passariam sem sessão.
+  if (path === "/customers/export" && method === "POST") return "customers-export";
+  if (path.startsWith("/customers")) return "customers";
+  if (/^\/reservation-events\/[^/]+\/(installments|refund)(\/|$)/.test(path)) return "reservation-events-values";
+  if (path.startsWith("/reservation-events")) return "reservation-events";
+  if (path.startsWith("/reservations")) return "reservations";
   if (path.startsWith("/suppliers")) return "suppliers";
   if (path.startsWith("/companies")) return "companies";
   if (path.startsWith("/employees")) return "employees";
@@ -611,6 +624,17 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   if (menuId === "users" && method === "POST") return "create";
   if (menuId === "users" && (method === "PUT" || method === "PATCH")) return "edit";
 
+  // Busca e exportação de clientes são leituras, em POST para telefone e nome não ficarem no log de URL.
+  if (menuId === "customers" && path === "/customers/search" && method === "POST") return "view";
+  if (menuId === "customers-export") return "view";
+  if (menuId === "customers" && path.endsWith("/anonymize")) return "admin";
+  // Tipos, ambientes, origens e capacidades são configuração do módulo.
+  if (menuId === "reservations" && /^\/reservations\/(settings|types|areas|sources)(\/|$)/.test(path) && method !== "GET" && method !== "HEAD") return "admin";
+  // Desfazer um status corrige o histórico: pede aprovar.
+  if (menuId === "reservations" && path.endsWith("/undo-status")) return "approve";
+  // Mudar o status ou fazer o check-in altera um registro que já existe.
+  if (menuId === "reservations" && method === "POST" && /^\/reservations\/[^/]+\/(status|check-in)$/.test(path)) return "edit";
+  if (menuId === "reservation-events" && method === "POST" && /^\/reservation-events\/[^/]+\/status$/.test(path)) return "edit";
   // Os links de exibição da TV valem sem login: gerar, listar e revogar é administrar.
   if (menuId === "calendar-board" && /^\/calendario\/lousa\/acessos(\/|$)/.test(path)) return "admin";
   if (menuId === "calendar" && /^\/calendario\/(categorias|datas)(\/|$)/.test(path) && method !== "GET" && method !== "HEAD") return "admin";

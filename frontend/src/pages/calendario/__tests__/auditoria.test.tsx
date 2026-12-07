@@ -22,7 +22,7 @@ import { recarregarSeOSiteResponder } from "../lousa/recarregarComSite";
 import { RecarregaSeFalhar } from "../lousa/RecarregaSeFalhar";
 
 const categoria = { id: "c1", name: "Lembrete", color: "#2F5F98", icon: "bell", effect: "NENHUM" as const, isActive: true, sortOrder: 0 };
-const opcoes: CalendarOptions = { hoje: "2026-12-04", categorias: [categoria] };
+const opcoes: CalendarOptions = { hoje: "2026-12-04", categorias: [categoria], ambientes: [] };
 const visao: CalendarView = { inicio: "2026-11-29", fim: "2027-01-02", hoje: "2026-12-04", fontes: [], itens: [], previsao: [], alertas: [] };
 const todas = { view: true, create: true, edit: true, delete: true, approve: false, admin: false };
 
