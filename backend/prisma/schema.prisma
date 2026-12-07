@@ -572,6 +572,7 @@ model Product {
   wasteEntries              WasteEntry[]
   createdAt                 DateTime                     @default(now())
   updatedAt                 DateTime                     @updatedAt
+  pdvProdutosNativos     PdvProduto[]
 
   @@index([normalizedName])
   @@index([unitMeasureId])
@@ -1863,6 +1864,7 @@ model DishCategory {
   menu       String         @default("CARDAPIO")
   dishes     Dish[]         @relation("DishCategoria")
   // Pratos que estao nesta categoria por serem vendidos tambem neste cardapio.
+  pdvProdutos PdvProduto[]
   alsoDishes Dish[]         @relation("DishCategoriaNoOutroCardapio")
   createdAt  DateTime       @default(now())
   updatedAt  DateTime       @updatedAt
@@ -1916,6 +1918,7 @@ model Dish {
   listings             DishListing[]
   revisions            DishRevision[]
   wasteEntries         WasteEntry[]
+  pdvProdutosNativos   PdvProduto[]
   pdvProducts          AgileProdutoPrato[]
   buffetPlateItems     BuffetPlateItem[]    @relation("BuffetPlateDish")
   createdAt            DateTime            @default(now())
@@ -5089,4 +5092,413 @@ model UserModuleBadge {
 model SystemModule {
   menuId       String   @id
   registeredAt DateTime @default(now())
+}
+
+// ============================================================================
+// PDV nativo — Fase 1 (núcleo). Só tabelas próprias: o PDV não grava no faturamento do dia,
+// no formulário do Caixa Operacional Diário, no estoque nem na DRE (docs/AUDITORIA_PDV.md §1A).
+// Ids de usuário são texto sem FK, como em Notification.createdById e AuditLog.
+// ============================================================================
+
+enum TurnoCaixaStatus {
+  ABERTO
+  FECHADO
+}
+
+enum TurnoCaixaMovimentoTipo {
+  SANGRIA
+  SUPRIMENTO
+}
+
+enum PdvTerminalTipo {
+  CAIXA
+  GARCOM
+}
+
+enum PdvComandaStatus {
+  ABERTA
+  CONTA_PEDIDA
+  FECHADA
+  CANCELADA
+}
+
+enum PdvPedidoStatus {
+  ABERTO
+  FECHADO
+  CANCELADO
+}
+
+enum PdvPedidoOrigem {
+  PDV_NATIVO
+}
+
+enum PdvDocumentoTipo {
+  NAO_FISCAL
+}
+
+enum PdvDescontoTipo {
+  PERCENTUAL
+  VALOR
+}
+
+enum PdvConsumidorTipo {
+  CPF
+  CNPJ
+}
+
+enum PdvItemStatus {
+  ATIVO
+  CANCELADO
+  PERDA
+}
+
+enum PdvUnidade {
+  UN
+  KG
+  PESSOA
+}
+
+enum PdvProdutoTipo {
+  UNITARIO
+  POR_PESSOA
+  FAIXA_HORARIO
+  PESO
+}
+
+/// Alinhado aos códigos tPag da NFC-e: 01, 03, 04, 10, 11, 20, 99.
+enum PdvFormaPagamento {
+  DINHEIRO
+  CREDITO
+  DEBITO
+  VALE_ALIMENTACAO
+  VALE_REFEICAO
+  PIX_ESTATICO
+  OUTRO
+}
+
+enum PdvPagamentoStatus {
+  APROVADO
+  CANCELADO
+}
+
+enum PdvAjusteTipo {
+  DESCONTO
+  CANCELAMENTO_ITEM
+  CANCELAMENTO_PEDIDO
+  ESTORNO_PAGAMENTO
+  TRANSFERENCIA_ITEM
+  TRANSFERENCIA_MESA
+  JUNCAO
+  REMOCAO_TAXA_SERVICO
+  SANGRIA
+  SUPRIMENTO
+  REABERTURA
+}
+
+/// Turno do Caixa Operacional Diário (1º/2º) visto pelo PDV. Tabela própria: não grava no RevenueEntry.
+model TurnoCaixa {
+  id              String                @id @default(cuid())
+  dataOperacional DateTime              @db.Date
+  numero          Int
+  status          TurnoCaixaStatus      @default(ABERTO)
+  fundoTroco      Decimal               @db.Decimal(14, 2)
+  abertoPorId     String
+  abertoEm        DateTime              @default(now())
+  fechadoPorId    String?
+  fechadoEm       DateTime?
+  observacao      String?
+  movimentos      TurnoCaixaMovimento[]
+  contagens       TurnoCaixaContagem[]
+  sessoes         PdvSessao[]
+  pedidos         PdvPedido[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@unique([dataOperacional, numero])
+}
+
+model TurnoCaixaMovimento {
+  id        String                  @id @default(cuid())
+  clientId  String                  @unique
+  turnoId   String
+  turno     TurnoCaixa              @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  tipo      TurnoCaixaMovimentoTipo
+  valor     Decimal                 @db.Decimal(14, 2)
+  motivo    String
+  usuarioId String
+  em        DateTime                @default(now())
+
+  @@index([turnoId])
+}
+
+model TurnoCaixaContagem {
+  id        String            @id @default(cuid())
+  turnoId   String
+  turno     TurnoCaixa        @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  forma     PdvFormaPagamento
+  esperado  Decimal           @db.Decimal(14, 2)
+  contado   Decimal           @db.Decimal(14, 2)
+  diferenca Decimal           @db.Decimal(14, 2)
+
+  @@unique([turnoId, forma])
+}
+
+model PdvTerminal {
+  id        String          @id @default(cuid())
+  nome      String          @unique
+  tipo      PdvTerminalTipo
+  ativo     Boolean         @default(true)
+  sessoes   PdvSessao[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+}
+
+model PdvSessao {
+  id         String      @id @default(cuid())
+  turnoId    String
+  turno      TurnoCaixa  @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  terminalId String
+  terminal   PdvTerminal @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+  operadorId String
+  abertaEm   DateTime    @default(now())
+  fechadaEm  DateTime?
+  pedidos    PdvPedido[]
+
+  @@index([turnoId])
+}
+
+model PdvMesa {
+  id         String       @id @default(cuid())
+  numero     Int          @unique
+  nome       String?
+  capacidade Int?
+  ativa      Boolean      @default(true)
+  comandas   PdvComanda[]
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+}
+
+model PdvComanda {
+  id          String           @id @default(cuid())
+  clientId    String           @unique
+  mesaId      String?
+  mesa        PdvMesa?         @relation(fields: [mesaId], references: [id], onDelete: Restrict)
+  numero      Int
+  status      PdvComandaStatus @default(ABERTA)
+  pessoas     Int              @default(1)
+  abertaEm    DateTime         @default(now())
+  abertaPorId String
+  /// Junção: comanda que absorveu esta.
+  juntadaEmId String?
+  juntadaEm   PdvComanda?      @relation("PdvJuncao", fields: [juntadaEmId], references: [id], onDelete: Restrict)
+  absorvidas  PdvComanda[]     @relation("PdvJuncao")
+  pedidos     PdvPedido[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([mesaId, status])
+  @@index([status])
+}
+
+model PdvPedido {
+  id                    String               @id @default(cuid())
+  clientId              String               @unique
+  comandaId             String
+  comanda               PdvComanda           @relation(fields: [comandaId], references: [id], onDelete: Restrict)
+  sessaoId              String
+  sessao                PdvSessao            @relation(fields: [sessaoId], references: [id], onDelete: Restrict)
+  turnoId               String
+  turno                 TurnoCaixa           @relation(fields: [turnoId], references: [id], onDelete: Restrict)
+  origem                PdvPedidoOrigem      @default(PDV_NATIVO)
+  status                PdvPedidoStatus      @default(ABERTO)
+  dataOperacional       DateTime             @db.Date
+  subtotal              Decimal              @default(0) @db.Decimal(14, 2)
+  taxaServicoPercentual Decimal              @db.Decimal(5, 2)
+  taxaServicoValor      Decimal              @default(0) @db.Decimal(14, 2)
+  taxaServicoRemovida   Boolean              @default(false)
+  descontoTipo          PdvDescontoTipo?
+  /// Valor digitado (% ou R$), para mostrar de volta; o aplicado fica em descontoValor.
+  descontoInformado     Decimal?             @db.Decimal(14, 2)
+  descontoValor         Decimal              @default(0) @db.Decimal(14, 2)
+  /// Vira vOutro na NFC-e.
+  acrescimoValor        Decimal              @default(0) @db.Decimal(14, 2)
+  total                 Decimal              @default(0) @db.Decimal(14, 2)
+  trocoValor            Decimal              @default(0) @db.Decimal(14, 2)
+  /// Só dígitos; validado pelo dígito verificador.
+  consumidorDocumento   String?
+  consumidorTipo        PdvConsumidorTipo?
+  documentoTipo         PdvDocumentoTipo     @default(NAO_FISCAL)
+  fechadoEm             DateTime?
+  fechadoPorId          String?
+  itens                 PdvItemPedido[]
+  pagamentos            PdvPagamento[]
+  ajustes               PdvAjusteAuditoria[]
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  @@index([dataOperacional])
+  @@index([turnoId])
+  @@index([comandaId])
+}
+
+model PdvItemPedido {
+  id                 String               @id @default(cuid())
+  clientId           String               @unique
+  pedidoId           String
+  pedido             PdvPedido            @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  produtoId          String
+  produto            PdvProduto           @relation(fields: [produtoId], references: [id], onDelete: Restrict)
+  /// Código e descrição congelados na venda: a nota sai com o que foi vendido.
+  codigoVendido      String
+  descricaoVendida   String
+  unidade            PdvUnidade
+  quantidade         Decimal              @db.Decimal(14, 4)
+  precoUnitario      Decimal              @db.Decimal(14, 4)
+  valorBruto         Decimal              @db.Decimal(14, 2)
+  descontoRateado    Decimal              @default(0) @db.Decimal(14, 2)
+  acrescimoRateado   Decimal              @default(0) @db.Decimal(14, 2)
+  taxaServicoRateada Decimal              @default(0) @db.Decimal(14, 2)
+  observacao         String?
+  status             PdvItemStatus        @default(ATIVO)
+  enviadoProducaoEm  DateTime?
+  lancadoPorId       String
+  lancadoEm          DateTime             @default(now())
+  modificadores      PdvItemModificador[]
+  ajustes            PdvAjusteAuditoria[]
+
+  @@index([pedidoId])
+}
+
+model PdvItemModificador {
+  id             String        @id @default(cuid())
+  itemId         String
+  item           PdvItemPedido @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  descricao      String
+  precoAdicional Decimal       @db.Decimal(14, 2)
+
+  @@index([itemId])
+}
+
+model PdvModificadorOpcao {
+  id             String      @id @default(cuid())
+  produtoId      String?
+  produto        PdvProduto? @relation(fields: [produtoId], references: [id], onDelete: Restrict)
+  categoriaId    String?
+  descricao      String
+  precoAdicional Decimal     @default(0) @db.Decimal(14, 2)
+  ativo          Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@index([produtoId])
+  @@index([categoriaId])
+}
+
+model PdvPagamento {
+  id                String             @id @default(cuid())
+  clientId          String             @unique
+  pedidoId          String
+  pedido            PdvPedido          @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  forma             PdvFormaPagamento
+  valor             Decimal            @db.Decimal(14, 2)
+  bandeira          String?
+  autorizacao       String?
+  nsu               String?
+  cnpjCredenciadora String?
+  /// false = tpIntegra 2 (não integrado) até a fase da maquininha.
+  integrado         Boolean            @default(false)
+  pagadorRotulo     String?
+  status            PdvPagamentoStatus @default(APROVADO)
+  lancadoPorId      String
+  lancadoEm         DateTime           @default(now())
+
+  @@index([pedidoId])
+}
+
+/// Append-only: o serviço não tem UPDATE nem DELETE nesta tabela.
+model PdvAjusteAuditoria {
+  id           String         @id @default(cuid())
+  clientId     String         @unique
+  tipo         PdvAjusteTipo
+  pedidoId     String?
+  pedido       PdvPedido?     @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  itemId       String?
+  item         PdvItemPedido? @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  turnoId      String?
+  motivo       String
+  usuarioId    String
+  supervisorId String?
+  valorAntes   Decimal?       @db.Decimal(14, 2)
+  valorDepois  Decimal?       @db.Decimal(14, 2)
+  detalhe      Json?
+  em           DateTime       @default(now())
+
+  @@index([pedidoId])
+  @@index([em])
+  @@index([turnoId])
+}
+
+model PdvSupervisorPin {
+  userId           String    @id
+  pinHash          String
+  tentativasFalhas Int       @default(0)
+  bloqueadoAte     DateTime?
+  atualizadoEm     DateTime  @updatedAt
+}
+
+model PdvProduto {
+  id            String                @id @default(cuid())
+  codigo        String                @unique
+  nome          String
+  categoriaId   String
+  categoria     DishCategory          @relation(fields: [categoriaId], references: [id], onDelete: Restrict)
+  tipo          PdvProdutoTipo        @default(UNITARIO)
+  dishId        String?
+  dish          Dish?                 @relation(fields: [dishId], references: [id], onDelete: Restrict)
+  productId     String?
+  product       Product?              @relation(fields: [productId], references: [id], onDelete: Restrict)
+  precoBase     Decimal               @db.Decimal(14, 4)
+  ativo         Boolean               @default(true)
+  atalho        String?               @unique
+  itens         PdvItemPedido[]
+  modificadores PdvModificadorOpcao[]
+  precos        PdvTabelaPrecoItem[]
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@index([categoriaId])
+  @@index([ativo])
+}
+
+model PdvTabelaPreco {
+  id         String               @id @default(cuid())
+  nome       String
+  /// 0 = domingo … 6 = sábado, no horário de São Paulo.
+  diasSemana Int[]
+  horaInicio String
+  horaFim    String
+  ativa      Boolean              @default(true)
+  itens      PdvTabelaPrecoItem[]
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+}
+
+model PdvTabelaPrecoItem {
+  id        String         @id @default(cuid())
+  tabelaId  String
+  tabela    PdvTabelaPreco @relation(fields: [tabelaId], references: [id], onDelete: Restrict)
+  produtoId String
+  produto   PdvProduto     @relation(fields: [produtoId], references: [id], onDelete: Restrict)
+  preco     Decimal        @db.Decimal(14, 4)
+
+  @@unique([tabelaId, produtoId])
+}
+
+model PdvConfiguracao {
+  id                          String   @id @default("unica")
+  taxaServicoPercentual       Decimal  @default(10) @db.Decimal(5, 2)
+  descontoMaximoSemSupervisor Decimal  @default(0) @db.Decimal(14, 2)
+  vendaPorPesoAtiva           Boolean  @default(false)
+  atualizadoEm                DateTime @updatedAt
+  atualizadoPorId             String?
 }
