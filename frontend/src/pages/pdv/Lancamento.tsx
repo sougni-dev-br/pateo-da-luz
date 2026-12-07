@@ -39,6 +39,12 @@ export function acaoDaTecla(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey"
 const ehCampo = (alvo: EventTarget | null) => alvo instanceof HTMLElement
   && (alvo.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(alvo.tagName) || alvo.getAttribute("role") === "button");
 
+/** Tecla nascida num diálogo (ou num elemento que o diálogo levou ao fechar) é do diálogo: Esc que fecha o PIN não sai da conta. */
+export function teclaDeDialogo(alvo: EventTarget | null): boolean {
+  if (!(alvo instanceof Element)) return false;
+  return !alvo.isConnected || alvo.closest("[role='dialog']") !== null;
+}
+
 export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }: Props) {
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [catalogo, setCatalogo] = useState<CatalogoDados | null>(null);
@@ -106,7 +112,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
 
   useEffect(() => {
     const aoTeclar = (e: KeyboardEvent) => {
-      if (dialogo || autorizacao || document.querySelector("[role='dialog']")) return;
+      if (dialogo || autorizacao || document.querySelector("[role='dialog']") || teclaDeDialogo(e.target)) return;
       const acao = acaoDaTecla(e, ehCampo(e.target));
       if (!acao) return;
       e.preventDefault();
@@ -187,7 +193,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
         <div className={`pdv-coluna-produtos${abaMobile === "produtos" ? " ativa" : ""}`}>
           {aberto ? (
             <>
-              <Catalogo ref={buscaRef} catalogo={catalogo} erro={erroCatalogo} desabilitado={ocupado} aoEscolher={escolher} />
+              <Catalogo ref={buscaRef} catalogo={catalogo} erro={erroCatalogo} desabilitado={ocupado} aoEscolher={escolher} aoEnterVazio={() => void lancar()} />
               <Rascunho linhas={rascunho} modificadores={catalogo?.modificadores ?? []} enviando={ocupado}
                 aoMudar={(id, mudanca) => setRascunho((atual) => atual.map((l) => (l.chave === id ? { ...l, ...mudanca, clientId: novoClientId() } : l)))}
                 aoRemover={(id) => setRascunho((atual) => atual.filter((l) => l.chave !== id))}

@@ -1,6 +1,6 @@
 import * as RadixDropdown from "@radix-ui/react-dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import "./RowMenu.css";
 
 export type RowMenuItem = {
@@ -9,6 +9,12 @@ export type RowMenuItem = {
   onClick?: () => void;
   disabled?: boolean;
   tone?: "default" | "danger";
+  /**
+   * O item abre um diálogo. Sem isto o menu, que ainda prende o foco ao fechar e depois o devolve ao "...",
+   * rouba o foco inicial do diálogo (o campo com autoFocus fica sem foco). Com isto, o clique roda depois que
+   * o menu solta o foco, e o foco não volta ao "...".
+   */
+  abreDialogo?: boolean;
 };
 
 export type RowMenuSeparator = { separator: true };
@@ -29,6 +35,7 @@ function isSeparator(item: RowMenuItem | RowMenuSeparator): item is RowMenuSepar
  * 1-2 ações primárias ficam como IconButton, o resto entra aqui.
  */
 export function RowMenu({ items, label = "Mais ações", align = "end" }: RowMenuProps) {
+  const abriuDialogo = useRef(false);
   return (
     <RadixDropdown.Root>
       <RadixDropdown.Trigger asChild>
@@ -37,7 +44,16 @@ export function RowMenu({ items, label = "Mais ações", align = "end" }: RowMen
         </button>
       </RadixDropdown.Trigger>
       <RadixDropdown.Portal>
-        <RadixDropdown.Content className="ds-row-menu-content" align={align} sideOffset={4}>
+        <RadixDropdown.Content
+          className="ds-row-menu-content"
+          align={align}
+          sideOffset={4}
+          onCloseAutoFocus={(e) => {
+            if (!abriuDialogo.current) return;
+            abriuDialogo.current = false;
+            e.preventDefault();
+          }}
+        >
           {items.map((item, index) => {
             if (isSeparator(item)) {
               return <RadixDropdown.Separator key={index} className="ds-row-menu-separator" />;
@@ -53,7 +69,11 @@ export function RowMenu({ items, label = "Mais ações", align = "end" }: RowMen
                 key={index}
                 className={itemClasses}
                 disabled={item.disabled}
-                onSelect={item.onClick}
+                onSelect={() => {
+                  abriuDialogo.current = Boolean(item.abreDialogo);
+                  if (item.abreDialogo) window.setTimeout(() => item.onClick?.(), 0);
+                  else item.onClick?.();
+                }}
               >
                 {item.icon && <span className="ds-row-menu-item-icon">{item.icon}</span>}
                 {item.label}

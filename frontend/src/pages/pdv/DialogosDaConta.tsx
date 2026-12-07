@@ -196,7 +196,7 @@ function DialogoDestino({ dialogo, pedido, aoFechar, aoAtualizar }: Comum & { di
     : comandas.map((c) => ({ id: c.id, rotulo: `${c.rotulo} · ${reais(c.total)}` }));
 
   async function confirmar() {
-    if (!destino) return setErro(tipo === "mesa" ? "Escolha a mesa." : "Escolha a conta de destino.");
+    if (!destino) return setErro(tipo === "mesa" ? "Escolha a mesa." : tipo === "juntar" ? "Escolha a conta que vem para esta." : "Escolha a conta de destino.");
     if (motivo.trim().length < 3) return setErro("Informe o motivo.");
     const m = motivo.trim();
     const ok = await rodar(async () => {
@@ -216,7 +216,7 @@ function DialogoDestino({ dialogo, pedido, aoFechar, aoAtualizar }: Comum & { di
         {mapa && opcoes.length === 0 && <Alert tone="warning">{tipo === "mesa" ? "Nenhuma mesa livre agora." : "Não há outra conta aberta."}</Alert>}
         {opcoes.length > 0 && (
           <label className="pdv-campo">
-            <span>{tipo === "mesa" ? "Mesa" : "Conta de destino"}</span>
+            <span>{tipo === "mesa" ? "Mesa" : tipo === "juntar" ? "Trazer a conta" : "Conta de destino"}</span>
             <select value={destino} onChange={(e) => setDestino(e.target.value)} autoFocus>
               <option value="" disabled>Escolha</option>
               {opcoes.map((o) => <option key={o.id} value={o.id}>{o.rotulo}</option>)}

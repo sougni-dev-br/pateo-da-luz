@@ -16,6 +16,15 @@ export function partesPorItem(pedido: Pedido): Map<string, number> {
   return new Map(ativos.map((item, indice) => [item.id, partes[indice]]));
 }
 
+/**
+ * Conta dividida (por pessoa ou por item): quem paga em dinheiro entrega mais que a sua parte e leva o troco
+ * na hora. Registra-se só a parte; o excesso não pode abater a parte dos outros.
+ */
+export function pagamentoDaParte(modo: Modo, forma: Forma, entregue: number, parte: number) {
+  if (modo !== "valor" && forma === "DINHEIRO" && parte > 0 && entregue > parte) return { registrar: parte, trocoDaParte: entregue - parte };
+  return { registrar: entregue, trocoDaParte: 0 };
+}
+
 /** Prévia do que vai acontecer ao registrar este pagamento: troco só em dinheiro. */
 export function previaDoPagamento(restante: number, forma: Forma, valor: number) {
   return situacaoDoPagamento(restante, [{ forma, valor: emTexto(valor) }]);
@@ -50,8 +59,10 @@ export function Fechamento({ pedido, aoAtualizar, aoFechar, pedirAutorizacao }: 
     if (modo === "itens") return Math.min(restante, itensEscolhidos.reduce((s, id) => s + (partes.get(id) ?? 0), 0));
     return restante;
   })();
-  const valor = valorTexto.trim() ? centavos(valorTexto) : sugerido;
+  const entregue = valorTexto.trim() ? centavos(valorTexto) : sugerido;
+  const { registrar: valor, trocoDaParte } = Number.isNaN(entregue) ? { registrar: entregue, trocoDaParte: 0 } : pagamentoDaParte(modo, forma, entregue, sugerido);
   const previa = Number.isNaN(valor) ? null : previaDoPagamento(restante, forma, valor);
+  const trocoAgora = trocoDaParte + (previa && !previa.erro ? previa.troco : 0);
 
   async function pagar() {
     if (Number.isNaN(valor) || valor <= 0) return setErro("Informe um valor maior que zero, por exemplo 50,00.");
@@ -159,7 +170,12 @@ export function Fechamento({ pedido, aoAtualizar, aoFechar, pedirAutorizacao }: 
             <TextField label="Quem paga (opcional)" value={pagador} maxLength={60} placeholder="Ex.: cliente 1" onChange={(e) => setPagador(e.target.value)} />
           </div>
 
-          {previa && !previa.erro && previa.troco > 0 && <p className="pdv-troco-previa" role="status">Troco: <strong>{reais(previa.troco)}</strong></p>}
+          {trocoAgora > 0 && (
+            <p className="pdv-troco-previa" role="status">
+              Troco: <strong>{reais(trocoAgora)}</strong>
+              {trocoDaParte > 0 && <> · entregou {reais(entregue)}, a parte é {reais(valor)}</>}
+            </p>
+          )}
           {previa?.erro && <Alert tone="warning">{previa.erro}</Alert>}
           {erro && <Alert tone="error">{erro}</Alert>}
           <Button onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>

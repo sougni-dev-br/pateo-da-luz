@@ -43,9 +43,9 @@ export function ContaDoPedido({ pedido, editavel, aoCancelarItem, aoTransferirIt
                 <RowMenu
                   label={`Ações de ${item.descricao}`}
                   items={[
-                    { label: "Observação", icon: <MessageSquarePlus size={14} aria-hidden />, onClick: () => aoObservar(item) },
-                    { label: "Transferir para outra conta", icon: <ArrowRightLeft size={14} aria-hidden />, onClick: () => aoTransferirItem(item) },
-                    { label: item.enviadoProducaoEm ? "Cancelar (vira perda)" : "Cancelar item", icon: <XCircle size={14} aria-hidden />, tone: "danger", onClick: () => aoCancelarItem(item) },
+                    { label: "Observação", icon: <MessageSquarePlus size={14} aria-hidden />, abreDialogo: true, onClick: () => aoObservar(item) },
+                    { label: "Transferir para outra conta", icon: <ArrowRightLeft size={14} aria-hidden />, abreDialogo: true, onClick: () => aoTransferirItem(item) },
+                    { label: item.enviadoProducaoEm ? "Cancelar (vira perda)" : "Cancelar item", icon: <XCircle size={14} aria-hidden />, tone: "danger", abreDialogo: true, onClick: () => aoCancelarItem(item) },
                   ]}
                 />
               ) : <span aria-hidden className="pdv-icone-vazio" />}

@@ -5,10 +5,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ModificadorDoCatalogo, Pedido, ProdutoDoCatalogo } from "../../../api/pdv";
 import { ObservacaoExpansivel } from "../../../design-system";
 import { valorParaEnvio } from "../CadastrosDoPdv";
-import { buscarProdutos } from "../Catalogo";
+import { buscarProdutos, Catalogo } from "../Catalogo";
 import { descontoPrevisto, somenteDigitos } from "../DialogosDaConta";
-import { partesPorItem, previaDoPagamento } from "../Fechamento";
-import { acaoDaTecla } from "../Lancamento";
+import { pagamentoDaParte, partesPorItem, previaDoPagamento } from "../Fechamento";
+import { acaoDaTecla, teclaDeDialogo } from "../Lancamento";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "../PinDeSupervisor";
 import { valorDaLinha } from "../Rascunho";
 import { diferencaDaContagem } from "../TurnoDoCaixa";
@@ -52,6 +52,15 @@ describe("prévia do rascunho", () => {
 });
 
 describe("pagamento", () => {
+  test("dividido, dinheiro acima da parte registra só a parte e devolve o troco dela", () => {
+    // conta de 94,80 por 4: parte 23,70; cliente entrega 50,00
+    expect(pagamentoDaParte("pessoas", "DINHEIRO", 5000, 2370)).toEqual({ registrar: 2370, trocoDaParte: 2630 });
+    expect(pagamentoDaParte("itens", "DINHEIRO", 2000, 2370)).toEqual({ registrar: 2000, trocoDaParte: 0 });
+    // valor livre e outras formas: sem troco por parte (o troco da conta segue a regra geral)
+    expect(pagamentoDaParte("valor", "DINHEIRO", 5000, 9480)).toEqual({ registrar: 5000, trocoDaParte: 0 });
+    expect(pagamentoDaParte("pessoas", "PIX_ESTATICO", 5000, 2370)).toEqual({ registrar: 5000, trocoDaParte: 0 });
+  });
+
   test("troco só em dinheiro", () => {
     expect(previaDoPagamento(4250, "DINHEIRO", 5000)).toMatchObject({ troco: 750, restante: 0, erro: null });
     expect(previaDoPagamento(4250, "CREDITO", 5000).erro).toMatch(/Só dinheiro gera troco/);
@@ -98,6 +107,22 @@ describe("turno e cadastros", () => {
 });
 
 describe("atalhos de teclado", () => {
+  test("tecla vinda de diálogo, aberto ou recém-fechado, não aciona atalho da conta", () => {
+    const dialogo = document.createElement("div");
+    dialogo.setAttribute("role", "dialog");
+    const botao = document.createElement("button");
+    dialogo.append(botao);
+    document.body.append(dialogo);
+    expect(teclaDeDialogo(botao)).toBe(true);
+    dialogo.remove();
+    expect(teclaDeDialogo(botao)).toBe(true);
+    const busca = document.createElement("input");
+    document.body.append(busca);
+    expect(teclaDeDialogo(busca)).toBe(false);
+    expect(teclaDeDialogo(window)).toBe(false);
+    busca.remove();
+  });
+
   const tecla = (key: string, extra: Partial<KeyboardEvent> = {}) => ({ key, ctrlKey: false, metaKey: false, altKey: false, ...extra });
   test("F2 e F4 valem até dentro de campo", () => {
     expect(acaoDaTecla(tecla("F2"), true)).toBe("pre-conta");
@@ -113,6 +138,22 @@ describe("atalhos de teclado", () => {
   });
   test("com Ctrl não faz nada", () => {
     expect(acaoDaTecla(tecla("F2", { ctrlKey: true }), false)).toBeNull();
+  });
+});
+
+describe("Enter na busca do catálogo", () => {
+  const dados = { produtos: [produto({ id: "1", nome: "Prato executivo", atalho: "pe" })], modificadores: [] } as never;
+  test("com termo escolhe o primeiro resultado; vazio lança o rascunho", () => {
+    const aoEscolher = vi.fn();
+    const aoEnterVazio = vi.fn();
+    render(<Catalogo catalogo={dados} erro={null} desabilitado={false} aoEscolher={aoEscolher} aoEnterVazio={aoEnterVazio} />);
+    const busca = screen.getByRole("textbox", { name: /buscar produto/i });
+    fireEvent.change(busca, { target: { value: "pe" } });
+    fireEvent.keyDown(busca, { key: "Enter" });
+    expect(aoEscolher).toHaveBeenCalledTimes(1);
+    expect(aoEnterVazio).not.toHaveBeenCalled();
+    fireEvent.keyDown(busca, { key: "Enter" });
+    expect(aoEnterVazio).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -148,6 +189,16 @@ describe("PIN do supervisor", () => {
     expect(executar).toHaveBeenCalledWith({ supervisorId: "sup-1", pin: "123456" }, "");
     expect(await screen.findByText("PIN incorreto.")).toBeTruthy();
     expect(screen.getByRole("status", { name: /^0 de 6/ })).toBeTruthy();
+  });
+
+  test("com um supervisor só, o foco vai ao visor e o teclado físico digita e confirma", async () => {
+    const executar = vi.fn<PedidoDeAutorizacao["executar"]>(async () => null);
+    render(<PinDeSupervisor pedido={{ titulo: "Desconto", resumo: "10%", executar }} aoFechar={() => {}} />);
+    const visor = await screen.findByRole("status", { name: /^0 de 6/ });
+    await waitFor(() => expect(document.activeElement).toBe(visor));
+    for (const d of "135790") fireEvent.keyDown(document.activeElement!, { key: d });
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "Enter" }); });
+    expect(executar).toHaveBeenCalledWith({ supervisorId: "sup-1", pin: "135790" }, "");
   });
 
   test("com motivo obrigatório, não autoriza sem motivo", async () => {

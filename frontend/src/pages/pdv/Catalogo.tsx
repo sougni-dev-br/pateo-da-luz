@@ -22,9 +22,11 @@ type Props = {
   erro: string | null;
   desabilitado: boolean;
   aoEscolher: (produto: ProdutoDoCatalogo) => void;
+  // Busca vazia + Enter: o foco fica aqui depois de cada atalho, então o Enter seguinte lança o rascunho.
+  aoEnterVazio?: () => void;
 };
 
-export const Catalogo = forwardRef<HTMLInputElement, Props>(function Catalogo({ catalogo, erro, desabilitado, aoEscolher }, buscaRef) {
+export const Catalogo = forwardRef<HTMLInputElement, Props>(function Catalogo({ catalogo, erro, desabilitado, aoEscolher, aoEnterVazio }, buscaRef) {
   const [termo, setTermo] = useState("");
   const [categoria, setCategoria] = useState<string | null>(null);
 
@@ -53,12 +55,13 @@ export const Catalogo = forwardRef<HTMLInputElement, Props>(function Catalogo({ 
           ref={buscaRef} value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Buscar ( / )  nome, código ou atalho" disabled={desabilitado}
           onKeyDown={(e) => {
             if (e.key === "Enter" && lista[0] && termo.trim()) { e.preventDefault(); e.stopPropagation(); escolher(lista[0]); }
+            else if (e.key === "Enter" && !termo.trim() && aoEnterVazio) { e.preventDefault(); e.stopPropagation(); aoEnterVazio(); }
             if (e.key === "Escape" && termo) { e.stopPropagation(); setTermo(""); }
           }}
           aria-describedby="pdv-busca-dica"
         />
       </label>
-      <p id="pdv-busca-dica" className="sr-only">Enter lança o primeiro resultado.</p>
+      <p id="pdv-busca-dica" className="sr-only">Enter lança o primeiro resultado; com a busca vazia, lança o rascunho na conta.</p>
       {categorias.length > 1 && (
         <div className="pdv-categorias" role="group" aria-label="Categorias">
           <button type="button" aria-pressed={categoria === null} onClick={() => setCategoria(null)}>Todas</button>

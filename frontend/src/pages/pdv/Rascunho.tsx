@@ -1,4 +1,5 @@
 import { Minus, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import type { ModificadorDoCatalogo, ProdutoDoCatalogo } from "../../api/pdv";
 import { Button, ObservacaoExpansivel } from "../../design-system";
@@ -36,6 +37,13 @@ type Props = {
 };
 
 export function Rascunho({ linhas, modificadores, enviando, aoMudar, aoRemover, aoLancar }: Props) {
+  const rodapeRef = useRef<HTMLDivElement>(null);
+  const quantasAntes = useRef(linhas.length);
+  // Linha nova entra abaixo do catálogo: em tela baixa ficaria fora da vista, sem o botão de lançar.
+  useEffect(() => {
+    if (linhas.length > quantasAntes.current) rodapeRef.current?.scrollIntoView?.({ block: "nearest" });
+    quantasAntes.current = linhas.length;
+  }, [linhas.length]);
   if (linhas.length === 0) return null;
   const total = linhas.reduce((s, l) => s + valorDaLinha(l, modificadores), 0);
   return (
@@ -82,7 +90,7 @@ export function Rascunho({ linhas, modificadores, enviando, aoMudar, aoRemover, 
           );
         })}
       </ul>
-      <div className="pdv-rascunho-rodape">
+      <div className="pdv-rascunho-rodape" ref={rodapeRef}>
         <span>{linhas.length} linha(s) · {reais(total)}</span>
         <Button onClick={aoLancar} disabled={enviando}>{enviando ? "Lançando…" : "Lançar na conta (Enter)"}</Button>
       </div>

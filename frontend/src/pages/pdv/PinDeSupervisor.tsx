@@ -1,5 +1,5 @@
 import { Delete, ShieldCheck } from "lucide-react";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { pdv, type Autorizacao, type Supervisor } from "../../api/pdv";
 import { Dialog } from "../../components/ui/Dialog";
@@ -29,6 +29,14 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const aberto = pedido !== null;
+  const visorRef = useRef<HTMLDivElement>(null);
+  const focarVisor = Boolean(supervisores?.length === 1 && !pedido?.pedeMotivo);
+
+  // A lista chega depois de abrir; sem isto o foco fica no "Fechar" do diálogo, os dígitos se perdem e o Enter fecha.
+  // (O React ignora autoFocus em <div>.)
+  useEffect(() => {
+    if (aberto && focarVisor) visorRef.current?.focus();
+  }, [aberto, focarVisor]);
 
   useEffect(() => {
     if (!aberto) {
@@ -96,7 +104,7 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
               onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
           </label>
         )}
-        <div className="pdv-pin-visor" role="status" aria-label={`${pin.length} de ${TAMANHO} dígitos digitados`} tabIndex={0} autoFocus={supervisores?.length === 1 && !pedido?.pedeMotivo}>
+        <div className="pdv-pin-visor" role="status" aria-label={`${pin.length} de ${TAMANHO} dígitos digitados`} tabIndex={0} ref={visorRef}>
           {Array.from({ length: TAMANHO }, (_v, i) => <span key={i} className={i < pin.length ? "cheio" : ""} />)}
         </div>
         {erro && <Alert tone="error">{erro}</Alert>}

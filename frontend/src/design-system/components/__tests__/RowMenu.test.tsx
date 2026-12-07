@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { RowMenu } from "../RowMenu";
 
@@ -29,5 +30,24 @@ describe("RowMenu", () => {
     fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
     const danger = await screen.findByText("Inativar");
     expect(danger.className).toContain("ds-row-menu-item-danger");
+  });
+
+  test("item que abre diálogo não devolve o foco ao botão do menu", async () => {
+    function Tela() {
+      const [aberto, setAberto] = useState(false);
+      return (
+        <>
+          <RowMenu items={[{ label: "Cancelar", abreDialogo: true, onClick: () => setAberto(true) }]} />
+          {aberto && <input aria-label="Motivo" autoFocus />}
+        </>
+      );
+    }
+    render(<Tela />);
+    const trigger = screen.getByRole("button", { name: "Mais ações" });
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
+    fireEvent.click(await screen.findByText("Cancelar"));
+    const motivo = await screen.findByRole("textbox", { name: "Motivo" });
+    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(document.activeElement).toBe(motivo));
   });
 });
