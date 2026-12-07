@@ -3544,8 +3544,9 @@ export function getActiveSessions() {
   return request<UserSessionInfo[]>("/auth/sessions");
 }
 
-export function getMe() {
-  return request<AppUser>("/auth/me");
+/** `automatica`: releitura que a tela faz sozinha e que não conta como atividade na sessão. */
+export function getMe({ automatica = false } = {}) {
+  return request<AppUser>(automatica ? "/auth/me?automatica=1" : "/auth/me");
 }
 
 export function getUsers() {
@@ -10368,6 +10369,8 @@ export type CalendarNoteInput = {
   title: string; description: string | null; categoryId: string; startDate: string; endDate: string; allDay: boolean;
   startTime: string | null; endTime: string | null; shift: CalendarShift; areaId: string | null; priority: CalendarPriority;
   recurrence: CalendarRecurrence; weekdays: number[]; recurrenceUntil: string | null; showOnBoard: boolean;
+  /** Última gravação da ficha que se está editando: se mudou desde então, o servidor recusa em vez de sobrescrever. */
+  updatedAt?: string;
 };
 export type CalendarNote = Omit<CalendarNoteInput, "groupIds" | "userIds"> & {
   mine: boolean; can: { edit: boolean; remove: boolean; complete: boolean };

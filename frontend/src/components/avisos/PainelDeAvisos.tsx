@@ -26,12 +26,14 @@ function useListaDeAvisos(chegadas: number) {
   const [falhou, setFalhou] = useState(false);
   const pedido = useRef(0);
 
-  const carregar = useCallback(async (apos: string | null) => {
+  const chegadasAoAbrir = useRef(chegadas);
+
+  const carregar = useCallback(async (apos: string | null, automatica = false) => {
     const numero = ++pedido.current;
     setCarregando(true);
     setFalhou(false);
     try {
-      const pagina = await listarAvisos(apos);
+      const pagina = await listarAvisos(apos, { automatica });
       if (numero !== pedido.current) return;
       setItens((anteriores) => apos ? [...anteriores, ...pagina.itens] : pagina.itens);
       setCursor(pagina.proximoCursor);
@@ -42,7 +44,8 @@ function useListaDeAvisos(chegadas: number) {
     }
   }, []);
 
-  useEffect(() => { void carregar(null); }, [carregar, chegadas]);
+  // Abrir o painel é ação do usuário; recarregar porque chegou aviso, não.
+  useEffect(() => { void carregar(null, chegadas !== chegadasAoAbrir.current); }, [carregar, chegadas]);
 
   return { itens, setItens, cursor, carregando, falhou, carregar };
 }
@@ -80,7 +83,11 @@ export function PainelDeAvisos({ total, chegadas, expandidoInicial, onFechar, on
   const [expandido, setExpandido] = useState(expandidoInicial);
   const focoAnterior = useRef(document.activeElement as HTMLElement | null);
 
-  useEffect(() => setExpandido(expandidoInicial), [expandidoInicial]);
+  // Quem chega expandido já foi marcado como lido por quem mandou abrir.
+  useEffect(() => {
+    setExpandido(expandidoInicial);
+    if (expandidoInicial) setItens((anteriores) => anteriores.map((item) => item.id === expandidoInicial ? lido(item) : item));
+  }, [expandidoInicial, setItens]);
 
   function marcar(aviso: Aviso) {
     onLido(aviso);

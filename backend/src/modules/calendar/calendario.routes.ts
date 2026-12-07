@@ -115,7 +115,7 @@ calendarioRouter.get("/anotacoes/:id", comQuem(async (quem, request, response) =
   await responder(response, 200, () => fichaDaAnotacao(request.params.id, quem, ocorrencia.success ? ocorrencia.data : undefined));
 }));
 calendarioRouter.post("/anotacoes", escritaNaAnotacao(novaAnotacaoSchema, criarAnotacao, 201));
-calendarioRouter.put("/anotacoes/:id", escritaNaAnotacao(edicaoDeAnotacaoSchema, (dados, autor, quem, request) => editarAnotacao(request.params.id, dados, autor, quem)));
+calendarioRouter.put("/anotacoes/:id", escritaNaAnotacao(edicaoDeAnotacaoSchema, ({ updatedAt, ...dados }, autor, quem, request) => editarAnotacao(request.params.id, dados, autor, quem, updatedAt)));
 calendarioRouter.post("/anotacoes/:id/conclusao", escritaNaAnotacao(conclusaoSchema, (dados, autor, quem, request) => concluirAnotacao(request.params.id, dados, autor, quem)));
 calendarioRouter.delete("/anotacoes/:id", comQuem(async (quem, request, response) => {
   await responder(response, 200, () => excluirAnotacao(request.params.id, autorDe(quem.userId, request), quem));

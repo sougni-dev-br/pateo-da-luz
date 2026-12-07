@@ -12,10 +12,9 @@ const comDia = (nome: string, e: { dia: number; totalDias: number }) => (e.total
 export const eventosAdapter: Adaptador = {
   camada: "eventos",
   permissao: "events",
-  async carregar({ inicio, fim }) {
+  async carregar({ inicio, fim }, contexto) {
     const porData = await eventosPorData(prisma, inicio, fim);
     if (porData.size === 0) return { itens: [], previsao: [] };
-    const [historico, lim] = await Promise.all([historicoParaPrevisao(prisma, fim), limites(prisma)]);
     const dias = [...porData].sort(([a], [b]) => a.localeCompare(b));
     const itens: Item[] = dias.flatMap(([data, eventos]) => eventos.map((e): Item => ({
       id: `eventos:${e.editionId}:${data}`, origem: "eventos", tipo: "evento_externo",
@@ -25,6 +24,8 @@ export const eventosAdapter: Adaptador = {
       ambiente: null, pessoas: null, status: null, cor: COR, prioridade: "NORMAL",
       linkOrigem: `/operacao/eventos?data=${data}`, sensivel: false,
     })));
+    if (contexto?.semPrevisao) return { itens, previsao: [] };
+    const [historico, lim] = await Promise.all([historicoParaPrevisao(prisma, fim), limites(prisma)]);
     const previsao: PrevisaoDoDia[] = dias.flatMap(([date, eventos]) => {
       const p = preverAlmoco({ date, eventos }, historico, lim);
       return p ? [{ data: date, almoco: p.almoco, tamanho: p.tamanho, poucaBase: p.poucaBase }] : [];

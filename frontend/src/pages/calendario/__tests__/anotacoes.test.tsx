@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -35,6 +35,9 @@ const visao: CalendarView = {
     linkOrigem: "/calendario?anotacao=n1&data=2026-12-11", sensivel: true,
   }],
 };
+
+// Com a máquina carregada (suíte inteira) o 1 s padrão do waitFor estoura: os `achar` já esperam 8 s, e os demais esperam o mesmo.
+configure({ asyncUtilTimeout: 8000 });
 
 const Endereco = () => <output data-testid="url">{useLocation().search}</output>;
 const todas = { view: true, create: true, edit: true, delete: true, approve: false, admin: false };
@@ -154,6 +157,30 @@ describe("abrir uma anotação", () => {
     digitar("Título", "Reunião geral");
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(updateCalendarNote).toHaveBeenCalledWith("n1", expect.objectContaining({ title: "Reunião geral", areaId: "area-1", weekdays: [5], startDate: "2026-12-04" })));
+  });
+
+  test("ao salvar, envia a data da gravação lida: se outra pessoa gravou antes, o servidor recusa", async () => {
+    vi.mocked(getCalendarNote).mockResolvedValue({ ...nota, updatedAt: "2026-12-03T10:00:00.000Z" });
+    abrir(link);
+    expect(await screen.findByDisplayValue("Reunião de equipe", {}, { timeout: 8000 })).toBeInTheDocument();
+    vi.mocked(updateCalendarNote).mockRejectedValueOnce(new Error("A anotação mudou enquanto você mexia nela. Abra de novo e repita."));
+    digitar("Título", "Reunião geral");
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(updateCalendarNote).toHaveBeenCalledWith("n1", expect.objectContaining({ title: "Reunião geral", updatedAt: "2026-12-03T10:00:00.000Z" })));
+    expect(await screen.findByText(/mudou enquanto você mexia/)).toBeInTheDocument();
+    // A tela antiga do servidor (ficha sem a data) segue gravando como antes.
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  test("depois de concluir, o salvar usa a data da ficha devolvida (a conclusão também grava)", async () => {
+    vi.mocked(getCalendarNote).mockResolvedValue({ ...nota, recurrence: "NENHUMA", weekdays: [], updatedAt: "2026-12-03T10:00:00.000Z" });
+    vi.mocked(setCalendarNoteDone).mockResolvedValue({ ...nota, recurrence: "NENHUMA", weekdays: [], done: true, updatedAt: "2026-12-03T11:00:00.000Z" });
+    abrir(link);
+    fireEvent.click(await achar("button", "Concluir"));
+    await achar("button", "Reabrir");
+    digitar("Título", "Reunião geral");
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(updateCalendarNote).toHaveBeenCalledWith("n1", expect.objectContaining({ updatedAt: "2026-12-03T11:00:00.000Z" })));
   });
 
   test("concluir vale só para a ocorrência do dia", async () => {
