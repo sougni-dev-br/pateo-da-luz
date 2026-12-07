@@ -20,7 +20,7 @@ const campos = ({ eventos, valores }: Alcance) => ({
   type: { select: { id: true, name: true } },
   customer: { select: { source: { select: { id: true, name: true } } } },
   consumptionItems: { select: { subtotal: true } },
-  ...(eventos ? { event: { select: { commercialStatus: true, lostReason: true, ...(valores ? PRECOS : {}) } } } : {}),
+  ...(eventos ? { event: { select: { commercialStatus: true, lostReason: true, refundDate: true, ...(valores ? PRECOS : {}) } } } : {}),
 });
 
 export async function indicadores({ from, to }: Periodo, alcance: Alcance) {

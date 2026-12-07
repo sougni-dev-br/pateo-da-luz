@@ -5144,6 +5144,10 @@ model ReservationEvent {
   responsibleUserId    String?
   /// Link do orçamento/contrato. Upload de PDF fica como pendência.
   documentUrl          String?
+  /// Devolução ao cliente que não compareceu: registrada, o evento sai da receita contratada. Sem lançamento no Caixa.
+  refundDate           DateTime?                      @db.Date
+  refundAmount         Decimal?                       @db.Decimal(14, 2)
+  refundNotes          String?
   createdAt            DateTime                       @default(now())
   updatedAt            DateTime                       @updatedAt
   statusHistory        ReservationEventStatusHistory[]

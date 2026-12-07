@@ -52,3 +52,6 @@ fieldset.ev-form { margin: 0; min-width: 0; }
   .ev-parcela { grid-template-columns: minmax(0, 1fr) auto; }
   .ev-parcela-acoes > * { flex: 1 1 100px; min-height: 44px; justify-content: center; }
 }
+.ev-devolucao { display: grid; gap: 2px; }
+.ev-devolucao p { margin: 0; }
+.ev-devolucao .ev-devolucao-valor { color: var(--ink); font-size: var(--fs-body); font-weight: 600; }
