@@ -7,8 +7,9 @@ import { hojeEmSaoPaulo } from "./ResumosEnviados";
 import { useAcao } from "./useAcao";
 
 /** Consulta da trilha do PDV: o que aconteceu, quando, quem fez e de onde. Só leitura; exporta CSV. */
-export function Rastreabilidade() {
-  const [filtro, setFiltro] = useState<FiltroDaTrilha>({ dia: hojeEmSaoPaulo() });
+/** Abre no dia operacional do turno aberto (depois da meia-noite ainda é o dia anterior); sem turno, hoje. */
+export function Rastreabilidade({ diaDoTurno }: { diaDoTurno?: string | null }) {
+  const [filtro, setFiltro] = useState<FiltroDaTrilha>(() => ({ dia: diaDoTurno ?? hojeEmSaoPaulo() }));
   const [opcoes, setOpcoes] = useState<OpcoesDaTrilha | null>(null);
   const [eventos, setEventos] = useState<EventoDaTrilha[] | null>(null);
   const [proximo, setProximo] = useState<string | null>(null);

@@ -15,8 +15,19 @@ const incluirPedido = {
   turno: { select: { id: true, status: true, numero: true } },
   // A nota mais recente: a viva, ou a última recusada (a tela mostra o motivo e oferece "Reenviar").
   notas: {
-    orderBy: { createdAt: "desc" }, take: 1,
+    where: { parteId: null }, orderBy: { createdAt: "desc" }, take: 1,
     select: { id: true, estado: true, modelo: true, serie: true, numero: true, chave: true, ambiente: true, cStat: true, xMotivo: true, protocolo: true, autorizadaEm: true, tentativas: true },
+  },
+  // Conta dividida: as partes em vigor (as substituídas por uma nova divisão ficam só na trilha).
+  partes: {
+    where: { status: { not: "SUBSTITUIDA" } }, orderBy: { ordem: "asc" },
+    include: {
+      itens: { select: { itemId: true, valorBruto: true, quantidadeFiscal: true } },
+      notas: {
+        orderBy: { createdAt: "desc" }, take: 1,
+        select: { id: true, estado: true, modelo: true, serie: true, numero: true, chave: true, ambiente: true, cStat: true, xMotivo: true, protocolo: true, autorizadaEm: true, tentativas: true },
+      },
+    },
   },
 } satisfies Prisma.PdvPedidoInclude;
 
@@ -46,15 +57,17 @@ const MENSAGEM_DO_STATUS: Record<string, string> = {
   FECHADO: "Esta conta já foi fechada.",
   CANCELADO: "Esta conta foi cancelada.",
   AGUARDANDO_NOTA: "Esta conta já foi paga e espera a nota fiscal: não aceita mudanças.",
+  DIVIDIDA: "Esta conta está dividida: receba e feche por parte, ou desfaça a divisão antes de mudar a conta.",
+  ABERTO: "Esta conta ainda não foi dividida.",
 };
 
-/** Pedido que ainda aceita mudança: aberto e com o turno aberto. */
-export async function travarPedidoAberto(tx: Tx, pedidoId: string) {
+/** Pedido que ainda aceita mudança: aberto (ou, para receber por parte, dividido) e com o turno aberto. */
+export async function travarPedidoAberto(tx: Tx, pedidoId: string, status: "ABERTO" | "DIVIDIDA" = "ABERTO") {
   const turno = await tx.pdvPedido.findUnique({ where: { id: pedidoId }, select: { turnoId: true } });
   if (!turno) throw naoEncontrado("Pedido");
   await travarTurnoAberto(tx, turno.turnoId);
   const pedido = await travarPedido(tx, pedidoId);
-  if (pedido.status !== "ABERTO") throw conflito(MENSAGEM_DO_STATUS[pedido.status] ?? "Esta conta não aceita mais mudanças.");
+  if (pedido.status !== status) throw conflito(MENSAGEM_DO_STATUS[pedido.status] ?? "Esta conta não aceita mais mudanças.");
   if (pedido.turno.status !== "ABERTO") throw conflito("As vendas do turno desta conta já foram encerradas.");
   return pedido;
 }
@@ -100,18 +113,40 @@ export async function recalcular(tx: Tx, pedidoId: string, opcoes: { descontoRec
 
 export const pagamentosAprovados = <T extends { status: string }>(pagamentos: T[]) => pagamentos.filter((p) => p.status === "APROVADO");
 
+/** O que foi pago e o que falta de um total; pagamento acima do total em cartão mostra o pago e pede estorno. */
+function situacaoDe(total: Prisma.Decimal, aprovados: Array<{ forma: string; valor: Prisma.Decimal }>) {
+  try {
+    const s = situacaoDoPagamento(total, aprovados);
+    return { pago: comoTexto(s.pago), restante: comoTexto(s.restante), troco: comoTexto(s.troco) };
+  } catch {
+    return { pago: comoTexto(somar(...aprovados.map((p) => p.valor))), restante: "0.00", troco: "0.00" };
+  }
+}
+
+// CPF/CNPJ nunca sai inteiro da API: só os dois últimos dígitos. O documento completo fica no banco para a NFC-e.
+const mascarado = (documento: string | null) => (documento ? documento.slice(-2) : null);
+
+function serializarPartes(pedido: PedidoCompleto) {
+  if (pedido.partes.length === 0) return null;
+  const partes = pedido.partes.map((parte) => {
+    const aprovados = pagamentosAprovados(pedido.pagamentos.filter((p) => p.parteId === parte.id));
+    return {
+      id: parte.id, ordem: parte.ordem, status: parte.status, total: comoTexto(parte.total), taxaServico: comoTexto(parte.taxaServico),
+      situacao: situacaoDe(parte.total, aprovados), trocoValor: comoTexto(parte.trocoValor),
+      consumidorFinal: mascarado(parte.consumidorDocumento), consumidorTipo: parte.consumidorTipo, concluidaEm: parte.concluidaEm,
+      itens: parte.itens.map((i) => ({ itemId: i.itemId, valorBruto: comoTexto(i.valorBruto), quantidade: i.quantidadeFiscal.toString() })),
+      nota: parte.notas[0] ?? null,
+    };
+  });
+  return { pessoas: partes.length, concluidas: partes.filter((p) => p.status === "CONCLUIDA").length, partes };
+}
+
 /** Visão do pedido para a tela, com valores em texto ("12.50"). */
 export function serializarPedido(pedido: PedidoCompleto) {
   const t = totaisDoPedido(pedido);
   const aprovados = pagamentosAprovados(pedido.pagamentos);
-  let situacao = { pago: "0.00", restante: comoTexto(t.total), troco: "0.00" };
-  try {
-    const s = situacaoDoPagamento(t.total, aprovados);
-    situacao = { pago: comoTexto(s.pago), restante: comoTexto(s.restante), troco: comoTexto(s.troco) };
-  } catch {
-    // Item cancelado depois de pago em cartão pode deixar o cartão acima do total: a tela mostra o pago e pede estorno.
-    situacao = { pago: comoTexto(somar(...aprovados.map((p) => p.valor))), restante: "0.00", troco: "0.00" };
-  }
+  // Item cancelado depois de pago em cartão pode deixar o cartão acima do total: a tela mostra o pago e pede estorno.
+  const situacao = situacaoDe(t.total, aprovados);
   return {
     id: pedido.id,
     status: pedido.status,
@@ -124,20 +159,20 @@ export function serializarPedido(pedido: PedidoCompleto) {
       modificadores: i.modificadores.map((m) => ({ descricao: m.descricao, precoAdicional: comoTexto(m.precoAdicional) })),
     })),
     pagamentos: pedido.pagamentos.map((p) => ({
-      id: p.id, forma: p.forma, valor: comoTexto(p.valor), status: p.status, pagadorRotulo: p.pagadorRotulo, bandeira: p.bandeira, lancadoEm: p.lancadoEm,
+      id: p.id, forma: p.forma, valor: comoTexto(p.valor), status: p.status, pagadorRotulo: p.pagadorRotulo, bandeira: p.bandeira, lancadoEm: p.lancadoEm, parteId: p.parteId,
     })),
     taxaServicoPercentual: comoTexto(pedido.taxaServicoPercentual),
     taxaServicoRemovida: pedido.taxaServicoRemovida,
     descontoTipo: pedido.descontoTipo,
     descontoInformado: pedido.descontoInformado && comoTexto(pedido.descontoInformado),
-    // CPF/CNPJ nunca sai inteiro da API: só os dois últimos dígitos. O documento completo fica no banco para a NFC-e.
-    consumidorFinal: pedido.consumidorDocumento ? pedido.consumidorDocumento.slice(-2) : null,
+    consumidorFinal: mascarado(pedido.consumidorDocumento),
     consumidorTipo: pedido.consumidorTipo,
     totais: { subtotal: comoTexto(t.subtotal), taxaServico: comoTexto(t.taxaServico), desconto: comoTexto(t.desconto), acrescimo: comoTexto(t.acrescimo), total: comoTexto(t.total) },
     situacao,
     trocoValor: comoTexto(pedido.trocoValor),
     fechadoEm: pedido.fechadoEm,
     nota: pedido.notas[0] ?? null,
+    divisao: serializarPartes(pedido),
   };
 }
 

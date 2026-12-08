@@ -135,6 +135,7 @@ export async function fecharPedido(pedidoId: string, clientId: string, autor: Au
     if (pedido.status === "FECHADO") return false; // reenvio
     if (pedido.status === "AGUARDANDO_NOTA") return true; // reenvio: a nota já existe
     if (pedido.status === "CANCELADO") throw conflito("Esta conta foi cancelada.");
+    if (pedido.status === "DIVIDIDA") throw conflito("Esta conta está dividida: feche cada parte, ou desfaça a divisão.");
     if (pedido.turno.status !== "ABERTO") throw conflito("O turno desta conta já foi fechado.");
     const ativos = itensAtivos(pedido.itens);
     if (ativos.length === 0) throw conflito("Conta sem itens: cancele em vez de fechar.");

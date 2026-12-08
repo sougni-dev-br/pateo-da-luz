@@ -8,6 +8,7 @@ import { reais } from "../../lib/dinheiro";
 import "./pdv.css";
 import { CaixasDoTurno, Movimento } from "./CaixasDoTurno";
 import { MinhaSenhaDoPdv } from "./MinhaSenhaDoPdv";
+import { CuponsDoDia } from "./CuponsDoDia";
 import { Rastreabilidade } from "./Rastreabilidade";
 import { ResumosEnviados } from "./ResumosEnviados";
 import { useAcao } from "./useAcao";
@@ -21,6 +22,7 @@ const dataCurta = (dia: string) => dia.split("-").reverse().slice(0, 2).join("/"
 
 const ABAS = [
   { value: "turno", label: "Turno atual" },
+  { value: "cupons", label: "Cupons" },
   { value: "resumos", label: "Resumos enviados" },
   { value: "rastreabilidade", label: "Rastreabilidade" },
 ] as const;
@@ -56,6 +58,8 @@ export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = 
 
   const turnos = estado ? [...(estado.turno ? [{ ...estado.turno, aberto: true }] : []), ...estado.turnosEmConferencia.map((t) => ({ ...t, aberto: false }))] : [];
   const aberto = resumo?.turno.status === "ABERTO";
+  const diaPronto = estado !== null || erro !== null;
+  const diaDoTurno = estado?.turno?.dataOperacional;
 
   if (quem.erro) return <div className="pdv pdv-turno"><AvisoDoEu erro={quem.erro} aoTentarDeNovo={() => void quem.recarregar()} /></div>;
 
@@ -67,8 +71,10 @@ export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = 
       </header>
       <Tabs tabs={[...abas]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-turno" aria-label="Turno do caixa" />
       <div id={idDoPainel("pdv-turno")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-turno", aba)} className="pdv-cad-painel">
-      {aba === "resumos" && <ResumosEnviados podeReenviar={pode.conferir} />}
-      {aba === "rastreabilidade" && !noAparelho && <Rastreabilidade />}
+      {/* As abas do dia esperam o estado do turno para abrir no dia operacional dele; se a consulta falhar, abrem em hoje. */}
+      {aba === "cupons" && diaPronto && <CuponsDoDia diaDoTurno={diaDoTurno} />}
+      {aba === "resumos" && diaPronto && <ResumosEnviados podeReenviar={pode.conferir} diaDoTurno={diaDoTurno} />}
+      {aba === "rastreabilidade" && !noAparelho && diaPronto && <Rastreabilidade diaDoTurno={diaDoTurno} />}
       {aba === "turno" && <>
       {erro && <Alert tone="error">{erro}</Alert>}
       {estado && turnos.length === 0 && <EmptyState title="Nenhum turno aberto nem em conferência" description="Abra o turno na tela do PDV. Turnos fechados ficam em “Resumos enviados” e “Rastreabilidade”." />}

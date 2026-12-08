@@ -119,6 +119,16 @@ describe("histórico da conta e rastreabilidade", () => {
     await waitFor(() => expect(pdv.baixarTrilha).toHaveBeenCalledWith({ dia, tipo: "SANGRIA" }));
   });
 
+  test("resumos e rastreabilidade abrem no dia operacional do turno aberto", async () => {
+    const { unmount } = render(<ResumosEnviados podeReenviar={false} diaDoTurno="2026-12-07" />);
+    await waitFor(() => expect(pdv.opcoesDaTrilha).toHaveBeenCalledWith("2026-12-07"));
+    expect(screen.getByLabelText("Dia")).toHaveValue("2026-12-07");
+    unmount();
+    render(<Rastreabilidade diaDoTurno="2026-12-07" />);
+    await waitFor(() => expect(pdv.trilha).toHaveBeenLastCalledWith({ dia: "2026-12-07" }));
+    expect(screen.getByLabelText("Dia")).toHaveValue("2026-12-07");
+  });
+
   test("resumos enviados: mostra a falha e reenvia só para quem confere", async () => {
     const { unmount } = render(<ResumosEnviados podeReenviar={false} />);
     expect(await screen.findByText(/falhou \(2 tentativas\)/)).toBeTruthy();

@@ -487,3 +487,107 @@ Depois do revert:
 - quem ficou sem senha volta a defini-la só pelo ERP, em PDV › Turno do caixa.
 
 Reverta este PR antes do (e), se os dois forem revertidos.
+## Conta dividida — um cupom fiscal por pessoa
+
+Migrations `20261217090000_pdv_conta_dividida_enums`, `20261217090100_pdv_conta_dividida` e
+`20261217090200_pdv_parte_ordem_viva`. Tabelas novas `PdvDivisao`, `PdvParte` e `PdvParteItem` (com travas: parte e
+divisão não se apagam; valor e ordem da parte e as frações dos itens não se reescrevem); colunas `parteId` em
+`NotaFiscal` e `PdvPagamento`; enums `PdvDivisaoEstado` e `PdvParteStatus`; valores novos `DIVIDIDA` (status do pedido)
+e quatro tipos de evento da trilha (`CONTA_DIVIDIDA`, `DIVISAO_DESFEITA`, `DIVISAO_REFEITA`, `PARTE_FECHADA`). O índice
+"uma nota viva por conta" passa a valer só para nota sem parte, e entra outro igual por parte.
+
+**Desligar sem reverter nada:** não há chave; quem não usa "Dividir em N" não passa por nada disto. Contas já divididas
+e sem pagamento voltam inteiras com "Desfazer a divisão".
+
+Backups locais tirados antes (pasta `backups-pdv-local`): `pdv_limpo_antes_conta_dividida_202612072332.dump` e
+`pdv_teste_antes_conta_dividida_202612072332.dump`.
+
+Reverter o código: `git revert` do commit da conta dividida. Se o banco ficar, o código antigo ignora as tabelas novas,
+mas **uma conta com status `DIVIDIDA` fica presa** (o código antigo não a mostra nem fecha): resolva antes (feche as
+partes ou desfaça a divisão).
+
+Reverter o banco (pg_dump antes; **só se nenhuma parte tiver nota autorizada em produção** — nota autorizada é documento
+fiscal: exporte `NotaFiscal` e `PdvParte` inteiras antes; e nenhuma conta pode estar `DIVIDIDA`):
+
+```sql
+BEGIN;
+-- Pré-condições: as duas contagens têm de dar zero.
+-- SELECT count(*) FROM "PdvPedido" WHERE "status" = 'DIVIDIDA';
+-- SELECT count(*) FROM "NotaFiscal" WHERE "parteId" IS NOT NULL;
+DROP TRIGGER IF EXISTS "NotaFiscal_parte_fixa" ON "NotaFiscal";
+DROP FUNCTION IF EXISTS "nota_fiscal_parte_fixa"();
+DROP INDEX IF EXISTS "NotaFiscal_uma_viva_por_parte";
+DROP INDEX IF EXISTS "NotaFiscal_uma_viva_por_pedido";
+CREATE UNIQUE INDEX "NotaFiscal_uma_viva_por_pedido" ON "NotaFiscal" ("pedidoId")
+  WHERE "estado" IN ('ENVIADA', 'AUTORIZADA', 'CONTINGENCIA_PENDENTE');
+ALTER TABLE "NotaFiscal" DROP COLUMN IF EXISTS "parteId";
+-- Pagamentos de parte voltam a ser da conta (o valor e a conta continuam os mesmos).
+ALTER TABLE "PdvPagamento" DROP COLUMN IF EXISTS "parteId";
+DROP TRIGGER IF EXISTS "PdvParteItem_imutavel" ON "PdvParteItem";
+DROP TRIGGER IF EXISTS "PdvParteItem_sem_truncate" ON "PdvParteItem";
+DROP TRIGGER IF EXISTS "PdvParte_campos_fixos" ON "PdvParte";
+DROP TRIGGER IF EXISTS "PdvParte_sem_delete" ON "PdvParte";
+DROP TRIGGER IF EXISTS "PdvParte_sem_truncate" ON "PdvParte";
+DROP TRIGGER IF EXISTS "PdvDivisao_sem_delete" ON "PdvDivisao";
+DROP TRIGGER IF EXISTS "PdvDivisao_sem_truncate" ON "PdvDivisao";
+DROP FUNCTION IF EXISTS "pdv_parte_campos_fixos"();
+DROP TABLE IF EXISTS "PdvParteItem";
+DROP TABLE IF EXISTS "PdvParte";
+DROP TABLE IF EXISTS "PdvDivisao";
+DROP TYPE IF EXISTS "PdvParteStatus";
+DROP TYPE IF EXISTS "PdvDivisaoEstado";
+-- Os valores novos de enum (DIVIDIDA e os quatro eventos) ficam: o PostgreSQL não remove valor de enum, e os eventos
+-- já gravados na trilha continuam válidos.
+DELETE FROM "_prisma_migrations" WHERE "migration_name" IN
+  ('20261217090000_pdv_conta_dividida_enums', '20261217090100_pdv_conta_dividida', '20261217090200_pdv_parte_ordem_viva');
+COMMIT;
+```
+
+## Mesas de 1 a 100 e cadastro em lote
+
+**O que mudou:** o número da mesa passou a ir de 1 a 100 (antes, até 9999), na tela e no servidor. Entrou a rota
+`POST /pdv/cadastros/mesas/lote` (`{ de, ate, capacidade? }`), que cria só as mesas que faltam na faixa e grava uma linha
+`PDV_MESAS_CRIADAS_EM_LOTE` na trilha do PDV (`PdvAuditoria`, copiada depois no AuditLog do ERP com o mesmo id). Depois da
+junção com a A1, a rota fica em `registrarGestao` e existe também na gestão do aparelho. Em Cadastros do PDV › Mesas, botão "Cadastrar várias".
+
+**Banco:** nenhuma migration. Nada a desfazer no banco.
+
+**Reverter:** `git revert` do commit deste PR. As mesas criadas em lote são mesas comuns e continuam válidas; para tirar
+alguma de circulação, desative-a (não há exclusão física).
+
+**Antes de publicar:** conferir que não há mesa acima de 100 (`SELECT numero FROM "PdvMesa" WHERE numero > 100;`). Se houver,
+ela não pode mais ser editada pela tela: renumere antes.
+
+## Tela inicial do PDV
+
+**O que mudou:** `/pdv` passou a ser a tela inicial (blocos PDV, Caixa, Cadastros, Pessoas e papéis, Configurações e Fiscal, cada
+um conforme a permissão da pessoa do PDV, lida em `GET /pdv/eu`). A venda (turno → terminal → mapa de mesas → conta) foi para `/pdv/vender`. A seção "PDV" do menu abre para
+quem tem qualquer permissão do PDV; a nova seção oculta "pdv-vender" exige a permissão "pdv".
+
+**Banco e backend:** nada mudou.
+
+**Reverter:** `git revert` do commit deste PR. Links salvos para `/pdv/vender` deixam de existir e caem na tela de entrada do
+ERP; `/pdv` volta a abrir a venda.
+
+## Caixa › Cupons — NFC-e do dia com reimpressão
+
+**O que mudou:** nova aba "Cupons" no Caixa (`/pdv/turno?aba=cupons`). Lista as NFC-e de um dia operacional (uma por conta ou
+pessoa; quando a mesma conta teve uma recusada e depois uma autorizada, aparece a autorizada), com número/série, hora, turno,
+mesa/comanda, consumidor mascarado (só os 2 últimos dígitos do CPF/CNPJ), valor e situação, mais os totais do dia. O cupom
+autorizado pode ser reimpresso.
+
+**Banco:** nada mudou (sem migration). **Backend:** duas rotas só de leitura, `GET /pdv/turno/cupons?dia=` e
+`GET /pdv/turno/cupons/:id/danfe`, sob a permissão "pdv-turno" (em `registrarGestao`: também na gestão do aparelho). Nenhuma escrita em nota, pedido, faturamento ou estoque.
+
+**Reverter:** `git revert` do commit deste PR. A aba some e as duas rotas passam a responder 404; nada a desfazer no banco.
+
+## Teclado numérico na tela
+
+**O que mudou:** teclado numérico na tela, para terminal de toque. No mapa de mesas, um painel "Mesa nº" com teclado
+abre a mesa pelo número (como tocar nela). No pagamento (conta inteira e cada parte da conta dividida), o teclado
+preenche o campo "Valor (R$)"; registrar continua sendo o botão "Registrar…". Abaixo de 900 px de largura o teclado
+some (o celular já tem teclado numérico). A atualização automática do mapa deixou de travar os toques nas mesas.
+
+**Banco e backend:** nada mudou.
+
+**Reverter:** `git revert` do commit deste PR. As telas voltam a aceitar só o teclado físico; nada a desfazer no banco.

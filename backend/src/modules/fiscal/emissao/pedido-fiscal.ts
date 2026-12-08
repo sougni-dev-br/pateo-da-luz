@@ -20,7 +20,15 @@ const CST_ACEITOS = new Set(["40", "41", "50", "60"]);
 /** Origens que a tabela do IBPT trata como nacionais (as outras usam a alíquota de importado). */
 const ORIGEM_NACIONAL = new Set([0, 3, 4, 5, 8]);
 
-export type ItemDaConta = Prisma.PdvItemPedidoGetPayload<{ include: { modificadores: true } }> & { fiscal: FiscalProduto | null };
+/**
+ * Na conta dividida, a nota de cada parte leva a fração do item: valores da parte e quantidade proporcional,
+ * com o unitário ajustado para fechar quantidade × unitário = valor (docs/PDV_CONTA_DIVIDIDA_PLANO.md §4).
+ */
+export type ItemDaConta = Prisma.PdvItemPedidoGetPayload<{ include: { modificadores: true } }> & {
+  fiscal: FiscalProduto | null;
+  quantidadeFiscal?: Dinheiro;
+  valorUnitarioFiscal?: Dinheiro;
+};
 export type PagamentoDaConta = Pick<Prisma.PdvPagamentoGetPayload<object>, "forma" | "valor" | "trocoValor" | "cnpjCredenciadora" | "bandeiraCodigo" | "autorizacao" | "descricaoOutro">;
 
 export type ContaParaNota = {
@@ -52,14 +60,14 @@ function tributosDo(base: Dinheiro, origem: number, tabela: FiscalTributoAproxim
 function itemFiscal(item: ItemDaConta, n: number, crt: Crt, taxaNaNota: boolean, tributos: Map<string, FiscalTributoAproximado>): ItemFiscal {
   const f = item.fiscal;
   if (!f || !f.ncm || !f.cfop || f.origem === null) throw new PedidoFiscalInvalido(`Item ${n} (${item.descricaoVendida}): cadastro fiscal incompleto (NCM, CFOP e origem).`);
-  const valorUnitario = somar(item.precoUnitario, ...item.modificadores.map((m) => m.precoAdicional));
+  const valorUnitario = item.valorUnitarioFiscal ?? somar(item.precoUnitario, ...item.modificadores.map((m) => m.precoAdicional));
   const outros = taxaNaNota ? somar(item.acrescimoRateado, item.taxaServicoRateada) : arredondar(item.acrescimoRateado);
   const base = arredondar(item.valorBruto).minus(item.descontoRateado).plus(outros);
   const extras = [...item.modificadores.map((m) => m.descricao), item.observacao?.trim()].filter(Boolean).join("; ");
   return {
     codigo: item.codigoVendido, descricao: item.descricaoVendida, ncm: f.ncm, cest: f.cest, cfop: f.cfop,
     unidade: item.unidade === "KG" ? "KG" : "UN",
-    quantidade: item.quantidade, valorUnitario, valorBruto: item.valorBruto, desconto: item.descontoRateado, outros,
+    quantidade: item.quantidadeFiscal ?? item.quantidade, valorUnitario, valorBruto: item.valorBruto, desconto: item.descontoRateado, outros,
     origem: f.origem, icms: icmsDo(f, crt, n),
     pis: crt === 3 ? null : { tipo: "OUTR_ZERADO", cst: "49" },
     cofins: crt === 3 ? null : { tipo: "OUTR_ZERADO", cst: "49" },

@@ -113,6 +113,7 @@ Nenhuma destas colunas tem FK para `User`. Hoje todas guardam o id do usuário d
 | `PdvSessao` | `operadorId` |
 | `PdvComanda` | `abertaPorId` |
 | `PdvPedido` | `fechadoPorId` |
+| `PdvDivisao` (conta dividida) | `criadaPorId` |
 | `PdvItemPedido`, `PdvPagamento` | `lancadoPorId`, `operadorId` |
 | `PdvAjusteAuditoria` | `usuarioId`, `operadorId`, `supervisorId` |
 | `PdvEvento` | `operadorId`, `supervisorId`, e `depois->>'pessoa'` nos eventos `SENHA_*` (`senha.service.ts:144,225`) |

@@ -36,6 +36,7 @@ import { casosDePessoas, type Conta } from "./pessoas.casos.js";
 import { casosDaTrilha } from "./trilha.casos.js";
 import { casosDaGestaoNoAparelho } from "./gestao.casos.js";
 import { aplicar, planejar } from "../a1/papeis.js";
+import { casosDaDivisao } from "./divisao.casos.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
 const app = express();
@@ -91,7 +92,7 @@ const TABELAS_PDV = [
   "PdvProduto", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvCodigoSenha", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
   "PdvEnvioResumo", "PdvDestinatarioResumo",
   "FiscalProduto", "FiscalTributoAproximado", "PdvCredenciadora", "FiscalCertificado", "FiscalEmitente",
-  "NotaFiscalEvento", "NotaFiscal", "FiscalLacuna", "FiscalNumeracao",
+  "PdvParteItem", "PdvParte", "PdvDivisao", "NotaFiscalEvento", "NotaFiscal", "FiscalLacuna", "FiscalNumeracao",
 ];
 
 /** Envio do resumo simulado: guarda o que sairia e falha quando o teste pede. */
@@ -151,6 +152,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await como("leitor").get("/pdv/estado").expect(200);
     await como("leitor").post("/pdv/turno/abrir", { numero: 1, fundoTroco: "100" }).expect(403);
     await como("leitor").post("/pdv/cadastros/mesas", { numero: 1 }).expect(403);
+    await como("leitor").post("/pdv/cadastros/mesas/lote", { de: 1, ate: 5 }).expect(403);
   });
 
   test("cadastros e senha do PDV", async () => {
@@ -164,6 +166,25 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     ids.semCebola = (await g.post("/pdv/cadastros/modificadores", { produtoId: ids.prato, descricao: "Sem cebola" }).expect(201)).body.id;
     ids.mesa1 = (await g.post("/pdv/cadastros/mesas", { numero: 1, capacidade: 4 }).expect(201)).body.id;
     ids.mesa2 = (await g.post("/pdv/cadastros/mesas", { numero: 2 }).expect(201)).body.id;
+    // Mesas vão de 1 a 100.
+    await g.post("/pdv/cadastros/mesas", { numero: 0 }).expect(400);
+    await g.post("/pdv/cadastros/mesas", { numero: 101 }).expect(400);
+    await g.put(`/pdv/cadastros/mesas/${ids.mesa2}`, { numero: 150 }).expect(400);
+    // Em lote: cria só as que faltam; a 1 e a 2 ficam como estão (a 1 continua com 4 lugares).
+    await g.post("/pdv/cadastros/mesas/lote", { de: 5, ate: 3 }).expect(400);
+    await g.post("/pdv/cadastros/mesas/lote", { de: 1, ate: 101 }).expect(400);
+    const auditadosAntes = await prisma.pdvAuditoria.count({ where: { acao: "PDV_MESAS_CRIADAS_EM_LOTE" } });
+    const lote = await g.post("/pdv/cadastros/mesas/lote", { de: 1, ate: 5, capacidade: 2 }).expect(201);
+    expect(lote.body).toEqual({ criadas: 3, jaExistiam: 2 });
+    expect((await g.post("/pdv/cadastros/mesas/lote", { de: 1, ate: 5 }).expect(201)).body).toEqual({ criadas: 0, jaExistiam: 5 });
+    const mesas = await prisma.pdvMesa.findMany({ orderBy: { numero: "asc" }, select: { numero: true, capacidade: true } });
+    expect(mesas).toEqual([{ numero: 1, capacidade: 4 }, { numero: 2, capacidade: null }, { numero: 3, capacidade: 2 }, { numero: 4, capacidade: 2 }, { numero: 5, capacidade: 2 }]);
+    expect(await prisma.pdvAuditoria.count({ where: { acao: "PDV_MESAS_CRIADAS_EM_LOTE" } })).toBe(auditadosAntes + 2);
+    // As mesas do lote não atrapalham o resto do roteiro: ficam inativas.
+    for (const n of [3, 4, 5]) {
+      const m = await prisma.pdvMesa.findUniqueOrThrow({ where: { numero: n } });
+      await g.put(`/pdv/cadastros/mesas/${m.id}`, { numero: n, ativa: false }).expect(200);
+    }
     ids.terminal = (await g.post("/pdv/cadastros/terminais", { nome: "Caixa 1", tipo: "CAIXA" }).expect(201)).body.id;
 
     await g.post("/pdv/senha", { senha: "123456" }).expect(422);
@@ -637,6 +658,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
 
   // Fase 2 (c): NFC-e no fechamento, com o turno 2 aberto e os cadastros fiscais da Fase 2 (a).
   casosDeEmissao(como, ids);
+  casosDaDivisao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
 
   // Fase A1 (d): pessoas e papéis do próprio PDV.
   casosDePessoas(como, comoConta, USUARIOS.gerente.id, USUARIOS.caixa.id);

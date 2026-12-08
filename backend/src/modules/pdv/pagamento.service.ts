@@ -16,7 +16,25 @@ export type NovoPagamento = {
   clientId: string; forma: PdvFormaPagamento; valor: string;
   bandeira?: string; autorizacao?: string; nsu?: string; pagadorRotulo?: string;
   bandeiraCodigo?: string; credenciadoraId?: string; descricaoOutro?: string;
+  /** Conta dividida: a parte que este pagamento quita (cada pessoa paga a sua). */
+  parteId?: string;
 };
+
+/**
+ * O que um pagamento (ou estorno) mexe: a conta inteira ou, na conta dividida, uma parte ainda aberta.
+ * Parte com nota a caminho ou concluída não aceita pagamento nem estorno.
+ */
+async function alvoDoPagamento(tx: Prisma.TransactionClient, pedidoId: string, parteId: string | null | undefined) {
+  if (!parteId) {
+    const pedido = await travarPedidoAberto(tx, pedidoId);
+    return { pedido, total: totaisDoPedido(pedido).total, aprovados: pagamentosAprovados(pedido.pagamentos.filter((p) => !p.parteId)), parteId: null };
+  }
+  const pedido = await travarPedidoAberto(tx, pedidoId, "DIVIDIDA");
+  const parte = pedido.partes.find((p) => p.id === parteId);
+  if (!parte) throw naoEncontrado("Parte da conta");
+  if (parte.status !== "ABERTA") throw conflito(`A parte ${parte.ordem} já foi fechada: não aceita mais pagamento nem estorno.`);
+  return { pedido, total: parte.total, aprovados: pagamentosAprovados(pedido.pagamentos.filter((p) => p.parteId === parteId)), parteId };
+}
 
 /**
  * Dados do cartão que a NFC-e pede (Fase 2): a bandeira escolhida da lista e o CNPJ da credenciadora. Sem
@@ -58,12 +76,10 @@ export async function registrarPagamento(pedidoId: string, dados: NovoPagamento,
 
 async function gravarPagamento(pedidoId: string, dados: NovoPagamento, autor: Autor) {
   await prisma.$transaction(async (tx) => {
-    const pedido = await travarPedidoAberto(tx, pedidoId);
-    const { total } = totaisDoPedido(pedido);
-    const aprovados = pagamentosAprovados(pedido.pagamentos);
+    const { pedido, total, aprovados, parteId } = await alvoDoPagamento(tx, pedidoId, dados.parteId);
     try {
       const antes = situacaoDoPagamento(total, aprovados);
-      if (antes.restante.isZero()) throw conflito("A conta já está paga. Feche a conta.");
+      if (antes.restante.isZero()) throw conflito(parteId ? "Esta parte já está paga. Feche a parte." : "A conta já está paga. Feche a conta.");
       situacaoDoPagamento(total, [...aprovados, { forma: dados.forma, valor: dados.valor }]);
     } catch (erro) {
       if (erro instanceof PagamentoInvalido) throw invalido(`${erro.message} Estorne o pagamento a mais antes de continuar.`);
@@ -73,16 +89,19 @@ async function gravarPagamento(pedidoId: string, dados: NovoPagamento, autor: Au
     const caixa = await caixaParaReceber(tx, autor, pedido.turnoId);
     const pagamento = await tx.pdvPagamento.create({
       data: {
-        caixaId: caixa.id, clientId: dados.clientId, pedidoId, forma: dados.forma, valor: arredondar(dados.valor),
+        caixaId: caixa.id, clientId: dados.clientId, pedidoId, parteId, forma: dados.forma, valor: arredondar(dados.valor),
         ...(await dadosDoCartao(tx, dados)), descricaoOutro: dados.forma === "OUTRO" ? dados.descricaoOutro || null : null,
         autorizacao: dados.autorizacao || null, nsu: dados.nsu || null,
         pagadorRotulo: dados.pagadorRotulo || null, integrado: false, lancadoPorId: autor.userId, operadorId: autor.userId,
       },
     });
-    await redistribuirTroco(tx, { id: pedidoId, total });
+    await redistribuirTroco(tx, { id: pedidoId, total, parteId });
     await registrarEvento(tx, autor, {
       chave: chaveDoEvento(dados.clientId), tipo: "PAGAMENTO", turnoId: pedido.turnoId, caixaId: caixa.id, pedidoId, comandaId: pedido.comandaId, pagamentoId: pagamento.id,
-      depois: { forma: dados.forma, valor: pagamento.valor.toFixed(2), pagador: dados.pagadorRotulo || null },
+      depois: {
+        forma: dados.forma, valor: pagamento.valor.toFixed(2), pagador: dados.pagadorRotulo || null,
+        ...(parteId ? { parte: pedido.partes.find((p) => p.id === parteId)?.ordem } : {}),
+      },
     });
   });
 }
@@ -90,21 +109,21 @@ async function gravarPagamento(pedidoId: string, dados: NovoPagamento, autor: Au
 export async function estornarPagamento(pagamentoId: string, dados: { clientId: string; motivo: string; autorizacao: Autorizacao }, autor: Autor) {
   const feito = await ajusteJaFeito(prisma, dados.clientId);
   if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
-  const pagamento = await prisma.pdvPagamento.findUnique({ where: { id: pagamentoId }, select: { pedidoId: true } });
+  const pagamento = await prisma.pdvPagamento.findUnique({ where: { id: pagamentoId }, select: { pedidoId: true, parteId: true } });
   if (!pagamento) throw naoEncontrado("Pagamento");
   const supervisorId = await validarSupervisor(dados.autorizacao, autor);
   await prisma.$transaction(async (tx) => {
-    const pedido = await travarPedidoAberto(tx, pagamento.pedidoId);
+    const { pedido, total, parteId } = await alvoDoPagamento(tx, pagamento.pedidoId, pagamento.parteId);
     const atual = pedido.pagamentos.find((p) => p.id === pagamentoId);
     if (!atual || atual.status !== "APROVADO") throw conflito("Este pagamento já foi estornado.");
     // Estornar muda o esperado do caixa: só com o caixa ainda aberto (a entrega espera esta transação).
     const linhas = await tx.$queryRaw<Array<{ status: string }>>`SELECT "status"::text FROM "PdvCaixa" WHERE "id" = ${atual.caixaId} FOR SHARE`;
     if (linhas[0]?.status !== "ABERTO") throw conflito("O caixa deste pagamento já foi entregue: o estorno não pode mais ser feito por aqui. Chame o gestor.");
     await tx.pdvPagamento.update({ where: { id: pagamentoId }, data: { status: "CANCELADO", trocoValor: 0 } });
-    await redistribuirTroco(tx, { id: pedido.id, total: totaisDoPedido(pedido).total });
+    await redistribuirTroco(tx, { id: pedido.id, total, parteId });
     await registrarAjuste(tx, {
       clientId: dados.clientId, tipo: "ESTORNO_PAGAMENTO", pedidoId: pedido.id, turnoId: pedido.turnoId, motivo: dados.motivo, supervisorId,
-      caixaId: atual.caixaId, valorAntes: atual.valor, valorDepois: 0, detalhe: { pagamentoId, forma: atual.forma, caixaId: atual.caixaId },
+      caixaId: atual.caixaId, valorAntes: atual.valor, valorDepois: 0, detalhe: { pagamentoId, forma: atual.forma, caixaId: atual.caixaId, ...(parteId ? { parteId } : {}) },
     }, autor);
   });
   return pedidoSerializado(pagamento.pedidoId);
