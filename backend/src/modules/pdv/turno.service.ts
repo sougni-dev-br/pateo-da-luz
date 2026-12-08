@@ -6,6 +6,7 @@ import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto, somar, ZERO } from "../../shared/dinheiro.js";
 import { dataDaColuna, diaDaColuna, diaEmSaoPaulo } from "../../shared/fuso-sp.js";
 import { ponte } from "./erp/ponte.js";
+import { pessoas as pessoasPorId } from "./pessoas.service.js";
 import { abrirCaixasFixos, fecharTurnoSeConferido } from "./caixa.service.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { aposAbrirTurno, aposFecharTurno } from "./resumo.service.js";
@@ -88,7 +89,7 @@ const turnoAnteriorPendente = (dia: string) =>
 async function validarLiberacao(liberacao: AbrirTurno["liberacao"], autor: Autor) {
   if (!liberacao) return null;
   // Quem abre não se libera (D4): a liberação é de outra pessoa, como a autorização de supervisor.
-  if (liberacao.supervisorId === autor.userId || liberacao.supervisorId === autor.contaLogadaId) {
+  if (liberacao.supervisorId === autor.userId || liberacao.supervisorId === autor.pessoaDaContaLogadaId) {
     await ponte().auditarNoErp({
       userId: autor.userId, action: "PDV_AUTOAPROVACAO_RECUSADA", entity: "TurnoCaixa",
       entityId: liberacao.supervisorId, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
@@ -285,7 +286,7 @@ export async function sessoesAbertas(userId: string) {
     select: { id: true, abertaEm: true, operadorId: true, terminal: { select: { nome: true } }, aparelho: { select: { nome: true } } },
   });
   const ids = sessoes.map((s) => s.operadorId).filter((id): id is string => id !== null);
-  const pessoas = await ponte().usuarios(ids);
+  const pessoas = await pessoasPorId(ids);
   return sessoes.map((s) => ({
     id: s.id, abertaEm: s.abertaEm, terminal: s.terminal.nome, operadorId: s.operadorId,
     operador: s.aparelho ? `Aparelho ${s.aparelho.nome}` : pessoas.find((p) => p.id === s.operadorId)?.nome ?? "Pessoa removida",

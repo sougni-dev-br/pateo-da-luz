@@ -1,12 +1,12 @@
-// A ponte com o ERP (A1, PR (b)): a troca de ponte vale para o PDV inteiro, a ponte vazia responde "não há ERP" e a
-// ordem do catálogo, agora feita no PDV, é a mesma do ORDER BY que lia a categoria do ERP.
+// A ponte com o ERP (A1, PRs (b) e (d)): a troca de ponte vale para o PDV inteiro, a ponte vazia responde "não há ERP",
+// o desligamento no ERP chega pela ponte e a ordem do catálogo, agora feita no PDV, é a mesma do ORDER BY que lia a categoria do ERP.
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ordenarPorCategoria } from "../catalogo.service.js";
 import { ponte, usarPonte, type PonteErp } from "../erp/ponte.js";
 import { ponteErp } from "../erp/ponte-erp.js";
 import { SEM_ERP, ponteVazia } from "../erp/ponte-vazia.js";
-import { temPermissao } from "../senha.service.js";
+import { ativoEfetivo } from "../pessoas.service.js";
 
 afterEach(() => usarPonte());
 
@@ -23,17 +23,22 @@ describe("escolha da ponte", () => {
     expect(ponte()).toBe(ponteErp);
   });
 
-  it("a permissão do PDV passa pela ponte em uso", async () => {
-    const pedidos: Array<[string, string, string]> = [];
-    const falsa: PonteErp = {
-      ...ponteVazia,
-      temErp: true,
-      temPermissaoNoErp: async (id, chave, acao) => { pedidos.push([id, chave, acao]); return chave === "pdv"; },
-    };
-    usarPonte(falsa);
-    expect(await temPermissao("pessoa-ficticia", "pdv", "create")).toBe(true);
-    expect(await temPermissao("pessoa-ficticia", "pdv-supervisao", "approve")).toBe(false);
-    expect(pedidos).toEqual([["pessoa-ficticia", "pdv", "create"], ["pessoa-ficticia", "pdv-supervisao", "approve"]]);
+  it("o ativo da pessoa ligada a uma conta do ERP pergunta à ponte em uso (D-A1-5)", async () => {
+    const perguntas: string[] = [];
+    const resposta = new Map<string, boolean | null>([["conta-ativa", true], ["conta-desligada", false]]);
+    usarPonte({ ...ponteVazia, temErp: true, usuarioAtivo: async (id) => { perguntas.push(id); return resposta.get(id) ?? false; } });
+    expect(await ativoEfetivo({ ativo: true, usuarioErpId: null })).toBe(true);
+    expect(await ativoEfetivo({ ativo: false, usuarioErpId: "conta-ativa" })).toBe(false);
+    expect(await ativoEfetivo({ ativo: true, usuarioErpId: "conta-ativa" })).toBe(true);
+    expect(await ativoEfetivo({ ativo: true, usuarioErpId: "conta-desligada" })).toBe(false);
+    // Sem vínculo, ou já desligada no PDV, nem pergunta ao ERP.
+    expect(perguntas).toEqual(["conta-ativa", "conta-desligada"]);
+  });
+
+  it("sem ERP vale só o ativo da pessoa", async () => {
+    usarPonte(ponteVazia);
+    expect(await ativoEfetivo({ ativo: true, usuarioErpId: "conta-qualquer" })).toBe(true);
+    expect(await ativoEfetivo({ ativo: false, usuarioErpId: "conta-qualquer" })).toBe(false);
   });
 });
 
@@ -44,8 +49,8 @@ describe("ponte vazia (PDV sem ERP)", () => {
     expect(await ponteVazia.usuario("x")).toBeNull();
     expect(await ponteVazia.usuarios(["x"])).toEqual([]);
     expect(await ponteVazia.usuariosAtivos()).toEqual([]);
-    expect(await ponteVazia.temPermissaoNoErp("x", "pdv", "view")).toBe(false);
-    expect(await ponteVazia.liberaRotaNoErp("x", "/pdv/catalogo", "GET")).toBe(false);
+    expect(await ponteVazia.usuarioAtivo("x")).toBeNull();
+    expect(await ponteVazia.permissoesDoErp("x")).toBeNull();
     expect(await ponteVazia.categoriasAtivas()).toEqual([]);
     expect(await ponteVazia.categoriaExiste("x")).toBe(false);
   });

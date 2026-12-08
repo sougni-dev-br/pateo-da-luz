@@ -3,9 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { pdv, type AbrirTurno, type EstadoPdv } from "../../api/pdv";
-import { useSession } from "../../context/SessionContext";
 import { Alert, Button, EmptyState, TextField } from "../../design-system";
-import { hasPermission } from "../../lib/permissions";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { Lancamento } from "./Lancamento";
 import { MapaDeMesas } from "./MapaDeMesas";
@@ -13,10 +11,12 @@ import { MinhaSenhaDoPdv } from "./MinhaSenhaDoPdv";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import "./pdv.css";
 import { tentar, useAcao } from "./useAcao";
+import { AvisoDoEu } from "./AvisoDoEu";
+import { useEuNoPdv } from "./useEuNoPdv";
 
 /** Entrada do PDV: turno do caixa → terminal → mapa de mesas → conta. */
 export function Pdv() {
-  const { user } = useSession();
+  const quem = useEuNoPdv();
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
   const { erro, rodar } = useAcao();
   const [parametros, setParametros] = useSearchParams();
@@ -32,7 +32,9 @@ export function Pdv() {
     setParametros(proximos);
   };
 
-  if (!estado) {
+  if (quem.erro) return <div className="pdv"><AvisoDoEu erro={quem.erro} aoTentarDeNovo={() => void quem.recarregar()} /></div>;
+  // Sem saber quem é a pessoa no PDV, nenhum botão aparece (nem o aviso de "sem permissão").
+  if (!estado || quem.carregando) {
     return (
       <div className="pdv">
         {erro ? <Alert tone="error">{erro} <Button size="sm" variant="secondary" onClick={() => void recarregar()}>Tentar de novo</Button></Alert> : <p className="pdv-muted">Carregando o PDV…</p>}
@@ -41,11 +43,11 @@ export function Pdv() {
   }
 
   const pode = {
-    turno: hasPermission(user, "pdv-turno", "create"),
-    verTurno: hasPermission(user, "pdv-turno", "view"),
-    cadastros: hasPermission(user, "pdv-cadastros", "view"),
-    fiscal: hasPermission(user, "pdv-fiscal", "view"),
-    vender: hasPermission(user, "pdv", "create"),
+    turno: quem.pode("pdv-turno", "create"),
+    verTurno: quem.pode("pdv-turno", "view"),
+    cadastros: quem.pode("pdv-cadastros", "view"),
+    fiscal: quem.pode("pdv-fiscal", "view"),
+    vender: quem.pode("pdv", "create"),
   };
 
   if (!estado.turno) return <AberturaDoTurno estado={estado} podeAbrir={pode.turno} aoAbrir={recarregar} />;
@@ -86,7 +88,7 @@ function AberturaDoTurno({ estado, podeAbrir, aoAbrir }: { estado: EstadoPdv; po
   if (!podeAbrir) {
     return (
       <div className="pdv">
-        <EmptyState title="O caixa ainda não foi aberto" description="Peça a quem tem a permissão “PDV: turno do caixa” para abrir o turno antes de começar a vender." />
+        <EmptyState title="O caixa ainda não foi aberto" description="Peça a quem abre o turno do caixa no PDV para abrir o turno antes de começar a vender." />
       </div>
     );
   }

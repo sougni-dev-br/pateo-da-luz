@@ -1,22 +1,19 @@
 // A ponte dentro do ERP. Único arquivo de pdv/ que importa de security/, avisos/ ou notifications/, ou que lê
 // tabelas do ERP. Só chama o que o ERP já tem: nenhuma regra do ERP muda aqui.
 import { UserRole } from "@prisma/client";
-import type { Request } from "express";
 
 import { prisma } from "../../../config/database.js";
 import { notifyUsers } from "../../avisos/notifications.service.js";
 import { sendWhatsAppText } from "../../notifications/whatsapp.service.js";
 import {
-  getEffectiveModulePermissions, getRoleModulePermissions, permissaoQueLibera, resolvePermissionContext, userHasPermission,
-  type MenuId, type ModulePermissionMap, type PermissionAction,
+  getEffectiveModulePermissions, getRoleModulePermissions, type MenuId, type ModulePermissionMap,
 } from "../../security/menu-permissions.js";
 import { auditLog, getSessionUser, type SessionUser } from "../../security/security-utils.js";
-import { CHAVES_PDV, type AcaoPdv, type ChavePdv, type MapaDePermissoes } from "../permissoes.js";
+import { CHAVES_PDV, type ChavePdv, type MapaDePermissoes } from "../permissoes.js";
 import type { PonteErp, UsuarioErp } from "./ponte.js";
 
-// As chaves e as ações do PDV são as do ERP: se um lado mudar sem o outro, o build quebra aqui.
+// As chaves do PDV são as do ERP: se um lado mudar sem o outro, o build quebra aqui.
 const menuDoErp = (chave: ChavePdv): MenuId => chave;
-const acaoDoErp = (acao: AcaoPdv): PermissionAction => acao;
 
 /** Só as chaves do PDV do mapa de permissões do ERP. */
 const doPdv = (mapa: ModulePermissionMap): MapaDePermissoes =>
@@ -35,7 +32,12 @@ export const ponteErp: PonteErp = {
 
   async contaDaSessao(request) {
     const user = await getSessionUser(request);
-    return user ? { id: user.id } : null;
+    return user ? { id: user.id, deveTrocarSenha: Boolean(user.mustChangePassword) } : null;
+  },
+
+  async usuarioAtivo(usuarioErpId) {
+    const user = await prisma.user.findUnique({ where: { id: usuarioErpId }, select: { isActive: true } });
+    return Boolean(user?.isActive);
   },
 
   async usuario(id) {
@@ -55,12 +57,6 @@ export const ponteErp: PonteErp = {
     return users.map(comoUsuario);
   },
 
-  async temPermissaoNoErp(usuarioErpId, chave, acao) {
-    const user = await papelDoUsuario(usuarioErpId);
-    if (!user?.ativo) return false;
-    return userHasPermission(user, menuDoErp(chave), acaoDoErp(acao));
-  },
-
   async perfisDoErp() {
     return Promise.all(Object.values(UserRole).map(async (perfil) => ({
       perfil, tudo: perfil === "ADMIN", permissoes: doPdv(await getRoleModulePermissions(perfil)),
@@ -70,13 +66,6 @@ export const ponteErp: PonteErp = {
   async permissoesDoErp(usuarioErpId) {
     const user = await papelDoUsuario(usuarioErpId);
     return user ? { perfil: user.role, permissoes: doPdv(await getEffectiveModulePermissions(user)) } : null;
-  },
-
-  async liberaRotaNoErp(usuarioErpId, caminho, metodo) {
-    const contexto = await resolvePermissionContext({ path: caminho, method: metodo } as Request);
-    const user = await papelDoUsuario(usuarioErpId);
-    const permissoes = user ? await getEffectiveModulePermissions(user) : null;
-    return Boolean(contexto && permissoes && permissaoQueLibera(permissoes, contexto));
   },
 
   async categoriasAtivas() {
@@ -104,7 +93,21 @@ export const ponteErp: PonteErp = {
   },
 
   async auditarNoErp(registro, db) {
-    await auditLog(registro, db);
+    // O autor do PDV é uma pessoa (R-A1-4). No AuditLog do ERP, `userId` é sempre a conta do ERP ligada a ela (null
+    // para pessoa só do PDV), e o id da pessoa vai em `newValue.pessoaDoPdv` quando difere. Assim a cópia do PR (e)
+    // não herda id de pessoa como se fosse de usuário.
+    const pessoa = registro.userId
+      ? await prisma.pdvPessoa.findUnique({ where: { id: registro.userId }, select: { usuarioErpId: true } })
+      : null;
+    if (!pessoa || pessoa.usuarioErpId === registro.userId) {
+      await auditLog(registro, db);
+      return;
+    }
+    const valor = registro.newValue;
+    const newValue = valor && typeof valor === "object" && !Array.isArray(valor)
+      ? { ...(valor as Record<string, unknown>), pessoaDoPdv: registro.userId }
+      : valor === undefined || valor === null ? { pessoaDoPdv: registro.userId } : { valor, pessoaDoPdv: registro.userId };
+    await auditLog({ ...registro, userId: pessoa.usuarioErpId, newValue }, db);
   },
 
   async contarAuditoriaNoErp(acao, janela) {

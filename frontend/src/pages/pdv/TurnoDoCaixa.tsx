@@ -3,16 +3,16 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { FORMAS, ROTULO_FORMA, pdv, type CaixasDoTurno as ListaDeCaixas, type EstadoPdv, type ResumoDoTurno, type SessaoAberta } from "../../api/pdv";
-import { useSession } from "../../context/SessionContext";
 import { Alert, Button, EmptyState, Tabs, TextField, abaDoPainel, idDoPainel } from "../../design-system";
 import { reais } from "../../lib/dinheiro";
-import { hasPermission } from "../../lib/permissions";
 import "./pdv.css";
 import { CaixasDoTurno, Movimento } from "./CaixasDoTurno";
 import { MinhaSenhaDoPdv } from "./MinhaSenhaDoPdv";
 import { Rastreabilidade } from "./Rastreabilidade";
 import { ResumosEnviados } from "./ResumosEnviados";
 import { useAcao } from "./useAcao";
+import { AvisoDoEu } from "./AvisoDoEu";
+import { useEuNoPdv } from "./useEuNoPdv";
 
 export { diferencaDaContagem } from "./CaixasDoTurno";
 
@@ -27,7 +27,7 @@ const ABAS = [
 type Aba = (typeof ABAS)[number]["value"];
 
 export function TurnoDoCaixa() {
-  const { user } = useSession();
+  const quem = useEuNoPdv();
   const [parametros, setParametros] = useSearchParams();
   const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "turno") as Aba;
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
@@ -35,7 +35,9 @@ export function TurnoDoCaixa() {
   const [resumo, setResumo] = useState<ResumoDoTurno | null>(null);
   const [caixas, setCaixas] = useState<ListaDeCaixas | null>(null);
   const { erro, rodar } = useAcao();
-  const pode = { conferir: hasPermission(user, "pdv-turno", "approve"), movimentar: hasPermission(user, "pdv-turno", "create") };
+  const pode = { conferir: quem.pode("pdv-turno", "approve"), movimentar: quem.pode("pdv-turno", "create") };
+  // As ações dependem de quem é a pessoa no PDV: id da pessoa (não da conta do ERP) e as permissões dela.
+  const euId = quem.eu?.pessoa.id ?? null;
 
   const carregar = useCallback(() => rodar(async () => {
     const e = await pdv.estado();
@@ -52,6 +54,8 @@ export function TurnoDoCaixa() {
 
   const turnos = estado ? [...(estado.turno ? [{ ...estado.turno, aberto: true }] : []), ...estado.turnosEmConferencia.map((t) => ({ ...t, aberto: false }))] : [];
   const aberto = resumo?.turno.status === "ABERTO";
+
+  if (quem.erro) return <div className="pdv pdv-turno"><AvisoDoEu erro={quem.erro} aoTentarDeNovo={() => void quem.recarregar()} /></div>;
 
   return (
     <div className="pdv pdv-turno">
@@ -77,12 +81,13 @@ export function TurnoDoCaixa() {
           ))}
         </fieldset>
       )}
-      {resumo && caixas && (
+      {quem.carregando && <p className="pdv-muted">Carregando…</p>}
+      {!quem.carregando && resumo && caixas && (
         <div className="pdv-turno-grade">
           <ResumoDoCaixa resumo={resumo} />
-          <CaixasDoTurno lista={caixas} euId={user?.id ?? null} podeEntregar={pode.movimentar} aoMudar={carregar} />
+          <CaixasDoTurno lista={caixas} euId={euId} podeEntregar={pode.movimentar} aoMudar={carregar} />
           {aberto && pode.movimentar && <Movimento turnoId={resumo.turno.id} caixas={caixas} aoSalvar={carregar} />}
-          {aberto && pode.conferir && <SessoesAbertas />}
+          {aberto && pode.conferir && <SessoesAbertas euId={euId} />}
           {aberto && pode.conferir && <EncerrarVendas resumo={resumo} aoEncerrar={carregar} />}
         </div>
       )}
@@ -136,8 +141,7 @@ function ResumoDoCaixa({ resumo }: { resumo: ResumoDoTurno }) {
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
 /** Terminal preso por sessão esquecida: quem confere o caixa encerra, com motivo, e isso fica na trilha. */
-function SessoesAbertas() {
-  const { user } = useSession();
+function SessoesAbertas({ euId }: { euId: string | null }) {
   const [sessoes, setSessoes] = useState<SessaoAberta[] | null>(null);
   const [encerrando, setEncerrando] = useState<string | null>(null);
   const [motivo, setMotivo] = useState("");
@@ -148,7 +152,7 @@ function SessoesAbertas() {
 
   async function encerrar(e: FormEvent<HTMLFormElement>, sessao: SessaoAberta) {
     e.preventDefault();
-    const daPropriaPessoa = sessao.operadorId === user?.id;
+    const daPropriaPessoa = sessao.operadorId === euId;
     if (!daPropriaPessoa && motivo.trim().length < 3) return setErro("Informe o motivo (pelo menos 3 letras).");
     const ok = await rodar(() => pdv.encerrarSessao(sessao.id, daPropriaPessoa ? undefined : motivo.trim()));
     if (ok !== null) { setEncerrando(null); setMotivo(""); void carregar(); }
@@ -166,7 +170,7 @@ function SessoesAbertas() {
               {encerrando === s.id ? (
                 <form className="pdv-form" onSubmit={(e) => void encerrar(e, s)}>
                   <span>{s.terminal} · {s.operador}</span>
-                  {s.operadorId !== user?.id && (
+                  {s.operadorId !== euId && (
                     <TextField label="Motivo" value={motivo} maxLength={200} autoFocus onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: aparelho esquecido ligado" />
                   )}
                   <div className="pdv-acoes">

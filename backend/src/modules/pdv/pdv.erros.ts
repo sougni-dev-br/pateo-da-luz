@@ -10,8 +10,8 @@ export class ErroDoPdv extends Error {
 export type SessaoDoAutor = { id: string; terminalId: string; turnoId: string };
 
 /**
- * Quem faz a ação. `userId` é sempre a pessoa que fez (vira operadorId); `contaLogadaId` é a conta do ERP
- * da requisição, quando a ação veio pelo /pdv do ERP (forma LOGIN).
+ * Quem faz a ação. `userId` é sempre a pessoa do PDV que fez (vira operadorId); `contaLogadaId` é a conta do ERP
+ * da requisição, quando a ação veio pelo /pdv do ERP (forma LOGIN), e só serve para `usuarioSessaoId`.
  */
 export type Autor = {
   userId: string;
@@ -19,6 +19,8 @@ export type Autor = {
   userAgent: string;
   forma?: "LOGIN" | "SENHA_PDV";
   contaLogadaId?: string | null;
+  /** A pessoa do PDV ligada à conta logada (pelo vínculo, nunca supondo ids iguais): a autoaprovação compara pessoas. */
+  pessoaDaContaLogadaId?: string | null;
   /** Aparelho pareado de onde veio a ação (forma SENHA_PDV). */
   aparelhoId?: string | null;
   sessao?: SessaoDoAutor | null;

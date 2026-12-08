@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import type { z } from "zod";
 
 import { parseBody } from "../../shared/validate-body.js";
@@ -22,7 +22,10 @@ import * as s from "./pdv.schema.js";
 import { pedidoSerializado } from "./pedido.base.js";
 import { aplicarAcrescimo, aplicarDesconto, alterarTaxa, cancelarPedido, fecharPedido, informarConsumidor, preConta } from "./pedido.service.js";
 import { gerarPareamento, listarAparelhos, revogarAparelho } from "./aparelho.service.js";
-import { definirSenha, gerirSenha, minhaSenha, pessoasDoPdv } from "./senha.service.js";
+import { definirSenha, gerirSenha, minhaSenha } from "./senha.service.js";
+import { regraDaRota } from "./permissoes.js";
+import { alterarPessoa, contasParaVincular, criarPessoa, desligarOuReligar, listarPessoas, papeis } from "./pessoas.gestao.service.js";
+import { ativoEfetivo, CONTA_SEM_PESSOA, eu, pessoaDaConta, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES, temPermissao } from "./pessoas.service.js";
 import { listarSupervisores } from "./supervisao.service.js";
 import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
 import { consultarTrilha, historicoDaConta, opcoesDaTrilha, trilhaEmCsv } from "./rastreabilidade.service.js";
@@ -31,10 +34,49 @@ import {
 } from "./resumo.service.js";
 import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 
-// No /pdv do ERP, o módulo de cada prefixo (pdv, pdv-turno, pdv-cadastros, pdv-supervisao) e a ação são conferidos
-// pelo requireMenuAccess antes de chegar aqui. No /pdv-aparelho, pelo middleware do aparelho (pdv.acesso.ts), com a
-// permissão da pessoa identificada. A senha do PDV de quem autoriza é conferida dentro do serviço.
+// No /pdv pelo login do ERP, o middleware abaixo confere a sessão do ERP (pela ponte, com a troca obrigatória de senha),
+// acha a pessoa do PDV ligada à conta e aplica a regra de rota do PDV (permissoes.ts) à permissão DELA. No
+// /pdv-aparelho, o middleware do aparelho (pdv.acesso.ts) faz o mesmo com a pessoa identificada. A senha do PDV de quem
+// autoriza é conferida dentro do serviço.
 export const pdvRouter = Router();
+
+/** Só a própria pessoa e o que ela pode: vale para qualquer pessoa ativa ligada à conta, mesmo sem permissão nenhuma. */
+const ROTA_EU = "/eu";
+
+pdvRouter.use(async (request: Request, response: Response, next: NextFunction) => {
+  const conta = await ponte().contaDaSessao(request);
+  if (!conta) {
+    response.status(401).json({ message: "Sessao obrigatoria." });
+    return;
+  }
+  if (conta.deveTrocarSenha) {
+    response.status(403).json({ code: "MUST_CHANGE_PASSWORD", message: "Voce deve alterar sua senha antes de continuar. Use POST /auth/change-password." });
+    return;
+  }
+  const quem = await pessoaDaConta(conta.id);
+  if (!quem) {
+    response.status(403).json({ code: "CONTA_SEM_PESSOA", message: CONTA_SEM_PESSOA });
+    return;
+  }
+  if (!(await ativoEfetivo(quem))) {
+    response.status(403).json({ code: "PESSOA_DESLIGADA", message: "Sua pessoa no PDV está desligada. Fale com o gestor." });
+    return;
+  }
+  if (request.path !== ROTA_EU) {
+    if (!(await permissoesConfiguradas())) {
+      response.status(503).json({ message: SEM_PERMISSOES, code: CODIGO_SEM_PERMISSOES });
+      return;
+    }
+    const regra = regraDaRota(`/pdv${request.path}`, request.method);
+    if (!regra || !(await temPermissao(quem.id, regra.chave, regra.acao))) {
+      // As mesmas mensagens da guarda do ERP, que fazia esta conferência antes da A1.
+      response.status(403).json({ message: regra?.acao === "view" ? "Usuario sem permissao para acessar este modulo." : "Usuario sem permissao para executar esta acao." });
+      return;
+    }
+  }
+  (request as RequisicaoDoAparelho).autorDoPdv = autorDe(quem.id, conta.id, request);
+  next();
+});
 
 export async function responder(response: Response, status: number, acao: () => Promise<unknown>) {
   try {
@@ -49,8 +91,10 @@ export async function responder(response: Response, status: number, acao: () => 
 const ipDaRequisicao = (request: Request) =>
   String(request.headers["x-forwarded-for"] ?? request.ip ?? request.socket?.remoteAddress ?? "").split(",")[0].trim();
 
-const autorDe = (userId: string, request: Request): Autor => ({
-  userId, ipAddress: ipDaRequisicao(request), userAgent: String(request.headers["user-agent"] ?? ""), forma: "LOGIN", contaLogadaId: userId,
+/** Pela conta do ERP: quem age é a pessoa do PDV ligada a ela; a conta só fica registrada como `usuarioSessaoId`. */
+const autorDe = (pessoaId: string, contaId: string, request: Request): Autor => ({
+  userId: pessoaId, ipAddress: ipDaRequisicao(request), userAgent: String(request.headers["user-agent"] ?? ""), forma: "LOGIN",
+  contaLogadaId: contaId, pessoaDaContaLogadaId: pessoaId,
 });
 
 const sessaoDoCabecalho = (request: Request) => {
@@ -61,15 +105,12 @@ const sessaoDoCabecalho = (request: Request) => {
 /** O middleware do aparelho já deixa aqui quem foi identificado (com a sessão do aparelho). */
 export type RequisicaoDoAparelho = Request & { autorDoPdv?: Autor };
 
+/** Quem age: deixado pelo middleware do /pdv (login do ERP) ou pelo do aparelho. */
 async function autorDaSessao(request: Request, response: Response) {
-  const doAparelho = (request as RequisicaoDoAparelho).autorDoPdv;
-  if (doAparelho) return doAparelho;
-  const user = await ponte().contaDaSessao(request);
-  if (!user) {
-    response.status(401).json({ message: "Sessao obrigatoria." });
-    return null;
-  }
-  return autorDe(user.id, request);
+  const autor = (request as RequisicaoDoAparelho).autorDoPdv;
+  if (autor) return autor;
+  response.status(401).json({ message: "Sessao obrigatoria." });
+  return null;
 }
 
 type Schema<T> = z.ZodType<T, z.ZodTypeDef, unknown>;
@@ -228,6 +269,9 @@ pdvRouter.get("/turno/rastreabilidade/csv", async (request, response) => {
   }
 });
 
+// ── A própria pessoa: quem é, o papel e o que pode no PDV (os botões das telas usam isto) ──
+pdvRouter.get(ROTA_EU, leitura((autor) => eu(autor.userId, autor.contaLogadaId ?? null)));
+
 // ── Senha do PDV (a própria) ────────────────────────────────────────────────
 pdvRouter.get("/senha", leitura((autor) => minhaSenha(autor.userId)));
 pdvRouter.post("/senha", escrita(s.senhaSchema, (d, a) => definirSenha(d.senha, a)));
@@ -268,7 +312,13 @@ pdvRouter.post("/fiscal/credenciadoras", escrita(fs.credenciadoraSchema, (d, a) 
 pdvRouter.put("/fiscal/credenciadoras/:id", escrita(fs.credenciadoraSchema, (d, a, r) => salvarCredenciadora(p(r), d, a)));
 
 // ── Pessoas e aparelhos (o serviço exige "pdv-cadastros" administrar) ─────────
-pdvRouter.get("/cadastros/pessoas", leitura((autor) => pessoasDoPdv(autor)));
+pdvRouter.get("/cadastros/pessoas", leitura((autor) => listarPessoas(autor)));
+pdvRouter.get("/cadastros/pessoas/contas-do-erp", leitura((autor) => contasParaVincular(autor)));
+pdvRouter.get("/cadastros/papeis", leitura((autor) => papeis(autor)));
+pdvRouter.post("/cadastros/pessoas", escrita(s.novaPessoaSchema, (d, a) => criarPessoa(d, a), 201));
+pdvRouter.put("/cadastros/pessoas/:id", escrita(s.alterarPessoaSchema, (d, a, r) => alterarPessoa(p(r), d, a)));
+pdvRouter.post("/cadastros/pessoas/:id/desligar", escrita(s.desligarPessoaSchema, (d, a, r) => desligarOuReligar(p(r), "desligar", d, a)));
+pdvRouter.post("/cadastros/pessoas/:id/religar", escrita(s.desligarPessoaSchema, (d, a, r) => desligarOuReligar(p(r), "religar", d, a)));
 pdvRouter.post("/cadastros/pessoas/:id/senha", escrita(s.gerirSenhaSchema, (d, a, r) => gerirSenha(p(r), d.acao, d.motivo, a)));
 pdvRouter.get("/cadastros/aparelhos", leitura((autor) => listarAparelhos(autor)));
 pdvRouter.post("/cadastros/terminais/:id/pareamento", escrita(s.vazioSchema, (_d, a, r) => gerarPareamento(p(r), a), 201));

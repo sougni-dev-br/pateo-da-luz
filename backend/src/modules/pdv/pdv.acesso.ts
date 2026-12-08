@@ -3,7 +3,7 @@
 // exige uma pessoa identificada com nome e senha do PDV, e a permissão conferida é a DESSA pessoa, a cada ação.
 import { Router, type NextFunction, type Request, type Response } from "express";
 
-import { ponte } from "./erp/ponte.js";
+import { liberaRota, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES } from "./pessoas.service.js";
 import { autenticarAparelho, parear, type AparelhoAutenticado } from "./aparelho.service.js";
 import { autorDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
 import { ErroDoPdv, type SessaoDoAutor } from "./pdv.erros.js";
@@ -105,7 +105,7 @@ pdvAparelhoRouter.post("/sair", async (request, response) => {
   await responder(response, 200, async () => (sessao ? sairDoAparelho(req.aparelho!, sessao, origemDe(request)) : { ok: true }));
 });
 
-// ── Atendimento: pessoa identificada e com a permissão da rota equivalente do ERP ──
+// ── Atendimento: pessoa identificada e com a permissão do PDV que a rota pede ──
 pdvAparelhoRouter.use(async (request: Request, response: Response, next: NextFunction) => {
   const req = request as ComAparelho;
   const aparelho = req.aparelho!;
@@ -122,8 +122,12 @@ pdvAparelhoRouter.use(async (request: Request, response: Response, next: NextFun
     response.status(428).json(IDENTIFICACAO_NECESSARIA);
     return;
   }
-  // A mesma regra de módulo e ação do /pdv do ERP, aplicada à pessoa identificada.
-  if (!(await ponte().liberaRotaNoErp(identificacao.operadorId, `/pdv${request.path}`, request.method))) {
+  if (!(await permissoesConfiguradas())) {
+    response.status(503).json({ message: SEM_PERMISSOES, code: CODIGO_SEM_PERMISSOES });
+    return;
+  }
+  // A mesma regra de rota do /pdv, aplicada à pessoa identificada.
+  if (!(await liberaRota(identificacao.operadorId, `/pdv${request.path}`, request.method))) {
     response.status(403).json({ message: `${identificacao.nome} não tem permissão para esta ação no PDV.` });
     return;
   }

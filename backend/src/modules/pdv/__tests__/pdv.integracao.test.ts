@@ -1,7 +1,8 @@
 // Fluxo completo do PDV contra um banco PostgreSQL LOCAL de teste (nunca produção).
 // Roda só com PDV_TESTE_DATABASE_URL apontando para um banco cujo nome termina em "_teste":
 //   PDV_TESTE_DATABASE_URL=postgresql://.../pdv_teste npx vitest run src/modules/pdv
-// Só a sessão de login é simulada; permissões (RoleMenuPermission), PIN, transações e auditoria são reais.
+// Só a sessão de login é simulada; pessoas e papéis do PDV, PIN, transações e auditoria são reais. As pessoas e papéis
+// vêm do ERP pelo script de papéis da A1 (a1/papeis.ts), o mesmo que roda antes do PR (d).
 import { createHash, randomUUID } from "node:crypto";
 
 import { Prisma } from "@prisma/client";
@@ -31,13 +32,16 @@ import { conferirSenha, MAX_ERROS_POR_APARELHO, MAX_TENTATIVAS } from "../senha.
 import { pdvRouter } from "../pdv.routes.js";
 import { casosFiscais } from "./fiscal.casos.js";
 import { casosDeEmissao } from "./emissao.casos.js";
+import { casosDePessoas, type Conta } from "./pessoas.casos.js";
+import { aplicar, planejar } from "../a1/papeis.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
 const app = express();
 app.use(express.json());
 app.use("/pdv-aparelho", pdvAparelhoRouter);
-app.use(requireMenuAccess);
+// Como no app.ts depois do F1 da A1: o /pdv decide sozinho (sessão pela ponte, permissão da pessoa do PDV).
 app.use("/pdv", pdvRouter);
+app.use(requireMenuAccess);
 app.use((erro: unknown, _q: express.Request, res: express.Response, _n: express.NextFunction) => {
   res.status(500).json({ message: erro instanceof Error ? erro.message : "erro" });
 });
@@ -56,6 +60,17 @@ const uid = () => randomUUID();
 
 /** Sessão de terminal de cada pessoa, mandada no cabeçalho X-Pdv-Sessao como o PDV faz. */
 const sessoes: Partial<Record<Quem, string>> = {};
+
+/** Logado no ERP com uma conta qualquer (a do teste de vínculo, por exemplo). */
+function comoConta(conta: Conta, { deveTrocarSenha = false } = {}) {
+  vi.mocked(getSessionUser).mockResolvedValue({ ...conta, email: `${conta.id}@exemplo.test`, mustChangePassword: deveTrocarSenha } as never);
+  const h = { Authorization: "Bearer x" };
+  return {
+    get: (rota: string) => request(app).get(rota).set(h),
+    post: (rota: string, corpo: object = {}) => request(app).post(rota).set(h).send(corpo),
+    put: (rota: string, corpo: object) => request(app).put(rota).set(h).send(corpo),
+  };
+}
 
 function como(quem: Quem | null) {
   vi.mocked(getSessionUser).mockResolvedValue(quem ? ({ ...USUARIOS[quem], email: `${quem}@exemplo.test`, mustChangePassword: false } as never) : (null as never));
@@ -113,6 +128,8 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await prisma.userMenuPermission.create({
       data: { userId: USUARIOS.caixa.id, menuId: "pdv-supervisao", accessLevel: "NONE", canView: false, canCreate: false, canEdit: false, canDelete: false, canApprove: false, canAdmin: false },
     });
+    // Semente das pessoas e papéis do PDV a partir do ERP, só para as contas deste teste.
+    await aplicar(await planejar({ soIds: Object.values(USUARIOS).map((u) => u.id) }));
     usarRemetente(remetenteDeTeste);
     definirEsperaDaRetentativa(0);
     const categoria = await prisma.dishCategory.create({ data: { name: `Categoria de teste ${uid().slice(0, 6)}` } });
@@ -618,6 +635,9 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
 
   // Fase 2 (c): NFC-e no fechamento, com o turno 2 aberto e os cadastros fiscais da Fase 2 (a).
   casosDeEmissao(como, ids);
+
+  // Fase A1 (d): pessoas e papéis do próprio PDV.
+  casosDePessoas(como, comoConta, USUARIOS.gerente.id, USUARIOS.caixa.id);
 
   test("tentativas de PIN simultâneas não passam do limite de 5", async () => {
     const c = como("caixa");

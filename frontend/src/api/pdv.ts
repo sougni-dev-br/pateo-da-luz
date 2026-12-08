@@ -282,8 +282,18 @@ export const pdv = {
     chamar(`/pdv/cadastros/${tipo}${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
   salvarConfiguracao: (dados: EstadoPdv["configuracao"] & { modoCaixa?: ModoCaixa }) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),
 
+  /** Quem sou eu no PDV: a pessoa ligada à conta do ERP, o papel e o que ela pode fazer dentro do PDV. */
+  eu: () => chamar<EuNoPdv>("/pdv/eu"),
   pessoasDoPdv: () => chamar<PessoaDoPdv[]>("/pdv/cadastros/pessoas"),
-  gerirSenha: (userId: string, acao: "liberar" | "bloquear" | "zerar", motivo: string) => post(`/pdv/cadastros/pessoas/${id(userId)}/senha`, { acao, motivo }),
+  papeisDoPdv: () => chamar<PapelDoPdv[]>("/pdv/cadastros/papeis"),
+  contasParaVincular: () => chamar<ContaDoErp[]>("/pdv/cadastros/pessoas/contas-do-erp"),
+  /** Com `usuarioErpId` e nome vazio, o servidor usa o nome da conta do ERP. */
+  cadastrarPessoa: (clientId: string, dados: NovaPessoa) => post<{ id: string; nome: string }>("/pdv/cadastros/pessoas", { clientId, ...dados }),
+  alterarPessoa: (clientId: string, pessoaId: string, dados: AlteracaoDaPessoa) =>
+    chamar<{ id: string; nome: string }>(`/pdv/cadastros/pessoas/${id(pessoaId)}`, json("PUT", { clientId, ...dados })),
+  desligarPessoa: (clientId: string, pessoaId: string, motivo: string) => post(`/pdv/cadastros/pessoas/${id(pessoaId)}/desligar`, { clientId, motivo }),
+  religarPessoa: (clientId: string, pessoaId: string, motivo: string) => post(`/pdv/cadastros/pessoas/${id(pessoaId)}/religar`, { clientId, motivo }),
+  gerirSenha: (pessoaId: string, acao: "liberar" | "bloquear" | "zerar", motivo: string) => post(`/pdv/cadastros/pessoas/${id(pessoaId)}/senha`, { acao, motivo }),
   aparelhos: () => chamar<AparelhoPareado[]>("/pdv/cadastros/aparelhos"),
   gerarPareamento: (terminalId: string) => post<{ codigo: string; expiraEm: string; terminal: string }>(`/pdv/cadastros/terminais/${id(terminalId)}/pareamento`),
   revogarAparelho: (aparelhoId: string, motivo: string) => post(`/pdv/cadastros/aparelhos/${id(aparelhoId)}/revogar`, { motivo }),
@@ -305,10 +315,39 @@ export const pdv = {
   baixarTrilha: (filtro: FiltroDaTrilha) => downloadPdvRastreabilidadeCsv(consulta(filtro), `pdv-rastreabilidade-${filtro.dia ?? "turno"}.csv`),
 };
 
-export type PessoaDoPdv = {
-  id: string; nome: string; vende: boolean; supervisiona: boolean;
-  senha: "SEM_SENHA" | "ATIVA" | "BLOQUEADA_POR_ERROS" | "BLOQUEADA_PELO_GESTOR"; senhaDefinidaEm: string | null;
+// ── Pessoas e papéis do PDV (fase A1) ─────────────────────────────────────────
+export const CHAVES_PDV = ["pdv", "pdv-turno", "pdv-supervisao", "pdv-cadastros", "pdv-fiscal"] as const;
+export type ChavePdv = (typeof CHAVES_PDV)[number];
+export const ROTULO_CHAVE: Record<ChavePdv, string> = {
+  pdv: "Vender", "pdv-turno": "Turno do caixa", "pdv-supervisao": "Supervisão", "pdv-cadastros": "Cadastros", "pdv-fiscal": "Fiscal",
 };
+export const ACOES_PDV = ["view", "create", "edit", "delete", "approve", "admin"] as const;
+export type AcaoPdv = (typeof ACOES_PDV)[number];
+export const ROTULO_ACAO: Record<AcaoPdv, string> = { view: "ver", create: "criar", edit: "editar", delete: "excluir", approve: "aprovar", admin: "administrar" };
+export type Acoes = Record<AcaoPdv, boolean>;
+export type MapaDePermissoes = Record<ChavePdv, Acoes>;
+
+export type EuNoPdv = { pessoa: { id: string; nome: string }; papel: { id: string; nome: string } | null; contaDoErpId: string | null; permissoes: MapaDePermissoes };
+export type SituacaoDaSenha = "SEM_SENHA" | "ATIVA" | "BLOQUEADA_POR_ERROS" | "BLOQUEADA_PELO_GESTOR";
+export type PessoaDoPdv = {
+  id: string; nome: string;
+  origem: "MIGRACAO_A1" | "PDV" | "VINCULO_ERP";
+  /** Ativo no PDV; `ativoNoErp` é null quando não há conta do ERP ligada. Vale o efetivo. */
+  ativo: boolean; ativoNoErp: boolean | null; ativoEfetivo: boolean;
+  motivoDesativacao: string | null; desativadaEm: string | null;
+  contaDoErp: { id: string; nome: string | null } | null;
+  papel: { id: string; nome: string } | null;
+  /** Chave ausente: sem ajuste (vale o papel). Presente com tudo falso: ajuste zerado (bloqueia). */
+  ajustes: Partial<MapaDePermissoes>;
+  permissoes: MapaDePermissoes;
+  vende: boolean; supervisiona: boolean;
+  senha: SituacaoDaSenha; senhaDefinidaEm: string | null;
+};
+export type PapelDoPdv = { id: string; nome: string; descricao: string | null; tudo: boolean; permissoes: MapaDePermissoes };
+export type ContaDoErp = { id: string; nome: string };
+export type NovaPessoa = { nome: string; papelId?: string | null; usuarioErpId?: string | null };
+/** Em `ajustes`, null tira o ajuste da chave. */
+export type AlteracaoDaPessoa = { nome?: string; papelId?: string | null; ajustes?: Partial<Record<ChavePdv, Acoes | null>> };
 export type AparelhoPareado = {
   id: string; nome: string; terminalId: string; terminal: string; pareadoEm: string; ultimoUsoEm: string | null;
   ultimoIp: string | null; ultimoNavegador: string | null; revogadoEm: string | null; motivoRevogacao: string | null;

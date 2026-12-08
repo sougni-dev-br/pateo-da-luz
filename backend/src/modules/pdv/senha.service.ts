@@ -8,7 +8,7 @@ import bcrypt from "bcryptjs";
 
 import { prisma } from "../../config/database.js";
 import { ponte } from "./erp/ponte.js";
-import type { AcaoPdv, ChavePdv } from "./permissoes.js";
+import { temPermissao } from "./pessoas.service.js";
 import { registrarEvento } from "./evento.service.js";
 import { ErroDoPdv, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 
@@ -38,10 +38,8 @@ export function senhaFraca(senha: string) {
   return dia >= 1 && dia <= 31 && mes >= 1 && mes <= 12;
 }
 
-/** Pessoa ativa com a permissão. Até o PR (d) da A1 a permissão é a do ERP, pela ponte. */
-export async function temPermissao(userId: string, chave: ChavePdv, acao: AcaoPdv) {
-  return ponte().temPermissaoNoErp(userId, chave, acao);
-}
+/** Pessoa ativa com a permissão, pelas tabelas do PDV (pessoas.service.ts). */
+export { temPermissao };
 
 function validarFormato(senha: string) {
   if (!/^\d{6}$/.test(senha)) throw invalido("A senha do PDV tem 6 dígitos.");
@@ -182,24 +180,6 @@ async function duracaoDoBloqueio(userId: string, agora: Date) {
 // ── Gestão (Cadastros › Pessoas do PDV): "pdv-cadastros" administrar ──────────
 async function exigirGestor(autor: Autor) {
   if (!(await temPermissao(autor.userId, "pdv-cadastros", "admin"))) throw new ErroDoPdv(403, "Só quem administra os cadastros do PDV gerencia senhas.");
-}
-
-/** Quem pode usar o PDV, se tem senha, se está bloqueado. Nunca devolve o hash. */
-export async function pessoasDoPdv(autor: Autor, agora = new Date()) {
-  await exigirGestor(autor);
-  const usuarios = await ponte().usuariosAtivos();
-  const senhas = await prisma.pdvSenha.findMany({ select: { pessoaId: true, ativo: true, bloqueadoAte: true, atualizadoEm: true } });
-  const lista = await Promise.all(usuarios.map(async (u) => {
-    const [vende, supervisiona] = await Promise.all([temPermissao(u.id, "pdv", "create"), temPermissao(u.id, "pdv-supervisao", "approve")]);
-    if (!vende && !supervisiona) return null;
-    const senha = senhas.find((s) => s.pessoaId === u.id);
-    return {
-      id: u.id, nome: u.nome, vende, supervisiona,
-      senha: !senha ? "SEM_SENHA" : !senha.ativo ? "BLOQUEADA_PELO_GESTOR" : senha.bloqueadoAte && senha.bloqueadoAte > agora ? "BLOQUEADA_POR_ERROS" : "ATIVA",
-      senhaDefinidaEm: senha?.atualizadoEm ?? null,
-    };
-  }));
-  return lista.filter((p) => p !== null);
 }
 
 /** Liberar: tira o bloqueio por erros e reativa a bloqueada pelo gestor. Bloquear: a senha deixa de valer. Zerar: a pessoa define outra. */
