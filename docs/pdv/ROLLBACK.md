@@ -463,3 +463,15 @@ quem tem qualquer permissão do PDV; a nova seção oculta "pdv-vender" exige a 
 
 **Reverter:** `git revert` do commit deste PR. Links salvos para `/pdv/vender` deixam de existir e caem na tela de entrada do
 ERP; `/pdv` volta a abrir a venda.
+
+## Caixa › Cupons — NFC-e do dia com reimpressão
+
+**O que mudou:** nova aba "Cupons" no Caixa (`/pdv/turno?aba=cupons`). Lista as NFC-e de um dia operacional (uma por conta ou
+pessoa; quando a mesma conta teve uma recusada e depois uma autorizada, aparece a autorizada), com número/série, hora, turno,
+mesa/comanda, consumidor mascarado (só os 2 últimos dígitos do CPF/CNPJ), valor e situação, mais os totais do dia. O cupom
+autorizado pode ser reimpresso.
+
+**Banco:** nada mudou (sem migration). **Backend:** duas rotas só de leitura, `GET /pdv/turno/cupons?dia=` e
+`GET /pdv/turno/cupons/:id/danfe`, sob a permissão "pdv-turno". Nenhuma escrita em nota, pedido, faturamento ou estoque.
+
+**Reverter:** `git revert` do commit deste PR. A aba some e as duas rotas passam a responder 404; nada a desfazer no banco.

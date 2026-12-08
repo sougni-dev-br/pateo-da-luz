@@ -269,6 +269,8 @@ const TIPOS_DE_EVENTO = [
 
 const opcional = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((v) => (v === "" ? undefined : v), schema.optional());
 
+export const cuponsSchema = z.object({ dia });
+
 export const filtroTrilhaSchema = z.object({
   dia: opcional(dia), turnoId: opcional(id), caixaId: opcional(id), operadorId: opcional(id), terminalId: opcional(id), pedidoId: opcional(id),
   tipo: opcional(z.enum(TIPOS_DE_EVENTO)),

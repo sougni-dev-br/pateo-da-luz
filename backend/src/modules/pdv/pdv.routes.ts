@@ -26,6 +26,7 @@ import { gerarPareamento, listarAparelhos, revogarAparelho } from "./aparelho.se
 import { definirSenha, gerirSenha, minhaSenha, pessoasDoPdv } from "./senha.service.js";
 import { listarSupervisores } from "./supervisao.service.js";
 import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
+import { cuponsDoDia, danfeDoCupom } from "./cupons.service.js";
 import { consultarTrilha, historicoDaConta, opcoesDaTrilha, trilhaEmCsv } from "./rastreabilidade.service.js";
 import {
   configuracaoDoResumo, enviarResumoDoDia, enviarTeste, enviosDoTurno, reenviarResumoDoTurno, salvarDestinatario, salvarLimiteDeAlerta,
@@ -216,6 +217,9 @@ pdvRouter.post("/sessoes", escrita(s.abrirSessaoSchema, (d, a) => abrirSessao(d.
 pdvRouter.post("/sessoes/:id/encerrar", escrita(s.encerrarSessaoSchema, (d, a, r) => encerrarSessao(p(r), d.motivo, a)));
 
 // ── Rastreabilidade (pdv-turno ver) ─────────────────────────────────────────
+// Caixa › Cupons: NFC-e do dia e reimpressão (permissão do turno do caixa).
+pdvRouter.get("/turno/cupons", consulta(s.cuponsSchema, (d) => cuponsDoDia(d.dia)));
+pdvRouter.get("/turno/cupons/:id/danfe", leitura((_a, r) => danfeDoCupom(p(r))));
 pdvRouter.get("/turno/rastreabilidade", consulta(s.paginaTrilhaSchema, (d, a) => consultarTrilha(d, a)));
 pdvRouter.get("/turno/rastreabilidade/opcoes", consulta(s.filtroTrilhaSchema, (d) => {
   if (!d.dia) throw new ErroDoPdv(422, "Escolha o dia.");

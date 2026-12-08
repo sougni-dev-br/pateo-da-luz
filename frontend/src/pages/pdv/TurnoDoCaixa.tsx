@@ -10,6 +10,7 @@ import { hasPermission } from "../../lib/permissions";
 import "./pdv.css";
 import { CaixasDoTurno, Movimento } from "./CaixasDoTurno";
 import { MinhaSenhaDoPdv } from "./MinhaSenhaDoPdv";
+import { CuponsDoDia } from "./CuponsDoDia";
 import { Rastreabilidade } from "./Rastreabilidade";
 import { ResumosEnviados } from "./ResumosEnviados";
 import { useAcao } from "./useAcao";
@@ -21,6 +22,7 @@ const dataCurta = (dia: string) => dia.split("-").reverse().slice(0, 2).join("/"
 
 const ABAS = [
   { value: "turno", label: "Turno atual" },
+  { value: "cupons", label: "Cupons" },
   { value: "resumos", label: "Resumos enviados" },
   { value: "rastreabilidade", label: "Rastreabilidade" },
 ] as const;
@@ -61,6 +63,7 @@ export function TurnoDoCaixa() {
       </header>
       <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-turno" aria-label="Turno do caixa" />
       <div id={idDoPainel("pdv-turno")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-turno", aba)} className="pdv-cad-painel">
+      {aba === "cupons" && <CuponsDoDia />}
       {aba === "resumos" && <ResumosEnviados podeReenviar={pode.conferir} />}
       {aba === "rastreabilidade" && <Rastreabilidade />}
       {aba === "turno" && <>

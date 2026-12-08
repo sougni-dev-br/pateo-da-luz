@@ -393,3 +393,12 @@
 .pdv-inicio-principal .pdv-inicio-bloco svg { color: var(--text); }
 .pdv-inicio-principal .pdv-inicio-bloco strong { font-size: 26px; }
 @media (prefers-reduced-motion: reduce) { .pdv-inicio-bloco, .pdv-inicio-bloco:hover { transition: none; transform: none; } }
+
+/* ── Caixa › Cupons ─────────────────────────────────────────────────────────────── */
+.pdv-cupons { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.pdv-cupons-totais { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-4); font-variant-numeric: tabular-nums; }
+.pdv-cupons-totais strong { font-size: var(--fs-lg); }
+.pdv-cupons-alerta { color: var(--danger); font-weight: var(--fw-semibold); }
+.pdv-tabela-cupons td:nth-child(5) { white-space: nowrap; text-align: right; }
+.pdv-tabela-cupons th:nth-child(5) { text-align: right; }
+.pdv-cupom-problema td { background: var(--tint-danger); }
