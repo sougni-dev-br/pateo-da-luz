@@ -15,7 +15,7 @@ type Acesso = { chave: string; titulo: string; descricao: string; para: string; 
 /** O que a tela inicial oferece, na ordem em que aparece. Cada bloco só aparece para quem pode abrir a tela de destino. */
 export const ACESSOS: Acesso[] = [
   { chave: "vender", titulo: "PDV", descricao: "Mapa de mesas, balcão, lançamento e fechamento das contas.", para: "/pdv/vender", icone: UtensilsCrossed, pode: (u) => hasPermission(u, "pdv", "view"), principal: true },
-  { chave: "caixa", titulo: "Caixa", descricao: "Turno atual, conferência dos caixas, resumos de faturamento enviados e rastreabilidade.", para: "/pdv/turno", icone: Wallet, pode: (u) => hasPermission(u, "pdv-turno", "view") },
+  { chave: "caixa", titulo: "Caixa", descricao: "Turno atual, conferência dos caixas, cupons fiscais do dia, resumos de faturamento enviados e rastreabilidade.", para: "/pdv/turno", icone: Wallet, pode: (u) => hasPermission(u, "pdv-turno", "view") },
   { chave: "cadastros", titulo: "Cadastros", descricao: "Produtos, mesas, modificadores, tabelas de preço, pontos de caixa e terminais.", para: "/pdv/cadastros", icone: ClipboardList, pode: (u) => hasPermission(u, "pdv-cadastros", "view") },
   { chave: "usuarios", titulo: "Usuários", descricao: "Senha do PDV de cada pessoa: liberar, bloquear e zerar.", para: "/pdv/cadastros?aba=pessoas", icone: Users, pode: (u) => hasPermission(u, "pdv-cadastros", "view") },
   { chave: "configuracoes", titulo: "Configurações", descricao: "Modo do caixa, taxa de serviço, desconto sem supervisor e venda por quilo.", para: "/pdv/cadastros?aba=configuracao", icone: Settings, pode: (u) => hasPermission(u, "pdv-cadastros", "view") },

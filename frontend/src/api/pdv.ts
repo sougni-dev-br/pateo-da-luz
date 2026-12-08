@@ -22,6 +22,19 @@ export type EstadoPdv = {
   configuracao: { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean };
 };
 
+export type CupomDoDia = {
+  id: string; numero: number; serie: number; homologacao: boolean;
+  estado: "AUTORIZADA" | "ENVIADA" | "CONTINGENCIA_PENDENTE" | "REJEITADA" | "DENEGADA" | "CANCELADA";
+  valor: string; emitidaEm: string; autorizadaEm: string | null; motivo: string | null;
+  turno: number; mesa: number | null; comanda: number; parte: number | null;
+  /** Só o tipo e os 2 últimos dígitos. */
+  consumidor: { tipo: "CPF" | "CNPJ"; final: string } | null;
+};
+export type CuponsDoDia = {
+  dia: string; cupons: CupomDoDia[]; limiteAtingido: boolean;
+  totais: { autorizadas: number; valorAutorizado: string; pendentes: number; recusadas: number; canceladas: number };
+};
+
 export type ComandaNoMapa = {
   id: string; numero: number; status: "ABERTA" | "CONTA_PEDIDA"; pessoas: number; abertaEm: string; pedidoId: string | null; aguardandoNota?: boolean; total: string; itens: number;
   /** Conta dividida: quantas partes já fecharam ("Dividida · 1 de 3"). */
@@ -301,6 +314,8 @@ export const pdv = {
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/consumidor`, { clientId, documento }),
   fecharParte: (clientId: string, pedidoId: string, parteId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/fechar`, { clientId }),
   reenviarNotaDaParte: (pedidoId: string, parteId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/nota/reenviar`, {}),
+  cuponsDoDia: (dia: string) => chamar<CuponsDoDia>(`/pdv/turno/cupons?${consulta({ dia })}`),
+  danfeDoCupom: (notaId: string) => chamar<DadosDoDanfe>(`/pdv/turno/cupons/${id(notaId)}/danfe`),
   danfeDaParte: (pedidoId: string, parteId: string) => chamar<DadosDoDanfe>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/nota/danfe`),
 
   minhaSenha: () => chamar<{ cadastrada: boolean; ativa: boolean; atualizadaEm: string | null; podeSupervisionar: boolean }>("/pdv/senha"),

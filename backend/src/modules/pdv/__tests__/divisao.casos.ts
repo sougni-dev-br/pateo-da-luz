@@ -170,6 +170,38 @@ export function casosDaDivisao(como: Como, ids: Record<string, string>, supervis
       expect((await fecharParte(pedido, p2.id).expect(200)).body.status).toBe("FECHADO");
     });
 
+    test("Caixa › Cupons: as notas do dia, uma por conta ou parte, com CPF mascarado e reimpressão", async () => {
+      const recusada = await prisma.notaFiscal.findFirstOrThrow({ where: { estado: "REJEITADA", parteId: { not: null } }, orderBy: { createdAt: "desc" }, include: { pedido: true } });
+      const dia = recusada.pedido.dataOperacional.toISOString().slice(0, 10);
+      await como("estoque").get(`/pdv/turno/cupons?dia=${dia}`).expect(403);
+      await como("gerente").get("/pdv/turno/cupons?dia=2026-13-40").expect(400);
+      const r = await como("gerente").get(`/pdv/turno/cupons?dia=${dia}`).expect(200);
+      type Cupom = { id: string; serie: number; numero: number; estado: string; valor: string; parte: number | null; consumidor: { tipo: string; final: string } | null };
+      const cupons = r.body.cupons as Cupom[];
+      // A parte recusada e reenviada aparece uma vez só, com a nota autorizada.
+      expect(cupons.filter((x) => x.serie === recusada.serie && x.numero === recusada.numero)).toMatchObject([{ estado: "AUTORIZADA", parte: 1 }]);
+      expect(new Set(cupons.map((x) => `${x.serie}-${x.numero}`)).size).toBe(cupons.length);
+      // Conta que já tinha nota autorizada e depois teve uma tentativa recusada: o cupom é a autorizada.
+      const contasComAutorizada = await prisma.notaFiscal.findMany({ where: { estado: "AUTORIZADA", pedido: { dataOperacional: recusada.pedido.dataOperacional } }, select: { pedidoId: true, parteId: true }, distinct: ["pedidoId", "parteId"] });
+      expect(autorizadasNaLista()).toBe(contasComAutorizada.length);
+      expect(cupons.some((x) => x.consumidor?.tipo === "CPF" && x.consumidor.final === "25")).toBe(true);
+      expect(JSON.stringify(r.body)).not.toContain("52998224725");
+      function autorizadasNaLista() { return cupons.filter((x) => x.estado === "AUTORIZADA").length; }
+      const autorizadas = cupons.filter((x) => x.estado === "AUTORIZADA");
+      expect(r.body.totais.autorizadas).toBe(autorizadas.length);
+      expect(centavos(r.body.totais.valorAutorizado)).toBe(autorizadas.reduce((s, x) => s + centavos(x.valor), 0));
+      expect(r.body.limiteAtingido).toBe(false);
+      // Dia sem venda: lista vazia.
+      expect((await como("gerente").get("/pdv/turno/cupons?dia=2001-01-01").expect(200)).body).toMatchObject({ cupons: [], totais: { autorizadas: 0, valorAutorizado: "0.00" } });
+
+      // Reimpressão: só nota autorizada.
+      const danfe = await como("gerente").get(`/pdv/turno/cupons/${autorizadas[0].id}/danfe`).expect(200);
+      expect(danfe.body.chave).toHaveLength(44);
+      await como("gerente").get(`/pdv/turno/cupons/${recusada.id}/danfe`).expect(409);
+      await como("gerente").get("/pdv/turno/cupons/naoexiste123/danfe").expect(404);
+      await como("estoque").get(`/pdv/turno/cupons/${autorizadas[0].id}/danfe`).expect(403);
+    });
+
     test("divisão: refazer o que falta pede supervisor e reparte só o restante", async () => {
       await emissao(false);
       const pedido = await contaAberta();
