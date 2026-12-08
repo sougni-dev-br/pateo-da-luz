@@ -8,6 +8,7 @@ import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import "./pdv.css";
 import { Aparelhos } from "./AparelhosEPessoas";
 import { AvisoDoEu } from "./AvisoDoEu";
+import { CORES_DOS_GRUPOS } from "./grupos";
 import { PessoasEPapeis } from "./PessoasEPapeis";
 import { ResumoDoPdv } from "./ResumoDoPdv";
 import { useAcao } from "./useAcao";
@@ -15,7 +16,7 @@ import { useEuNoPdv } from "./useEuNoPdv";
 
 const ABAS = [
   { value: "produtos", label: "Produtos" },
-  { value: "categorias", label: "Categorias" },
+  { value: "categorias", label: "Grupos" },
   { value: "mesas", label: "Mesas" },
   { value: "modificadores", label: "Modificadores" },
   { value: "tabelas", label: "Tabelas de preço" },
@@ -106,11 +107,11 @@ function Lista({ titulo, vazio, podeEditar, aoNovo, children, formulario, acaoEx
   );
 }
 
-function Linha({ titulo, detalhe, ativo, podeEditar, aoEditar }: { titulo: ReactNode; detalhe: ReactNode; ativo: boolean; podeEditar: boolean; aoEditar: () => void }) {
+function Linha({ titulo, nome, detalhe, ativo, podeEditar, aoEditar }: { titulo: ReactNode; nome?: string; detalhe: ReactNode; ativo: boolean; podeEditar: boolean; aoEditar: () => void }) {
   return (
     <li className={ativo ? "" : "pdv-inativo"}>
       <div><strong>{titulo}</strong><small>{detalhe}{ativo ? "" : " · inativo"}</small></div>
-      {podeEditar && <button type="button" className="pdv-icone" aria-label={`Editar ${typeof titulo === "string" ? titulo : ""}`} onClick={aoEditar}><Pencil size={15} aria-hidden /></button>}
+      {podeEditar && <button type="button" className="pdv-icone" aria-label={`Editar ${nome ?? (typeof titulo === "string" ? titulo : "")}`} onClick={aoEditar}><Pencil size={15} aria-hidden /></button>}
     </li>
   );
 }
@@ -141,21 +142,21 @@ function Produtos({ dados, podeEditar, aoSalvar }: Props<Produto>) {
       formulario={editando && <FormProduto key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} dados={dados} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
       {dados.produtos.map((p) => (
         <Linha key={p.id} titulo={p.nome} ativo={p.ativo} podeEditar={podeEditar} aoEditar={() => editar(p)}
-          detalhe={`${p.codigo}${p.atalho ? ` · atalho ${p.atalho}` : ""} · ${p.categoria} · ${TIPOS_PRODUTO[p.tipo as keyof typeof TIPOS_PRODUTO] ?? p.tipo} · ${reais(p.precoBase)}`} />
+          detalhe={`código ${p.codigo}${p.atalho ? ` · atalho ${p.atalho}` : ""} · ${p.categoria} · ${TIPOS_PRODUTO[p.tipo as keyof typeof TIPOS_PRODUTO] ?? p.tipo} · ${reais(p.precoBase)}`} />
       ))}
     </Lista>
   );
 }
 
 function FormProduto({ registro, dados, aoFechar, aoSalvar }: { registro: Produto | null; dados: Dados; aoFechar: () => void; aoSalvar: () => void }) {
-  const [f, setF] = useState({ codigo: registro?.codigo ?? "", nome: registro?.nome ?? "", categoriaId: registro?.categoriaId ?? "", tipo: registro?.tipo ?? "UNITARIO", preco: registro ? registro.precoBase.replace(".", ",") : "", atalho: registro?.atalho ?? "", ativo: registro?.ativo ?? true });
+  const [f, setF] = useState({ nome: registro?.nome ?? "", categoriaId: registro?.categoriaId ?? "", tipo: registro?.tipo ?? "UNITARIO", preco: registro ? registro.precoBase.replace(".", ",") : "", atalho: registro?.atalho ?? "", ativo: registro?.ativo ?? true });
   const { ocupado, erro, setErro, rodar } = useAcao();
   const salvar = async () => {
     const precoBase = valorParaEnvio(f.preco);
     if (!precoBase) return setErro("Informe o preço, por exemplo 39,90.");
-    if (!f.categoriaId) return setErro("Escolha a categoria.");
+    if (!f.categoriaId) return setErro("Escolha o grupo.");
     const ok = await rodar(() => pdv.salvar("produtos", registro?.id ?? null, {
-      codigo: f.codigo.trim(), nome: f.nome.trim(), categoriaId: f.categoriaId, tipo: f.tipo, precoBase, ativo: f.ativo,
+      nome: f.nome.trim(), categoriaId: f.categoriaId, tipo: f.tipo, precoBase, ativo: f.ativo,
       atalho: f.atalho.trim() || null, dishId: registro?.dishId ?? null, productId: registro?.productId ?? null,
     }));
     if (ok !== null) aoSalvar();
@@ -163,15 +164,15 @@ function FormProduto({ registro, dados, aoFechar, aoSalvar }: { registro: Produt
   return (
     <Formulario titulo={registro ? `Editar ${registro.nome}` : "Novo produto"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
       <div className="pdv-linha-campos">
-        <TextField label="Código" value={f.codigo} maxLength={20} onChange={(e) => setF({ ...f, codigo: e.target.value })} autoFocus />
-        <TextField label="Atalho (opcional)" value={f.atalho} maxLength={10} onChange={(e) => setF({ ...f, atalho: e.target.value })} hint="Digitado na busca, lança direto" />
+        <TextField label="Código" value={registro?.codigo ?? ""} placeholder="Automático" readOnly hint={registro ? "Não muda" : "O próximo número, ao salvar"} />
+        <TextField label="Atalho (opcional)" value={f.atalho} maxLength={10} onChange={(e) => setF({ ...f, atalho: e.target.value })} hint="Com letra (ex.: pe); número é o código" />
       </div>
-      <TextField label="Nome" value={f.nome} maxLength={120} onChange={(e) => setF({ ...f, nome: e.target.value })} />
+      <TextField label="Nome" value={f.nome} maxLength={120} onChange={(e) => setF({ ...f, nome: e.target.value })} autoFocus />
       <div className="pdv-linha-campos">
         <label className="pdv-campo">
-          <span>Categoria</span>
+          <span>Grupo</span>
           <select value={f.categoriaId} onChange={(e) => setF({ ...f, categoriaId: e.target.value })}>
-            <option value="" disabled>{dados.categorias.length ? "Escolha" : "Nenhuma categoria ativa"}</option>
+            <option value="" disabled>{dados.categorias.length ? "Escolha" : "Nenhum grupo ativo"}</option>
             {dados.categorias.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
@@ -183,48 +184,93 @@ function FormProduto({ registro, dados, aoFechar, aoSalvar }: { registro: Produt
         </label>
         <TextField label={f.tipo === "PESO" ? "Preço por kg (R$)" : "Preço (R$)"} inputMode="decimal" value={f.preco} onChange={(e) => setF({ ...f, preco: e.target.value })} />
       </div>
-      {dados.categorias.length === 0 && <Alert tone="warning">Não há categoria ativa. Cadastre uma na aba Categorias antes de criar produtos.</Alert>}
+      {dados.categorias.length === 0 && <Alert tone="warning">Não há grupo ativo. Cadastre um na aba Grupos antes de criar produtos.</Alert>}
       <CampoAtivo ativo={f.ativo} aoMudar={(ativo) => setF({ ...f, ativo })} />
     </Formulario>
   );
 }
 
 type Categoria = Dados["categoriasDoPdv"][number];
-/** Categorias do próprio PDV (A1 (g)). As que vieram do cardápio do ERP continuam aqui, agora editadas no PDV. */
+const produtosDoGrupo = (n: number) => (n === 0 ? "nenhum produto" : n === 1 ? "1 produto" : `${n} produtos`);
+
+/**
+ * Grupos da venda, em árvore (sem limite de níveis): cada um com código automático, ordem manual e cor opcional.
+ * Os que vieram do cardápio do ERP continuam aqui, editados no PDV.
+ */
 function Categorias({ dados, podeEditar, aoSalvar }: Props<Categoria>) {
   const { editando, novo, editar, fechar } = useEdicao<Categoria>();
-  const proxima = Math.max(0, ...dados.categoriasDoPdv.map((c) => c.ordem)) + 1;
-  const produtos = (n: number) => (n === 0 ? "nenhum produto" : n === 1 ? "1 produto" : `${n} produtos`);
   return (
-    <Lista titulo="Categorias" vazio={dados.categoriasDoPdv.length === 0} podeEditar={podeEditar} aoNovo={novo}
-      formulario={editando && <FormCategoria key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} proxima={proxima} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+    <Lista titulo="Grupos" vazio={dados.categoriasDoPdv.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormCategoria key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} todos={dados.categoriasDoPdv} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
       {dados.categoriasDoPdv.map((c) => (
-        <Linha key={c.id} titulo={c.nome} ativo={c.ativa} podeEditar={podeEditar} aoEditar={() => editar(c)}
-          detalhe={`ordem ${c.ordem} · ${produtos(c.produtos)}${c.veioDoErp ? " · veio do cardápio do ERP" : ""}`} />
+        <Linha key={c.id} nome={c.nome} ativo={c.ativa} podeEditar={podeEditar} aoEditar={() => editar(c)}
+          titulo={<span className="pdv-grupo-titulo" style={{ paddingInlineStart: `${Math.min(c.nivel, 6) * 1.25}rem` }}>
+            <span className="pdv-grupo-cor" style={c.cor ? { background: c.cor } : undefined} aria-hidden />{c.nome}
+          </span>}
+          detalhe={`código ${c.codigo} · ordem ${c.ordem} · ${produtosDoGrupo(c.produtos)}${c.nivel > 0 ? ` · em ${c.caminho.slice(0, c.caminho.length - c.nome.length - 3)}` : ""}${c.veioDoErp ? " · veio do cardápio do ERP" : ""}`} />
       ))}
     </Lista>
   );
 }
 
-function FormCategoria({ registro, proxima, aoFechar, aoSalvar }: { registro: Categoria | null; proxima: number; aoFechar: () => void; aoSalvar: () => void }) {
-  const [f, setF] = useState({ nome: registro?.nome ?? "", ordem: String(registro?.ordem ?? proxima), ativa: registro?.ativa ?? true });
+/** Os grupos que podem ficar em cima deste: todos, menos ele mesmo e os que estão dentro dele. */
+export function paisPossiveis(todos: Categoria[], id: string | null): Categoria[] {
+  if (!id) return todos;
+  const fora = new Set([id]);
+  for (let mudou = true; mudou;) {
+    mudou = false;
+    for (const g of todos) if (g.paiId && fora.has(g.paiId) && !fora.has(g.id)) { fora.add(g.id); mudou = true; }
+  }
+  return todos.filter((g) => !fora.has(g.id));
+}
+
+function FormCategoria({ registro, todos, aoFechar, aoSalvar }: { registro: Categoria | null; todos: Categoria[]; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ nome: registro?.nome ?? "", paiId: registro?.paiId ?? "", ordem: "", ativa: registro?.ativa ?? true, cor: registro?.cor ?? "" });
   const { ocupado, erro, setErro, rodar } = useAcao();
+  const pais = paisPossiveis(todos, registro?.id ?? null);
+  // Ordem sugerida: depois do último irmão no mesmo nível.
+  const proxima = Math.max(0, ...todos.filter((g) => (g.paiId ?? "") === f.paiId && g.id !== registro?.id).map((g) => g.ordem)) + 1;
+  const ordemTexto = f.ordem || String(registro && (registro.paiId ?? "") === f.paiId ? registro.ordem : proxima);
+  const temSubgrupoAtivo = Boolean(registro && todos.some((g) => g.paiId === registro.id && g.ativa));
   const salvar = async () => {
     const nome = f.nome.trim();
-    if (nome.length < 2) return setErro("Informe o nome da categoria.");
-    const ordem = Number(f.ordem || "0");
+    if (nome.length < 2) return setErro("Informe o nome do grupo.");
+    const ordem = Number(ordemTexto || "0");
     if (!Number.isInteger(ordem) || ordem > 9999) return setErro("Ordem: de 0 a 9999.");
-    const ok = await rodar(() => pdv.salvar("categorias", registro?.id ?? null, { nome, ordem, ativa: f.ativa }));
+    const ok = await rodar(() => pdv.salvar("categorias", registro?.id ?? null, { nome, ordem, ativa: f.ativa, paiId: f.paiId || null, cor: f.cor || null }));
     if (ok !== null) aoSalvar();
   };
   return (
-    <Formulario titulo={registro ? `Editar ${registro.nome}` : "Nova categoria"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+    <Formulario titulo={registro ? `Editar ${registro.nome}` : "Novo grupo"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
       <div className="pdv-linha-campos">
         <TextField label="Nome" value={f.nome} maxLength={60} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: Bebidas" autoFocus />
-        <TextField label="Ordem na lista" inputMode="numeric" value={f.ordem} onChange={(e) => setF({ ...f, ordem: e.target.value.replace(/\D/g, "") })} />
+        <TextField label="Código" value={registro ? String(registro.codigo) : ""} placeholder="Automático" readOnly hint={registro ? "Não muda" : "O próximo número, ao salvar"} />
       </div>
+      <div className="pdv-linha-campos">
+        <label className="pdv-campo">
+          <span>Dentro do grupo</span>
+          <select value={f.paiId} onChange={(e) => setF({ ...f, paiId: e.target.value, ordem: "" })}>
+            <option value="">Nenhum (grupo principal)</option>
+            {pais.map((g) => <option key={g.id} value={g.id} disabled={!g.ativa && g.id !== registro?.paiId}>{g.caminho}{g.ativa ? "" : " (inativo)"}</option>)}
+          </select>
+        </label>
+        <TextField label="Ordem na tela" inputMode="numeric" value={ordemTexto} onChange={(e) => setF({ ...f, ordem: e.target.value.replace(/\D/g, "") })} />
+      </div>
+      <fieldset className="pdv-segmentos pdv-cores">
+        <legend>Cor do bloco na venda</legend>
+        <label className={f.cor === "" ? "ativo" : ""}><input type="radio" name="pdv-grupo-cor" checked={f.cor === ""} onChange={() => setF({ ...f, cor: "" })} /> Sem cor</label>
+        {CORES_DOS_GRUPOS.map((c) => (
+          <label key={c.valor} className={f.cor === c.valor ? "ativo" : ""} title={c.nome}>
+            <input type="radio" name="pdv-grupo-cor" checked={f.cor === c.valor} onChange={() => setF({ ...f, cor: c.valor })} aria-label={c.nome} />
+            <span className="pdv-grupo-cor" style={{ background: c.valor }} aria-hidden />
+          </label>
+        ))}
+      </fieldset>
+      {registro && !f.ativa && temSubgrupoAtivo && (
+        <Alert tone="warning">Este grupo tem subgrupo ativo. Desative ou mova os subgrupos antes.</Alert>
+      )}
       {registro && !f.ativa && registro.produtos > 0 && (
-        <Alert tone="info">Os produtos que já usam esta categoria continuam com ela; ela só sai da lista de novos produtos.</Alert>
+        <Alert tone="info">Os produtos que já usam este grupo continuam com ele; ele sai da venda e da lista de novos produtos.</Alert>
       )}
       <CampoAtivo ativo={f.ativa} aoMudar={(ativa) => setF({ ...f, ativa })} />
     </Formulario>
@@ -329,7 +375,7 @@ function FormLoteDeMesas({ inicio, aoFechar, aoSalvar }: { inicio: number | null
 type Modificador = Dados["modificadores"][number];
 function Modificadores({ dados, podeEditar, aoSalvar }: Props<Modificador>) {
   const { editando, novo, editar, fechar } = useEdicao<Modificador>();
-  const alvo = (m: Modificador) => m.produtoId ? dados.produtos.find((p) => p.id === m.produtoId)?.nome ?? "produto" : `categoria ${dados.categorias.find((c) => c.id === m.categoriaId)?.name ?? ""}`;
+  const alvo = (m: Modificador) => m.produtoId ? dados.produtos.find((p) => p.id === m.produtoId)?.nome ?? "produto" : `grupo ${dados.categorias.find((c) => c.id === m.categoriaId)?.name ?? ""}`;
   return (
     <Lista titulo="Modificadores" vazio={dados.modificadores.length === 0} podeEditar={podeEditar} aoNovo={novo}
       formulario={editando && <FormModificador key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} dados={dados} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
@@ -345,7 +391,7 @@ function FormModificador({ registro, dados, aoFechar, aoSalvar }: { registro: Mo
   const salvar = async () => {
     const precoAdicional = valorParaEnvio(f.preco || "0");
     if (precoAdicional === null) return setErro("Preço adicional inválido.");
-    if (!f.alvoId) return setErro(f.vinculo === "produto" ? "Escolha o produto." : "Escolha a categoria.");
+    if (!f.alvoId) return setErro(f.vinculo === "produto" ? "Escolha o produto." : "Escolha o grupo.");
     const ok = await rodar(() => pdv.salvar("modificadores", registro?.id ?? null, {
       produtoId: f.vinculo === "produto" ? f.alvoId : null, categoriaId: f.vinculo === "categoria" ? f.alvoId : null, descricao: f.descricao.trim(), precoAdicional, ativo: f.ativo,
     }));
@@ -357,13 +403,13 @@ function FormModificador({ registro, dados, aoFechar, aoSalvar }: { registro: Mo
       <fieldset className="pdv-segmentos">
         <legend>Vale para</legend>
         <label className={f.vinculo === "produto" ? "ativo" : ""}><input type="radio" name="pdv-mod-vinculo" checked={f.vinculo === "produto"} onChange={() => setF({ ...f, vinculo: "produto", alvoId: "" })} /> Um produto</label>
-        <label className={f.vinculo === "categoria" ? "ativo" : ""}><input type="radio" name="pdv-mod-vinculo" checked={f.vinculo === "categoria"} onChange={() => setF({ ...f, vinculo: "categoria", alvoId: "" })} /> Uma categoria</label>
+        <label className={f.vinculo === "categoria" ? "ativo" : ""}><input type="radio" name="pdv-mod-vinculo" checked={f.vinculo === "categoria"} onChange={() => setF({ ...f, vinculo: "categoria", alvoId: "" })} /> Um grupo</label>
       </fieldset>
       <div className="pdv-linha-campos">
         <label className="pdv-campo">
-          <span>{f.vinculo === "produto" ? "Produto" : "Categoria"}</span>
+          <span>{f.vinculo === "produto" ? "Produto" : "Grupo"}</span>
           <select value={f.alvoId} onChange={(e) => setF({ ...f, alvoId: e.target.value })}>
-            <option value="" disabled>{opcoes.length ? "Escolha" : f.vinculo === "produto" ? "Nenhum produto cadastrado" : "Nenhuma categoria ativa"}</option>
+            <option value="" disabled>{opcoes.length ? "Escolha" : f.vinculo === "produto" ? "Nenhum produto cadastrado" : "Nenhum grupo ativo"}</option>
             {opcoes.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
           </select>
         </label>

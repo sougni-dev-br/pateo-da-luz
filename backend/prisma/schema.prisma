@@ -5739,7 +5739,8 @@ model PdvSenha {
 
 model PdvProduto {
   id            String                @id @default(cuid())
-  codigo        String                @unique
+  /// Automático (1, 2, 3…), pela sequência do banco; nunca reaproveitado. Texto porque o item vendido guarda o código da venda.
+  codigo        String                @unique @default(dbgenerated("(nextval('\"PdvProduto_codigo_seq\"'::regclass))::text"))
   nome          String
   categoriaId   String
   categoria     PdvCategoria          @relation(fields: [categoriaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -6181,6 +6182,14 @@ model PdvCategoria {
   id             String                @id @default(cuid())
   /// Subcategoria vira "Pai › Filho". Não é único: o ERP tem o mesmo nome no salão e no delivery.
   nome           String
+  /// Código do grupo: automático e sequencial, nunca reaproveitado.
+  codigo         Int                   @unique @default(autoincrement())
+  /// Grupo de cima; sem limite de níveis. O serviço impede ciclo.
+  paiId          String?
+  pai            PdvCategoria?         @relation("PdvGrupoArvore", fields: [paiId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subgrupos      PdvCategoria[]        @relation("PdvGrupoArvore")
+  /// Cor do bloco na tela de venda (#RRGGBB), opcional.
+  cor            String?
   ordem          Int                   @default(0)
   ativa          Boolean               @default(true)
   /// Vínculo externo com DishCategory.id, sem chave estrangeira.
@@ -6191,6 +6200,7 @@ model PdvCategoria {
   modificadores  PdvModificadorOpcao[]
 
   @@index([ativa, ordem])
+  @@index([paiId])
 }
 
 /// Trilha das ações de gestão do PDV. Só inclusão; o único UPDATE aceito é marcar a cópia no AuditLog (trigger).

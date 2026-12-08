@@ -73,7 +73,7 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>) {
     });
     expect(danfe.body.avisoHomologacao).toMatch(/SEM VALOR FISCAL/);
     // Em homologação, a SEFAZ exige este texto na descrição do 1º item.
-    expect(danfe.body.itens).toEqual([expect.objectContaining({ codigo: "PE01", descricao: danfe.body.avisoHomologacao, valor: "25.00" })]);
+    expect(danfe.body.itens).toEqual([expect.objectContaining({ codigo: ids.codigoPrato, descricao: danfe.body.avisoHomologacao, valor: "25.00" })]);
     expect(danfe.body.qrCodeSvg).toMatch(/^<svg/);
     expect(danfe.body.chaveEmGrupos.split(" ")).toHaveLength(11);
   });

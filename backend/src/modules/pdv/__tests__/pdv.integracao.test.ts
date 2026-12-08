@@ -158,11 +158,21 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
 
   test("cadastros e senha do PDV", async () => {
     const g = como("gerente");
-    const prato = await g.post("/pdv/cadastros/produtos", { codigo: "PE01", nome: "Prato executivo", categoriaId: ids.categoria, precoBase: "25.00", atalho: "1" }).expect(201);
-    const suco = await g.post("/pdv/cadastros/produtos", { codigo: "SC01", nome: "Suco natural", categoriaId: ids.categoria, precoBase: "9.50" }).expect(201);
-    await g.post("/pdv/cadastros/produtos", { codigo: "PE01", nome: "Duplicado", categoriaId: ids.categoria, precoBase: "1" }).expect(409);
+    // O código é automático: o informado é ignorado e o banco dá o próximo número; atalho repetido não passa.
+    const prato = await g.post("/pdv/cadastros/produtos", { codigo: "PE01", nome: "Prato executivo", categoriaId: ids.categoria, precoBase: "25.00", atalho: "pe" }).expect(201);
+    const suco = await g.post("/pdv/cadastros/produtos", { nome: "Suco natural", categoriaId: ids.categoria, precoBase: "9.50" }).expect(201);
+    expect(prato.body.codigo).toMatch(/^[0-9]+$/);
+    expect(Number(suco.body.codigo)).toBe(Number(prato.body.codigo) + 1);
+    await g.post("/pdv/cadastros/produtos", { nome: "Duplicado", categoriaId: ids.categoria, precoBase: "1", atalho: "pe" }).expect(409);
+    // Atalho só com número confundiria com o código.
+    await g.post("/pdv/cadastros/produtos", { nome: "Só número", categoriaId: ids.categoria, precoBase: "1", atalho: "7" }).expect(400);
+    // Alterar não troca o código.
+    const alterado = await g.put(`/pdv/cadastros/produtos/${suco.body.id}`, { codigo: "X9", nome: "Suco natural", categoriaId: ids.categoria, precoBase: "9.50" }).expect(200);
+    expect(alterado.body.codigo).toBe(suco.body.codigo);
     ids.prato = prato.body.id;
     ids.suco = suco.body.id;
+    ids.codigoPrato = prato.body.codigo;
+    ids.codigoSuco = suco.body.codigo;
     ids.bacon = (await g.post("/pdv/cadastros/modificadores", { produtoId: ids.prato, descricao: "Bacon extra", precoAdicional: "4.00" }).expect(201)).body.id;
     ids.semCebola = (await g.post("/pdv/cadastros/modificadores", { produtoId: ids.prato, descricao: "Sem cebola" }).expect(201)).body.id;
     ids.mesa1 = (await g.post("/pdv/cadastros/mesas", { numero: 1, capacidade: 4 }).expect(201)).body.id;
@@ -274,7 +284,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(repetido.body.itens).toHaveLength(2);
     expect(repetido.body.totais).toEqual({ subtotal: "67.50", taxaServico: "6.75", desconto: "0.00", acrescimo: "0.00", total: "74.25" });
     const prato = repetido.body.itens[0];
-    expect(prato).toMatchObject({ codigo: "PE01", descricao: "Prato executivo", unidade: "UN", precoUnitario: "25.00", valorBruto: "58.00", observacao: "ponto da carne: bem passado" });
+    expect(prato).toMatchObject({ codigo: ids.codigoPrato, descricao: "Prato executivo", unidade: "UN", precoUnitario: "25.00", valorBruto: "58.00", observacao: "ponto da carne: bem passado" });
     expect(prato.modificadores.map((m: { descricao: string }) => m.descricao).sort()).toEqual(["Bacon extra", "Sem cebola"]);
 
     await c.post(`/pdv/pedidos/${ids.pedidoA}/itens`, { itens: [{ clientId: uid(), produtoId: ids.prato, quantidade: "1.5" }] }).expect(422);
@@ -289,7 +299,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     const lancado = await c.post(`/pdv/pedidos/${b.body.id}/itens`, {
       itens: [{ clientId: uid(), produtoId: ids.prato, quantidade: 1 }, { clientId: uid(), produtoId: ids.suco, quantidade: 1 }],
     }).expect(201);
-    const pratoB = lancado.body.itens.find((i: { codigo: string }) => i.codigo === "PE01");
+    const pratoB = lancado.body.itens.find((i: { codigo: string }) => i.codigo === ids.codigoPrato);
     const transferido = await c.post(`/pdv/itens/${pratoB.id}/transferir`, { clientId: uid(), comandaDestinoId: ids.comandaA, motivo: "lançado na mesa errada" }).expect(200);
     expect(transferido.body.totais.subtotal).toBe("9.50");
 
@@ -342,7 +352,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   test("cancelar item com PIN: enviado vira perda", async () => {
     const c = como("caixa");
     const pedido = await c.get(`/pdv/pedidos/${ids.pedidoA}`).expect(200);
-    const sucos = pedido.body.itens.filter((i: { codigo: string; status: string }) => i.codigo === "SC01" && i.status === "ATIVO");
+    const sucos = pedido.body.itens.filter((i: { codigo: string; status: string }) => i.codigo === ids.codigoSuco && i.status === "ATIVO");
     await c.post(`/pdv/pedidos/${ids.pedidoA}/enviar`, { clientId: uid(), itemIds: [sucos[1].id] }).expect(200);
     await c.post(`/pdv/itens/${sucos[1].id}/cancelar`, { clientId: uid(), motivo: "cliente desistiu" }).expect(400);
     const autorizacao = { supervisorId: USUARIOS.gerente.id, pin: PIN };

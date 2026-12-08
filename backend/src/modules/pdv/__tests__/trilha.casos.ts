@@ -113,8 +113,8 @@ export function casosDaTrilha(como: Como, gerenteId: string) {
     expect(cadastros.categorias.some((c) => c.id === doErp.id)).toBe(false);
     expect(await prisma.pdvCategoria.findUnique({ where: { id: doErp.id } })).toBeNull();
     // Produto só aceita categoria do PDV: a do ERP é "inexistente".
-    await g.post("/pdv/cadastros/produtos", { codigo: `C${marca.slice(0, 6)}`, nome: "Água", categoriaId: doErp.id, precoBase: "4" }).expect(422);
-    await g.post("/pdv/cadastros/produtos", { codigo: `C${marca.slice(0, 6)}`, nome: "Água", categoriaId: criada.body.id, precoBase: "4" }).expect(201);
+    await g.post("/pdv/cadastros/produtos", { nome: "Água", categoriaId: doErp.id, precoBase: "4" }).expect(422);
+    await g.post("/pdv/cadastros/produtos", { nome: "Água", categoriaId: criada.body.id, precoBase: "4" }).expect(201);
 
     const g2 = g as Cliente & { put: (rota: string, corpo: object) => Test };
     await g2.put(`/pdv/cadastros/categorias/${randomUUID()}`, { nome: "Nenhuma" }).expect(404);
@@ -125,6 +125,40 @@ export function casosDaTrilha(como: Como, gerenteId: string) {
     const trilha = await prisma.pdvAuditoria.findMany({ where: { entidade: "PdvCategoria", entidadeId: criada.body.id }, orderBy: { em: "asc" } });
     expect(trilha.map((t) => t.acao)).toEqual(["PDV_CATEGORIA_CRIADA", "PDV_CATEGORIA_ALTERADA"]);
     expect(trilha[1].antes).toMatchObject({ nome: `Bebidas ${marca}`, ativa: true });
+  });
+
+  test("grupos em árvore: código automático, cor, sem ciclo, e a venda recebe os grupos ativos", async () => {
+    const g = como("gerente") as Cliente & { put: (rota: string, corpo: object) => Test };
+    const bebidas = (await g.post("/pdv/cadastros/categorias", { nome: `Bebidas ${marca}`, cor: "#1f7a8c" }).expect(201)).body;
+    const cervejas = (await g.post("/pdv/cadastros/categorias", { nome: "Cervejas", paiId: bebidas.id }).expect(201)).body;
+    const artesanais = (await g.post("/pdv/cadastros/categorias", { nome: "Artesanais", paiId: cervejas.id }).expect(201)).body;
+    expect(bebidas.cor).toBe("#1F7A8C");
+    expect([cervejas.codigo, artesanais.codigo]).toEqual([bebidas.codigo + 1, bebidas.codigo + 2]);
+    await g.post("/pdv/cadastros/categorias", { nome: "Cor ruim", cor: "azul" }).expect(400);
+    await g.post("/pdv/cadastros/categorias", { nome: "Sem pai", paiId: randomUUID() }).expect(422);
+    // Sem ciclo: nem dentro de si, nem dentro de um subgrupo seu.
+    await g.put(`/pdv/cadastros/categorias/${bebidas.id}`, { nome: bebidas.nome, paiId: bebidas.id }).expect(422);
+    await g.put(`/pdv/cadastros/categorias/${bebidas.id}`, { nome: bebidas.nome, paiId: artesanais.id }).expect(422);
+    // O código não muda ao alterar; o produto mostra o caminho do grupo.
+    const movido = await g.put(`/pdv/cadastros/categorias/${artesanais.id}`, { nome: "Artesanais", paiId: bebidas.id, codigo: 1 }).expect(200);
+    expect(movido.body).toMatchObject({ codigo: artesanais.codigo, paiId: bebidas.id });
+    await g.post("/pdv/cadastros/produtos", { nome: `IPA ${marca}`, categoriaId: artesanais.id, precoBase: "18" }).expect(201);
+    const cadastros = (await g.get("/pdv/cadastros").expect(200)).body as { produtos: Array<{ nome: string; categoria: string }>; categoriasDoPdv: Array<{ id: string; nivel: number; caminho: string }> };
+    expect(cadastros.produtos.find((p) => p.nome === `IPA ${marca}`)?.categoria).toBe(`Bebidas ${marca} › Artesanais`);
+    expect(cadastros.categoriasDoPdv.find((c) => c.id === artesanais.id)).toMatchObject({ nivel: 1, caminho: `Bebidas ${marca} › Artesanais` });
+    // Grupo com subgrupo ativo não desativa; subgrupo ativo não fica dentro de grupo desativado.
+    await g.put(`/pdv/cadastros/categorias/${bebidas.id}`, { nome: bebidas.nome, ativa: false }).expect(409);
+    await g.put(`/pdv/cadastros/categorias/${cervejas.id}`, { nome: "Cervejas", paiId: bebidas.id, ativa: false }).expect(200);
+    await g.put(`/pdv/cadastros/categorias/${artesanais.id}`, { nome: "Artesanais", paiId: cervejas.id }).expect(422);
+    // Subgrupo que já estava sob um grupo desativado (como pode vir do cardápio do ERP) continua editável no lugar.
+    const sob = await prisma.pdvCategoria.create({ data: { nome: "Ales", paiId: cervejas.id } });
+    await g.put(`/pdv/cadastros/categorias/${sob.id}`, { nome: "Ales inglesas", paiId: cervejas.id }).expect(200);
+    const catalogo = (await g.get("/pdv/catalogo").expect(200)).body as { grupos: Array<{ id: string; paiId: string | null; cor: string | null }> };
+    expect(catalogo.grupos.find((x) => x.id === bebidas.id)).toMatchObject({ paiId: null, cor: "#1F7A8C" });
+    expect(catalogo.grupos.some((x) => x.id === cervejas.id)).toBe(false);
+    const trilha = await prisma.pdvAuditoria.findFirst({ where: { entidade: "PdvCategoria", entidadeId: artesanais.id, acao: "PDV_CATEGORIA_ALTERADA" } });
+    expect(trilha?.antes).toMatchObject({ paiId: cervejas.id });
+    expect(trilha?.depois).toMatchObject({ paiId: bebidas.id, codigo: artesanais.codigo });
   });
 
   test("A1 (g): contração — senha e identificação só de pessoa do PDV; produto sem FK com o ERP", async () => {

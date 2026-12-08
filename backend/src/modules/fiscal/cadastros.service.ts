@@ -6,6 +6,7 @@ import { Prisma, type FiscalAmbiente, type FiscalCrt } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { ponte } from "../pdv/erp/ponte.js";
+import { nomesDasCategorias } from "../pdv/categorias.service.js";
 import { conflito, ErroDoPdv, invalido, naoEncontrado, violouUnico, type Autor } from "../pdv/pdv.erros.js";
 import { auditar } from "../pdv/trilha.service.js";
 import { lerCertificado, CertificadoInvalido } from "./certificado.js";
@@ -227,7 +228,7 @@ export async function produtosFiscais(filtro: { situacao: "todos" | "incompletos
     prisma.fiscalEmitente.findUnique({ where: { id: "unico" }, select: { crt: true } }),
     prisma.pdvProduto.findMany({
       orderBy: [{ ativo: "desc" }, { nome: "asc" }],
-      select: { id: true, codigo: true, nome: true, ativo: true, categoria: { select: { nome: true } }, fiscal: true },
+      select: { id: true, codigo: true, nome: true, ativo: true, categoriaId: true, fiscal: true },
     }),
   ]);
   const ncms = [...new Set(produtos.map((p) => p.fiscal?.ncm).filter((n): n is string => Boolean(n)))];
@@ -235,6 +236,8 @@ export async function produtosFiscais(filtro: { situacao: "todos" | "incompletos
   const comTabela = versao
     ? new Set((await prisma.fiscalTributoAproximado.findMany({ where: { versao: versao.versao, ncm: { in: ncms } }, select: { ncm: true } })).map((t) => t.ncm))
     : new Set<string>();
+  // Grupo com o caminho ("Bebidas › Cervejas"): dois subgrupos de mesmo nome não se confundem.
+  const nomeDoGrupo = await nomesDasCategorias(produtos.map((p) => p.categoriaId));
   const lista = produtos.map((p) => {
     const campos: CamposFiscais = p.fiscal
       ? { ncm: p.fiscal.ncm, cest: p.fiscal.cest, cfop: p.fiscal.cfop, origem: p.fiscal.origem, cstIcms: p.fiscal.cstIcms,
@@ -242,7 +245,7 @@ export async function produtosFiscais(filtro: { situacao: "todos" | "incompletos
       : SEM_FISCAL;
     const pendencias = pendenciasFiscais(campos, emitente?.crt ?? null);
     return {
-      id: p.id, codigo: p.codigo, nome: p.nome, ativo: p.ativo, categoria: p.categoria.nome, ...campos,
+      id: p.id, codigo: p.codigo, nome: p.nome, ativo: p.ativo, categoria: nomeDoGrupo(p.categoriaId), ...campos,
       conferidoEm: p.fiscal?.conferidoEm ?? null, completo: pendencias.length === 0, pendencias,
       semTributoAproximado: Boolean(campos.ncm) && !comTabela.has(campos.ncm!),
     };

@@ -29,8 +29,9 @@ const cadastros: Dados = {
   produtos: [], mesas: [], modificadores: [], tabelas: [], terminais: [], pontosCaixa: [], configuracao: null,
   categorias: [{ id: "cat-1", name: "Bebidas" }],
   categoriasDoPdv: [
-    { id: "cat-1", nome: "Bebidas", ordem: 1, ativa: true, veioDoErp: true, produtos: 3 },
-    { id: "cat-2", nome: "Sobremesas", ordem: 2, ativa: false, veioDoErp: false, produtos: 0 },
+    { id: "cat-1", codigo: 1, nome: "Bebidas", caminho: "Bebidas", paiId: null, nivel: 0, ordem: 1, cor: "#1F7A8C", ativa: true, veioDoErp: true, produtos: 3 },
+    { id: "cat-3", codigo: 3, nome: "Cervejas", caminho: "Bebidas › Cervejas", paiId: "cat-1", nivel: 1, ordem: 1, cor: null, ativa: true, veioDoErp: false, produtos: 2 },
+    { id: "cat-2", codigo: 2, nome: "Sobremesas", caminho: "Sobremesas", paiId: null, nivel: 0, ordem: 2, cor: null, ativa: false, veioDoErp: false, produtos: 0 },
   ],
 };
 
@@ -47,42 +48,59 @@ const naRota = (ui: JSX.Element, rota: string) => render(<MemoryRouter initialEn
 
 afterEach(() => vi.clearAllMocks());
 
-describe("Cadastros › Categorias (A1 (g))", () => {
-  test("lista as categorias do PDV com ordem, produtos e origem", async () => {
+describe("Cadastros › Grupos (A1 (g) + grupos em árvore)", () => {
+  test("lista os grupos em árvore com código, ordem, produtos e origem", async () => {
     vi.mocked(pdv.eu).mockResolvedValue(euCom({ "pdv-cadastros": VER }));
     vi.mocked(pdv.cadastros).mockResolvedValue(cadastros);
     naRota(<CadastrosDoPdv />, "/pdv/cadastros?aba=categorias");
-    expect(await screen.findByRole("heading", { name: "Categorias" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Grupos" })).toBeTruthy();
     const bebidas = screen.getByText("Bebidas").closest("li")!;
-    expect(within(bebidas).getByText(/ordem 1 · 3 produtos · veio do cardápio do ERP/)).toBeTruthy();
+    expect(within(bebidas).getByText(/código 1 · ordem 1 · 3 produtos · veio do cardápio do ERP/)).toBeTruthy();
+    expect(within(screen.getByText("Cervejas").closest("li")!).getByText(/código 3 · ordem 1 · 2 produtos · em Bebidas/)).toBeTruthy();
     expect(within(screen.getByText("Sobremesas").closest("li")!).getByText(/nenhum produto · inativo/)).toBeTruthy();
     // Só vê: sem "Novo" nem editar.
     expect(screen.queryByRole("button", { name: "Novo" })).toBeNull();
   });
 
-  test("quem cria cadastros cria a categoria com nome, ordem e ativa", async () => {
+  test("quem cria cadastros cria o grupo com nome, grupo de cima, ordem e cor", async () => {
     vi.mocked(pdv.eu).mockResolvedValue(euCom({ "pdv-cadastros": { ...VER, create: true, edit: true } }));
     vi.mocked(pdv.cadastros).mockResolvedValue(cadastros);
     naRota(<CadastrosDoPdv />, "/pdv/cadastros?aba=categorias");
     fireEvent.click(await screen.findByRole("button", { name: "Novo" }));
-    expect((screen.getByLabelText("Ordem na lista") as HTMLInputElement).value).toBe("3");
+    expect((screen.getByLabelText("Ordem na tela") as HTMLInputElement).value).toBe("3");
+    expect((screen.getByLabelText(/^Código/) as HTMLInputElement).readOnly).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /Salvar/ }));
-    expect(await screen.findByText("Informe o nome da categoria.")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "  Porções  " } });
+    expect(await screen.findByText("Informe o nome do grupo.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "  Artesanais  " } });
+    // Dentro de Cervejas: a ordem sugerida passa a ser a do nível de lá.
+    fireEvent.change(screen.getByLabelText("Dentro do grupo"), { target: { value: "cat-3" } });
+    expect((screen.getByLabelText("Ordem na tela") as HTMLInputElement).value).toBe("1");
+    fireEvent.click(screen.getByLabelText("Telha"));
     fireEvent.click(screen.getByRole("button", { name: /Salvar/ }));
-    await waitFor(() => expect(pdv.salvar).toHaveBeenCalledWith("categorias", null, { nome: "Porções", ordem: 3, ativa: true }));
+    await waitFor(() => expect(pdv.salvar).toHaveBeenCalledWith("categorias", null, { nome: "Artesanais", ordem: 1, ativa: true, paiId: "cat-3", cor: "#B5452E" }));
   });
 
-  test("desativar categoria com produtos avisa que os produtos continuam com ela", async () => {
+  test("um grupo não pode ir para dentro dele mesmo nem de um subgrupo seu", async () => {
     vi.mocked(pdv.eu).mockResolvedValue(euCom({ "pdv-cadastros": { ...VER, edit: true } }));
     vi.mocked(pdv.cadastros).mockResolvedValue(cadastros);
     naRota(<CadastrosDoPdv />, "/pdv/cadastros?aba=categorias");
-    const bebidas = (await screen.findByText("Bebidas")).closest("li")!;
-    fireEvent.click(within(bebidas).getByRole("button"));
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Bebidas" }));
+    const opcoes = within(screen.getByLabelText("Dentro do grupo")).getAllByRole("option").map((o) => o.textContent);
+    expect(opcoes).toEqual(["Nenhum (grupo principal)", "Sobremesas (inativo)"]);
+    // Desativar com subgrupo ativo: avisa antes de mandar.
     fireEvent.click(screen.getByRole("switch"));
-    expect(screen.getByText(/continuam com ela/)).toBeTruthy();
+    expect(screen.getByText(/tem subgrupo ativo/)).toBeTruthy();
+  });
+
+  test("desativar grupo com produtos avisa que os produtos continuam com ele", async () => {
+    vi.mocked(pdv.eu).mockResolvedValue(euCom({ "pdv-cadastros": { ...VER, edit: true } }));
+    vi.mocked(pdv.cadastros).mockResolvedValue(cadastros);
+    naRota(<CadastrosDoPdv />, "/pdv/cadastros?aba=categorias");
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Cervejas" }));
+    fireEvent.click(screen.getByRole("switch"));
+    expect(screen.getByText(/continuam com ele/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Salvar/ }));
-    await waitFor(() => expect(pdv.salvar).toHaveBeenCalledWith("categorias", "cat-1", { nome: "Bebidas", ordem: 1, ativa: false }));
+    await waitFor(() => expect(pdv.salvar).toHaveBeenCalledWith("categorias", "cat-3", { nome: "Cervejas", ordem: 1, ativa: false, paiId: "cat-1", cor: null }));
   });
 });
 
