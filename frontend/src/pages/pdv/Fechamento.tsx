@@ -8,6 +8,7 @@ import { centavos, dividirIgual, emTexto, ratear, reais, situacaoDoPagamento } f
 import { ContaDividida } from "./ContaDividida";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
+import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
 import { tentar, useAcao } from "./useAcao";
 
 type Modo = "valor" | "pessoas" | "itens";
@@ -320,6 +321,9 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
               hint={forma === "DINHEIRO" ? "Em dinheiro, digite o que o cliente entregou: o troco aparece abaixo." : `Sugerido: ${reais(sugerido)}`} />
             <TextField label="Quem paga (opcional)" value={pagador} maxLength={60} placeholder="Ex.: cliente 1" onChange={(e) => setPagador(e.target.value)} />
           </div>
+          <TecladoNumerico rotulo="valor do pagamento" comVirgula desabilitado={ocupado}
+            aoTeclar={(t) => setValorTexto((atual) => teclarNoTexto(atual, t, { decimal: true }))}
+            aoApagar={() => setValorTexto((atual) => atual.slice(0, -1))} aoLimpar={() => setValorTexto("")} />
 
           {trocoAgora > 0 && (
             <p className="pdv-troco-previa" role="status">

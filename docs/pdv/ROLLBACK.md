@@ -475,3 +475,14 @@ autorizado pode ser reimpresso.
 `GET /pdv/turno/cupons/:id/danfe`, sob a permissão "pdv-turno". Nenhuma escrita em nota, pedido, faturamento ou estoque.
 
 **Reverter:** `git revert` do commit deste PR. A aba some e as duas rotas passam a responder 404; nada a desfazer no banco.
+
+## Teclado numérico na tela
+
+**O que mudou:** teclado numérico na tela, para terminal de toque. No mapa de mesas, um painel "Mesa nº" com teclado
+abre a mesa pelo número (como tocar nela). No pagamento (conta inteira e cada parte da conta dividida), o teclado
+preenche o campo "Valor (R$)"; registrar continua sendo o botão "Registrar…". Abaixo de 900 px de largura o teclado
+some (o celular já tem teclado numérico). A atualização automática do mapa deixou de travar os toques nas mesas.
+
+**Banco e backend:** nada mudou.
+
+**Reverter:** `git revert` do commit deste PR. As telas voltam a aceitar só o teclado físico; nada a desfazer no banco.
