@@ -5139,6 +5139,8 @@ enum PdvPedidoStatus {
   ABERTO
   FECHADO
   CANCELADO
+  /// Paga e congelada; falta a NFC-e ser autorizada (D-F2-1).
+  AGUARDANDO_NOTA
 }
 
 enum PdvPedidoOrigem {
@@ -5147,6 +5149,7 @@ enum PdvPedidoOrigem {
 
 enum PdvDocumentoTipo {
   NAO_FISCAL
+  NFCE
 }
 
 enum PdvDescontoTipo {
@@ -5483,6 +5486,7 @@ model PdvPedido {
   pagamentos            PdvPagamento[]
   ajustes               PdvAjusteAuditoria[]
   eventos               PdvEvento[]
+  notas                 NotaFiscal[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
@@ -5648,6 +5652,9 @@ enum PdvEventoTipo {
   CAIXA_ENTREGUE
   CAIXA_CONFERIDO
   VENDAS_ENCERRADAS
+  CONTA_AGUARDANDO_NOTA
+  NOTA_AUTORIZADA
+  NOTA_REJEITADA
   DIA_ANTERIOR_LIBERADO
   RESUMO_ENVIADO
 }
@@ -5765,6 +5772,8 @@ model PdvConfiguracao {
   modoCaixa                   PdvModoCaixa @default(FIXO)
   /// Diferença de caixa acima disto (para mais ou para menos) vira alerta no resumo.
   limiteAlertaDiferenca       Decimal      @default(5) @db.Decimal(14, 2)
+  /// Liga a emissão de NFC-e no fechamento da conta. Desligado, a conta fecha com documento não fiscal.
+  emitirNfce                  Boolean      @default(false)
   atualizadoEm                DateTime     @updatedAt
   atualizadoPorId             String?
 }
@@ -5938,4 +5947,123 @@ model PdvCredenciadora {
   ativo     Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+enum NotaEstado {
+  /// Montada, assinada e gravada; pode ter chegado à SEFAZ. Só a consulta pela chave decide o que fazer.
+  ENVIADA
+  AUTORIZADA
+  REJEITADA
+  DENEGADA
+  /// A SEFAZ confirmou que não recebeu (consulta "não consta"); a conta segue com outra nota, mesmo número.
+  DESCARTADA
+  CONTINGENCIA_PENDENTE
+  CANCELADA
+}
+
+enum NotaTipoEmissao {
+  NORMAL
+  CONTINGENCIA_OFFLINE
+}
+
+enum NotaEventoTipo {
+  ENVIO
+  RETORNO
+  CONSULTA
+  ERRO_COMUNICACAO
+  CANCELAMENTO
+  ENTRADA_CONTINGENCIA
+  TRANSMISSAO_CONTINGENCIA
+}
+
+enum LacunaMotivo {
+  DENEGADA
+  RESERVADO_NAO_USADO
+  FALHA_ANTES_DO_ENVIO
+  ABANDONADA_COM_MOTIVO
+}
+
+/// Próximo número da NFC-e por série e ambiente. Reserva com SELECT ... FOR UPDATE em transação curta, sem rede dentro.
+model FiscalNumeracao {
+  id            String         @id @default(cuid())
+  modelo        Int            @default(65)
+  serie         Int
+  ambiente      FiscalAmbiente
+  proximoNumero Int            @default(1)
+  atualizadoEm  DateTime       @updatedAt
+
+  @@unique([modelo, serie, ambiente])
+}
+
+/// Uma linha por chave de acesso: a chave nunca é reescrita. Reenvio com chave nova é linha nova (substituiNotaId).
+/// No máximo uma nota viva (ENVIADA, AUTORIZADA, CONTINGENCIA_PENDENTE) por conta: índice único parcial na migration.
+model NotaFiscal {
+  id                   String              @id @default(cuid())
+  pedidoId             String
+  pedido               PdvPedido           @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  modelo               Int                 @default(65)
+  serie                Int
+  numero               Int
+  ambiente             FiscalAmbiente
+  tipoEmissao          NotaTipoEmissao     @default(NORMAL)
+  chave                String              @unique
+  codigoNumerico       String
+  estado               NotaEstado
+  substituiNotaId      String?
+  valor                Decimal             @db.Decimal(14, 2)
+  /// XML assinado com infNFeSupl, em gzip.
+  xmlAssinadoGz        Bytes
+  /// nfeProc (NFe + protNFe), em gzip, quando autorizada.
+  xmlAutorizadoGz      Bytes?
+  urlQrCode            String
+  protocolo            String?
+  cStat                Int?
+  xMotivo              String?
+  dhEmi                DateTime
+  dhCont               DateTime?
+  xJust                String?
+  autorizadaEm         DateTime?
+  prazoTransmissaoAte  DateTime?
+  prazoCancelamentoAte DateTime?
+  tentativas           Int                 @default(0)
+  emitidaPorId         String
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  eventos              NotaFiscalEvento[]
+
+  @@index([pedidoId])
+  @@index([estado])
+  @@index([serie, numero, ambiente])
+}
+
+/// Só inserção: cada ida e volta com a SEFAZ.
+model NotaFiscalEvento {
+  id        String         @id @default(cuid())
+  notaId    String
+  nota      NotaFiscal     @relation(fields: [notaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tipo      NotaEventoTipo
+  cStat     Int?
+  xMotivo   String?
+  protocolo String?
+  /// Resposta da SEFAZ (ou o erro de comunicação), em gzip.
+  xmlGz     Bytes?
+  autorId   String?
+  em        DateTime       @default(now())
+
+  @@index([notaId])
+}
+
+/// Número reservado que nunca virou nota autorizada (em SP não existe inutilização).
+model FiscalLacuna {
+  id              String         @id @default(cuid())
+  modelo          Int            @default(65)
+  serie           Int
+  ambiente        FiscalAmbiente
+  numero          Int
+  motivo          LacunaMotivo
+  observacao      String?
+  registradaEm    DateTime       @default(now())
+  registradaPorId String
+
+  @@unique([modelo, serie, ambiente, numero])
 }

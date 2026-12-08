@@ -74,7 +74,7 @@ async function versaoDosTributos() {
 }
 
 export async function cadastrosFiscais() {
-  const [emitente, certificado, credenciadoras, empresas, produtos, tributos] = await Promise.all([
+  const [emitente, certificado, credenciadoras, empresas, produtos, tributos, configuracao] = await Promise.all([
     prisma.fiscalEmitente.findUnique({ where: { id: "unico" } }),
     prisma.fiscalCertificado.findFirst({ where: { ativo: true }, select: SELECAO_CERTIFICADO }),
     prisma.pdvCredenciadora.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
@@ -87,6 +87,7 @@ export async function cadastrosFiscais() {
     }),
     produtosFiscais({ situacao: "todos" }),
     versaoDosTributos(),
+    prisma.pdvConfiguracao.findUnique({ where: { id: "unica" }, select: { emitirNfce: true } }),
   ]);
   const completos = produtos.filter((p) => p.completo).length;
   return {
@@ -98,6 +99,7 @@ export async function cadastrosFiscais() {
     tributos,
     chaveMestraConfigurada: chaveMestraConfigurada(),
     producaoLiberada: producaoLiberada(),
+    emitirNfce: Boolean(configuracao?.emitirNfce),
   };
 }
 

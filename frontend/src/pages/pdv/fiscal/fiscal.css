@@ -17,3 +17,4 @@
 .pdv-fiscal-produtos .pdv-icone { width: var(--pdv-toque); height: var(--pdv-toque); flex: none; }
 .pdv-fiscal-produtos .pdv-fiscal-ok { color: var(--success); display: inline-flex; align-items: center; gap: 4px; }
 .pdv-fiscal-produtos .pdv-fiscal-falta { color: var(--warning); }
+.pdv-fiscal-emissao { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin-bottom: var(--space-4); }

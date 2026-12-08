@@ -22,7 +22,7 @@ export type EstadoPdv = {
   configuracao: { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean };
 };
 
-export type ComandaNoMapa = { id: string; numero: number; status: "ABERTA" | "CONTA_PEDIDA"; pessoas: number; abertaEm: string; pedidoId: string | null; total: string; itens: number };
+export type ComandaNoMapa = { id: string; numero: number; status: "ABERTA" | "CONTA_PEDIDA"; pessoas: number; abertaEm: string; pedidoId: string | null; aguardandoNota?: boolean; total: string; itens: number };
 export type MesaNoMapa = { id: string; numero: number; nome: string | null; capacidade: number | null; status: "LIVRE" | "OCUPADA" | "CONTA_PEDIDA"; comandas: ComandaNoMapa[] };
 export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[] };
 
@@ -38,7 +38,7 @@ export type ItemDoPedido = {
 };
 export type PagamentoDoPedido = { id: string; forma: Forma; valor: string; status: "APROVADO" | "CANCELADO"; pagadorRotulo: string | null; bandeira: string | null; lancadoEm: string };
 export type Pedido = {
-  id: string; status: "ABERTO" | "FECHADO" | "CANCELADO";
+  id: string; status: "ABERTO" | "AGUARDANDO_NOTA" | "FECHADO" | "CANCELADO";
   comanda: { id: string; numero: number; status: string; pessoas: number; mesa: { id: string; numero: number; nome: string | null } | null };
   turno: { id: string; numero: number };
   itens: ItemDoPedido[]; pagamentos: PagamentoDoPedido[];
@@ -48,6 +48,27 @@ export type Pedido = {
   totais: { subtotal: string; taxaServico: string; desconto: string; acrescimo: string; total: string };
   situacao: { pago: string; restante: string; troco: string };
   trocoValor: string; fechadoEm: string | null;
+  nota: NotaDaConta | null;
+};
+
+export type EstadoDaNota = "ENVIADA" | "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "DESCARTADA" | "CONTINGENCIA_PENDENTE" | "CANCELADA";
+/** A nota mais recente da conta (a viva, ou a última recusada com o motivo da SEFAZ). */
+export type NotaDaConta = {
+  id: string; estado: EstadoDaNota; modelo: number; serie: number; numero: number; chave: string; ambiente: "PRODUCAO" | "HOMOLOGACAO";
+  cStat: number | null; xMotivo: string | null; protocolo: string | null; autorizadaEm: string | null; tentativas: number;
+};
+
+/** Cupom NFC-e (DANFE de 80 mm), lido do XML autorizado. CPF/CNPJ do consumidor vem mascarado. */
+export type DadosDoDanfe = {
+  ambiente: "PRODUCAO" | "HOMOLOGACAO"; avisoHomologacao: string | null;
+  emitente: { razaoSocial: string | null; nomeFantasia: string | null; cnpj: string | null; ie: string | null; endereco: string };
+  itens: Array<{ codigo: string | null; descricao: string | null; quantidade: string | null; unidade: string | null; valorUnitario: string | null; valor: string | null }>;
+  totais: { produtos: string; desconto: string; outros: string; total: string; tributosAproximados: string };
+  pagamentos: Array<{ forma: string; valor: string }>; troco: string;
+  numero: string | null; serie: string | null; emissao: string | null;
+  consumidor: { tipo: string; texto: string } | null;
+  qrCode: string | null; qrCodeSvg: string | null; urlConsulta: string | null; protocolo: string | null; autorizadaEm: string | null;
+  chave: string; chaveEmGrupos: string;
 };
 export type PreConta = Pedido & { divisao: { pessoas: number; porPessoa: string[] }; emitidaEm: string };
 
@@ -249,6 +270,8 @@ export const pdv = {
   pagar: (pedidoId: string, dados: NovoPagamento) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/pagamentos`, dados),
   estornar: (clientId: string, pagamentoId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/pagamentos/${id(pagamentoId)}/estornar`, { clientId, motivo, autorizacao }),
   fechar: (clientId: string, pedidoId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/fechar`, { clientId }),
+  reenviarNota: (pedidoId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/nota/reenviar`, {}),
+  danfe: (pedidoId: string) => chamar<DadosDoDanfe>(`/pdv/pedidos/${id(pedidoId)}/nota/danfe`),
   cancelar: (clientId: string, pedidoId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/cancelar`, { clientId, motivo, autorizacao }),
 
   minhaSenha: () => chamar<{ cadastrada: boolean; ativa: boolean; atualizadaEm: string | null; podeSupervisionar: boolean }>("/pdv/senha"),

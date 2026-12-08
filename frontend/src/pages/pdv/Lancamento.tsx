@@ -45,6 +45,8 @@ export function teclaDeDialogo(alvo: EventTarget | null): boolean {
   return !alvo.isConnected || alvo.closest("[role='dialog']") !== null;
 }
 
+const ROTULO_DO_STATUS: Record<string, string> = { ABERTO: "Aberta", AGUARDANDO_NOTA: "Esperando a nota", FECHADO: "Fechada", CANCELADO: "Cancelada" };
+
 export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }: Props) {
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [catalogo, setCatalogo] = useState<CatalogoDados | null>(null);
@@ -60,6 +62,9 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
 
   const carregar = useCallback(() => rodar(async () => setPedido(await pdv.pedido(pedidoId))), [pedidoId, rodar]);
   useEffect(() => { setPedido(null); setRascunho([]); setPainel("conta"); void carregar(); }, [carregar]);
+  // Conta paga esperando a nota: o que resta fazer está no painel de pagamento (Reenviar).
+  const esperandoNota = pedido?.status === "AGUARDANDO_NOTA";
+  useEffect(() => { if (esperandoNota) setPainel("pagar"); }, [esperandoNota]);
   useEffect(() => {
     let ativo = true;
     pdv.catalogo().then((c) => ativo && setCatalogo(c)).catch((e: Error) => ativo && setErroCatalogo(e.message));
@@ -173,7 +178,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
       <header className="pdv-lancamento-topo">
         <button type="button" className="pdv-link" onClick={aoVoltar}><ArrowLeft size={16} aria-hidden /> Mesas</button>
         <h1>{titulo}</h1>
-        <span className={`pdv-selo pdv-selo-${pedido.status.toLowerCase()}`}>{pedido.status === "ABERTO" ? (pedido.comanda.status === "CONTA_PEDIDA" ? "Conta pedida" : "Aberta") : pedido.status === "FECHADO" ? "Fechada" : "Cancelada"}</span>
+        <span className={`pdv-selo pdv-selo-${pedido.status.toLowerCase()}`}>{ROTULO_DO_STATUS[pedido.status] ?? pedido.status}{pedido.status === "ABERTO" && pedido.comanda.status === "CONTA_PEDIDA" ? " · conta pedida" : ""}</span>
         <div className="pdv-contador pdv-contador-pequeno" role="group" aria-label="Pessoas na mesa">
           <Users size={14} aria-hidden />
           <button type="button" aria-label="Menos uma pessoa" onClick={() => mudarPessoas(-1)} disabled={!aberto || ocupado}>−</button>
@@ -199,7 +204,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
                 aoRemover={(id) => setRascunho((atual) => atual.filter((l) => l.chave !== id))}
                 aoLancar={() => void lancar()} />
             </>
-          ) : <Alert tone="info">Esta conta está {pedido.status === "FECHADO" ? "fechada" : "cancelada"}: não aceita itens.</Alert>}
+          ) : <Alert tone="info">{pedido.status === "AGUARDANDO_NOTA" ? "Esta conta já foi paga e espera a nota fiscal: não aceita itens." : `Esta conta está ${pedido.status === "FECHADO" ? "fechada" : "cancelada"}: não aceita itens.`}</Alert>}
         </div>
 
         <div className={`pdv-coluna-conta${abaMobile === "conta" ? " ativa" : ""}`}>

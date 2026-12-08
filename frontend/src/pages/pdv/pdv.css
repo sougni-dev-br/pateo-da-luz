@@ -114,6 +114,7 @@
 .pdv-selo { font-size: var(--fs-xs); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: var(--ls-eyebrow); padding: 4px 10px; border-radius: var(--radius-pill); background: var(--tint-info); color: var(--info); }
 .pdv-selo-fechado { background: var(--tint-success); color: var(--success); }
 .pdv-selo-cancelado { background: var(--tint-danger); color: var(--danger); }
+.pdv-selo-aguardando_nota { background: var(--tint-warning); color: var(--warning); }
 .pdv-abas-mobile { display: none; }
 .pdv-lancamento-corpo { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
 .pdv-coluna-produtos, .pdv-coluna-conta { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
@@ -327,3 +328,16 @@
 .pdv-trilha li { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: var(--space-2); padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .pdv-trilha time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .pdv-trilha small { grid-column: 2; color: var(--muted); }
+
+/* ── DANFE NFC-e em bobina de 80 mm (reaproveita a folha da pré-conta) ─────────────── */
+@media print {
+  body.imprimindo-danfe > *:not(.danfe-raiz) { display: none !important; }
+  body.imprimindo-danfe { margin: 0 !important; background: #fff !important; }
+  body.imprimindo-danfe .danfe-raiz { position: static; left: auto; visibility: visible; page: pre-conta; }
+}
+.danfe h1 { font-size: 8pt; font-weight: 700; }
+.danfe-aviso { margin: 2mm 0 !important; padding: 1mm; border: 1px solid #000; text-align: center; font-weight: 700; font-size: 8pt; }
+.danfe-consulta, .danfe-centro { margin-top: 2mm !important; text-align: center; font-size: 8pt; word-break: break-all; }
+.danfe-chave { font-weight: 700; letter-spacing: 0.02em; }
+.danfe-qr { display: block; width: 30mm; height: 30mm; margin: 2mm auto; }
+.pdv-nota-pendente { display: grid; gap: var(--space-2); }

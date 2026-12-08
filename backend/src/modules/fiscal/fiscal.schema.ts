@@ -100,3 +100,6 @@ export const credenciadoraSchema = z.object({
   padrao: z.boolean().default(false),
   ativo: z.boolean().default(true),
 });
+
+/** Liga ou desliga a emissão da NFC-e no fechamento da conta. */
+export const emissaoSchema = z.object({ emitirNfce: z.boolean() });

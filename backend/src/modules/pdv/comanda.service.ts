@@ -16,12 +16,12 @@ export async function mapa() {
     prisma.pdvComanda.findMany({
       where: { status: { in: [...ABERTAS] } },
       orderBy: { abertaEm: "asc" },
-      include: { pedidos: { where: { status: "ABERTO" }, select: { id: true, total: true, _count: { select: { itens: { where: { status: "ATIVO" } } } } } } },
+      include: { pedidos: { where: { status: { in: ["ABERTO", "AGUARDANDO_NOTA"] } }, select: { id: true, status: true, total: true, _count: { select: { itens: { where: { status: "ATIVO" } } } } } } },
     }),
   ]);
   const visao = (c: (typeof comandas)[number]) => ({
     id: c.id, numero: c.numero, status: c.status, pessoas: c.pessoas, abertaEm: c.abertaEm,
-    pedidoId: c.pedidos[0]?.id ?? null, total: comoTexto(c.pedidos[0]?.total ?? 0), itens: c.pedidos[0]?._count.itens ?? 0,
+    pedidoId: c.pedidos[0]?.id ?? null, aguardandoNota: c.pedidos[0]?.status === "AGUARDANDO_NOTA", total: comoTexto(c.pedidos[0]?.total ?? 0), itens: c.pedidos[0]?._count.itens ?? 0,
   });
   return {
     mesas: mesas.map((m) => {

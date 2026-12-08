@@ -30,6 +30,7 @@ import { MAX_FALHAS_GERAL, zerarLimitesDePareamento } from "../pareamento.limite
 import { conferirSenha, MAX_ERROS_POR_APARELHO, MAX_TENTATIVAS } from "../senha.service.js";
 import { pdvRouter } from "../pdv.routes.js";
 import { casosFiscais } from "./fiscal.casos.js";
+import { casosDeEmissao } from "./emissao.casos.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
 const app = express();
@@ -73,6 +74,7 @@ const TABELAS_PDV = [
   "PdvProduto", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
   "PdvEnvioResumo", "PdvDestinatarioResumo",
   "FiscalProduto", "FiscalTributoAproximado", "PdvCredenciadora", "FiscalCertificado", "FiscalEmitente",
+  "NotaFiscalEvento", "NotaFiscal", "FiscalLacuna", "FiscalNumeracao",
 ];
 
 /** Envio do resumo simulado: guarda o que sairia e falha quando o teste pede. */
@@ -613,6 +615,9 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
       { tipo: "ESTORNO_PAGAMENTO", supervisorId: USUARIOS.gerente.id },
     ]));
   }, 30_000);
+
+  // Fase 2 (c): NFC-e no fechamento, com o turno 2 aberto e os cadastros fiscais da Fase 2 (a).
+  casosDeEmissao(como, ids);
 
   test("tentativas de PIN simultâneas não passam do limite de 5", async () => {
     const c = como("caixa");

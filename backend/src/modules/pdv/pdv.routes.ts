@@ -11,6 +11,8 @@ import {
   salvarFiscalDoProduto,
 } from "../fiscal/cadastros.service.js";
 import * as fs from "../fiscal/fiscal.schema.js";
+import { ligarEmissao, reenviarNotaDaConta } from "../fiscal/emissao/emissao.service.js";
+import { dadosDoDanfe } from "../fiscal/emissao/danfe.service.js";
 import { catalogo } from "./catalogo.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, transferirItem } from "./itens.service.js";
@@ -160,6 +162,12 @@ export function registrarAtendimento(router: Router) {
   router.post("/pedidos/:id/consumidor", atendimento(s.consumidorSchema, (d, a, r) => informarConsumidor(p(r), d, a)));
   router.post("/pedidos/:id/pagamentos", atendimento(s.pagamentoSchema, (d, a, r) => registrarPagamento(p(r), d, a), 201));
   router.post("/pedidos/:id/fechar", atendimento(s.fecharPedidoSchema, (d, a, r) => fecharPedido(p(r), d.clientId, a)));
+  // Conta paga esperando a nota: consulta a SEFAZ e, se preciso, gera de novo (mesmo número quando a anterior foi recusada).
+  router.post("/pedidos/:id/nota/reenviar", atendimento(s.vazioSchema, async (_d, a, r) => {
+    await reenviarNotaDaConta(p(r), a);
+    return pedidoSerializado(p(r));
+  }));
+  router.get("/pedidos/:id/nota/danfe", leitura((_a, r) => dadosDoDanfe(p(r))));
   router.post("/pedidos/:id/cancelar", atendimento(s.cancelarPedidoSchema, (d, a, r) => cancelarPedido(p(r), d, a)));
   router.post("/pagamentos/:id/estornar", atendimento(s.estornarPagamentoSchema, (d, a, r) => estornarPagamento(p(r), d, a)));
 }
@@ -242,7 +250,7 @@ pdvRouter.put("/cadastros/resumo/limite", escrita(s.limiteAlertaSchema, (d, a) =
 pdvRouter.put("/cadastros/configuracao", escrita(s.configuracaoSchema, (d, a) => salvarConfiguracao(d, a)));
 
 // ── Fiscal (pdv-fiscal): ver lê; o cadastro fiscal do produto é editar; o resto é administrar ──
-// Nada aqui emite nota. Certificado, senha e CSC entram cifrados e nunca voltam na resposta.
+// Nada aqui emite nota (a emissão é no fechamento da conta; aqui só se liga ou desliga). Certificado, senha e CSC entram cifrados e nunca voltam na resposta.
 pdvRouter.get("/fiscal/cadastros", leitura(() => cadastrosFiscais()));
 pdvRouter.put("/fiscal/emitente", escrita(fs.emitenteSchema, (d, a) => salvarEmitente(d, a)));
 pdvRouter.post("/fiscal/certificado", escrita(fs.certificadoSchema, (d, a) => enviarCertificado(d, a), 201));
@@ -251,6 +259,7 @@ pdvRouter.get("/fiscal/produtos", consulta(fs.filtroProdutosFiscaisSchema, (d) =
 pdvRouter.put("/fiscal/produtos/:id", escrita(fs.camposFiscaisSchema, (d, a, r) => salvarFiscalDoProduto(p(r), d, a)));
 pdvRouter.post("/fiscal/produtos/aplicar", escrita(fs.aplicarFiscalSchema, (d, a) => aplicarFiscalEmLote(d, a)));
 pdvRouter.post("/fiscal/tributos", escrita(fs.tributosSchema, (d, a) => importarTributos(d, a)));
+pdvRouter.put("/fiscal/emissao", escrita(fs.emissaoSchema, (d, a) => ligarEmissao(d.emitirNfce, a)));
 pdvRouter.post("/fiscal/credenciadoras", escrita(fs.credenciadoraSchema, (d, a) => salvarCredenciadora(null, d, a), 201));
 pdvRouter.put("/fiscal/credenciadoras/:id", escrita(fs.credenciadoraSchema, (d, a, r) => salvarCredenciadora(p(r), d, a)));
 

@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { pdvFiscal, type CadastrosFiscais } from "../../../api/pdvFiscal";
 import { useSession } from "../../../context/SessionContext";
-import { Alert, Tabs, abaDoPainel, idDoPainel } from "../../../design-system";
+import { Alert, Button, Tabs, abaDoPainel, idDoPainel } from "../../../design-system";
 import { hasPermission } from "../../../lib/permissions";
 import "../pdv.css";
 import "./fiscal.css";
@@ -22,13 +22,13 @@ const ABAS = [
 ] as const;
 type Aba = (typeof ABAS)[number]["value"];
 
-/** PDV › Fiscal: o que a NFC-e vai precisar. Esta fase só cadastra; nenhuma nota é emitida daqui. */
+/** PDV › Fiscal: o que a NFC-e precisa e a chave que liga a emissão no fechamento da conta. */
 export function FiscalDoPdv() {
   const { user } = useSession();
   const [parametros, setParametros] = useSearchParams();
   const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "emitente") as Aba;
   const [dados, setDados] = useState<CadastrosFiscais | null>(null);
-  const { erro, rodar } = useAcao();
+  const { erro, ocupado, rodar } = useAcao();
   const podeAdministrar = hasPermission(user, "pdv-fiscal", "admin");
   const podeEditarProdutos = hasPermission(user, "pdv-fiscal", "edit");
 
@@ -42,9 +42,24 @@ export function FiscalDoPdv() {
         <h1>Fiscal do PDV</h1>
       </header>
       <p className="pdv-muted pdv-fiscal-intro">
-        Os dados que a nota fiscal do salão (NFC-e) vai usar. Por enquanto só cadastro: nenhuma nota é emitida daqui.
+        Os dados que a nota fiscal do salão (NFC-e) usa. A nota é emitida no fechamento da conta, quando a emissão está ligada.
       </p>
       {dados && <Situacao dados={dados} />}
+      {dados && (
+        <div className="pdv-fiscal-emissao">
+          <Alert tone={dados.emitirNfce ? "success" : "info"}>
+            {dados.emitirNfce
+              ? `Emissão de NFC-e ligada (${dados.emitente?.ambiente === "PRODUCAO" ? "produção" : "homologação, sem valor fiscal"}): toda conta fechada gera nota.`
+              : "Emissão de NFC-e desligada: as contas fecham sem nota."}
+          </Alert>
+          {podeAdministrar && (
+            <Button variant={dados.emitirNfce ? "secondary" : "primary"} disabled={ocupado}
+              onClick={() => void rodar(async () => { await pdvFiscal.ligarEmissao(!dados.emitirNfce); await carregar(); })}>
+              {dados.emitirNfce ? "Desligar a emissão" : "Ligar a emissão de NFC-e"}
+            </Button>
+          )}
+        </div>
+      )}
       <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-fiscal" aria-label="Fiscal do PDV" />
       <div id={idDoPainel("pdv-fiscal")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-fiscal", aba)} className="pdv-cad-painel">
         {erro && <Alert tone="error">{erro}</Alert>}

@@ -24,7 +24,7 @@ const dados: CadastrosFiscais = {
   produtos: { ativos: 2, completos: 1, incompletos: 1 },
   tributos: null,
   chaveMestraConfigurada: true,
-  producaoLiberada: false,
+  producaoLiberada: false, emitirNfce: false,
 };
 
 const produto = (p: Partial<ProdutoFiscal>): ProdutoFiscal => ({
