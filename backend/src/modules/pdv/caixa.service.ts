@@ -248,8 +248,8 @@ export async function entregarCaixa(caixaId: string, dados: { contagens: Contage
     // Caixa fixo é a gaveta do ponto: só sai depois de encerradas as vendas (senão prende as contas do salão).
     if (caixa.modo === "FIXO" && turno.status === "ABERTO") throw conflito("O caixa do ponto é entregue depois de encerrar as vendas do turno.");
     // Por pessoa: conta aberta com pagamento recebido aqui ainda pode mudar o troco ou pedir estorno neste caixa.
-    const pendentes = await tx.pdvPagamento.count({ where: { caixaId, status: "APROVADO", pedido: { status: "ABERTO" } } });
-    if (pendentes > 0) throw conflito("Há conta aberta com pagamento recebido neste caixa. Feche a conta antes de entregar.");
+    const pendentes = await tx.pdvPagamento.count({ where: { caixaId, status: "APROVADO", pedido: { status: { in: ["ABERTO", "AGUARDANDO_NOTA"] } } } });
+    if (pendentes > 0) throw conflito("Há conta aberta ou esperando a nota fiscal com pagamento recebido neste caixa. Feche a conta antes de entregar.");
     const { esperado } = await esperadoDoCaixa(tx, caixaId);
     // Forma não contada vale zero: pedir só as formas com esperado revelaria o esperado.
     const contado = new Map(dados.contagens.map((c) => [c.forma as string, arredondar(c.contado)]));

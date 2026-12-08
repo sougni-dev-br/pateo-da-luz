@@ -108,7 +108,7 @@ function CartaoDaComanda({ comanda, aoAbrir }: { comanda: ComandaNoMapa; aoAbrir
   return (
     <button type="button" className={`pdv-mesa pdv-mesa-${comanda.status === "CONTA_PEDIDA" ? "conta_pedida" : "ocupada"}`} disabled={!comanda.pedidoId} onClick={() => comanda.pedidoId && aoAbrir(comanda.pedidoId)}>
       <span className="pdv-mesa-numero">#{comanda.numero}</span>
-      <span className="pdv-mesa-status">{comanda.itens} {comanda.itens === 1 ? "item" : "itens"}</span>
+      <span className="pdv-mesa-status">{comanda.aguardandoNota ? "Paga · esperando a nota" : `${comanda.itens} ${comanda.itens === 1 ? "item" : "itens"}`}</span>
       <strong className="pdv-mesa-total">{reais(comanda.total)}</strong>
       <span className="pdv-mesa-meta"><Users size={12} aria-hidden /> {comanda.pessoas} · {minutosDesde(comanda.abertaEm)}</span>
     </button>

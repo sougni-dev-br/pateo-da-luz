@@ -1,10 +1,11 @@
-import { CheckCircle2, Undo2 } from "lucide-react";
+import { CheckCircle2, Printer, RefreshCw, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type Forma, type NovoPagamento, type Pedido } from "../../api/pdv";
 import { BANDEIRAS } from "../../api/pdvFiscal";
 import { Alert, Button, Select, TextField } from "../../design-system";
 import { centavos, dividirIgual, emTexto, ratear, reais, situacaoDoPagamento } from "../../lib/dinheiro";
+import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { tentar, useAcao } from "./useAcao";
 
@@ -32,6 +33,27 @@ export function previaDoPagamento(restante: number, forma: Forma, valor: number)
 }
 
 const COM_CARTAO = new Set<Forma>(["CREDITO", "DEBITO"]);
+
+/** O que dizer da nota de uma conta paga que ainda não fechou (a SEFAZ não autorizou ou não respondeu). */
+export function situacaoDaNota(pedido: Pedido): { tom: "warning" | "error"; texto: string; podeReenviar: boolean } {
+  const nota = pedido.nota;
+  if (!nota || nota.estado === "ENVIADA") {
+    return { tom: "warning", texto: "A nota fiscal foi enviada e a SEFAZ ainda não respondeu. Tente de novo em instantes: o sistema consulta antes de reenviar.", podeReenviar: true };
+  }
+  if (nota.estado === "DENEGADA") {
+    return { tom: "error", texto: `A SEFAZ denegou o uso desta nota${nota.xMotivo ? ` (${nota.xMotivo})` : ""}. Fale com o contador antes de emitir de novo.`, podeReenviar: false };
+  }
+  if (nota.estado === "REJEITADA") {
+    return { tom: "error", texto: `A SEFAZ recusou a nota${nota.cStat ? ` (${nota.cStat})` : ""}: ${nota.xMotivo ?? "sem motivo informado"}. Corrija o cadastro e reenvie: o número da nota se mantém.`, podeReenviar: true };
+  }
+  if (nota.estado === "CANCELADA") {
+    return { tom: "error", texto: "A nota desta conta consta como cancelada na SEFAZ. Reenvie para emitir outra, com número novo, e avise o contador.", podeReenviar: true };
+  }
+  if (nota.estado === "CONTINGENCIA_PENDENTE") {
+    return { tom: "warning", texto: "A nota saiu em contingência e ainda vai ser transmitida à SEFAZ. Não é preciso reenviar.", podeReenviar: false };
+  }
+  return { tom: "warning", texto: "A nota não chegou à SEFAZ a tempo e foi descartada. Reenvie para gerar outra com o mesmo número.", podeReenviar: true };
+}
 
 /**
  * O que vai para a nota além da forma e do valor: no cartão, bandeira e credenciadora (sem escolha, o servidor usa
@@ -70,6 +92,7 @@ export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
   const [clientId, setClientId] = useState(novoClientId);
   const [clientIdDoFechamento] = useState(novoClientId);
   const { ocupado, erro, setErro, rodar } = useAcao();
+  const { imprimir, portal } = useImpressaoDoDanfe();
 
   const partes = useMemo(() => partesPorItem(pedido), [pedido]);
   const ativos = pedido.itens.filter((i) => i.status === "ATIVO");
@@ -103,10 +126,26 @@ export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
     setItensEscolhidos([]);
   }
 
+  // Com NFC-e, a conta só fecha com a nota autorizada: aí fica na tela para imprimir o cupom fiscal.
   async function fechar() {
     const fechado = await rodar(() => pdv.fechar(clientIdDoFechamento, pedido.id));
-    if (fechado) { aoAtualizar(fechado); aoFechar(); }
+    if (!fechado) return;
+    aoAtualizar(fechado);
+    if (fechado.status === "FECHADO" && !fechado.nota) aoFechar();
   }
+
+  async function reenviar() {
+    const atualizado = await rodar(() => pdv.reenviarNota(pedido.id));
+    if (atualizado) aoAtualizar(atualizado);
+  }
+
+  async function imprimirCupom() {
+    const danfe = await rodar(() => pdv.danfe(pedido.id));
+    if (danfe) imprimir(danfe);
+  }
+
+  const notaPendente = pedido.status === "AGUARDANDO_NOTA" ? situacaoDaNota(pedido) : null;
+  const notaAutorizada = pedido.status === "FECHADO" && pedido.nota?.estado === "AUTORIZADA" ? pedido.nota : null;
 
   const estornar = (pagamentoId: string, rotulo: string, clientIdDoEstorno = novoClientId()) => pedirAutorizacao({
     titulo: "Estornar pagamento",
@@ -235,7 +274,32 @@ export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
           </Button>
         </div>
       )}
-      {pedido.status === "FECHADO" && <Alert tone="success">Conta fechada.</Alert>}
+      {notaPendente && (
+        <div className="pdv-form pdv-nota-pendente" role="status">
+          <Alert tone={notaPendente.tom}>Conta paga, esperando a nota fiscal. {notaPendente.texto}</Alert>
+          {erro && <Alert tone="error">{erro}</Alert>}
+          {notaPendente.podeReenviar && (
+            <Button onClick={() => void reenviar()} disabled={ocupado} leadingIcon={<RefreshCw size={16} aria-hidden />}>
+              {ocupado ? "Enviando…" : "Reenviar a nota"}
+            </Button>
+          )}
+        </div>
+      )}
+      {pedido.status === "FECHADO" && !notaAutorizada && <Alert tone="success">Conta fechada.</Alert>}
+      {notaAutorizada && (
+        <div className="pdv-form pdv-nota-pendente">
+          <Alert tone="success">
+            Conta fechada · NFC-e nº {notaAutorizada.numero} (série {notaAutorizada.serie}) autorizada
+            {notaAutorizada.ambiente === "HOMOLOGACAO" ? " em homologação, sem valor fiscal" : ""}.
+          </Alert>
+          {erro && <Alert tone="error">{erro}</Alert>}
+          <div className="pdv-linha-campos">
+            <Button onClick={() => void imprimirCupom()} disabled={ocupado} leadingIcon={<Printer size={16} aria-hidden />}>Imprimir cupom fiscal</Button>
+            <Button variant="secondary" onClick={aoFechar}>Voltar às mesas</Button>
+          </div>
+        </div>
+      )}
+      {portal}
     </section>
   );
 }

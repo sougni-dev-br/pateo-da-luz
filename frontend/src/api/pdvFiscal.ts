@@ -35,6 +35,7 @@ export type CadastrosFiscais = {
   tributos: VersaoDosTributos | null;
   chaveMestraConfigurada: boolean;
   producaoLiberada: boolean;
+  emitirNfce: boolean;
 };
 
 export type CamposFiscais = {
@@ -65,6 +66,7 @@ export const pdvFiscal = {
   salvarProduto: (produtoId: string, campos: CamposParaEnvio) => request<ProdutoFiscal>(`/pdv/fiscal/produtos/${id(produtoId)}`, json("PUT", campos)),
   aplicarEmLote: (produtoIds: string[], campos: CamposParaEnvio) => request<{ aplicados: number }>("/pdv/fiscal/produtos/aplicar", json("POST", { produtoIds, campos })),
   importarTributos: (pedaco: PedacoDeTributos) => request<{ recebidas: number; inseridas: number }>("/pdv/fiscal/tributos", json("POST", pedaco)),
+  ligarEmissao: (emitirNfce: boolean) => request<{ emitirNfce: boolean }>("/pdv/fiscal/emissao", json("PUT", { emitirNfce })),
   salvarCredenciadora: (registroId: string | null, dados: Omit<Credenciadora, "id">) =>
     request<Credenciadora>(`/pdv/fiscal/credenciadoras${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
 };

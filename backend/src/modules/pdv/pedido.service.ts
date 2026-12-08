@@ -13,6 +13,7 @@ import {
 } from "./pedido.base.js";
 import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
 import { configuracao } from "./turno.service.js";
+import { emissaoLigada, enviarNotaDaConta, prepararNota } from "../fiscal/emissao/emissao.service.js";
 
 type ComPedido = { pedidoId: string | null } | null;
 
@@ -122,10 +123,17 @@ export async function preConta(pedidoId: string, dados: { clientId: string; pess
   return { ...visao, divisao: { pessoas: n, porPessoa: dividirIgual(visao.situacao.restante, n).map(comoTexto) }, emitidaEm: new Date() };
 }
 
+/**
+ * Fecha a conta paga. Com a NFC-e ligada, a conta vai para AGUARDANDO_NOTA com a nota já montada na mesma
+ * transação, e só fecha quando a SEFAZ autoriza (envio fora da transação). Nota que não pode ser montada
+ * (cadastro fiscal incompleto, certificado) desfaz tudo: a conta continua aberta, com a mensagem do que falta.
+ */
 export async function fecharPedido(pedidoId: string, clientId: string, autor: Autor) {
-  await prisma.$transaction(async (tx) => {
+  const comNota = await emissaoLigada();
+  const preparada = await prisma.$transaction(async (tx) => {
     const pedido = await travarPedido(tx, pedidoId);
-    if (pedido.status === "FECHADO") return; // reenvio
+    if (pedido.status === "FECHADO") return false; // reenvio
+    if (pedido.status === "AGUARDANDO_NOTA") return true; // reenvio: a nota já existe
     if (pedido.status === "CANCELADO") throw conflito("Esta conta foi cancelada.");
     if (pedido.turno.status !== "ABERTO") throw conflito("O turno desta conta já foi fechado.");
     const ativos = itensAtivos(pedido.itens);
@@ -150,6 +158,21 @@ export async function fecharPedido(pedidoId: string, clientId: string, autor: Au
     }
     // O troco fica gravado no último pagamento em dinheiro (é ele que entra no esperado do caixa).
     await redistribuirTroco(tx, { id: pedidoId, total: totais.total });
+    if (comNota) {
+      await tx.pdvPedido.update({
+        where: { id: pedidoId },
+        data: {
+          status: "AGUARDANDO_NOTA", documentoTipo: "NFCE", subtotal: totais.subtotal, taxaServicoValor: totais.taxaServico,
+          descontoValor: totais.desconto, total: totais.total, trocoValor: situacao.troco,
+        },
+      });
+      await prepararNota(tx, pedidoId, autor);
+      await registrarEvento(tx, autor, {
+        chave: chaveDoEvento(clientId), tipo: "CONTA_AGUARDANDO_NOTA", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId,
+        depois: { total: comoTexto(totais.total), troco: comoTexto(situacao.troco), pagamentos: pagamentosAprovados(pedido.pagamentos).map((p) => ({ forma: p.forma, valor: comoTexto(p.valor) })) },
+      });
+      return true;
+    }
     const agora = new Date();
     await tx.pdvPedido.update({
       where: { id: pedidoId },
@@ -168,7 +191,9 @@ export async function fecharPedido(pedidoId: string, clientId: string, autor: Au
       newValue: { total: comoTexto(totais.total), troco: comoTexto(situacao.troco), pagamentos: pagamentosAprovados(pedido.pagamentos).map((p) => ({ forma: p.forma, valor: comoTexto(p.valor) })) },
       ipAddress: autor.ipAddress, userAgent: autor.userAgent,
     }, tx);
-  });
+    return false;
+  }, { timeout: 20_000 });
+  if (preparada) await enviarNotaDaConta(pedidoId, autor);
   return pedidoSerializado(pedidoId);
 }
 

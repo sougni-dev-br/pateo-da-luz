@@ -1,0 +1,464 @@
+// Ciclo da NFC-e da conta (plano da Fase 2, §7.3). A SEFAZ nunca é chamada dentro de transação do banco:
+//   1. transação curta: conta em AGUARDANDO_NOTA, número reservado, nota montada, assinada, validada e gravada (ENVIADA);
+//   2. fora de transação: envio síncrono;
+//   3. transação curta: grava o resultado (autorizada fecha a conta; rejeitada e denegada deixam a conta esperando).
+// Sem resposta, consulta pela chave antes de qualquer outra coisa. Contingência offline é o PR (e).
+import { randomUUID } from "node:crypto";
+import { gunzipSync, gzipSync } from "node:zlib";
+
+import type { FiscalAmbiente, FiscalEmitente, NotaFiscal, NotaEventoTipo } from "@prisma/client";
+
+import { prisma } from "../../../config/database.js";
+import { auditLog } from "../../security/security-utils.js";
+import { registrarEvento } from "../../pdv/evento.service.js";
+import type { Tx } from "../../pdv/pedido.base.js";
+import { conflito, ErroDoPdv, naoEncontrado, type Autor } from "../../pdv/pdv.erros.js";
+import { producaoLiberada } from "../cadastros.service.js";
+import { ChaveMestraAusente, decifrar } from "../cifra.js";
+import { credencialDoPfx } from "../nfce/assinar.js";
+import { PedidoFiscalInvalido } from "../nfce/montar.js";
+import { gerarNfce, XmlForaDoSchema } from "../nfce/nota.js";
+import { PagamentosNaoFecham } from "../nfce/pagamentos.js";
+import { protegerSegredo } from "../nfce/segredo.js";
+import { CertificadoInvalido } from "../certificado.js";
+import { autorizarNfce, consultarNfce, FalhaDeComunicacao, montarProcNfe, type Protocolo, type RetornoDaAutorizacao } from "../sefaz.js";
+import { transporteDoAmbiente } from "../sefaz-simulada.js";
+import { montarPedidoFiscal } from "./pedido-fiscal.js";
+
+const MODELO = 65;
+/** Cancelamento da NFC-e: 30 minutos depois da autorização (Ajuste SINIEF 19/16, cl. 15ª). */
+const PRAZO_CANCELAMENTO_MS = 30 * 60_000;
+/** Nota montada há mais que isto não é reenviada como está: a NFC-e recusa emissão atrasada (conferir o limite no MOC). */
+export const ATRASO_MAXIMO_MS = 5 * 60_000;
+/** Rejeição por duplicidade da mesma chave: a nota pode ter sido autorizada antes; a consulta decide. */
+const DUPLICIDADE = 204;
+/** Mesmo número já autorizado com OUTRA chave: uma nota anterior da conta (descartada cedo demais) pode ter passado. */
+const DUPLICIDADE_OUTRA_CHAVE = 539;
+/** "Não consta" precisa se repetir em consultas separadas antes de descartar a nota (a SEFAZ pode demorar a refletir). */
+const CONSULTAS_ANTES_DE_DESCARTAR = 2;
+/** Espera máxima entre duas tentativas da rotina de recuperação para a mesma nota. */
+const ESPERA_MAXIMA_RECUPERACAO_MS = 30 * 60_000;
+
+export type SituacaoDaNota = "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE";
+
+// ── Uma emissão por conta de cada vez (o servidor da loja é um processo só: plano de arquitetura §6) ───
+const emAndamento = new Map<string, Promise<unknown>>();
+async function umaPorConta<T>(pedidoId: string, acao: () => Promise<T>): Promise<T> {
+  const anterior = emAndamento.get(pedidoId) ?? Promise.resolve();
+  const atual = anterior.catch(() => undefined).then(acao);
+  emAndamento.set(pedidoId, atual);
+  try {
+    return await atual;
+  } finally {
+    if (emAndamento.get(pedidoId) === atual) emAndamento.delete(pedidoId);
+  }
+}
+
+export async function emissaoLigada(db: Tx | typeof prisma = prisma): Promise<boolean> {
+  const config = await db.pdvConfiguracao.findUnique({ where: { id: "unica" }, select: { emitirNfce: true } });
+  return Boolean(config?.emitirNfce);
+}
+
+// ── Segredos ────────────────────────────────────────────────────────────────
+async function credenciais(db: Tx | typeof prisma, emitente: FiscalEmitente, comCsc: boolean) {
+  const cert = await db.fiscalCertificado.findFirst({ where: { ativo: true } });
+  if (!cert) throw conflito("Envie o certificado digital do emitente antes de emitir NFC-e.");
+  if (cert.validoAte <= new Date()) throw conflito("O certificado digital do emitente venceu. Envie o novo.");
+  try {
+    const pfx = decifrar(cert.pfxCifrado, { tabela: "FiscalCertificado", id: cert.id, campo: "pfx" });
+    const senha = decifrar(cert.senhaCifrada, { tabela: "FiscalCertificado", id: cert.id, campo: "senha" }).toString("utf8");
+    const credencial = credencialDoPfx(pfx, senha);
+    if (!comCsc) return { credencial, csc: null };
+    const producao = emitente.ambiente === "PRODUCAO";
+    const idCsc = producao ? emitente.idCscProducao : emitente.idCscHomologacao;
+    const cifrado = producao ? emitente.cscProducaoCifrado : emitente.cscHomologacaoCifrado;
+    if (!idCsc || !cifrado) throw conflito(`Cadastre o CSC de ${producao ? "produção" : "homologação"} antes de emitir NFC-e.`);
+    const codigo = decifrar(cifrado, { tabela: "FiscalEmitente", id: "unico", campo: producao ? "cscProducao" : "cscHomologacao" }).toString("utf8");
+    return { credencial, csc: protegerSegredo({ id: idCsc, codigo }) };
+  } catch (erro) {
+    if (erro instanceof ChaveMestraAusente) throw new ErroDoPdv(503, `${erro.message} Peça ao responsável pelo servidor.`);
+    if (erro instanceof CertificadoInvalido) throw conflito("O certificado digital guardado não abriu. Envie o certificado de novo.");
+    throw erro;
+  }
+}
+
+async function emitenteParaEmitir(db: Tx | typeof prisma): Promise<FiscalEmitente> {
+  const emitente = await db.fiscalEmitente.findUnique({ where: { id: "unico" } });
+  if (!emitente) throw conflito("Cadastre o emitente da NFC-e antes de emitir.");
+  if (emitente.ambiente === "PRODUCAO" && !producaoLiberada()) throw conflito("A emissão em produção não está liberada neste servidor.");
+  return emitente;
+}
+
+// ── Passo 1: preparar (dentro da transação do fechamento) ───────────────────
+async function reservarNumero(tx: Tx, serie: number, ambiente: FiscalAmbiente): Promise<number> {
+  await tx.$executeRaw`
+    INSERT INTO "FiscalNumeracao" ("id", "modelo", "serie", "ambiente", "proximoNumero", "atualizadoEm")
+    VALUES (${randomUUID()}, ${MODELO}, ${serie}, ${ambiente}::"FiscalAmbiente", 1, now())
+    ON CONFLICT ("modelo", "serie", "ambiente") DO NOTHING`;
+  const [linha] = await tx.$queryRaw<Array<{ id: string; proximoNumero: number }>>`
+    SELECT "id", "proximoNumero" FROM "FiscalNumeracao"
+    WHERE "modelo" = ${MODELO} AND "serie" = ${serie} AND "ambiente" = ${ambiente}::"FiscalAmbiente" FOR UPDATE`;
+  await tx.fiscalNumeracao.update({ where: { id: linha.id }, data: { proximoNumero: { increment: 1 } } });
+  return linha.proximoNumero;
+}
+
+function erroDoMotor(erro: unknown): never {
+  if (erro instanceof PedidoFiscalInvalido || erro instanceof PagamentosNaoFecham) throw conflito(`A nota não pode ser emitida: ${erro.message}`);
+  if (erro instanceof XmlForaDoSchema) throw conflito(`A nota não passou na validação oficial: ${erro.erros.slice(0, 3).join(" | ")}`);
+  throw erro;
+}
+
+/** Monta, assina, valida e grava a nota como ENVIADA. `reaproveitar` mantém o número (nota anterior rejeitada ou descartada). */
+export async function prepararNota(
+  tx: Tx, pedidoId: string, autor: Autor, anterior?: Pick<NotaFiscal, "id" | "numero" | "serie" | "ambiente" | "modelo">,
+): Promise<string> {
+  const emitente = await emitenteParaEmitir(tx);
+  const { credencial, csc } = await credenciais(tx, emitente, true);
+  const conta = await tx.pdvPedido.findUnique({
+    where: { id: pedidoId },
+    include: {
+      itens: { where: { status: "ATIVO" }, orderBy: { lancadoEm: "asc" }, include: { modificadores: true, produto: { include: { fiscal: true } } } },
+      pagamentos: { where: { status: "APROVADO" }, orderBy: { lancadoEm: "asc" } },
+    },
+  });
+  if (!conta) throw naoEncontrado("Pedido");
+  const ncms = [...new Set(conta.itens.map((i) => i.produto.fiscal?.ncm).filter((n): n is string => Boolean(n)))];
+  const hoje = new Date();
+  const tributos = ncms.length === 0 ? [] : await tx.fiscalTributoAproximado.findMany({
+    where: { ncm: { in: ncms }, ex: "", vigenciaInicio: { lte: hoje }, vigenciaFim: { gte: hoje } },
+    orderBy: { importadoEm: "desc" }, distinct: ["ncm"],
+  });
+  // O número da nota recusada só se reaproveita na mesma série e ambiente; se o cadastro mudou, ele vira lacuna.
+  const reaproveitar = anterior && anterior.serie === emitente.serieNfce && anterior.ambiente === emitente.ambiente ? anterior : undefined;
+  if (anterior && !reaproveitar) await lacunaDoNumeroAbandonado(tx, anterior, autor);
+  const serie = reaproveitar?.serie ?? emitente.serieNfce;
+  const numero = reaproveitar?.numero ?? await reservarNumero(tx, serie, emitente.ambiente);
+  const emissao = new Date();
+  let gerada;
+  try {
+    const pedidoFiscal = montarPedidoFiscal(
+      { ...conta, itens: conta.itens.map((i) => ({ ...i, fiscal: i.produto.fiscal })) },
+      emitente, { serie, numero, emissao }, tributos,
+    );
+    gerada = await gerarNfce(pedidoFiscal, credencial, csc!);
+  } catch (erro) {
+    erroDoMotor(erro);
+  }
+  const nota = await tx.notaFiscal.create({
+    data: {
+      pedidoId, modelo: MODELO, serie, numero, ambiente: emitente.ambiente, tipoEmissao: "NORMAL", chave: gerada.chave,
+      codigoNumerico: gerada.codigoNumerico, estado: "ENVIADA", substituiNotaId: anterior?.id ?? null, valor: gerada.valorNota,
+      xmlAssinadoGz: gzipSync(gerada.xml), urlQrCode: gerada.qrCode, dhEmi: emissao, emitidaPorId: autor.userId,
+    },
+    select: { id: true },
+  });
+  return nota.id;
+}
+
+async function lacunaDoNumeroAbandonado(tx: Tx, nota: Pick<NotaFiscal, "numero" | "serie" | "ambiente" | "modelo">, autor: Autor) {
+  const chave = { modelo: nota.modelo, serie: nota.serie, ambiente: nota.ambiente, numero: nota.numero };
+  const ja = await tx.fiscalLacuna.findUnique({ where: { modelo_serie_ambiente_numero: chave }, select: { id: true } });
+  if (ja) return;
+  await tx.fiscalLacuna.create({
+    data: { ...chave, motivo: "RESERVADO_NAO_USADO", observacao: "Nota recusada não reemitida: a série ou o ambiente do emitente mudou.", registradaPorId: autor.userId },
+  });
+}
+
+// ── Passos 2 e 3: enviar e gravar o resultado ───────────────────────────────
+const comprimir = (texto: string) => gzipSync(Buffer.from(texto, "utf8"));
+export const xmlDe = (gz: Uint8Array) => gunzipSync(gz).toString("utf8");
+
+async function eventoDaNota(db: Tx | typeof prisma, notaId: string, tipo: NotaEventoTipo, dados: { cStat?: number; xMotivo?: string; protocolo?: string; xml?: string; autorId?: string | null }) {
+  await db.notaFiscalEvento.create({
+    data: { notaId, tipo, cStat: dados.cStat ?? null, xMotivo: dados.xMotivo ?? null, protocolo: dados.protocolo ?? null, xmlGz: dados.xml ? comprimir(dados.xml) : null, autorId: dados.autorId ?? null },
+  });
+}
+
+async function gravarAutorizacao(nota: NotaFiscal, retorno: Protocolo & { cStat: number; xMotivo: string }, autor: Autor, antes?: (tx: Tx) => Promise<void>) {
+  await prisma.$transaction(async (tx) => {
+    if (antes) await antes(tx);
+    const proc = montarProcNfe(xmlDe(nota.xmlAssinadoGz), retorno.protNFe);
+    await tx.notaFiscal.update({
+      where: { id: nota.id },
+      data: {
+        estado: "AUTORIZADA", cStat: retorno.cStat, xMotivo: retorno.xMotivo, protocolo: retorno.protocolo, autorizadaEm: retorno.recebidaEm,
+        prazoCancelamentoAte: new Date(retorno.recebidaEm.getTime() + PRAZO_CANCELAMENTO_MS), xmlAutorizadoGz: comprimir(proc),
+      },
+    });
+    await concluirConta(tx, nota, autor);
+  });
+}
+
+/** A conta paga só fecha quando a nota é autorizada. Idempotente: conta já fechada fica como está. */
+async function concluirConta(tx: Tx, nota: Pick<NotaFiscal, "id" | "pedidoId" | "numero" | "serie" | "chave">, autor: Autor) {
+  await tx.$queryRaw`SELECT "id" FROM "PdvPedido" WHERE "id" = ${nota.pedidoId} FOR UPDATE`;
+  const pedido = await tx.pdvPedido.findUnique({ where: { id: nota.pedidoId }, select: { status: true, comandaId: true, turnoId: true, total: true } });
+  if (!pedido || pedido.status !== "AGUARDANDO_NOTA") return;
+  await tx.pdvPedido.update({ where: { id: nota.pedidoId }, data: { status: "FECHADO", documentoTipo: "NFCE", fechadoEm: new Date(), fechadoPorId: autor.userId } });
+  await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { status: "FECHADA" } });
+  await registrarEvento(tx, autor, {
+    chave: `nota:${nota.id}:autorizada`, tipo: "NOTA_AUTORIZADA", turnoId: pedido.turnoId, pedidoId: nota.pedidoId, comandaId: pedido.comandaId,
+    depois: { serie: nota.serie, numero: nota.numero, chave: nota.chave, total: pedido.total.toFixed(2) },
+  });
+  await auditLog({
+    userId: autor.userId, action: "PDV_CONTA_FECHADA", entity: "PdvPedido", entityId: nota.pedidoId,
+    newValue: { nfce: { serie: nota.serie, numero: nota.numero, chave: nota.chave }, total: pedido.total.toFixed(2) },
+    ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+  }, tx);
+}
+
+async function gravarRecusa(nota: NotaFiscal, retorno: { cStat: number; xMotivo: string; resposta: string }, denegada: Protocolo | null, autor: Autor) {
+  await prisma.$transaction(async (tx) => {
+    await tx.notaFiscal.update({
+      where: { id: nota.id },
+      data: { estado: denegada ? "DENEGADA" : "REJEITADA", cStat: retorno.cStat, xMotivo: retorno.xMotivo, protocolo: denegada?.protocolo ?? null },
+    });
+    if (denegada) {
+      await tx.fiscalLacuna.create({
+        data: { modelo: nota.modelo, serie: nota.serie, ambiente: nota.ambiente, numero: nota.numero, motivo: "DENEGADA", observacao: `${retorno.cStat} ${retorno.xMotivo}`.slice(0, 500), registradaPorId: autor.userId },
+      });
+    }
+    const pedido = await tx.pdvPedido.findUnique({ where: { id: nota.pedidoId }, select: { turnoId: true, comandaId: true } });
+    await registrarEvento(tx, autor, {
+      chave: `nota:${nota.id}:recusada`, tipo: "NOTA_REJEITADA", turnoId: pedido?.turnoId, pedidoId: nota.pedidoId, comandaId: pedido?.comandaId,
+      depois: { serie: nota.serie, numero: nota.numero, cStat: retorno.cStat, motivo: retorno.xMotivo, denegada: Boolean(denegada) },
+    });
+  });
+}
+
+async function aplicarAutorizacao(nota: NotaFiscal, r: RetornoDaAutorizacao, autor: Autor): Promise<SituacaoDaNota> {
+  await eventoDaNota(prisma, nota.id, "RETORNO", { cStat: r.cStat, xMotivo: r.xMotivo, xml: r.resposta, autorId: autor.userId, protocolo: "protocolo" in r ? r.protocolo : undefined });
+  if (r.situacao === "AUTORIZADA") {
+    await gravarAutorizacao(nota, r, autor);
+    return "AUTORIZADA";
+  }
+  await gravarRecusa(nota, r, r.situacao === "DENEGADA" ? r : null, autor);
+  return r.situacao;
+}
+
+/** Marca a nota como tocada agora: a rotina de recuperação mede a espera a partir daqui. */
+const adiar = (notaId: string) => prisma.notaFiscal.update({ where: { id: notaId }, data: { updatedAt: new Date() } });
+
+/** Consulta pela chave e decide: autorizada/denegada gravam; "não consta" reenvia (se recente) ou descarta. */
+async function verificar(nota: NotaFiscal, autor: Autor, podeReenviar: boolean): Promise<SituacaoDaNota> {
+  const emitente = await emitenteParaEmitir(prisma);
+  const { credencial } = await credenciais(prisma, emitente, false);
+  let r;
+  try {
+    r = await consultarNfce(nota.chave, nota.ambiente, credencial, transporteDoAmbiente(nota.ambiente));
+  } catch (erro) {
+    if (!(erro instanceof FalhaDeComunicacao)) throw erro;
+    await eventoDaNota(prisma, nota.id, "ERRO_COMUNICACAO", { xMotivo: `consulta: ${erro.message}`, autorId: autor.userId });
+    await adiar(nota.id);
+    return "PENDENTE";
+  }
+  await eventoDaNota(prisma, nota.id, "CONSULTA", { cStat: r.cStat, xMotivo: r.xMotivo, xml: r.resposta, autorId: autor.userId, protocolo: "protocolo" in r ? r.protocolo : undefined });
+  if (r.situacao === "AUTORIZADA") {
+    await gravarAutorizacao(nota, r, autor);
+    return "AUTORIZADA";
+  }
+  if (r.situacao === "DENEGADA") {
+    await gravarRecusa(nota, r, r, autor);
+    return "DENEGADA";
+  }
+  if (r.situacao === "CANCELADA") {
+    // Cancelada fora deste PDV: a nota não vale para a conta; o "Reenviar" emite outra com número novo.
+    await prisma.notaFiscal.update({ where: { id: nota.id }, data: { estado: "CANCELADA", cStat: r.cStat, xMotivo: r.xMotivo, protocolo: r.protocolo } });
+    return "PENDENTE";
+  }
+  if (r.situacao === "NAO_CONSTA") return naoConsta(nota, r, autor, podeReenviar);
+  await adiar(nota.id);
+  return "PENDENTE";
+}
+
+/**
+ * Recente: o mesmo XML (mesma chave) pode ir de novo sem risco; logo após uma falha, só espera a próxima rodada.
+ * Velha demais para a SEFAZ aceitar: só descarta depois de "não consta" em consultas separadas; aí a nota sai de
+ * novo com o mesmo número e outra chave (se a primeira tiver passado, a SEFAZ responde 539 e `transmitir` resolve).
+ */
+async function naoConsta(nota: NotaFiscal, r: { cStat: number; xMotivo: string }, autor: Autor, podeReenviar: boolean): Promise<SituacaoDaNota> {
+  const recente = Date.now() - nota.dhEmi.getTime() <= ATRASO_MAXIMO_MS;
+  if (recente) {
+    if (podeReenviar) return transmitir(nota, autor, false);
+    await adiar(nota.id);
+    return "PENDENTE";
+  }
+  const consultas = await prisma.notaFiscalEvento.count({ where: { notaId: nota.id, tipo: "CONSULTA", cStat: r.cStat } });
+  if (consultas < CONSULTAS_ANTES_DE_DESCARTAR) {
+    await adiar(nota.id);
+    return "PENDENTE";
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.notaFiscal.update({ where: { id: nota.id }, data: { estado: "DESCARTADA", cStat: r.cStat, xMotivo: r.xMotivo } });
+    await eventoDaNota(tx, nota.id, "CONSULTA", { cStat: r.cStat, xMotivo: `descartada após ${consultas} consultas sem registro na SEFAZ`, autorId: autor.userId });
+  });
+  return "PENDENTE";
+}
+
+/**
+ * 539: o número já está autorizado com outra chave. Se essa chave é de uma nota anterior desta mesma conta
+ * (descartada sem a SEFAZ ter refletido a autorização), a consulta confirma e ela passa a ser a nota da conta.
+ */
+async function resolverOutraChave(nota: NotaFiscal, r: { cStat: number; xMotivo: string; resposta: string }, autor: Autor): Promise<SituacaoDaNota> {
+  await eventoDaNota(prisma, nota.id, "RETORNO", { cStat: r.cStat, xMotivo: r.xMotivo, xml: r.resposta, autorId: autor.userId });
+  const outraChave = r.xMotivo.match(/\d{44}/)?.[0];
+  const outra = outraChave ? await prisma.notaFiscal.findUnique({ where: { chave: outraChave } }) : null;
+  if (!outra || outra.pedidoId !== nota.pedidoId || outra.id === nota.id) {
+    await gravarRecusa(nota, r, null, autor);
+    return "REJEITADA";
+  }
+  const emitente = await emitenteParaEmitir(prisma);
+  const { credencial } = await credenciais(prisma, emitente, false);
+  let c;
+  try {
+    c = await consultarNfce(outra.chave, outra.ambiente, credencial, transporteDoAmbiente(outra.ambiente));
+  } catch (erro) {
+    if (!(erro instanceof FalhaDeComunicacao)) throw erro;
+    await eventoDaNota(prisma, outra.id, "ERRO_COMUNICACAO", { xMotivo: `consulta (539): ${erro.message}`, autorId: autor.userId });
+    await adiar(nota.id);
+    return "PENDENTE";
+  }
+  await eventoDaNota(prisma, outra.id, "CONSULTA", { cStat: c.cStat, xMotivo: c.xMotivo, xml: c.resposta, autorId: autor.userId, protocolo: "protocolo" in c ? c.protocolo : undefined });
+  if (c.situacao !== "AUTORIZADA") {
+    await gravarRecusa(nota, r, null, autor);
+    return "REJEITADA";
+  }
+  // A nota nova sai de cena antes: uma só nota viva por conta e por número.
+  await gravarAutorizacao(outra, c, autor, async (tx) => {
+    await tx.notaFiscal.update({ where: { id: nota.id }, data: { estado: "DESCARTADA", cStat: r.cStat, xMotivo: r.xMotivo.slice(0, 500) } });
+  });
+  return "AUTORIZADA";
+}
+
+async function transmitir(nota: NotaFiscal, autor: Autor, consultarSeFalhar = true): Promise<SituacaoDaNota> {
+  const emitente = await emitenteParaEmitir(prisma);
+  const { credencial } = await credenciais(prisma, emitente, false);
+  const enviada = await prisma.notaFiscal.update({ where: { id: nota.id }, data: { tentativas: { increment: 1 } } });
+  await eventoDaNota(prisma, nota.id, "ENVIO", { autorId: autor.userId });
+  let r: RetornoDaAutorizacao;
+  try {
+    r = await autorizarNfce(xmlDe(nota.xmlAssinadoGz), nota.numero, nota.ambiente, credencial, transporteDoAmbiente(nota.ambiente));
+  } catch (erro) {
+    if (!(erro instanceof FalhaDeComunicacao)) throw erro;
+    await eventoDaNota(prisma, nota.id, "ERRO_COMUNICACAO", { xMotivo: erro.message, autorId: autor.userId });
+    return consultarSeFalhar ? verificar(enviada, autor, false) : "PENDENTE";
+  }
+  if (r.situacao === "REJEITADA" && r.cStat === DUPLICIDADE) {
+    await eventoDaNota(prisma, nota.id, "RETORNO", { cStat: r.cStat, xMotivo: r.xMotivo, xml: r.resposta, autorId: autor.userId });
+    return verificar(enviada, autor, false);
+  }
+  if (r.situacao === "REJEITADA" && r.cStat === DUPLICIDADE_OUTRA_CHAVE) return resolverOutraChave(enviada, r, autor);
+  return aplicarAutorizacao(enviada, r, autor);
+}
+
+// ── Entradas ────────────────────────────────────────────────────────────────
+const notaViva = (db: Tx | typeof prisma, pedidoId: string) =>
+  db.notaFiscal.findFirst({ where: { pedidoId, estado: { in: ["ENVIADA", "AUTORIZADA", "CONTINGENCIA_PENDENTE"] } } });
+
+/** Depois do fechamento: envia a nota preparada. Erro de comunicação não vira erro da tela: a conta fica aguardando. */
+export async function enviarNotaDaConta(pedidoId: string, autor: Autor): Promise<SituacaoDaNota> {
+  return umaPorConta(pedidoId, async () => {
+    const viva = await notaViva(prisma, pedidoId);
+    if (!viva) return "PENDENTE";
+    if (viva.estado === "AUTORIZADA") {
+      await prisma.$transaction((tx) => concluirConta(tx, viva, autor));
+      return "AUTORIZADA";
+    }
+    if (viva.estado !== "ENVIADA") return "PENDENTE";
+    return viva.tentativas === 0 ? transmitir(viva, autor) : verificar(viva, autor, true);
+  });
+}
+
+/**
+ * "Reenviar" da conta que espera nota: primeiro resolve a nota viva (consulta); sem nota viva, gera outra
+ * (mesmo número se a anterior foi rejeitada ou descartada) com o cadastro fiscal atual e envia.
+ */
+export async function reenviarNotaDaConta(pedidoId: string, autor: Autor): Promise<SituacaoDaNota> {
+  const primeira = await enviarNotaDaConta(pedidoId, autor);
+  if (primeira === "AUTORIZADA") return primeira;
+  return umaPorConta(pedidoId, async () => {
+    const pedido = await prisma.pdvPedido.findUnique({ where: { id: pedidoId }, select: { status: true } });
+    if (!pedido) throw naoEncontrado("Pedido");
+    if (pedido.status === "FECHADO") return "AUTORIZADA";
+    if (pedido.status !== "AGUARDANDO_NOTA") throw conflito("Esta conta não está aguardando nota.");
+    if (await notaViva(prisma, pedidoId)) return "PENDENTE";
+    const ultima = await prisma.notaFiscal.findFirst({ where: { pedidoId }, orderBy: { createdAt: "desc" } });
+    if (ultima?.estado === "DENEGADA") throw conflito("A SEFAZ denegou o uso desta nota. Fale com o contador antes de emitir de novo.");
+    const reaproveitar = ultima && (ultima.estado === "REJEITADA" || ultima.estado === "DESCARTADA") ? ultima : undefined;
+    const notaId = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "PdvPedido" WHERE "id" = ${pedidoId} FOR UPDATE`;
+      if (await notaViva(tx, pedidoId)) return null;
+      return prepararNota(tx, pedidoId, autor, reaproveitar);
+    });
+    if (!notaId) return "PENDENTE";
+    const nova = await prisma.notaFiscal.findUniqueOrThrow({ where: { id: notaId } });
+    return transmitir(nova, autor);
+  });
+}
+
+/** Espera desde a última tentativa: cresce com a idade da nota (¼ dela), entre o mínimo e 30 minutos. */
+export function esperaDaRecuperacao(nota: Pick<NotaFiscal, "createdAt">, agora: number, idadeMinimaMs: number): number {
+  return Math.min(Math.max(idadeMinimaMs, (agora - nota.createdAt.getTime()) / 4), ESPERA_MAXIMA_RECUPERACAO_MS);
+}
+
+async function recuperarUma(nota: NotaFiscal) {
+  const autor: Autor = { userId: nota.emitidaPorId, ipAddress: null, userAgent: "recuperacao-nfce" };
+  const situacao = await umaPorConta(nota.pedidoId, async () => {
+    const atual = await prisma.notaFiscal.findUnique({ where: { id: nota.id } });
+    if (!atual || atual.estado !== "ENVIADA") return null;
+    return atual.tentativas === 0 ? transmitir(atual, autor) : verificar(atual, autor, true);
+  });
+  // Descartada ou cancelada fora: a conta foi paga, então a nota sai de novo.
+  if (situacao !== "PENDENTE") return;
+  const depois = await prisma.notaFiscal.findUnique({ where: { id: nota.id }, select: { estado: true } });
+  if (depois?.estado === "DESCARTADA" || depois?.estado === "CANCELADA") await reenviarNotaDaConta(nota.pedidoId, autor);
+}
+
+/** Rotina em segundo plano: notas ENVIADA sem resultado (servidor caiu, resposta perdida) são consultadas. Uma nota com erro não para as outras. */
+export async function recuperarNotasPendentes(opcoes: { idadeMinimaMs?: number; agora?: number } = {}): Promise<number> {
+  const idadeMinimaMs = opcoes.idadeMinimaMs ?? 60_000;
+  const agora = opcoes.agora ?? Date.now();
+  const candidatas = await prisma.notaFiscal.findMany({
+    where: { estado: "ENVIADA", updatedAt: { lte: new Date(agora - idadeMinimaMs) } }, take: 100, orderBy: { updatedAt: "asc" },
+  });
+  const vencidas = candidatas.filter((n) => agora - n.updatedAt.getTime() >= esperaDaRecuperacao(n, agora, idadeMinimaMs)).slice(0, 20);
+  for (const nota of vencidas) {
+    try {
+      await recuperarUma(nota);
+    } catch (erro) {
+      console.error(`[nfce] recuperação da nota ${nota.id} falhou:`, erro instanceof Error ? erro.message : erro);
+    }
+  }
+  return vencidas.length;
+}
+
+let relogio: NodeJS.Timeout | null = null;
+export function iniciarRecuperacaoDeNotas(intervaloMs = 60_000) {
+  if (relogio) return;
+  relogio = setInterval(() => {
+    recuperarNotasPendentes().catch((erro) => console.error("[nfce] recuperação de notas pendentes falhou:", erro instanceof Error ? erro.message : erro));
+  }, intervaloMs);
+  relogio.unref();
+}
+
+/**
+ * Liga ou desliga a NFC-e no fechamento. Para ligar, confere já o que a primeira nota pediria (emitente, certificado
+ * válido, CSC do ambiente, chave mestra): melhor recusar aqui do que travar a primeira conta do salão.
+ */
+export async function ligarEmissao(ligar: boolean, autor: Autor) {
+  const antes = await prisma.pdvConfiguracao.findUnique({ where: { id: "unica" }, select: { emitirNfce: true } });
+  if (!antes) throw naoEncontrado("Configuração");
+  if (ligar) {
+    const emitente = await emitenteParaEmitir(prisma);
+    await credenciais(prisma, emitente, true);
+  }
+  if (antes.emitirNfce === ligar) return { emitirNfce: ligar };
+  await prisma.$transaction(async (tx) => {
+    await tx.pdvConfiguracao.update({ where: { id: "unica" }, data: { emitirNfce: ligar } });
+    await auditLog({
+      userId: autor.userId, action: ligar ? "PDV_NFCE_LIGADA" : "PDV_NFCE_DESLIGADA", entity: "PdvConfiguracao", entityId: "unica",
+      previousValue: { emitirNfce: antes.emitirNfce }, newValue: { emitirNfce: ligar }, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+    }, tx);
+  });
+  return { emitirNfce: ligar };
+}

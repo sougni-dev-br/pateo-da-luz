@@ -329,3 +329,56 @@ tela nem rota: quem passa a usá-lo é o PR (c). Reverter é só código:
 Atenção: os `.xsd` ficam em `src/` e o `tsc` não os copia para `dist/`. O validador procura em `src/` quando roda
 de `dist/` — o Render clona o repositório inteiro, então a pasta existe lá. Se o deploy um dia passar a levar só o
 `dist/`, copiar a pasta `xsd/` no build.
+
+## Fase 2 (c) — NFC-e emitida no fechamento da conta
+
+Migrations `20261216090000_pdv_fiscal_notas_enums`, `20261216090100_pdv_fiscal_notas` e `20261216090200_pdv_eventos_nota`.
+Tabelas novas `FiscalNumeracao`, `NotaFiscal`, `NotaFiscalEvento` e `FiscalLacuna` (com travas: nota, evento e lacuna não
+se apagam; chave, número e XML assinado não se reescrevem); coluna `PdvConfiguracao.emitirNfce` (padrão `false`); enums
+`NotaEstado`, `NotaTipoEmissao`, `NotaEventoTipo` e `LacunaMotivo`; valores novos `AGUARDANDO_NOTA` (status do pedido),
+`NFCE` (documento) e três tipos de evento da trilha do PDV.
+
+**Desligar sem reverter nada:** em PDV > Fiscal, botão "Desligar emissão" (ou
+`UPDATE "PdvConfiguracao" SET "emitirNfce" = false`). A conta volta a fechar sem nota, como antes. Contas que já estão
+"esperando a nota" continuam assim até o "Reenviar a nota" resolver.
+
+Variável nova, só para teste local: `FISCAL_SEFAZ_SIMULADA` (`autorizar`, `rejeitar` ou `sem-resposta`). Só funciona em
+homologação e fora de `NODE_ENV=production`; **nunca configurar no Render**.
+
+Backups locais tirados antes desta fase (pasta `backups-pdv-local`): `pdv_limpo_antes_fase2c_202612072224.dump`,
+`pdv_teste_antes_fase2c_202612072224.dump` e `pdv_limpo_antes_validacao_fase2c_202612072259.dump`.
+
+Reverter o banco (pg_dump antes; **só se nenhuma nota tiver sido autorizada em produção** — nota autorizada é documento
+fiscal e o XML tem de ser guardado por 5 anos: exporte `NotaFiscal` inteira antes):
+
+```sql
+BEGIN;
+-- Contas esperando nota voltam a abertas (o enum não perde o valor, mas nada mais o usa).
+UPDATE "PdvPedido" SET "status" = 'ABERTO' WHERE "status" = 'AGUARDANDO_NOTA';
+DROP TRIGGER IF EXISTS "NotaFiscal_campos_fixos" ON "NotaFiscal";
+DROP TRIGGER IF EXISTS "NotaFiscal_sem_delete" ON "NotaFiscal";
+DROP TRIGGER IF EXISTS "NotaFiscal_sem_truncate" ON "NotaFiscal";
+DROP TRIGGER IF EXISTS "NotaFiscalEvento_imutavel" ON "NotaFiscalEvento";
+DROP TRIGGER IF EXISTS "NotaFiscalEvento_sem_truncate" ON "NotaFiscalEvento";
+DROP TRIGGER IF EXISTS "FiscalLacuna_imutavel" ON "FiscalLacuna";
+DROP TRIGGER IF EXISTS "FiscalLacuna_sem_truncate" ON "FiscalLacuna";
+DROP TRIGGER IF EXISTS "FiscalNumeracao_sem_delete" ON "FiscalNumeracao";
+DROP TRIGGER IF EXISTS "FiscalNumeracao_sem_truncate" ON "FiscalNumeracao";
+DROP FUNCTION IF EXISTS "nota_fiscal_campos_fixos"();
+DROP TABLE IF EXISTS "NotaFiscalEvento";
+DROP TABLE IF EXISTS "NotaFiscal";
+DROP TABLE IF EXISTS "FiscalLacuna";
+DROP TABLE IF EXISTS "FiscalNumeracao";
+ALTER TABLE "PdvConfiguracao" DROP COLUMN IF EXISTS "emitirNfce";
+DROP TYPE IF EXISTS "NotaEstado";
+DROP TYPE IF EXISTS "NotaTipoEmissao";
+DROP TYPE IF EXISTS "NotaEventoTipo";
+DROP TYPE IF EXISTS "LacunaMotivo";
+DELETE FROM "_prisma_migrations" WHERE "migration_name" IN
+  ('20261216090000_pdv_fiscal_notas_enums', '20261216090100_pdv_fiscal_notas', '20261216090200_pdv_eventos_nota');
+COMMIT;
+```
+
+O PostgreSQL não remove valor de enum: `AGUARDANDO_NOTA`, `NFCE` e os três tipos de evento ficam no banco sem uso, o
+que não atrapalha o código antigo. Se precisar removê-los mesmo, recriar o tipo (procedimento à parte, com o contador
+de dependências em mãos). Reverta esta fase antes da Fase 2 (a).

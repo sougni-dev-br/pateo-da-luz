@@ -13,6 +13,11 @@ const incluirPedido = {
   pagamentos: { orderBy: { lancadoEm: "asc" } },
   comanda: { include: { mesa: true } },
   turno: { select: { id: true, status: true, numero: true } },
+  // A nota mais recente: a viva, ou a última recusada (a tela mostra o motivo e oferece "Reenviar").
+  notas: {
+    orderBy: { createdAt: "desc" }, take: 1,
+    select: { id: true, estado: true, modelo: true, serie: true, numero: true, chave: true, ambiente: true, cStat: true, xMotivo: true, protocolo: true, autorizadaEm: true, tentativas: true },
+  },
 } satisfies Prisma.PdvPedidoInclude;
 
 export type PedidoCompleto = Prisma.PdvPedidoGetPayload<{ include: typeof incluirPedido }>;
@@ -37,13 +42,19 @@ export async function travarTurnoAberto(tx: Tx, turnoId: string) {
   if (linhas[0]?.status !== "ABERTO") throw conflito("As vendas do turno desta conta já foram encerradas.");
 }
 
+const MENSAGEM_DO_STATUS: Record<string, string> = {
+  FECHADO: "Esta conta já foi fechada.",
+  CANCELADO: "Esta conta foi cancelada.",
+  AGUARDANDO_NOTA: "Esta conta já foi paga e espera a nota fiscal: não aceita mudanças.",
+};
+
 /** Pedido que ainda aceita mudança: aberto e com o turno aberto. */
 export async function travarPedidoAberto(tx: Tx, pedidoId: string) {
   const turno = await tx.pdvPedido.findUnique({ where: { id: pedidoId }, select: { turnoId: true } });
   if (!turno) throw naoEncontrado("Pedido");
   await travarTurnoAberto(tx, turno.turnoId);
   const pedido = await travarPedido(tx, pedidoId);
-  if (pedido.status !== "ABERTO") throw conflito(pedido.status === "FECHADO" ? "Esta conta já foi fechada." : "Esta conta foi cancelada.");
+  if (pedido.status !== "ABERTO") throw conflito(MENSAGEM_DO_STATUS[pedido.status] ?? "Esta conta não aceita mais mudanças.");
   if (pedido.turno.status !== "ABERTO") throw conflito("As vendas do turno desta conta já foram encerradas.");
   return pedido;
 }
@@ -126,6 +137,7 @@ export function serializarPedido(pedido: PedidoCompleto) {
     situacao,
     trocoValor: comoTexto(pedido.trocoValor),
     fechadoEm: pedido.fechadoEm,
+    nota: pedido.notas[0] ?? null,
   };
 }
 
