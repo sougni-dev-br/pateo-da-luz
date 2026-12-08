@@ -1,4 +1,4 @@
-import { ArrowLeft, Pencil, Plus } from "lucide-react";
+import { ArrowLeft, ListPlus, Pencil, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -25,6 +25,8 @@ const ABAS = [
   { value: "configuracao", label: "Configuração" },
 ] as const;
 type Aba = (typeof ABAS)[number]["value"];
+/** Mesas vão de 1 a 100 (o servidor recusa fora disso). */
+export const MESA_MAXIMA = 100;
 const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const TIPOS_PRODUTO = { UNITARIO: "Unidade", POR_PESSOA: "Por pessoa", FAIXA_HORARIO: "Faixa de horário", PESO: "Por quilo" } as const;
 
@@ -80,12 +82,12 @@ function useEdicao<T extends { id: string }>() {
   return { editando, novo: () => setEditando("novo"), editar: (r: T) => setEditando(r), fechar: () => setEditando(null) };
 }
 
-function Lista({ titulo, vazio, podeEditar, aoNovo, children, formulario }: { titulo: string; vazio: boolean; podeEditar: boolean; aoNovo: () => void; children: ReactNode; formulario: ReactNode }) {
+function Lista({ titulo, vazio, podeEditar, aoNovo, children, formulario, acaoExtra }: { titulo: string; vazio: boolean; podeEditar: boolean; aoNovo: () => void; children: ReactNode; formulario: ReactNode; acaoExtra?: ReactNode }) {
   return (
     <section className="pdv-cad">
       <div className="pdv-cad-topo">
         <h2>{titulo}</h2>
-        {podeEditar && <Button size="sm" leadingIcon={<Plus size={14} aria-hidden />} onClick={aoNovo}>Novo</Button>}
+        {podeEditar && <div className="pdv-cad-botoes">{acaoExtra}<Button size="sm" leadingIcon={<Plus size={14} aria-hidden />} onClick={aoNovo}>Novo</Button></div>}
       </div>
       {formulario}
       {vazio ? <EmptyState title={`Nenhum registro em ${titulo.toLowerCase()}`} description={podeEditar ? "Use “Novo” para cadastrar." : "Peça a quem cuida dos cadastros do PDV."} /> : <ul className="pdv-cad-lista">{children}</ul>}
@@ -177,35 +179,96 @@ function FormProduto({ registro, dados, aoFechar, aoSalvar }: { registro: Produt
 }
 
 type Mesa = Dados["mesas"][number];
+/** Primeiro número livre de 1 a 100, para sugerir na mesa nova; vazio se todas já existem. */
+export function proximaMesaLivre(numeros: number[]): number | null {
+  const usados = new Set(numeros);
+  for (let n = 1; n <= MESA_MAXIMA; n += 1) if (!usados.has(n)) return n;
+  return null;
+}
+
 function Mesas({ dados, podeEditar, aoSalvar }: Props<Mesa>) {
   const { editando, novo, editar, fechar } = useEdicao<Mesa>();
+  const [emLote, setEmLote] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const abrirNova = () => { setEmLote(false); setAviso(null); novo(); };
+  const abrirLote = () => { fechar(); setAviso(null); setEmLote(true); };
+  const abrirEdicao = (m: Mesa) => { setEmLote(false); setAviso(null); editar(m); };
+  const livre = proximaMesaLivre(dados.mesas.map((m) => m.numero));
+  const formulario = emLote
+    ? <FormLoteDeMesas inicio={livre} aoFechar={() => setEmLote(false)} aoSalvar={(texto) => { setEmLote(false); setAviso(texto); aoSalvar(); }} />
+    : editando && <FormMesa key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} proximo={livre} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />;
   return (
-    <Lista titulo="Mesas" vazio={dados.mesas.length === 0} podeEditar={podeEditar} aoNovo={novo}
-      formulario={editando && <FormMesa key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} proximo={Math.max(0, ...dados.mesas.map((m) => m.numero)) + 1} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
-      {dados.mesas.map((m) => <Linha key={m.id} titulo={`Mesa ${m.numero}`} ativo={m.ativa} podeEditar={podeEditar} aoEditar={() => editar(m)} detalhe={`${m.nome ?? "sem apelido"}${m.capacidade ? ` · ${m.capacidade} lugares` : ""}`} />)}
+    <Lista titulo="Mesas" vazio={dados.mesas.length === 0} podeEditar={podeEditar} aoNovo={abrirNova}
+      acaoExtra={<Button size="sm" variant="secondary" leadingIcon={<ListPlus size={14} aria-hidden />} onClick={abrirLote}>Cadastrar várias</Button>}
+      formulario={<>{aviso && <Alert tone="success">{aviso}</Alert>}{formulario}</>}>
+      {dados.mesas.map((m) => <Linha key={m.id} titulo={`Mesa ${m.numero}`} ativo={m.ativa} podeEditar={podeEditar} aoEditar={() => abrirEdicao(m)} detalhe={`${m.nome ?? "sem apelido"}${m.capacidade ? ` · ${m.capacidade} lugares` : ""}`} />)}
     </Lista>
   );
 }
 
-function FormMesa({ registro, proximo, aoFechar, aoSalvar }: { registro: Mesa | null; proximo: number; aoFechar: () => void; aoSalvar: () => void }) {
-  const [f, setF] = useState({ numero: String(registro?.numero ?? proximo), nome: registro?.nome ?? "", capacidade: registro?.capacidade ? String(registro.capacidade) : "", ativa: registro?.ativa ?? true });
+/** Número de mesa digitado: inteiro de 1 a 100, senão null. */
+export function numeroDeMesa(texto: string): number | null {
+  const n = Number(texto);
+  return texto !== "" && Number.isInteger(n) && n >= 1 && n <= MESA_MAXIMA ? n : null;
+}
+
+/** Lugares digitados: vazio → null; inteiro de 1 a 99; senão undefined (inválido). */
+function lugaresDaMesa(texto: string): number | null | undefined {
+  if (!texto) return null;
+  const n = Number(texto);
+  return Number.isInteger(n) && n >= 1 && n <= 99 ? n : undefined;
+}
+
+function FormMesa({ registro, proximo, aoFechar, aoSalvar }: { registro: Mesa | null; proximo: number | null; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ numero: String(registro?.numero ?? proximo ?? ""), nome: registro?.nome ?? "", capacidade: registro?.capacidade ? String(registro.capacidade) : "", ativa: registro?.ativa ?? true });
   const { ocupado, erro, setErro, rodar } = useAcao();
   const salvar = async () => {
-    const numero = Number(f.numero);
-    if (!Number.isInteger(numero) || numero < 1) return setErro("Informe o número da mesa.");
-    const capacidade = f.capacidade ? Number(f.capacidade) : null;
-    if (capacidade !== null && (!Number.isInteger(capacidade) || capacidade < 1 || capacidade > 99)) return setErro("Lugares: de 1 a 99.");
+    const numero = numeroDeMesa(f.numero);
+    if (numero === null) return setErro("O número da mesa vai de 1 a 100.");
+    const capacidade = lugaresDaMesa(f.capacidade);
+    if (capacidade === undefined) return setErro("Lugares: de 1 a 99.");
     const ok = await rodar(() => pdv.salvar("mesas", registro?.id ?? null, { numero, nome: f.nome.trim() || null, capacidade, ativa: f.ativa }));
     if (ok !== null) aoSalvar();
   };
   return (
     <Formulario titulo={registro ? `Editar mesa ${registro.numero}` : "Nova mesa"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
       <div className="pdv-linha-campos">
-        <TextField label="Número" inputMode="numeric" value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value.replace(/\D/g, "") })} autoFocus />
+        <TextField label="Número (1 a 100)" inputMode="numeric" maxLength={3} value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value.replace(/\D/g, "") })} autoFocus />
         <TextField label="Lugares (opcional)" inputMode="numeric" value={f.capacidade} onChange={(e) => setF({ ...f, capacidade: e.target.value.replace(/\D/g, "") })} />
       </div>
       <TextField label="Apelido (opcional)" value={f.nome} maxLength={40} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: varanda" />
       <CampoAtivo ativo={f.ativa} aoMudar={(ativa) => setF({ ...f, ativa })} />
+    </Formulario>
+  );
+}
+
+// A faixa começa vazia no fim: um Enter distraído não cria dezenas de mesas.
+function FormLoteDeMesas({ inicio, aoFechar, aoSalvar }: { inicio: number | null; aoFechar: () => void; aoSalvar: (aviso: string) => void }) {
+  const [f, setF] = useState({ de: inicio ? String(inicio) : "", ate: "", capacidade: "" });
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  const de = numeroDeMesa(f.de);
+  const ate = numeroDeMesa(f.ate);
+  const faixaOk = de !== null && ate !== null && de <= ate;
+  const salvar = async () => {
+    if (de === null || ate === null) return setErro("As mesas vão de 1 a 100.");
+    if (de > ate) return setErro("O número inicial não pode passar do final.");
+    const capacidade = lugaresDaMesa(f.capacidade);
+    if (capacidade === undefined) return setErro("Lugares: de 1 a 99.");
+    const r = await rodar(() => pdv.mesasEmLote({ de, ate, capacidade }));
+    if (!r) return;
+    const criadas = r.criadas === 1 ? "1 mesa criada" : `${r.criadas} mesas criadas`;
+    const existentes = r.jaExistiam === 1 ? "1 já existia e ficou como estava" : `${r.jaExistiam} já existiam e ficaram como estavam`;
+    aoSalvar(r.jaExistiam ? `${criadas}; ${existentes}.` : `${criadas}.`);
+  };
+  const campo = (chave: "de" | "ate" | "capacidade") => (e: { target: { value: string } }) => setF({ ...f, [chave]: e.target.value.replace(/\D/g, "") });
+  return (
+    <Formulario titulo="Cadastrar várias mesas" aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+      <div className="pdv-linha-campos">
+        <TextField label="Da mesa" inputMode="numeric" maxLength={3} value={f.de} onChange={campo("de")} autoFocus />
+        <TextField label="Até a mesa" inputMode="numeric" maxLength={3} value={f.ate} onChange={campo("ate")} />
+        <TextField label="Lugares (opcional)" inputMode="numeric" maxLength={2} value={f.capacidade} onChange={campo("capacidade")} />
+      </div>
+      <p className="pdv-muted">{faixaOk ? `Cria as mesas de ${de} a ${ate} que ainda não existem. As que já existem ficam como estão.` : "As mesas vão de 1 a 100."}</p>
     </Formulario>
   );
 }

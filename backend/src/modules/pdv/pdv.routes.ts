@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { parseBody } from "../../shared/validate-body.js";
 import { getSessionUser, requestIp } from "../security/security-utils.js";
 import {
-  listarCadastros, salvarConfiguracao, salvarMesa, salvarModificador, salvarPontoCaixa, salvarProduto, salvarTabela, salvarTerminal,
+  criarMesasEmLote, listarCadastros, salvarConfiguracao, salvarMesa, salvarModificador, salvarPontoCaixa, salvarProduto, salvarTabela, salvarTerminal,
 } from "./cadastros.service.js";
 import {
   aplicarFiscalEmLote, cadastrosFiscais, enviarCertificado, importarTributos, produtosFiscais, salvarCredenciadora, salvarCsc, salvarEmitente,
@@ -246,6 +246,7 @@ pdvRouter.get("/cadastros", leitura(() => listarCadastros()));
 pdvRouter.post("/cadastros/produtos", escrita(s.produtoSchema, (d, a) => salvarProduto(null, d, a), 201));
 pdvRouter.put("/cadastros/produtos/:id", escrita(s.produtoSchema, (d, a, r) => salvarProduto(p(r), d, a)));
 pdvRouter.post("/cadastros/mesas", escrita(s.mesaSchema, (d, a) => salvarMesa(null, d, a), 201));
+pdvRouter.post("/cadastros/mesas/lote", escrita(s.loteDeMesasSchema, (d, a) => criarMesasEmLote(d, a), 201));
 pdvRouter.put("/cadastros/mesas/:id", escrita(s.mesaSchema, (d, a, r) => salvarMesa(p(r), d, a)));
 pdvRouter.post("/cadastros/modificadores", escrita(s.modificadorSchema, (d, a) => salvarModificador(null, d, a), 201));
 pdvRouter.put("/cadastros/modificadores/:id", escrita(s.modificadorSchema, (d, a, r) => salvarModificador(p(r), d, a)));

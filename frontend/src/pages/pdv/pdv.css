@@ -222,6 +222,7 @@
 .pdv-cad-painel { min-width: 0; }
 .pdv-cad { display: flex; flex-direction: column; gap: var(--space-3); max-width: 920px; }
 .pdv-cad-topo { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.pdv-cad-botoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .pdv-cad-lista { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); max-height: 64vh; overflow: auto; }
 .pdv-cad-lista li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .pdv-cad-lista li:last-child { border-bottom: 0; }

@@ -179,12 +179,20 @@ export const produtoSchema = z.object({
   atalho: texto(10).nullable().optional(),
 }).refine((p) => !(p.dishId && p.productId), { message: "aponte para uma ficha OU um insumo, não os dois", path: ["productId"] });
 
+/** Mesas numeradas de 1 a 100: o salão cabe aí e o garçom acha a mesa pelo número. */
+export const MESA_MAXIMA = 100;
+const numeroDaMesa = z.number().int().min(1, "a mesa vai de 1 a 100").max(MESA_MAXIMA, "a mesa vai de 1 a 100");
+const lugares = z.number().int().min(1).max(99).nullable().optional();
+
 export const mesaSchema = z.object({
-  numero: z.number().int().min(1).max(9999),
+  numero: numeroDaMesa,
   nome: texto(40).nullable().optional(),
-  capacidade: z.number().int().min(1).max(99).nullable().optional(),
+  capacidade: lugares,
   ativa: z.boolean().default(true),
 });
+
+export const loteDeMesasSchema = z.object({ de: numeroDaMesa, ate: numeroDaMesa, capacidade: lugares })
+  .refine((l) => l.de <= l.ate, { message: "o número inicial não pode passar do final", path: ["ate"] });
 
 export const modificadorSchema = z.object({
   produtoId: id.nullable().optional(),

@@ -438,3 +438,17 @@ DELETE FROM "_prisma_migrations" WHERE "migration_name" IN
   ('20261217090000_pdv_conta_dividida_enums', '20261217090100_pdv_conta_dividida', '20261217090200_pdv_parte_ordem_viva');
 COMMIT;
 ```
+
+## Mesas de 1 a 100 e cadastro em lote
+
+**O que mudou:** o número da mesa passou a ir de 1 a 100 (antes, até 9999), na tela e no servidor. Entrou a rota
+`POST /pdv/cadastros/mesas/lote` (`{ de, ate, capacidade? }`), que cria só as mesas que faltam na faixa e grava uma linha
+`PDV_MESAS_CRIADAS_EM_LOTE` no AuditLog. Em Cadastros do PDV › Mesas, botão "Cadastrar várias".
+
+**Banco:** nenhuma migration. Nada a desfazer no banco.
+
+**Reverter:** `git revert` do commit deste PR. As mesas criadas em lote são mesas comuns e continuam válidas; para tirar
+alguma de circulação, desative-a (não há exclusão física).
+
+**Antes de publicar:** conferir que não há mesa acima de 100 (`SELECT numero FROM "PdvMesa" WHERE numero > 100;`). Se houver,
+ela não pode mais ser editada pela tela: renumere antes.
