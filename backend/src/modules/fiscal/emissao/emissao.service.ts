@@ -9,6 +9,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import type { FiscalAmbiente, FiscalEmitente, NotaFiscal, NotaEventoTipo } from "@prisma/client";
 
 import { prisma } from "../../../config/database.js";
+import { concluirDivisaoSeCompleta } from "../../pdv/divisao.base.js";
 import { registrarEvento } from "../../pdv/evento.service.js";
 import type { Tx } from "../../pdv/pedido.base.js";
 import { conflito, ErroDoPdv, naoEncontrado, type Autor } from "../../pdv/pdv.erros.js";
@@ -23,7 +24,7 @@ import { protegerSegredo } from "../nfce/segredo.js";
 import { CertificadoInvalido } from "../certificado.js";
 import { autorizarNfce, consultarNfce, FalhaDeComunicacao, montarProcNfe, type Protocolo, type RetornoDaAutorizacao } from "../sefaz.js";
 import { transporteDoAmbiente } from "../sefaz-simulada.js";
-import { montarPedidoFiscal } from "./pedido-fiscal.js";
+import { montarPedidoFiscal, type ContaParaNota } from "./pedido-fiscal.js";
 
 const MODELO = 65;
 /** Cancelamento da NFC-e: 30 minutos depois da autorização (Ajuste SINIEF 19/16, cl. 15ª). */
@@ -41,16 +42,16 @@ const ESPERA_MAXIMA_RECUPERACAO_MS = 30 * 60_000;
 
 export type SituacaoDaNota = "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE";
 
-// ── Uma emissão por conta de cada vez (o servidor da loja é um processo só: plano de arquitetura §6) ───
+// ── Uma emissão por conta (ou por parte da conta dividida) de cada vez (o servidor da loja é um processo só: plano de arquitetura §6) ───
 const emAndamento = new Map<string, Promise<unknown>>();
-async function umaPorConta<T>(pedidoId: string, acao: () => Promise<T>): Promise<T> {
-  const anterior = emAndamento.get(pedidoId) ?? Promise.resolve();
+async function umaPorConta<T>(chave: string, acao: () => Promise<T>): Promise<T> {
+  const anterior = emAndamento.get(chave) ?? Promise.resolve();
   const atual = anterior.catch(() => undefined).then(acao);
-  emAndamento.set(pedidoId, atual);
+  emAndamento.set(chave, atual);
   try {
     return await atual;
   } finally {
-    if (emAndamento.get(pedidoId) === atual) emAndamento.delete(pedidoId);
+    if (emAndamento.get(chave) === atual) emAndamento.delete(chave);
   }
 }
 
@@ -108,21 +109,52 @@ function erroDoMotor(erro: unknown): never {
   throw erro;
 }
 
-/** Monta, assina, valida e grava a nota como ENVIADA. `reaproveitar` mantém o número (nota anterior rejeitada ou descartada). */
-export async function prepararNota(
-  tx: Tx, pedidoId: string, autor: Autor, anterior?: Pick<NotaFiscal, "id" | "numero" | "serie" | "ambiente" | "modelo">,
-): Promise<string> {
-  const emitente = await emitenteParaEmitir(tx);
-  const { credencial, csc } = await credenciais(tx, emitente, true);
+/** A conta inteira (sem divisão) como a nota pede, com o rateio gravado no fechamento. */
+async function contaInteira(tx: Tx, pedidoId: string): Promise<ContaParaNota> {
   const conta = await tx.pdvPedido.findUnique({
     where: { id: pedidoId },
     include: {
       itens: { where: { status: "ATIVO" }, orderBy: { lancadoEm: "asc" }, include: { modificadores: true, produto: { include: { fiscal: true } } } },
-      pagamentos: { where: { status: "APROVADO" }, orderBy: { lancadoEm: "asc" } },
+      pagamentos: { where: { status: "APROVADO", parteId: null }, orderBy: { lancadoEm: "asc" } },
     },
   });
   if (!conta) throw naoEncontrado("Pedido");
-  const ncms = [...new Set(conta.itens.map((i) => i.produto.fiscal?.ncm).filter((n): n is string => Boolean(n)))];
+  return { ...conta, itens: conta.itens.map((i) => ({ ...i, fiscal: i.produto.fiscal })) };
+}
+
+/** A parte da conta dividida: a fração de cada item gravada na divisão, os pagamentos, o troco e o CPF da parte. */
+async function contaDaParte(tx: Tx, pedidoId: string, parteId: string): Promise<ContaParaNota> {
+  const parte = await tx.pdvParte.findUnique({
+    where: { id: parteId },
+    include: {
+      itens: { include: { item: { include: { modificadores: true, produto: { include: { fiscal: true } } } } } },
+      pagamentos: { where: { status: "APROVADO" }, orderBy: { lancadoEm: "asc" } },
+    },
+  });
+  if (!parte || parte.pedidoId !== pedidoId) throw naoEncontrado("Parte da conta");
+  const itens = [...parte.itens]
+    .sort((a, b) => a.item.lancadoEm.getTime() - b.item.lancadoEm.getTime() || a.item.id.localeCompare(b.item.id))
+    .map((f) => ({
+      ...f.item, fiscal: f.item.produto.fiscal, valorBruto: f.valorBruto, descontoRateado: f.desconto, acrescimoRateado: f.acrescimo,
+      taxaServicoRateada: f.taxaServico, quantidadeFiscal: f.quantidadeFiscal, valorUnitarioFiscal: f.valorUnitarioFiscal,
+    }));
+  return {
+    itens, pagamentos: parte.pagamentos, trocoValor: parte.trocoValor, taxaServicoValor: parte.taxaServico,
+    consumidorDocumento: parte.consumidorDocumento, consumidorTipo: parte.consumidorTipo,
+  };
+}
+
+/**
+ * Monta, assina, valida e grava a nota como ENVIADA. `reaproveitar` mantém o número (nota anterior rejeitada ou descartada).
+ * Com `parteId`, a nota é da parte da conta dividida (cada pessoa com a sua nota).
+ */
+export async function prepararNota(
+  tx: Tx, pedidoId: string, autor: Autor, anterior?: Pick<NotaFiscal, "id" | "numero" | "serie" | "ambiente" | "modelo">, parteId: string | null = null,
+): Promise<string> {
+  const emitente = await emitenteParaEmitir(tx);
+  const { credencial, csc } = await credenciais(tx, emitente, true);
+  const conta = parteId ? await contaDaParte(tx, pedidoId, parteId) : await contaInteira(tx, pedidoId);
+  const ncms = [...new Set(conta.itens.map((i) => i.fiscal?.ncm).filter((n): n is string => Boolean(n)))];
   const hoje = new Date();
   const tributos = ncms.length === 0 ? [] : await tx.fiscalTributoAproximado.findMany({
     where: { ncm: { in: ncms }, ex: "", vigenciaInicio: { lte: hoje }, vigenciaFim: { gte: hoje } },
@@ -136,17 +168,14 @@ export async function prepararNota(
   const emissao = new Date();
   let gerada;
   try {
-    const pedidoFiscal = montarPedidoFiscal(
-      { ...conta, itens: conta.itens.map((i) => ({ ...i, fiscal: i.produto.fiscal })) },
-      emitente, { serie, numero, emissao }, tributos,
-    );
+    const pedidoFiscal = montarPedidoFiscal(conta, emitente, { serie, numero, emissao }, tributos);
     gerada = await gerarNfce(pedidoFiscal, credencial, csc!);
   } catch (erro) {
     erroDoMotor(erro);
   }
   const nota = await tx.notaFiscal.create({
     data: {
-      pedidoId, modelo: MODELO, serie, numero, ambiente: emitente.ambiente, tipoEmissao: "NORMAL", chave: gerada.chave,
+      pedidoId, parteId, modelo: MODELO, serie, numero, ambiente: emitente.ambiente, tipoEmissao: "NORMAL", chave: gerada.chave,
       codigoNumerico: gerada.codigoNumerico, estado: "ENVIADA", substituiNotaId: anterior?.id ?? null, valor: gerada.valorNota,
       xmlAssinadoGz: gzipSync(gerada.xml), urlQrCode: gerada.qrCode, dhEmi: emissao, emitidaPorId: autor.userId,
     },
@@ -189,9 +218,25 @@ async function gravarAutorizacao(nota: NotaFiscal, retorno: Protocolo & { cStat:
   });
 }
 
+type NotaParaConcluir = Pick<NotaFiscal, "id" | "pedidoId" | "parteId" | "numero" | "serie" | "chave">;
+
+/** Parte paga só conclui quando a nota dela é autorizada; a última parte fecha a conta. Idempotente. */
+async function concluirParte(tx: Tx, nota: NotaParaConcluir & { parteId: string }, autor: Autor) {
+  const parte = await tx.pdvParte.findUnique({ where: { id: nota.parteId }, select: { status: true, ordem: true, total: true } });
+  if (!parte || parte.status !== "AGUARDANDO_NOTA") return;
+  const pedido = await tx.pdvPedido.findUniqueOrThrow({ where: { id: nota.pedidoId }, select: { comandaId: true, turnoId: true } });
+  await tx.pdvParte.update({ where: { id: nota.parteId }, data: { status: "CONCLUIDA", concluidaEm: new Date() } });
+  await registrarEvento(tx, autor, {
+    chave: `nota:${nota.id}:autorizada`, tipo: "NOTA_AUTORIZADA", turnoId: pedido.turnoId, pedidoId: nota.pedidoId, comandaId: pedido.comandaId,
+    depois: { parte: parte.ordem, serie: nota.serie, numero: nota.numero, chave: nota.chave, total: parte.total.toFixed(2) },
+  });
+  await concluirDivisaoSeCompleta(tx, nota.pedidoId, autor);
+}
+
 /** A conta paga só fecha quando a nota é autorizada. Idempotente: conta já fechada fica como está. */
-async function concluirConta(tx: Tx, nota: Pick<NotaFiscal, "id" | "pedidoId" | "numero" | "serie" | "chave">, autor: Autor) {
+async function concluirConta(tx: Tx, nota: NotaParaConcluir, autor: Autor) {
   await tx.$queryRaw`SELECT "id" FROM "PdvPedido" WHERE "id" = ${nota.pedidoId} FOR UPDATE`;
+  if (nota.parteId) return concluirParte(tx, { ...nota, parteId: nota.parteId }, autor);
   const pedido = await tx.pdvPedido.findUnique({ where: { id: nota.pedidoId }, select: { status: true, comandaId: true, turnoId: true, total: true } });
   if (!pedido || pedido.status !== "AGUARDANDO_NOTA") return;
   await tx.pdvPedido.update({ where: { id: nota.pedidoId }, data: { status: "FECHADO", documentoTipo: "NFCE", fechadoEm: new Date(), fechadoPorId: autor.userId } });
@@ -218,9 +263,10 @@ async function gravarRecusa(nota: NotaFiscal, retorno: { cStat: number; xMotivo:
       });
     }
     const pedido = await tx.pdvPedido.findUnique({ where: { id: nota.pedidoId }, select: { turnoId: true, comandaId: true } });
+    const parte = nota.parteId ? await tx.pdvParte.findUnique({ where: { id: nota.parteId }, select: { ordem: true } }) : null;
     await registrarEvento(tx, autor, {
       chave: `nota:${nota.id}:recusada`, tipo: "NOTA_REJEITADA", turnoId: pedido?.turnoId, pedidoId: nota.pedidoId, comandaId: pedido?.comandaId,
-      depois: { serie: nota.serie, numero: nota.numero, cStat: retorno.cStat, motivo: retorno.xMotivo, denegada: Boolean(denegada) },
+      depois: { ...(parte ? { parte: parte.ordem } : {}), serie: nota.serie, numero: nota.numero, cStat: retorno.cStat, motivo: retorno.xMotivo, denegada: Boolean(denegada) },
     });
   });
 }
@@ -302,7 +348,7 @@ async function resolverOutraChave(nota: NotaFiscal, r: { cStat: number; xMotivo:
   await eventoDaNota(prisma, nota.id, "RETORNO", { cStat: r.cStat, xMotivo: r.xMotivo, xml: r.resposta, autorId: autor.userId });
   const outraChave = r.xMotivo.match(/\d{44}/)?.[0];
   const outra = outraChave ? await prisma.notaFiscal.findUnique({ where: { chave: outraChave } }) : null;
-  if (!outra || outra.pedidoId !== nota.pedidoId || outra.id === nota.id) {
+  if (!outra || outra.pedidoId !== nota.pedidoId || outra.parteId !== nota.parteId || outra.id === nota.id) {
     await gravarRecusa(nota, r, null, autor);
     return "REJEITADA";
   }
@@ -351,13 +397,14 @@ async function transmitir(nota: NotaFiscal, autor: Autor, consultarSeFalhar = tr
 }
 
 // ── Entradas ────────────────────────────────────────────────────────────────
-const notaViva = (db: Tx | typeof prisma, pedidoId: string) =>
-  db.notaFiscal.findFirst({ where: { pedidoId, estado: { in: ["ENVIADA", "AUTORIZADA", "CONTINGENCIA_PENDENTE"] } } });
+/** A nota viva da conta (sem divisão: parteId nulo) ou da parte. */
+const notaViva = (db: Tx | typeof prisma, pedidoId: string, parteId: string | null = null) =>
+  db.notaFiscal.findFirst({ where: { pedidoId, parteId, estado: { in: ["ENVIADA", "AUTORIZADA", "CONTINGENCIA_PENDENTE"] } } });
 
-/** Depois do fechamento: envia a nota preparada. Erro de comunicação não vira erro da tela: a conta fica aguardando. */
-export async function enviarNotaDaConta(pedidoId: string, autor: Autor): Promise<SituacaoDaNota> {
-  return umaPorConta(pedidoId, async () => {
-    const viva = await notaViva(prisma, pedidoId);
+/** Depois do fechamento (da conta ou da parte): envia a nota preparada. Erro de comunicação não vira erro da tela: fica aguardando. */
+export async function enviarNotaDaConta(pedidoId: string, autor: Autor, parteId: string | null = null): Promise<SituacaoDaNota> {
+  return umaPorConta(parteId ?? pedidoId, async () => {
+    const viva = await notaViva(prisma, pedidoId, parteId);
     if (!viva) return "PENDENTE";
     if (viva.estado === "AUTORIZADA") {
       await prisma.$transaction((tx) => concluirConta(tx, viva, autor));
@@ -372,27 +419,42 @@ export async function enviarNotaDaConta(pedidoId: string, autor: Autor): Promise
  * "Reenviar" da conta que espera nota: primeiro resolve a nota viva (consulta); sem nota viva, gera outra
  * (mesmo número se a anterior foi rejeitada ou descartada) com o cadastro fiscal atual e envia.
  */
-export async function reenviarNotaDaConta(pedidoId: string, autor: Autor): Promise<SituacaoDaNota> {
-  const primeira = await enviarNotaDaConta(pedidoId, autor);
+export async function reenviarNotaDaConta(pedidoId: string, autor: Autor, parteId: string | null = null): Promise<SituacaoDaNota> {
+  const primeira = await enviarNotaDaConta(pedidoId, autor, parteId);
   if (primeira === "AUTORIZADA") return primeira;
-  return umaPorConta(pedidoId, async () => {
-    const pedido = await prisma.pdvPedido.findUnique({ where: { id: pedidoId }, select: { status: true } });
-    if (!pedido) throw naoEncontrado("Pedido");
-    if (pedido.status === "FECHADO") return "AUTORIZADA";
-    if (pedido.status !== "AGUARDANDO_NOTA") throw conflito("Esta conta não está aguardando nota.");
-    if (await notaViva(prisma, pedidoId)) return "PENDENTE";
-    const ultima = await prisma.notaFiscal.findFirst({ where: { pedidoId }, orderBy: { createdAt: "desc" } });
+  return umaPorConta(parteId ?? pedidoId, async () => {
+    const situacao = await situacaoParaReenviar(pedidoId, parteId);
+    if (situacao) return situacao;
+    if (await notaViva(prisma, pedidoId, parteId)) return "PENDENTE";
+    const ultima = await prisma.notaFiscal.findFirst({ where: { pedidoId, parteId }, orderBy: { createdAt: "desc" } });
     if (ultima?.estado === "DENEGADA") throw conflito("A SEFAZ denegou o uso desta nota. Fale com o contador antes de emitir de novo.");
     const reaproveitar = ultima && (ultima.estado === "REJEITADA" || ultima.estado === "DESCARTADA") ? ultima : undefined;
     const notaId = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "PdvPedido" WHERE "id" = ${pedidoId} FOR UPDATE`;
-      if (await notaViva(tx, pedidoId)) return null;
-      return prepararNota(tx, pedidoId, autor, reaproveitar);
+      if (await notaViva(tx, pedidoId, parteId)) return null;
+      return prepararNota(tx, pedidoId, autor, reaproveitar, parteId);
     });
     if (!notaId) return "PENDENTE";
     const nova = await prisma.notaFiscal.findUniqueOrThrow({ where: { id: notaId } });
     return transmitir(nova, autor);
   });
+}
+
+/** Conta (ou parte) que não espera nota: já concluída responde AUTORIZADA; outra situação é erro. Espera: null. */
+async function situacaoParaReenviar(pedidoId: string, parteId: string | null): Promise<SituacaoDaNota | null> {
+  if (parteId) {
+    const parte = await prisma.pdvParte.findUnique({ where: { id: parteId }, select: { status: true, pedidoId: true } });
+    if (!parte || parte.pedidoId !== pedidoId) throw naoEncontrado("Parte da conta");
+    if (parte.status === "CONCLUIDA") return "AUTORIZADA";
+    if (parte.status !== "AGUARDANDO_NOTA") throw conflito("Esta parte não está aguardando nota.");
+    return null;
+  }
+  const pedido = await prisma.pdvPedido.findUnique({ where: { id: pedidoId }, select: { status: true } });
+  if (!pedido) throw naoEncontrado("Pedido");
+  if (pedido.status === "FECHADO") return "AUTORIZADA";
+  if (pedido.status === "DIVIDIDA") throw conflito("Esta conta está dividida: reenvie a nota de cada parte.");
+  if (pedido.status !== "AGUARDANDO_NOTA") throw conflito("Esta conta não está aguardando nota.");
+  return null;
 }
 
 /** Espera desde a última tentativa: cresce com a idade da nota (¼ dela), entre o mínimo e 30 minutos. */
@@ -403,7 +465,7 @@ export function esperaDaRecuperacao(nota: Pick<NotaFiscal, "createdAt">, agora: 
 async function recuperarUma(nota: NotaFiscal) {
   const autor: Autor = { userId: nota.emitidaPorId, ipAddress: null, userAgent: "recuperacao-nfce" };
   try {
-    const situacao = await umaPorConta(nota.pedidoId, async () => {
+    const situacao = await umaPorConta(nota.parteId ?? nota.pedidoId, async () => {
       const atual = await prisma.notaFiscal.findUnique({ where: { id: nota.id } });
       if (!atual || atual.estado !== "ENVIADA") return null;
       return atual.tentativas === 0 ? transmitir(atual, autor) : verificar(atual, autor, true);
@@ -411,7 +473,7 @@ async function recuperarUma(nota: NotaFiscal) {
     // Descartada ou cancelada fora: a conta foi paga, então a nota sai de novo.
     if (situacao !== "PENDENTE") return;
     const depois = await prisma.notaFiscal.findUnique({ where: { id: nota.id }, select: { estado: true } });
-    if (depois?.estado === "DESCARTADA" || depois?.estado === "CANCELADA") await reenviarNotaDaConta(nota.pedidoId, autor);
+    if (depois?.estado === "DESCARTADA" || depois?.estado === "CANCELADA") await reenviarNotaDaConta(nota.pedidoId, autor, nota.parteId);
   } finally {
     // Fora de requisição não há o middleware que copia a trilha para o AuditLog do ERP.
     void copiarTrilhaParaErp();

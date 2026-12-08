@@ -3,7 +3,7 @@ import type { z } from "zod";
 
 import { parseBody } from "../../shared/validate-body.js";
 import {
-  listarCadastros, salvarConfiguracao, salvarMesa, salvarModificador, salvarPontoCaixa, salvarProduto, salvarTabela, salvarTerminal,
+  criarMesasEmLote, listarCadastros, salvarConfiguracao, salvarMesa, salvarModificador, salvarPontoCaixa, salvarProduto, salvarTabela, salvarTerminal,
 } from "./cadastros.service.js";
 import { salvarCategoria } from "./categorias.service.js";
 import {
@@ -18,6 +18,7 @@ import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transfe
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, transferirItem } from "./itens.service.js";
 import { estornarPagamento, registrarPagamento } from "./pagamento.service.js";
 import { ponte } from "./erp/ponte.js";
+import { desfazerDivisao, dividirPedido, fecharParte, informarConsumidorDaParte, redividir } from "./divisao.service.js";
 import { ErroDoPdv, type Autor } from "./pdv.erros.js";
 import * as s from "./pdv.schema.js";
 import { pedidoSerializado } from "./pedido.base.js";
@@ -30,6 +31,7 @@ import { alterarPessoa, contasParaVincular, criarPessoa, desligarOuReligar, list
 import { ativoEfetivo, CONTA_SEM_PESSOA, eu, pessoaDaConta, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES, temPermissao } from "./pessoas.service.js";
 import { listarSupervisores } from "./supervisao.service.js";
 import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
+import { cuponsDoDia, danfeDoCupom } from "./cupons.service.js";
 import { consultarTrilha, historicoDaConta, opcoesDaTrilha, trilhaEmCsv } from "./rastreabilidade.service.js";
 import {
   configuracaoDoResumo, enviarResumoDoDia, enviarTeste, enviosDoTurno, reenviarResumoDoTurno, salvarDestinatario, salvarLimiteDeAlerta,
@@ -156,6 +158,7 @@ export function leitura(acao: (autor: Autor, request: Request) => Promise<unknow
 }
 
 const p = (request: Request) => request.params.id;
+const parte = (request: Request) => request.params.parteId;
 
 /** Leitura com filtros na query string, validados como um corpo. */
 function consulta<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, request: Request, response: Response) => Promise<unknown>) {
@@ -217,6 +220,17 @@ export function registrarAtendimento(router: Router) {
     return pedidoSerializado(p(r));
   }));
   router.get("/pedidos/:id/nota/danfe", leitura((_a, r) => dadosDoDanfe(p(r))));
+  // Conta dividida: cada parte recebe, informa o CPF, fecha e tem a sua nota.
+  router.post("/pedidos/:id/dividir", atendimento(s.dividirSchema, (d, a, r) => dividirPedido(p(r), d, a)));
+  router.post("/pedidos/:id/divisao/desfazer", atendimento(s.desfazerDivisaoSchema, (d, a, r) => desfazerDivisao(p(r), d, a)));
+  router.post("/pedidos/:id/divisao/redividir", atendimento(s.redividirSchema, (d, a, r) => redividir(p(r), d, a)));
+  router.post("/pedidos/:id/partes/:parteId/consumidor", atendimento(s.consumidorSchema, (d, a, r) => informarConsumidorDaParte(p(r), parte(r), d, a)));
+  router.post("/pedidos/:id/partes/:parteId/fechar", atendimento(s.fecharParteSchema, (d, a, r) => fecharParte(p(r), parte(r), d.clientId, a)));
+  router.post("/pedidos/:id/partes/:parteId/nota/reenviar", atendimento(s.vazioSchema, async (_d, a, r) => {
+    await reenviarNotaDaConta(p(r), a, parte(r));
+    return pedidoSerializado(p(r));
+  }));
+  router.get("/pedidos/:id/partes/:parteId/nota/danfe", leitura((_a, r) => dadosDoDanfe(p(r), parte(r))));
   router.post("/pedidos/:id/cancelar", atendimento(s.cancelarPedidoSchema, (d, a, r) => cancelarPedido(p(r), d, a)));
   router.post("/pagamentos/:id/estornar", atendimento(s.estornarPagamentoSchema, (d, a, r) => estornarPagamento(p(r), d, a)));
 }
@@ -254,6 +268,9 @@ export function registrarGestao(router: Router) {
   router.post("/turno/:id/encerrar", escrita(s.encerrarVendasSchema, (d, a, r) => encerrarVendas(p(r), d, a)));
 
   // ── Rastreabilidade (pdv-turno ver) ─────────────────────────────────────────
+  // Caixa › Cupons: NFC-e do dia e reimpressão (permissão do turno do caixa).
+  router.get("/turno/cupons", consulta(s.cuponsSchema, (d) => cuponsDoDia(d.dia)));
+  router.get("/turno/cupons/:id/danfe", leitura((_a, r) => danfeDoCupom(p(r))));
   router.get("/turno/rastreabilidade", consulta(s.paginaTrilhaSchema, (d, a) => consultarTrilha(d, a)));
   router.get("/turno/rastreabilidade/opcoes", consulta(s.filtroTrilhaSchema, (d) => {
     if (!d.dia) throw new ErroDoPdv(422, "Escolha o dia.");
@@ -282,6 +299,7 @@ export function registrarGestao(router: Router) {
   router.post("/cadastros/categorias", escrita(s.categoriaSchema, (d, a) => salvarCategoria(null, d, a), 201));
   router.put("/cadastros/categorias/:id", escrita(s.categoriaSchema, (d, a, r) => salvarCategoria(p(r), d, a)));
   router.post("/cadastros/mesas", escrita(s.mesaSchema, (d, a) => salvarMesa(null, d, a), 201));
+  router.post("/cadastros/mesas/lote", escrita(s.loteDeMesasSchema, (d, a) => criarMesasEmLote(d, a), 201));
   router.put("/cadastros/mesas/:id", escrita(s.mesaSchema, (d, a, r) => salvarMesa(p(r), d, a)));
   router.post("/cadastros/modificadores", escrita(s.modificadorSchema, (d, a) => salvarModificador(null, d, a), 201));
   router.put("/cadastros/modificadores/:id", escrita(s.modificadorSchema, (d, a, r) => salvarModificador(p(r), d, a)));

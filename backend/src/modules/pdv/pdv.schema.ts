@@ -132,6 +132,8 @@ export const pagamentoSchema = z.object({
   autorizacao: texto(30).optional(),
   nsu: texto(30).optional(),
   pagadorRotulo: texto(40).optional(),
+  /** Conta dividida: a parte que este pagamento quita. */
+  parteId: id.optional(),
 }).superRefine((d, ctx) => {
   if (!FORMAS_COM_CARTAO.has(d.forma) && (d.bandeiraCodigo || d.credenciadoraId)) {
     ctx.addIssue({ code: "custom", path: ["bandeiraCodigo"], message: "bandeira e credenciadora só valem para crédito e débito" });
@@ -145,6 +147,15 @@ export const pagamentoSchema = z.object({
 });
 
 export const estornarPagamentoSchema = z.object({ clientId, motivo, autorizacao: autorizacaoSchema });
+
+// ── Conta dividida ──────────────────────────────────────────────────────────
+/** 2 a 20 partes (D-CD-6); o mínimo de R$ 1,00 de produtos por parte é conferido no serviço. */
+const partes = z.number().int().min(2, "divida em pelo menos 2 partes").max(20, "divida em no máximo 20 partes");
+export const dividirSchema = z.object({ clientId, pessoas: partes });
+/** Refazer a divisão do que falta pode deixar uma parte só (os outros já pagaram e foram embora). */
+export const redividirSchema = z.object({ clientId, pessoas: z.number().int().min(1).max(20), motivo, autorizacao: autorizacaoSchema });
+export const desfazerDivisaoSchema = z.object({ clientId });
+export const fecharParteSchema = z.object({ clientId });
 
 // ── Supervisão ──────────────────────────────────────────────────────────────
 const senhaDoPdv = z.string().regex(/^\d{6}$/, "a senha do PDV tem 6 dígitos");
@@ -170,6 +181,10 @@ export const produtoSchema = z.object({
   atalho: texto(10).nullable().optional(),
 }).refine((p) => !(p.dishId && p.productId), { message: "aponte para uma ficha OU um insumo, não os dois", path: ["productId"] });
 
+/** Mesas numeradas de 1 a 100: o salão cabe aí e o garçom acha a mesa pelo número. */
+export const MESA_MAXIMA = 100;
+const numeroDaMesa = z.number().int().min(1, "a mesa vai de 1 a 100").max(MESA_MAXIMA, "a mesa vai de 1 a 100");
+const lugares = z.number().int().min(1).max(99).nullable().optional();
 export const categoriaSchema = z.object({
   nome: texto(60).refine((v) => v.length >= 2, "informe o nome"),
   ordem: z.number().int().min(0).max(9999).default(0),
@@ -177,11 +192,14 @@ export const categoriaSchema = z.object({
 });
 
 export const mesaSchema = z.object({
-  numero: z.number().int().min(1).max(9999),
+  numero: numeroDaMesa,
   nome: texto(40).nullable().optional(),
-  capacidade: z.number().int().min(1).max(99).nullable().optional(),
+  capacidade: lugares,
   ativa: z.boolean().default(true),
 });
+
+export const loteDeMesasSchema = z.object({ de: numeroDaMesa, ate: numeroDaMesa, capacidade: lugares })
+  .refine((l) => l.de <= l.ate, { message: "o número inicial não pode passar do final", path: ["ate"] });
 
 export const modificadorSchema = z.object({
   produtoId: id.nullable().optional(),
@@ -257,6 +275,8 @@ const TIPOS_DE_EVENTO = [
 ] as const satisfies readonly PdvEventoTipo[];
 
 const opcional = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((v) => (v === "" ? undefined : v), schema.optional());
+
+export const cuponsSchema = z.object({ dia });
 
 export const filtroTrilhaSchema = z.object({
   dia: opcional(dia), turnoId: opcional(id), caixaId: opcional(id), operadorId: opcional(id), terminalId: opcional(id), pedidoId: opcional(id),

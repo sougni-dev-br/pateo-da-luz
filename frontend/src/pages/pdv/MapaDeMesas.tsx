@@ -1,10 +1,11 @@
 import { Plus, RefreshCw, Users } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { novoClientId, pdv, type ComandaNoMapa, type Mapa, type MesaNoMapa } from "../../api/pdv";
 import { Dialog } from "../../components/ui/Dialog";
 import { Alert, Button, EmptyState } from "../../design-system";
 import { centavos, reais } from "../../lib/dinheiro";
+import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
 import { useAcao } from "./useAcao";
 
 const ATUALIZAR_MS = 15_000;
@@ -19,9 +20,29 @@ type Props = { sessaoId: string; podeVender: boolean; aoAbrirConta: (pedidoId: s
 
 export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
   const [mapa, setMapa] = useState<Mapa | null>(null);
-  const [abrindo, setAbrindo] = useState<{ mesa: MesaNoMapa | null } | null>(null);
   const [escolha, setEscolha] = useState<MesaNoMapa | null>(null);
+  const [numero, setNumero] = useState("");
+  const [aviso, setAviso] = useState<string | null>(null);
+  // A atualização do mapa (a cada 15 s) e a abertura de mesa têm estados separados: atualizar não trava toque nem teclado.
   const { erro, rodar } = useAcao();
+  const abertura = useAcao();
+  const abrindo = useRef(false);
+
+  // Abrir a mesa é um toque, sem perguntar pessoas: a divisão (se houver) é decidida no fechamento.
+  // A ref abrindo segura o toque duplo. Se a abertura falhar (a rede caiu depois de o servidor gravar), tocar de novo
+  // na mesma mesa reenvia o mesmo clientId e recebe a mesma conta, em vez de abrir uma segunda comanda.
+  const tentativa = useRef<{ alvo: string; clientId: string } | null>(null);
+  const abrir = async (mesa: MesaNoMapa | null) => {
+    if (abrindo.current) return;
+    const alvo = mesa?.id ?? "balcao";
+    if (tentativa.current?.alvo !== alvo) tentativa.current = { alvo, clientId: novoClientId() };
+    const { clientId } = tentativa.current;
+    abrindo.current = true;
+    const pedido = await abertura.rodar(() => pdv.abrirComanda({ clientId, mesaId: mesa?.id, sessaoId })).finally(() => { abrindo.current = false; });
+    if (!pedido) return;
+    tentativa.current = null;
+    aoAbrirConta(pedido.id);
+  };
 
   const carregar = useCallback(() => rodar(async () => setMapa(await pdv.mapa())), [rodar]);
   useEffect(() => {
@@ -36,9 +57,34 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
     const comPedido = mesa.comandas.filter((c) => c.pedidoId);
     if (comPedido.length === 1) aoAbrirConta(comPedido[0].pedidoId!);
     else if (comPedido.length > 1) setEscolha(mesa);
-    else if (podeVender) setAbrindo({ mesa });
+    else if (podeVender) void abrir(mesa);
   };
 
+  // Pelo número, como tocar na mesa: abre a conta que existe ou abre a mesa livre.
+  // O número digitado também fica numa ref: toques rápidos (dígito e OK em seguida) nunca leem um valor antigo.
+  const digitado = useRef("");
+  const teclar = (mudar: (atual: string) => string) => {
+    setAviso(null);
+    digitado.current = mudar(digitado.current);
+    setNumero(digitado.current);
+  };
+  const irParaMesa = () => {
+    const texto = digitado.current;
+    // Abrindo outra mesa: o número fica no campo para o próximo OK, nada some calado.
+    if (!mapa || !texto || abrindo.current) return;
+    const mesa = mapa.mesas.find((m) => m.numero === Number(texto));
+    teclar(() => "");
+    if (!mesa) return setAviso(`A mesa ${Number(texto)} não está cadastrada.`);
+    const temConta = mesa.comandas.some((c) => c.pedidoId);
+    if (!temConta && !podeVender) {
+      return setAviso(mesa.status === "LIVRE"
+        ? `A mesa ${mesa.numero} está livre e você não tem permissão para abrir mesa.`
+        : `A mesa ${mesa.numero} não tem conta aberta para você ver.`);
+    }
+    tocarMesa(mesa);
+  };
+
+  const ocupado = abertura.ocupado;
   if (!mapa) return erro ? <Alert tone="error">{erro}</Alert> : <p className="pdv-muted">Carregando mesas…</p>;
 
   const livres = mapa.mesas.filter((m) => m.status === "LIVRE").length;
@@ -51,26 +97,29 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
         </div>
         <div className="pdv-acoes">
           <Button variant="secondary" size="sm" leadingIcon={<RefreshCw size={14} aria-hidden />} onClick={() => void carregar()}>Atualizar</Button>
-          {podeVender && <Button size="sm" leadingIcon={<Plus size={14} aria-hidden />} onClick={() => setAbrindo({ mesa: null })}>Comanda de balcão</Button>}
+          {podeVender && <Button size="sm" leadingIcon={<Plus size={14} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Comanda de balcão</Button>}
         </div>
       </div>
       {erro && <Alert tone="error">{erro}</Alert>}
+      {abertura.erro && <Alert tone="error">{abertura.erro}</Alert>}
 
       {mapa.mesas.length === 0
         ? <EmptyState title="Nenhuma mesa cadastrada" description="Cadastre as mesas em PDV › Cadastros. Enquanto isso, use a comanda de balcão." />
         : (
+          <div className="pdv-mapa-corpo">
           <ul className="pdv-mesas">
             {mapa.mesas.map((mesa) => {
               const total = mesa.comandas.reduce((s, c) => s + centavos(c.total), 0);
               const desde = mesa.comandas[0]?.abertaEm;
               const pessoas = mesa.comandas.reduce((s, c) => s + c.pessoas, 0);
+              const dividida = mesa.comandas.find((c) => c.divisao)?.divisao;
               return (
                 <li key={mesa.id}>
                   <button type="button" className={`pdv-mesa pdv-mesa-${mesa.status.toLowerCase()}`} onClick={() => tocarMesa(mesa)}
-                    disabled={mesa.status === "LIVRE" && !podeVender}
-                    aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}`}>
+                    disabled={mesa.status === "LIVRE" && (!podeVender || ocupado)}
+                    aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}`}>
                     <span className="pdv-mesa-numero">{mesa.numero}</span>
-                    <span className="pdv-mesa-status">{STATUS[mesa.status]}</span>
+                    <span className="pdv-mesa-status">{dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}</span>
                     {mesa.status !== "LIVRE" && (
                       <>
                         <strong className="pdv-mesa-total">{reais(total)}</strong>
@@ -82,6 +131,18 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
               );
             })}
           </ul>
+          <form className="pdv-mesa-pelo-numero" aria-label="Abrir pelo número da mesa" onSubmit={(e) => { e.preventDefault(); irParaMesa(); }}>
+            <label className="pdv-campo">
+              <span>Mesa nº</span>
+              <input value={numero} inputMode="numeric" maxLength={3} autoComplete="off" placeholder="Digite e OK"
+                onChange={(e) => { const texto = e.target.value.replace(/\D/g, "").slice(0, 3); teclar(() => texto); }} />
+            </label>
+            <TecladoNumerico rotulo="número da mesa" okDesabilitado={ocupado}
+              aoTeclar={(t) => teclar((atual) => teclarNoTexto(atual, t, { maximo: 3 }))}
+              aoApagar={() => teclar((atual) => atual.slice(0, -1))} aoLimpar={() => teclar(() => "")} aoConfirmar={irParaMesa} />
+            {aviso && <Alert tone="warning">{aviso}</Alert>}
+          </form>
+          </div>
         )}
 
       {mapa.avulsas.length > 0 && (
@@ -93,12 +154,11 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
         </>
       )}
 
-      <AbrirComanda alvo={abrindo} sessaoId={sessaoId} aoFechar={() => setAbrindo(null)} aoAbrir={(id) => { setAbrindo(null); aoAbrirConta(id); }} />
       <Dialog open={escolha !== null} onOpenChange={(a) => !a && setEscolha(null)} title={`Mesa ${escolha?.numero ?? ""}`} description="Esta mesa tem mais de uma comanda aberta." size="sm">
         <ul className="pdv-lista-simples">
           {escolha?.comandas.map((c) => <li key={c.id}><CartaoDaComanda comanda={c} aoAbrir={(id) => { setEscolha(null); aoAbrirConta(id); }} /></li>)}
         </ul>
-        {podeVender && escolha && <Button variant="secondary" onClick={() => { setAbrindo({ mesa: escolha }); setEscolha(null); }}>Abrir outra comanda nesta mesa</Button>}
+        {podeVender && escolha && <Button variant="secondary" disabled={ocupado} onClick={() => { const mesa = escolha; setEscolha(null); void abrir(mesa); }}>Abrir outra comanda nesta mesa</Button>}
       </Dialog>
     </section>
   );
@@ -108,42 +168,16 @@ function CartaoDaComanda({ comanda, aoAbrir }: { comanda: ComandaNoMapa; aoAbrir
   return (
     <button type="button" className={`pdv-mesa pdv-mesa-${comanda.status === "CONTA_PEDIDA" ? "conta_pedida" : "ocupada"}`} disabled={!comanda.pedidoId} onClick={() => comanda.pedidoId && aoAbrir(comanda.pedidoId)}>
       <span className="pdv-mesa-numero">#{comanda.numero}</span>
-      <span className="pdv-mesa-status">{comanda.aguardandoNota ? "Paga · esperando a nota" : `${comanda.itens} ${comanda.itens === 1 ? "item" : "itens"}`}</span>
+      <span className="pdv-mesa-status">
+        {comanda.divisao ? rotuloDaDivisao(comanda.divisao) : comanda.aguardandoNota ? "Paga · esperando a nota" : `${comanda.itens} ${comanda.itens === 1 ? "item" : "itens"}`}
+      </span>
       <strong className="pdv-mesa-total">{reais(comanda.total)}</strong>
       <span className="pdv-mesa-meta"><Users size={12} aria-hidden /> {comanda.pessoas} · {minutosDesde(comanda.abertaEm)}</span>
     </button>
   );
 }
 
-function AbrirComanda({ alvo, sessaoId, aoFechar, aoAbrir }: { alvo: { mesa: MesaNoMapa | null } | null; sessaoId: string; aoFechar: () => void; aoAbrir: (pedidoId: string) => void }) {
-  const [pessoas, setPessoas] = useState(2);
-  // O mesmo clientId enquanto o diálogo está aberto: clicar duas vezes não abre duas comandas.
-  const [clientId, setClientId] = useState(novoClientId);
-  const { ocupado, erro, rodar } = useAcao();
-  useEffect(() => { if (alvo) { setClientId(novoClientId()); setPessoas(alvo.mesa?.capacidade ? Math.min(alvo.mesa.capacidade, 2) : 1); } }, [alvo]);
-
-  const abrir = async () => {
-    const pedido = await rodar(() => pdv.abrirComanda({ clientId, mesaId: alvo?.mesa?.id, pessoas, sessaoId }));
-    if (pedido) aoAbrir(pedido.id);
-  };
-  const titulo = alvo?.mesa ? `Abrir a mesa ${alvo.mesa.numero}` : "Comanda de balcão";
-  return (
-    <Dialog open={alvo !== null} onOpenChange={(a) => !a && aoFechar()} title={titulo} size="sm">
-      <div className="pdv-form">
-        <div className="pdv-campo">
-          <span id="pdv-pessoas">Pessoas</span>
-          <div className="pdv-contador" role="group" aria-labelledby="pdv-pessoas">
-            <button type="button" aria-label="Menos uma pessoa" onClick={() => setPessoas((p) => Math.max(1, p - 1))}>−</button>
-            <output aria-live="polite">{pessoas}</output>
-            <button type="button" aria-label="Mais uma pessoa" onClick={() => setPessoas((p) => Math.min(99, p + 1))}>+</button>
-          </div>
-        </div>
-        {erro && <Alert tone="error">{erro}</Alert>}
-        <div className="pdv-acoes">
-          <Button variant="secondary" onClick={aoFechar}>Cancelar</Button>
-          <Button onClick={() => void abrir()} disabled={ocupado} autoFocus>{ocupado ? "Abrindo…" : "Abrir e lançar"}</Button>
-        </div>
-      </div>
-    </Dialog>
-  );
+/** "Dividida · 1 de 3": quantas partes da conta já fecharam. */
+export function rotuloDaDivisao(divisao: { partes: number; concluidas: number }) {
+  return `Dividida · ${divisao.concluidas} de ${divisao.partes}`;
 }

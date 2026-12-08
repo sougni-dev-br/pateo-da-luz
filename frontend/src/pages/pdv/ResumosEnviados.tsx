@@ -54,8 +54,9 @@ function EnviosDeUmTurno({ turnoId, numero, podeReenviar }: { turnoId: string; n
 }
 
 /** Resumos de um dia: cada turno fechado e o resumo do dia, com a situação de cada envio. */
-export function ResumosEnviados({ podeReenviar }: { podeReenviar: boolean }) {
-  const [dia, setDia] = useState(hojeEmSaoPaulo());
+/** Abre no dia operacional do turno aberto (depois da meia-noite ainda é o dia anterior); sem turno, hoje. */
+export function ResumosEnviados({ podeReenviar, diaDoTurno }: { podeReenviar: boolean; diaDoTurno?: string | null }) {
+  const [dia, setDia] = useState(() => diaDoTurno ?? hojeEmSaoPaulo());
   const [opcoes, setOpcoes] = useState<OpcoesDaTrilha | null>(null);
   const [doDia, setDoDia] = useState<EnvioDoResumo[] | null>(null);
   const { ocupado, erro, rodar } = useAcao();
