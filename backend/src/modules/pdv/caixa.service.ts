@@ -5,7 +5,6 @@ import { Prisma, type PdvFormaPagamento } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto, somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
-import { ponte } from "./erp/ponte.js";
 import { pessoas as pessoasPorId } from "./pessoas.service.js";
 import { registrarAjuste } from "./auditoria.service.js";
 import { esperadoDoTurno, PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
@@ -13,6 +12,7 @@ import { gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { aposFecharTurno } from "./resumo.service.js";
 import { conflito, ErroDoPdv, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { conferirSenha, temPermissao } from "./senha.service.js";
+import { registrarNaTrilha } from "./trilha.service.js";
 
 const { Decimal } = Prisma;
 type Tx = Prisma.TransactionClient;
@@ -340,10 +340,10 @@ export async function fecharTurnoSeConferido(tx: Tx, turno: { id: string; status
   const diferencaTotal = comoTexto(somar(...contagens.map((c) => c.diferenca)));
   await tx.turnoCaixa.update({ where: { id: turno.id }, data: { status: "FECHADO", fechadoPorId: autor.userId, fechadoEm: new Date() } });
   await registrarEvento(tx, autor, { chave: `turno:${turno.id}:fechado`, tipo: "TURNO_FECHADO", turnoId: turno.id, depois: { caixas: caixas.length, diferencaTotal } });
-  await ponte().auditarNoErp({
-    userId: autor.userId, action: "PDV_TURNO_FECHADO", entity: "TurnoCaixa", entityId: turno.id,
-    newValue: { caixas: caixas.length, diferencaTotal }, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
-  }, tx);
+  await registrarNaTrilha(tx, autor, {
+    acao: "PDV_TURNO_FECHADO", entidade: "TurnoCaixa", entidadeId: turno.id,
+    depois: { caixas: caixas.length, diferencaTotal }
+  });
   return true;
 }
 

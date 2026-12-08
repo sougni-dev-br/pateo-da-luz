@@ -33,12 +33,14 @@ import {
   configuracaoDoResumo, enviarResumoDoDia, enviarTeste, enviosDoTurno, reenviarResumoDoTurno, salvarDestinatario, salvarLimiteDeAlerta,
 } from "./resumo.service.js";
 import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
+import { copiarTrilhaAoTerminar } from "./trilha.service.js";
 
 // No /pdv pelo login do ERP, o middleware abaixo confere a sessão do ERP (pela ponte, com a troca obrigatória de senha),
 // acha a pessoa do PDV ligada à conta e aplica a regra de rota do PDV (permissoes.ts) à permissão DELA. No
 // /pdv-aparelho, o middleware do aparelho (pdv.acesso.ts) faz o mesmo com a pessoa identificada. A senha do PDV de quem
 // autoriza é conferida dentro do serviço.
 export const pdvRouter = Router();
+pdvRouter.use(copiarTrilhaAoTerminar);
 
 /** Só a própria pessoa e o que ela pode: vale para qualquer pessoa ativa ligada à conta, mesmo sem permissão nenhuma. */
 const ROTA_EU = "/eu";

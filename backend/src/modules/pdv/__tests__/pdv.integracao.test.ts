@@ -33,6 +33,7 @@ import { pdvRouter } from "../pdv.routes.js";
 import { casosFiscais } from "./fiscal.casos.js";
 import { casosDeEmissao } from "./emissao.casos.js";
 import { casosDePessoas, type Conta } from "./pessoas.casos.js";
+import { casosDaTrilha } from "./trilha.casos.js";
 import { aplicar, planejar } from "../a1/papeis.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
@@ -638,6 +639,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
 
   // Fase A1 (d): pessoas e papéis do próprio PDV.
   casosDePessoas(como, comoConta, USUARIOS.gerente.id, USUARIOS.caixa.id);
+  casosDaTrilha(como, USUARIOS.gerente.id);
 
   test("tentativas de PIN simultâneas não passam do limite de 5", async () => {
     const c = como("caixa");

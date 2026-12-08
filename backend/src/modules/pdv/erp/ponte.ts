@@ -1,19 +1,21 @@
 // A ponte com o ERP (fase A1, docs/PDV_A1_SEPARACAO_PLANO.md §5): tudo o que o PDV ainda precisa do ERP passa por
 // aqui. Dentro do ERP vale `ponte-erp`; no servidor da loja (A3), sem ERP, vale `ponte-vazia`. Nenhum outro arquivo
 // de pdv/ importa de security/, avisos/ ou notifications/, nem lê tabelas do ERP (o teste de fronteira garante).
-import type { Prisma } from "@prisma/client";
-
 import type { ChavePdv, MapaDePermissoes } from "../permissoes.js";
 import { ponteErp } from "./ponte-erp.js";
 
 /** Pessoa do ERP como o PDV a vê: só o que a grade, os nomes e as regras usam. */
 export type UsuarioErp = { id: string; nome: string; ativo: boolean };
-export type CategoriaErp = { id: string; nome: string };
+/** Categoria do cardápio do ERP como o espelho do PDV a guarda: subcategoria já vem como "Pai › Filho" (D-A1-6). */
+export type CategoriaErp = { id: string; nome: string; ordem: number; ativa: boolean };
 /** Nome mostrado quando a ponte não devolve a categoria de um produto. */
 export const SEM_CATEGORIA = "Sem categoria";
 
-/** O mesmo registro que o ERP grava no AuditLog. */
+/** O mesmo registro que o ERP grava no AuditLog. `id`: o da linha da PdvAuditoria (D-A1-13). */
 export type RegistroDeAuditoria = {
+  id: string;
+  /** Quando a ação aconteceu: a cópia atrasada (nova tentativa) mantém a hora da ação. */
+  em: Date;
   userId?: string | null;
   action: string;
   entity: string;
@@ -23,9 +25,6 @@ export type RegistroDeAuditoria = {
   ipAddress?: string | null;
   userAgent?: string | null;
 };
-
-/** Cliente do banco (ou da transação) em que a auditoria é gravada. */
-export type EscritorDeAuditoria = Pick<Prisma.TransactionClient, "$executeRaw">;
 
 export type AvisoDoPdv = { usuarioErpId: string; titulo: string; texto: string; link: string; modulo: ChavePdv; chave: string };
 
@@ -55,16 +54,12 @@ export interface PonteErp {
   perfisDoErp(): Promise<PerfilErp[]>;
   /** Perfil e permissão efetiva do ERP de um usuário, ativo ou não, nas chaves do PDV. Inexistente: null. */
   permissoesDoErp(usuarioErpId: string): Promise<{ perfil: string; permissoes: MapaDePermissoes } | null>;
-  /** Categorias ativas do cardápio, na ordem do ERP (ordem de exibição e nome). */
-  categoriasAtivas(): Promise<CategoriaErp[]>;
-  /** As categorias destes ids, ativas ou não, em ordem de nome. */
-  categorias(ids: string[]): Promise<CategoriaErp[]>;
-  categoriaExiste(id: string): Promise<boolean>;
+  /** Todas as categorias do cardápio, ativas ou não: a origem do espelho `PdvCategoria` até a contração (§8.6). */
+  categoriasDoErp(): Promise<CategoriaErp[]>;
   pratoExiste(id: string): Promise<boolean>;
   produtoExiste(id: string): Promise<boolean>;
-  /** Grava no AuditLog do ERP; com `db`, na mesma transação da ação. */
-  auditarNoErp(registro: RegistroDeAuditoria, db?: EscritorDeAuditoria): Promise<void>;
-  contarAuditoriaNoErp(acao: string, janela: { gte: Date; lte: Date }): Promise<number>;
+  /** Cópia no AuditLog do ERP, com o id da PdvAuditoria. Repetir a mesma cópia não grava duas linhas. */
+  auditarNoErp(registro: RegistroDeAuditoria): Promise<void>;
   avisoJaEnviado(chave: string): Promise<boolean>;
   /** Aviso no sino do ERP. false quando a conta está desligada ou não existe. */
   avisar(aviso: AvisoDoPdv): Promise<boolean>;

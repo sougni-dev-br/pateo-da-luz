@@ -51,8 +51,7 @@ describe("ponte vazia (PDV sem ERP)", () => {
     expect(await ponteVazia.usuariosAtivos()).toEqual([]);
     expect(await ponteVazia.usuarioAtivo("x")).toBeNull();
     expect(await ponteVazia.permissoesDoErp("x")).toBeNull();
-    expect(await ponteVazia.categoriasAtivas()).toEqual([]);
-    expect(await ponteVazia.categoriaExiste("x")).toBe(false);
+    expect(await ponteVazia.categoriasDoErp()).toEqual([]);
   });
 
   it("ficha técnica e insumo são só vínculo em texto: não há o que conferir", async () => {
@@ -61,8 +60,7 @@ describe("ponte vazia (PDV sem ERP)", () => {
   });
 
   it("auditoria, aviso e WhatsApp não saem do servidor", async () => {
-    await expect(ponteVazia.auditarNoErp({ action: "PDV_TESTE", entity: "Teste" })).resolves.toBeUndefined();
-    expect(await ponteVazia.contarAuditoriaNoErp("PDV_TESTE", { gte: new Date(0), lte: new Date() })).toBe(0);
+    await expect(ponteVazia.auditarNoErp({ id: "x", em: new Date(), action: "PDV_TESTE", entity: "Teste" })).resolves.toBeUndefined();
     expect(await ponteVazia.avisoJaEnviado("chave")).toBe(false);
     expect(await ponteVazia.avisar({ usuarioErpId: "x", titulo: "t", texto: "t", link: "/pdv", modulo: "pdv-turno", chave: "c" })).toBe(false);
     expect(await ponteVazia.enviarWhatsApp("5500000000000", "oi")).toEqual({ ok: false, erro: SEM_ERP });

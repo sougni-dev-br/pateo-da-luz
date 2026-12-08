@@ -5,13 +5,13 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto, somar, ZERO } from "../../shared/dinheiro.js";
 import { dataDaColuna, diaDaColuna, diaEmSaoPaulo } from "../../shared/fuso-sp.js";
-import { ponte } from "./erp/ponte.js";
 import { pessoas as pessoasPorId } from "./pessoas.service.js";
 import { abrirCaixasFixos, fecharTurnoSeConferido } from "./caixa.service.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { aposAbrirTurno, aposFecharTurno } from "./resumo.service.js";
 import { conflito, ErroDoPdv, invalido, naoEncontrado, sessaoEhDoAutor, type Autor, type SessaoDoAutor } from "./pdv.erros.js";
 import { conferirSenha, temPermissao } from "./senha.service.js";
+import { auditar, registrarNaTrilha } from "./trilha.service.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -90,9 +90,9 @@ async function validarLiberacao(liberacao: AbrirTurno["liberacao"], autor: Autor
   if (!liberacao) return null;
   // Quem abre não se libera (D4): a liberação é de outra pessoa, como a autorização de supervisor.
   if (liberacao.supervisorId === autor.userId || liberacao.supervisorId === autor.pessoaDaContaLogadaId) {
-    await ponte().auditarNoErp({
-      userId: autor.userId, action: "PDV_AUTOAPROVACAO_RECUSADA", entity: "TurnoCaixa",
-      entityId: liberacao.supervisorId, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+    await auditar(autor, {
+      acao: "PDV_AUTOAPROVACAO_RECUSADA", entidade: "TurnoCaixa",
+      entidadeId: liberacao.supervisorId
     });
     throw new ErroDoPdv(403, "Quem abre o turno não libera o dia anterior: chame outra pessoa que confere caixa.");
   }
@@ -128,7 +128,7 @@ export async function abrirTurno(dados: AbrirTurno, autor: Autor) {
         },
       });
       const depois = { dia, numero: dados.numero, modoCaixa: config.modoCaixa, fundos: Object.fromEntries([...fundos].map(([k, v]) => [k, comoTexto(v)])) };
-      await ponte().auditarNoErp({ userId: autor.userId, action: "PDV_TURNO_ABERTO", entity: "TurnoCaixa", entityId: turno.id, newValue: depois, ipAddress: autor.ipAddress, userAgent: autor.userAgent }, tx);
+      await registrarNaTrilha(tx, autor, { acao: "PDV_TURNO_ABERTO", entidade: "TurnoCaixa", entidadeId: turno.id, depois: depois });
       await registrarEvento(tx, autor, { chave: `turno:${turno.id}:aberto`, tipo: "TURNO_ABERTO", turnoId: turno.id, depois });
       if (liberado && pendente) {
         await registrarEvento(tx, autor, {
@@ -171,7 +171,7 @@ export async function encerrarVendas(turnoId: string, dados: { observacao?: stri
     await tx.pdvIdentificacao.updateMany({ where: { sessao: { turnoId }, revogadaEm: null }, data: { revogadaEm: agora, motivoFim: "TURNO_FECHADO" } });
     const atualizado = await tx.turnoCaixa.update({ where: { id: turnoId }, data: { status: "EM_CONFERENCIA", observacao: dados.observacao || turno.observacao } });
     await registrarEvento(tx, autor, { chave: `turno:${turnoId}:encerrado`, tipo: "VENDAS_ENCERRADAS", turnoId, motivo: dados.observacao || null });
-    await ponte().auditarNoErp({ userId: autor.userId, action: "PDV_VENDAS_ENCERRADAS", entity: "TurnoCaixa", entityId: turnoId, newValue: { observacao: dados.observacao || null }, ipAddress: autor.ipAddress, userAgent: autor.userAgent }, tx);
+    await registrarNaTrilha(tx, autor, { acao: "PDV_VENDAS_ENCERRADAS", entidade: "TurnoCaixa", entidadeId: turnoId, depois: { observacao: dados.observacao || null } });
     await fecharTurnoSeConferido(tx, atualizado, autor);
   }));
   aposFecharTurno(turnoId, autor);

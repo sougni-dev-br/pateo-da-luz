@@ -425,3 +425,37 @@ WHERE u."id" IS NULL AND p."origem" IN ('PDV', 'VINCULO_ERP');
   para pessoa só do PDV), e o id da pessoa, quando difere, vai em `newValue.pessoaDoPdv`.
 
 Reverta este PR antes do (c), se os dois forem revertidos.
+
+## Fase A1 (e) — trilha própria, espelho de categorias e resumo, sem migration
+
+Só código do backend; as telas não mudam. O que muda:
+
+- toda ação de gestão do PDV grava na `PdvAuditoria` (na transação da ação, quando há uma) e é copiada no `AuditLog`
+  do ERP **com o mesmo id** (D-A1-7, D-A1-13). Se a cópia falhar, a ação vale, `copiadaParaErpEm` fica vazio e a
+  próxima ação (não leitura) no PDV tenta de novo;
+- o PDV lê as categorias só da `PdvCategoria`, espelho das categorias do ERP com o mesmo id: ao abrir os cadastros e
+  antes de salvar produto ou modificador, cria a nova, acerta nome, ordem e ativa e desativa a que sumiu do ERP;
+- o resumo conta as autoaprovações recusadas na `PdvAuditoria` (o histórico veio do `AuditLog` no preenchimento);
+- `scripts/pdv-a1-preencher.sql` ganhou um passo 0, antes do corpo igual ao da migration, para copiar à
+  `PdvAuditoria` as linhas gravadas no (d) (conta do ERP em `userId`, pessoa em `newValue.pessoaDoPdv`) e as do fiscal.
+
+**Antes de subir:** rodar de novo `scripts/pdv-a1-preencher.sql` (R-A1-11), com `pg_dump` antes. Sem isso, as
+autoaprovações recusadas gravadas entre o (c) e o (e) não entram na contagem do resumo.
+
+**Reverter:** `git revert` do commit deste PR. Não há SQL a rodar e não há tela a publicar. Antes, confira que não
+ficou cópia pendente: o código antigo grava direto no `AuditLog` e não copia as linhas que o (e) deixou sem cópia, e
+a tela de auditoria do ERP ficaria sem elas.
+
+```sql
+SELECT "id", "em", "acao", "entidade", "entidadeId" FROM "PdvAuditoria"
+WHERE "origem" = 'PDV' AND "copiadaParaErpEm" IS NULL ORDER BY "em";
+```
+
+Se houver linhas, faça uma ação qualquer de gestão no PDV (a cópia roda ao terminar) e confira de novo. Depois do
+revert:
+
+- as linhas da `PdvAuditoria` ficam (só inclusão, por trigger) e não atrapalham o código antigo, que não as lê;
+- o resumo volta a contar no `AuditLog`, que tem a cópia de tudo o que o (e) gravou;
+- as categorias voltam a ser lidas do ERP; a `PdvCategoria` fica como estava.
+
+Reverta este PR antes do (d), se os dois forem revertidos.

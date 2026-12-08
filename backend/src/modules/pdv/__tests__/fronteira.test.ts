@@ -90,6 +90,13 @@ describe("fronteira do PDV com o ERP", () => {
     expect(encontrados).toEqual([]);
   });
 
+  it("só a trilha do PDV copia no AuditLog: toda ação de gestão passa pela PdvAuditoria (A1 (e), D-A1-7)", () => {
+    const quemCopia = arquivosDoPdv(PASTA_PDV)
+      .filter((a) => !a.startsWith(join(PASTA_PDV, "erp")) && /\bauditarNoErp\s*\(/.test(readFileSync(a, "utf8")))
+      .map((a) => relative(PASTA_PDV, a).split(sep).join("/"));
+    expect(quemCopia).toEqual(["trilha.service.ts"]);
+  });
+
   it("a ponte do ERP é mesmo o lugar que fala com o ERP", () => {
     const arquivo = join(PASTA_PDV, EXCECAO);
     const achados = violacoes(arquivo, readFileSync(arquivo, "utf8"));

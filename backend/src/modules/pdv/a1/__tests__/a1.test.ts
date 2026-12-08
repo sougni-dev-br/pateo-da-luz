@@ -136,7 +136,7 @@ describe("A1: a conta de permissões do PDV é a do ERP", () => {
     expect(permissoesEfetivas(null, { pdv: semVer }).pdv).toEqual({ ...semVer, view: true });
     // Sem papel e sem ajuste, nada.
     expect(permissoesEfetivas(null, {})).toEqual(Object.fromEntries(CHAVES_PDV.map((c) => [c, nada])));
-  });
+  }, 30_000); // Muitas combinações: sob a suíte inteira passa de 5 s.
 
   test("papel + ajustes que o script grava reproduzem o efetivo do ERP", () => {
     const chave: ChavePdv = "pdv-turno";
@@ -152,5 +152,5 @@ describe("A1: a conta de permissões do PDV é a do ERP", () => {
         }
       }
     }
-  });
+  }, 30_000);
 });

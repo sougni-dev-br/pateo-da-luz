@@ -11,8 +11,10 @@ import { registrarAtendimento, registrarCaixas, responder, validarId, type Requi
 import * as s from "./pdv.schema.js";
 import { parseBody } from "../../shared/validate-body.js";
 import { conferirSenha, definirSenha } from "./senha.service.js";
+import { copiarTrilhaAoTerminar } from "./trilha.service.js";
 
 export const pdvAparelhoRouter = Router();
+pdvAparelhoRouter.use(copiarTrilhaAoTerminar);
 
 type ComAparelho = RequisicaoDoAparelho & { aparelho?: AparelhoAutenticado; sessaoDoAparelho?: SessaoDoAutor | null };
 

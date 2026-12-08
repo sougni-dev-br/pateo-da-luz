@@ -1,7 +1,6 @@
 // Ajustes da conta (desconto, taxa, acréscimo, CPF/CNPJ), pré-conta, fechamento com rateio e cancelamento.
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto, dividirIgual } from "../../shared/dinheiro.js";
-import { ponte } from "./erp/ponte.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { descontoAplicado, PagamentoInvalido, ratearPorItens, situacaoDoPagamento } from "./calculo.js";
 import { documentoDoConsumidor } from "./documento.js";
@@ -14,6 +13,7 @@ import {
 import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
 import { configuracao } from "./turno.service.js";
 import { emissaoLigada, enviarNotaDaConta, prepararNota } from "../fiscal/emissao/emissao.service.js";
+import { registrarNaTrilha } from "./trilha.service.js";
 
 type ComPedido = { pedidoId: string | null } | null;
 
@@ -186,11 +186,10 @@ export async function fecharPedido(pedidoId: string, clientId: string, autor: Au
       chave: chaveDoEvento(clientId), tipo: "CONTA_FECHADA", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId,
       depois: { total: comoTexto(totais.total), troco: comoTexto(situacao.troco), pagamentos: pagamentosAprovados(pedido.pagamentos).map((p) => ({ forma: p.forma, valor: comoTexto(p.valor) })) },
     });
-    await ponte().auditarNoErp({
-      userId: autor.userId, action: "PDV_CONTA_FECHADA", entity: "PdvPedido", entityId: pedidoId,
-      newValue: { total: comoTexto(totais.total), troco: comoTexto(situacao.troco), pagamentos: pagamentosAprovados(pedido.pagamentos).map((p) => ({ forma: p.forma, valor: comoTexto(p.valor) })) },
-      ipAddress: autor.ipAddress, userAgent: autor.userAgent,
-    }, tx);
+    await registrarNaTrilha(tx, autor, {
+      acao: "PDV_CONTA_FECHADA", entidade: "PdvPedido", entidadeId: pedidoId,
+      depois: { total: comoTexto(totais.total), troco: comoTexto(situacao.troco), pagamentos: pagamentosAprovados(pedido.pagamentos).map((p) => ({ forma: p.forma, valor: comoTexto(p.valor) })) }
+    });
     return false;
   }, { timeout: 20_000 });
   if (preparada) await enviarNotaDaConta(pedidoId, autor);

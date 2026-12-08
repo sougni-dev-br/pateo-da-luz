@@ -12,6 +12,7 @@ import {
   type MapaDePermissoes, type PapelParaCalculo,
 } from "./permissoes.js";
 import { permissoesDaPessoa, permissoesGravadas, temPermissao } from "./pessoas.service.js";
+import { auditar } from "./trilha.service.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -151,7 +152,7 @@ export async function criarPessoa(dados: NovaPessoa, autor: Autor) {
     if (repetidaAgora) return repetidaAgora;
     throw conflito("Esta conta do ERP já está ligada a uma pessoa do PDV.");
   }
-  await ponte().auditarNoErp({ userId: autor.userId, action: "PDV_PESSOA_CRIADA", entity: "PdvPessoa", entityId: id, newValue: { nome, papelId, contaDoErp: dados.usuarioErpId ?? null }, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await auditar(autor, { acao: "PDV_PESSOA_CRIADA", entidade: "PdvPessoa", entidadeId: id, depois: { nome, papelId, contaDoErp: dados.usuarioErpId ?? null } });
   return { id, nome };
 }
 
@@ -199,7 +200,7 @@ export async function alterarPessoa(pessoaId: string, dados: Alteracao, autor: A
       depois: { pessoa: pessoaId, nome, papelId, ajustes: dados.ajustes ?? {} } as Prisma.InputJsonValue,
     });
   });
-  await ponte().auditarNoErp({ userId: autor.userId, action: mudouPapel ? "PDV_PAPEL_ALTERADO" : "PDV_PESSOA_ALTERADA", entity: "PdvPessoa", entityId: pessoaId, newValue: { nome, papelId, ajustes: dados.ajustes ?? {} }, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await auditar(autor, { acao: mudouPapel ? "PDV_PAPEL_ALTERADO" : "PDV_PESSOA_ALTERADA", entidade: "PdvPessoa", entidadeId: pessoaId, depois: { nome, papelId, ajustes: dados.ajustes ?? {} } });
   return { ok: true };
 }
 
@@ -231,6 +232,6 @@ export async function desligarOuReligar(pessoaId: string, acao: "desligar" | "re
     return true;
   });
   if (!mudou) return { ok: true };
-  await ponte().auditarNoErp({ userId: autor.userId, action: desligar ? "PDV_PESSOA_DESLIGADA" : "PDV_PESSOA_RELIGADA", entity: "PdvPessoa", entityId: pessoaId, newValue: { motivo: dados.motivo }, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await auditar(autor, { acao: desligar ? "PDV_PESSOA_DESLIGADA" : "PDV_PESSOA_RELIGADA", entidade: "PdvPessoa", entidadeId: pessoaId, depois: { motivo: dados.motivo } });
   return { ok: true };
 }

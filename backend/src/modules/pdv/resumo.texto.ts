@@ -3,7 +3,6 @@
 import type { PdvFormaPagamento } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
-import { ponte } from "./erp/ponte.js";
 import { pessoas as pessoasPorId } from "./pessoas.service.js";
 import { somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
 import { dataDaColuna, diaDaColuna, horaEmSaoPaulo } from "../../shared/fuso-sp.js";
@@ -70,7 +69,8 @@ async function alertasDoTurno(turno: { id: string; abertoEm: Date; fechadoEm: Da
   const [sangriasAcima, bloqueios, autoaprovacoes] = await Promise.all([
     prisma.turnoCaixaMovimento.count({ where: { turnoId: turno.id, acimaDoEsperado: true } }),
     prisma.pdvEvento.count({ where: { tipo: "SENHA_BLOQUEADA", em: janela } }),
-    ponte().contarAuditoriaNoErp("PDV_AUTOAPROVACAO_RECUSADA", janela),
+    // Na trilha do PDV: as recusas antigas vieram do AuditLog no preenchimento, com o mesmo id (sem contar duas vezes).
+    prisma.pdvAuditoria.count({ where: { acao: "PDV_AUTOAPROVACAO_RECUSADA", em: janela } }),
   ]);
   const alertas: string[] = [];
   for (const c of caixas) {
