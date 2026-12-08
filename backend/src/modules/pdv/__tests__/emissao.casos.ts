@@ -9,6 +9,7 @@ import { prisma } from "../../../config/database.js";
 import { criarSefazSimulada, usarTransporte, type ModoSimulado } from "../../fiscal/sefaz-simulada.js";
 import { campoDaResposta, FalhaDeComunicacao, type Transporte } from "../../fiscal/sefaz.js";
 import { recuperarNotasPendentes } from "../../fiscal/emissao/emissao.service.js";
+import { numerosSemExplicacao } from "../cupons.service.js";
 
 type Cliente = { get: (rota: string) => Test; post: (rota: string, corpo?: object) => Test; put: (rota: string, corpo: object) => Test };
 type Como = (quem: "gerente" | "caixa" | "leitor" | "estoque" | null) => Cliente;
@@ -149,6 +150,10 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>) {
       expect(lacuna).not.toBeNull();
       const bloqueado = await como("caixa").post(`/pdv/pedidos/${pedido}/nota/reenviar`, {}).expect(409);
       expect(bloqueado.body.message).toMatch(/contador/);
+      // A conta denegada continua esperando nota e aparece nas pendências do Caixa (é ela que segura o turno).
+      const { dataOperacional } = await prisma.pdvPedido.findUniqueOrThrow({ where: { id: pedido }, select: { dataOperacional: true } });
+      const pendentes = (await como("caixa").get("/pdv/turno/cupons/pendencias").expect(200)).body.pendentes as Array<{ dia: string; quantidade: number }>;
+      expect(pendentes.find((p) => p.dia === dataOperacional.toISOString().slice(0, 10))?.quantidade).toBeGreaterThanOrEqual(1);
     } finally {
       usarTransporte(sefaz);
       // Limpeza só do teste: a conta denegada sai do caminho para o turno poder encerrar nos casos seguintes.
@@ -263,6 +268,57 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>) {
     await expect(prisma.notaFiscal.create({
       data: { ...nota, id: uid(), chave: `${nota.chave.slice(0, 43)}${(Number(nota.chave[43]) + 1) % 10}`, xmlAutorizadoGz: null, substituiNotaId: null },
     })).rejects.toThrow();
+  });
+
+  test("nfce (d): XML para o contador, reenvio pelo Caixa e pendências de outros dias e da numeração", async () => {
+    // XML: só com o fiscal (o estoque não entra), só da nota autorizada, e cada download fica na trilha.
+    const autorizada = await prisma.notaFiscal.findFirstOrThrow({ where: { pedidoId: ids.pedidoComNota, estado: "AUTORIZADA" } });
+    await como("estoque").get(`/pdv/fiscal/notas/${autorizada.id}/xml`).expect(403);
+    const baixadosAntes = await prisma.pdvAuditoria.count({ where: { acao: "PDV_NOTA_XML_BAIXADO", entidadeId: autorizada.id } });
+    const xml = await como("gerente").get(`/pdv/fiscal/notas/${autorizada.id}/xml`).expect(200);
+    expect(xml.headers["content-type"]).toMatch(/^application\/xml/);
+    expect(xml.headers["content-disposition"]).toBe(`attachment; filename="NFCe-${autorizada.chave}.xml"`);
+    expect(xml.text).toMatch(/<nfeProc/);
+    expect(xml.text).toContain(autorizada.chave);
+    expect(await prisma.pdvAuditoria.count({ where: { acao: "PDV_NOTA_XML_BAIXADO", entidadeId: autorizada.id } })).toBe(baixadosAntes + 1);
+
+    modo = "rejeitar";
+    const pedido = await contaPaga();
+    await fechar(pedido).expect(200);
+    const recusada = await prisma.notaFiscal.findFirstOrThrow({ where: { pedidoId: pedido }, include: { pedido: { select: { dataOperacional: true } } } });
+    expect(recusada.estado).toBe("REJEITADA");
+    await como("gerente").get(`/pdv/fiscal/notas/${recusada.id}/xml`).expect(409);
+
+    // Pendências: a conta recusada aparece no dia dela; a lacuna do uso denegado aparece com o motivo.
+    const dia = recusada.pedido.dataOperacional.toISOString().slice(0, 10);
+    const pendencias = (await como("caixa").get("/pdv/turno/cupons/pendencias").expect(200)).body;
+    const doDia = (p: { pendentes: Array<{ dia: string; quantidade: number }> }) => p.pendentes.find((x) => x.dia === dia)?.quantidade ?? 0;
+    expect(doDia(pendencias)).toBeGreaterThanOrEqual(1);
+    expect(pendencias.lacunas).toContainEqual(expect.objectContaining({ motivo: "DENEGADA", homologacao: true }));
+    expect(pendencias.semExplicacao).toEqual([]);
+    await como("estoque").get("/pdv/turno/cupons/pendencias").expect(403);
+
+    // Reenvio pelo Caixa: quem só vê não reenvia; nota autorizada não se reenvia; a recusada sai autorizada, mesmo número.
+    await como("leitor").post(`/pdv/turno/cupons/${recusada.id}/reenviar`, {}).expect(403);
+    await como("caixa").post(`/pdv/turno/cupons/${autorizada.id}/reenviar`, {}).expect(409);
+    modo = "autorizar";
+    expect((await como("caixa").post(`/pdv/turno/cupons/${recusada.id}/reenviar`, {}).expect(200)).body).toEqual({ situacao: "AUTORIZADA" });
+    expect((await prisma.pdvPedido.findUniqueOrThrow({ where: { id: pedido } })).status).toBe("FECHADO");
+    const notas = await prisma.notaFiscal.findMany({ where: { pedidoId: pedido }, orderBy: { createdAt: "asc" } });
+    expect(notas.map((n) => [n.estado, n.numero])).toEqual([["REJEITADA", recusada.numero], ["AUTORIZADA", recusada.numero]]);
+    expect(doDia((await como("caixa").get("/pdv/turno/cupons/pendencias").expect(200)).body)).toBe(doDia(pendencias) - 1);
+
+    // Número reservado sem nota e sem lacuna registrada (não deveria acontecer): aparece para o contador.
+    // A numeração não se apaga (gatilho do banco): o caso roda numa transação desfeita no fim.
+    const desfazer = new Error("desfazer");
+    let semNota: unknown = null;
+    await expect(prisma.$transaction(async (tx) => {
+      await tx.fiscalNumeracao.create({ data: { modelo: 65, serie: 987, ambiente: "HOMOLOGACAO", proximoNumero: 3 } });
+      semNota = await numerosSemExplicacao(tx);
+      throw desfazer;
+    })).rejects.toBe(desfazer);
+    expect(semNota).toEqual([{ serie: 987, ambiente: "HOMOLOGACAO", numero: 1 }, { serie: 987, ambiente: "HOMOLOGACAO", numero: 2 }]);
+    expect(await prisma.fiscalNumeracao.count({ where: { serie: 987 } })).toBe(0);
   });
 
   test("nfce: desligada, a conta volta a fechar sem nota", async () => {

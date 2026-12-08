@@ -1,5 +1,5 @@
 // Chamadas do PDV nativo. Valores em dinheiro chegam como texto ("12.50"); a tela converte com lib/dinheiro.
-import { API_BASE_URL, ApiError, downloadPdvRastreabilidadeCsv, request } from "./client";
+import { API_BASE_URL, ApiError, downloadPdvRastreabilidadeCsv, downloadPdvXmlDaNota, request } from "./client";
 
 export const FORMAS = ["DINHEIRO", "CREDITO", "DEBITO", "PIX_ESTATICO", "VALE_REFEICAO", "VALE_ALIMENTACAO", "OUTRO"] as const;
 export type Forma = (typeof FORMAS)[number];
@@ -23,7 +23,7 @@ export type EstadoPdv = {
 };
 
 export type CupomDoDia = {
-  id: string; numero: number; serie: number; homologacao: boolean;
+  id: string; chave: string; numero: number; serie: number; homologacao: boolean;
   estado: "AUTORIZADA" | "ENVIADA" | "CONTINGENCIA_PENDENTE" | "REJEITADA" | "DENEGADA" | "CANCELADA";
   valor: string; emitidaEm: string; autorizadaEm: string | null; motivo: string | null;
   turno: number; mesa: number | null; comanda: number; parte: number | null;
@@ -33,6 +33,16 @@ export type CupomDoDia = {
 export type CuponsDoDia = {
   dia: string; cupons: CupomDoDia[]; limiteAtingido: boolean;
   totais: { autorizadas: number; valorAutorizado: string; pendentes: number; recusadas: number; canceladas: number };
+};
+
+/** Fora do dia escolhido: contas esperando nota em outros dias e lacunas na numeração. */
+export type PendenciasFiscais = {
+  pendentes: Array<{ dia: string; quantidade: number }>;
+  /** Registradas pelo PDV (denegada, número abandonado): o contador informa à SEFAZ. */
+  lacunas: Array<{ serie: number; numero: number; homologacao: boolean; motivo: "DENEGADA" | "RESERVADO_NAO_USADO" | "FALHA_ANTES_DO_ENVIO" | "ABANDONADA_COM_MOTIVO"; observacao: string | null; registradaEm: string }>;
+  /** Número reservado sem nota e sem motivo: não deveria haver. */
+  semExplicacao: Array<{ serie: number; numero: number; homologacao: boolean }>;
+  limiteAtingido: boolean;
 };
 
 export type ComandaNoMapa = {
@@ -343,6 +353,10 @@ export const pdv = {
   reenviarNotaDaParte: (pedidoId: string, parteId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/nota/reenviar`, {}),
   cuponsDoDia: (dia: string) => chamar<CuponsDoDia>(`/pdv/turno/cupons?${consulta({ dia })}`),
   danfeDoCupom: (notaId: string) => chamar<DadosDoDanfe>(`/pdv/turno/cupons/${id(notaId)}/danfe`),
+  pendenciasFiscais: () => chamar<PendenciasFiscais>("/pdv/turno/cupons/pendencias"),
+  reenviarCupom: (notaId: string) => post<{ situacao: "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE" }>(`/pdv/turno/cupons/${id(notaId)}/reenviar`, {}),
+  /** Só pelo login do ERP: no aparelho o fiscal não existe. */
+  baixarXmlDoCupom: (cupom: Pick<CupomDoDia, "id" | "chave">) => downloadPdvXmlDaNota(cupom.id, `NFCe-${cupom.chave}.xml`),
   danfeDaParte: (pedidoId: string, parteId: string) => chamar<DadosDoDanfe>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/nota/danfe`),
 
   minhaSenha: () => chamar<{ cadastrada: boolean; ativa: boolean; atualizadaEm: string | null; podeSupervisionar: boolean }>("/pdv/senha"),
