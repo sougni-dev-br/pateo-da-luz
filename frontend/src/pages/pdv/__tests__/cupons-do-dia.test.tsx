@@ -57,6 +57,13 @@ describe("Caixa › Cupons", () => {
     await waitFor(() => expect(pdv.cuponsDoDia).toHaveBeenLastCalledWith("2026-12-01"));
   });
 
+  test("abre no dia operacional do turno aberto (depois da meia-noite ainda é o dia anterior)", async () => {
+    vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([]));
+    render(<CuponsDoDia diaDoTurno="2026-12-07" />);
+    await waitFor(() => expect(pdv.cuponsDoDia).toHaveBeenCalledWith("2026-12-07"));
+    expect(screen.getByLabelText("Dia")).toHaveValue("2026-12-07");
+  });
+
   test("resposta atrasada de outro dia não ocupa a tela", async () => {
     let soltarAntiga: (d: Dados) => void = () => {};
     vi.mocked(pdv.cuponsDoDia).mockImplementation((dia) => dia === "0202-12-01"

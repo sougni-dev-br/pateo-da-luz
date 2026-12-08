@@ -63,7 +63,8 @@ export function TurnoDoCaixa() {
       </header>
       <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-turno" aria-label="Turno do caixa" />
       <div id={idDoPainel("pdv-turno")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-turno", aba)} className="pdv-cad-painel">
-      {aba === "cupons" && <CuponsDoDia />}
+      {/* Espera o estado do turno para abrir no dia operacional dele; se a consulta falhar, abre em hoje. */}
+      {aba === "cupons" && (estado || erro) && <CuponsDoDia diaDoTurno={estado?.turno?.dataOperacional} />}
       {aba === "resumos" && <ResumosEnviados podeReenviar={pode.conferir} />}
       {aba === "rastreabilidade" && <Rastreabilidade />}
       {aba === "turno" && <>

@@ -25,9 +25,12 @@ export function ondeFoi(c: Pick<CupomDoDia, "mesa" | "comanda" | "parte">): stri
   return c.parte !== null ? `${local} · pessoa ${c.parte}` : local;
 }
 
-/** Caixa › Cupons: as NFC-e do dia, com os totais e a reimpressão do cupom autorizado. */
-export function CuponsDoDia() {
-  const [dia, setDia] = useState(hojeEmSaoPaulo());
+/**
+ * Caixa › Cupons: as NFC-e do dia, com os totais e a reimpressão do cupom autorizado.
+ * Abre no dia operacional do turno aberto: depois da meia-noite o turno ainda é do dia anterior.
+ */
+export function CuponsDoDia({ diaDoTurno }: { diaDoTurno?: string | null }) {
+  const [dia, setDia] = useState(() => diaDoTurno ?? hojeEmSaoPaulo());
   const [dados, setDados] = useState<Dados | null>(null);
   const { erro, ocupado, rodar } = useAcao();
   const { imprimir, portal } = useImpressaoDoDanfe();
