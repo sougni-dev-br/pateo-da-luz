@@ -160,7 +160,7 @@ export async function encerrarVendas(turnoId: string, dados: { observacao?: stri
     await tx.$queryRaw`SELECT "id" FROM "TurnoCaixa" WHERE "id" = ${turnoId} FOR UPDATE`;
     const turno = await tx.turnoCaixa.findUniqueOrThrow({ where: { id: turnoId } });
     if (turno.status !== "ABERTO") return;
-    const abertos = await tx.pdvPedido.count({ where: { turnoId, status: "ABERTO" } });
+    const abertos = await tx.pdvPedido.count({ where: { turnoId, status: { in: ["ABERTO", "DIVIDIDA"] } } });
     if (abertos > 0) throw conflito(`Há ${abertos} conta(s) aberta(s) neste turno. Feche ou cancele antes de encerrar as vendas.`);
     const semNota = await tx.pdvPedido.count({ where: { turnoId, status: "AGUARDANDO_NOTA" } });
     if (semNota > 0) throw conflito(`Há ${semNota} conta(s) paga(s) esperando a nota fiscal. Reenvie a nota antes de encerrar as vendas.`);
@@ -186,7 +186,7 @@ export async function resumoDoTurno(turnoId: string, autor: Autor) {
   if (!turno) throw naoEncontrado("Turno");
   const [fechados, abertos, caixasAbertos, pode] = await Promise.all([
     prisma.pdvPedido.aggregate({ where: { turnoId, status: "FECHADO" }, _sum: { total: true }, _count: true }),
-    prisma.pdvPedido.count({ where: { turnoId, status: { in: ["ABERTO", "AGUARDANDO_NOTA"] } } }),
+    prisma.pdvPedido.count({ where: { turnoId, status: { in: ["ABERTO", "AGUARDANDO_NOTA", "DIVIDIDA"] } } }),
     prisma.pdvCaixa.count({ where: { turnoId, status: "ABERTO" } }),
     temPermissao(autor.userId, "pdv-turno", "approve"),
   ]);

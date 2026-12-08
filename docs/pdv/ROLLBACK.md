@@ -382,3 +382,59 @@ COMMIT;
 O PostgreSQL não remove valor de enum: `AGUARDANDO_NOTA`, `NFCE` e os três tipos de evento ficam no banco sem uso, o
 que não atrapalha o código antigo. Se precisar removê-los mesmo, recriar o tipo (procedimento à parte, com o contador
 de dependências em mãos). Reverta esta fase antes da Fase 2 (a).
+
+## Conta dividida — um cupom fiscal por pessoa
+
+Migrations `20261217090000_pdv_conta_dividida_enums`, `20261217090100_pdv_conta_dividida` e
+`20261217090200_pdv_parte_ordem_viva`. Tabelas novas `PdvDivisao`, `PdvParte` e `PdvParteItem` (com travas: parte e
+divisão não se apagam; valor e ordem da parte e as frações dos itens não se reescrevem); colunas `parteId` em
+`NotaFiscal` e `PdvPagamento`; enums `PdvDivisaoEstado` e `PdvParteStatus`; valores novos `DIVIDIDA` (status do pedido)
+e quatro tipos de evento da trilha (`CONTA_DIVIDIDA`, `DIVISAO_DESFEITA`, `DIVISAO_REFEITA`, `PARTE_FECHADA`). O índice
+"uma nota viva por conta" passa a valer só para nota sem parte, e entra outro igual por parte.
+
+**Desligar sem reverter nada:** não há chave; quem não usa "Dividir em N" não passa por nada disto. Contas já divididas
+e sem pagamento voltam inteiras com "Desfazer a divisão".
+
+Backups locais tirados antes (pasta `backups-pdv-local`): `pdv_limpo_antes_conta_dividida_202612072332.dump` e
+`pdv_teste_antes_conta_dividida_202612072332.dump`.
+
+Reverter o código: `git revert` do commit da conta dividida. Se o banco ficar, o código antigo ignora as tabelas novas,
+mas **uma conta com status `DIVIDIDA` fica presa** (o código antigo não a mostra nem fecha): resolva antes (feche as
+partes ou desfaça a divisão).
+
+Reverter o banco (pg_dump antes; **só se nenhuma parte tiver nota autorizada em produção** — nota autorizada é documento
+fiscal: exporte `NotaFiscal` e `PdvParte` inteiras antes; e nenhuma conta pode estar `DIVIDIDA`):
+
+```sql
+BEGIN;
+-- Pré-condições: as duas contagens têm de dar zero.
+-- SELECT count(*) FROM "PdvPedido" WHERE "status" = 'DIVIDIDA';
+-- SELECT count(*) FROM "NotaFiscal" WHERE "parteId" IS NOT NULL;
+DROP TRIGGER IF EXISTS "NotaFiscal_parte_fixa" ON "NotaFiscal";
+DROP FUNCTION IF EXISTS "nota_fiscal_parte_fixa"();
+DROP INDEX IF EXISTS "NotaFiscal_uma_viva_por_parte";
+DROP INDEX IF EXISTS "NotaFiscal_uma_viva_por_pedido";
+CREATE UNIQUE INDEX "NotaFiscal_uma_viva_por_pedido" ON "NotaFiscal" ("pedidoId")
+  WHERE "estado" IN ('ENVIADA', 'AUTORIZADA', 'CONTINGENCIA_PENDENTE');
+ALTER TABLE "NotaFiscal" DROP COLUMN IF EXISTS "parteId";
+-- Pagamentos de parte voltam a ser da conta (o valor e a conta continuam os mesmos).
+ALTER TABLE "PdvPagamento" DROP COLUMN IF EXISTS "parteId";
+DROP TRIGGER IF EXISTS "PdvParteItem_imutavel" ON "PdvParteItem";
+DROP TRIGGER IF EXISTS "PdvParteItem_sem_truncate" ON "PdvParteItem";
+DROP TRIGGER IF EXISTS "PdvParte_campos_fixos" ON "PdvParte";
+DROP TRIGGER IF EXISTS "PdvParte_sem_delete" ON "PdvParte";
+DROP TRIGGER IF EXISTS "PdvParte_sem_truncate" ON "PdvParte";
+DROP TRIGGER IF EXISTS "PdvDivisao_sem_delete" ON "PdvDivisao";
+DROP TRIGGER IF EXISTS "PdvDivisao_sem_truncate" ON "PdvDivisao";
+DROP FUNCTION IF EXISTS "pdv_parte_campos_fixos"();
+DROP TABLE IF EXISTS "PdvParteItem";
+DROP TABLE IF EXISTS "PdvParte";
+DROP TABLE IF EXISTS "PdvDivisao";
+DROP TYPE IF EXISTS "PdvParteStatus";
+DROP TYPE IF EXISTS "PdvDivisaoEstado";
+-- Os valores novos de enum (DIVIDIDA e os quatro eventos) ficam: o PostgreSQL não remove valor de enum, e os eventos
+-- já gravados na trilha continuam válidos.
+DELETE FROM "_prisma_migrations" WHERE "migration_name" IN
+  ('20261217090000_pdv_conta_dividida_enums', '20261217090100_pdv_conta_dividida', '20261217090200_pdv_parte_ordem_viva');
+COMMIT;
+```

@@ -45,7 +45,14 @@ export function teclaDeDialogo(alvo: EventTarget | null): boolean {
   return !alvo.isConnected || alvo.closest("[role='dialog']") !== null;
 }
 
-const ROTULO_DO_STATUS: Record<string, string> = { ABERTO: "Aberta", AGUARDANDO_NOTA: "Esperando a nota", FECHADO: "Fechada", CANCELADO: "Cancelada" };
+const ROTULO_DO_STATUS: Record<string, string> = { ABERTO: "Aberta", AGUARDANDO_NOTA: "Esperando a nota", DIVIDIDA: "Dividida", FECHADO: "Fechada", CANCELADO: "Cancelada" };
+
+/** Por que a conta não aceita itens (só a aberta aceita). */
+function motivoSemItens(status: string) {
+  if (status === "AGUARDANDO_NOTA") return "Esta conta já foi paga e espera a nota fiscal: não aceita itens.";
+  if (status === "DIVIDIDA") return "Esta conta está dividida: não aceita itens. Para mudar, desfaça a divisão no pagamento (antes de qualquer parte pagar).";
+  return `Esta conta está ${status === "FECHADO" ? "fechada" : "cancelada"}: não aceita itens.`;
+}
 
 export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }: Props) {
   const [pedido, setPedido] = useState<Pedido | null>(null);
@@ -62,8 +69,8 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
 
   const carregar = useCallback(() => rodar(async () => setPedido(await pdv.pedido(pedidoId))), [pedidoId, rodar]);
   useEffect(() => { setPedido(null); setRascunho([]); setPainel("conta"); void carregar(); }, [carregar]);
-  // Conta paga esperando a nota: o que resta fazer está no painel de pagamento (Reenviar).
-  const esperandoNota = pedido?.status === "AGUARDANDO_NOTA";
+  // Conta paga esperando a nota (Reenviar) ou dividida (receber por parte): o que resta fazer está no painel de pagamento.
+  const esperandoNota = pedido?.status === "AGUARDANDO_NOTA" || pedido?.status === "DIVIDIDA";
   useEffect(() => { if (esperandoNota) setPainel("pagar"); }, [esperandoNota]);
   useEffect(() => {
     let ativo = true;
@@ -204,7 +211,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
                 aoRemover={(id) => setRascunho((atual) => atual.filter((l) => l.chave !== id))}
                 aoLancar={() => void lancar()} />
             </>
-          ) : <Alert tone="info">{pedido.status === "AGUARDANDO_NOTA" ? "Esta conta já foi paga e espera a nota fiscal: não aceita itens." : `Esta conta está ${pedido.status === "FECHADO" ? "fechada" : "cancelada"}: não aceita itens.`}</Alert>}
+          ) : <Alert tone="info">{motivoSemItens(pedido.status)}</Alert>}
         </div>
 
         <div className={`pdv-coluna-conta${abaMobile === "conta" ? " ativa" : ""}`}>

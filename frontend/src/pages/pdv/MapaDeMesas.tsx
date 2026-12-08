@@ -1,5 +1,5 @@
 import { Plus, RefreshCw, Users } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { novoClientId, pdv, type ComandaNoMapa, type Mapa, type MesaNoMapa } from "../../api/pdv";
 import { Dialog } from "../../components/ui/Dialog";
@@ -19,9 +19,23 @@ type Props = { sessaoId: string; podeVender: boolean; aoAbrirConta: (pedidoId: s
 
 export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
   const [mapa, setMapa] = useState<Mapa | null>(null);
-  const [abrindo, setAbrindo] = useState<{ mesa: MesaNoMapa | null } | null>(null);
   const [escolha, setEscolha] = useState<MesaNoMapa | null>(null);
-  const { erro, rodar } = useAcao();
+  const { ocupado, erro, rodar } = useAcao();
+
+  // Abrir a mesa é um toque, sem perguntar pessoas: a divisão (se houver) é decidida no fechamento.
+  // O ocupado segura o toque duplo. Se a abertura falhar (a rede caiu depois de o servidor gravar), tocar de novo
+  // na mesma mesa reenvia o mesmo clientId e recebe a mesma conta, em vez de abrir uma segunda comanda.
+  const tentativa = useRef<{ alvo: string; clientId: string } | null>(null);
+  const abrir = async (mesa: MesaNoMapa | null) => {
+    if (ocupado) return;
+    const alvo = mesa?.id ?? "balcao";
+    if (tentativa.current?.alvo !== alvo) tentativa.current = { alvo, clientId: novoClientId() };
+    const { clientId } = tentativa.current;
+    const pedido = await rodar(() => pdv.abrirComanda({ clientId, mesaId: mesa?.id, sessaoId }));
+    if (!pedido) return;
+    tentativa.current = null;
+    aoAbrirConta(pedido.id);
+  };
 
   const carregar = useCallback(() => rodar(async () => setMapa(await pdv.mapa())), [rodar]);
   useEffect(() => {
@@ -36,7 +50,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
     const comPedido = mesa.comandas.filter((c) => c.pedidoId);
     if (comPedido.length === 1) aoAbrirConta(comPedido[0].pedidoId!);
     else if (comPedido.length > 1) setEscolha(mesa);
-    else if (podeVender) setAbrindo({ mesa });
+    else if (podeVender) void abrir(mesa);
   };
 
   if (!mapa) return erro ? <Alert tone="error">{erro}</Alert> : <p className="pdv-muted">Carregando mesas…</p>;
@@ -51,7 +65,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
         </div>
         <div className="pdv-acoes">
           <Button variant="secondary" size="sm" leadingIcon={<RefreshCw size={14} aria-hidden />} onClick={() => void carregar()}>Atualizar</Button>
-          {podeVender && <Button size="sm" leadingIcon={<Plus size={14} aria-hidden />} onClick={() => setAbrindo({ mesa: null })}>Comanda de balcão</Button>}
+          {podeVender && <Button size="sm" leadingIcon={<Plus size={14} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Comanda de balcão</Button>}
         </div>
       </div>
       {erro && <Alert tone="error">{erro}</Alert>}
@@ -64,13 +78,14 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
               const total = mesa.comandas.reduce((s, c) => s + centavos(c.total), 0);
               const desde = mesa.comandas[0]?.abertaEm;
               const pessoas = mesa.comandas.reduce((s, c) => s + c.pessoas, 0);
+              const dividida = mesa.comandas.find((c) => c.divisao)?.divisao;
               return (
                 <li key={mesa.id}>
                   <button type="button" className={`pdv-mesa pdv-mesa-${mesa.status.toLowerCase()}`} onClick={() => tocarMesa(mesa)}
-                    disabled={mesa.status === "LIVRE" && !podeVender}
-                    aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}`}>
+                    disabled={mesa.status === "LIVRE" && (!podeVender || ocupado)}
+                    aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}`}>
                     <span className="pdv-mesa-numero">{mesa.numero}</span>
-                    <span className="pdv-mesa-status">{STATUS[mesa.status]}</span>
+                    <span className="pdv-mesa-status">{dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}</span>
                     {mesa.status !== "LIVRE" && (
                       <>
                         <strong className="pdv-mesa-total">{reais(total)}</strong>
@@ -93,12 +108,11 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
         </>
       )}
 
-      <AbrirComanda alvo={abrindo} sessaoId={sessaoId} aoFechar={() => setAbrindo(null)} aoAbrir={(id) => { setAbrindo(null); aoAbrirConta(id); }} />
       <Dialog open={escolha !== null} onOpenChange={(a) => !a && setEscolha(null)} title={`Mesa ${escolha?.numero ?? ""}`} description="Esta mesa tem mais de uma comanda aberta." size="sm">
         <ul className="pdv-lista-simples">
           {escolha?.comandas.map((c) => <li key={c.id}><CartaoDaComanda comanda={c} aoAbrir={(id) => { setEscolha(null); aoAbrirConta(id); }} /></li>)}
         </ul>
-        {podeVender && escolha && <Button variant="secondary" onClick={() => { setAbrindo({ mesa: escolha }); setEscolha(null); }}>Abrir outra comanda nesta mesa</Button>}
+        {podeVender && escolha && <Button variant="secondary" disabled={ocupado} onClick={() => { const mesa = escolha; setEscolha(null); void abrir(mesa); }}>Abrir outra comanda nesta mesa</Button>}
       </Dialog>
     </section>
   );
@@ -108,42 +122,16 @@ function CartaoDaComanda({ comanda, aoAbrir }: { comanda: ComandaNoMapa; aoAbrir
   return (
     <button type="button" className={`pdv-mesa pdv-mesa-${comanda.status === "CONTA_PEDIDA" ? "conta_pedida" : "ocupada"}`} disabled={!comanda.pedidoId} onClick={() => comanda.pedidoId && aoAbrir(comanda.pedidoId)}>
       <span className="pdv-mesa-numero">#{comanda.numero}</span>
-      <span className="pdv-mesa-status">{comanda.aguardandoNota ? "Paga · esperando a nota" : `${comanda.itens} ${comanda.itens === 1 ? "item" : "itens"}`}</span>
+      <span className="pdv-mesa-status">
+        {comanda.divisao ? rotuloDaDivisao(comanda.divisao) : comanda.aguardandoNota ? "Paga · esperando a nota" : `${comanda.itens} ${comanda.itens === 1 ? "item" : "itens"}`}
+      </span>
       <strong className="pdv-mesa-total">{reais(comanda.total)}</strong>
       <span className="pdv-mesa-meta"><Users size={12} aria-hidden /> {comanda.pessoas} · {minutosDesde(comanda.abertaEm)}</span>
     </button>
   );
 }
 
-function AbrirComanda({ alvo, sessaoId, aoFechar, aoAbrir }: { alvo: { mesa: MesaNoMapa | null } | null; sessaoId: string; aoFechar: () => void; aoAbrir: (pedidoId: string) => void }) {
-  const [pessoas, setPessoas] = useState(2);
-  // O mesmo clientId enquanto o diálogo está aberto: clicar duas vezes não abre duas comandas.
-  const [clientId, setClientId] = useState(novoClientId);
-  const { ocupado, erro, rodar } = useAcao();
-  useEffect(() => { if (alvo) { setClientId(novoClientId()); setPessoas(alvo.mesa?.capacidade ? Math.min(alvo.mesa.capacidade, 2) : 1); } }, [alvo]);
-
-  const abrir = async () => {
-    const pedido = await rodar(() => pdv.abrirComanda({ clientId, mesaId: alvo?.mesa?.id, pessoas, sessaoId }));
-    if (pedido) aoAbrir(pedido.id);
-  };
-  const titulo = alvo?.mesa ? `Abrir a mesa ${alvo.mesa.numero}` : "Comanda de balcão";
-  return (
-    <Dialog open={alvo !== null} onOpenChange={(a) => !a && aoFechar()} title={titulo} size="sm">
-      <div className="pdv-form">
-        <div className="pdv-campo">
-          <span id="pdv-pessoas">Pessoas</span>
-          <div className="pdv-contador" role="group" aria-labelledby="pdv-pessoas">
-            <button type="button" aria-label="Menos uma pessoa" onClick={() => setPessoas((p) => Math.max(1, p - 1))}>−</button>
-            <output aria-live="polite">{pessoas}</output>
-            <button type="button" aria-label="Mais uma pessoa" onClick={() => setPessoas((p) => Math.min(99, p + 1))}>+</button>
-          </div>
-        </div>
-        {erro && <Alert tone="error">{erro}</Alert>}
-        <div className="pdv-acoes">
-          <Button variant="secondary" onClick={aoFechar}>Cancelar</Button>
-          <Button onClick={() => void abrir()} disabled={ocupado} autoFocus>{ocupado ? "Abrindo…" : "Abrir e lançar"}</Button>
-        </div>
-      </div>
-    </Dialog>
-  );
+/** "Dividida · 1 de 3": quantas partes da conta já fecharam. */
+export function rotuloDaDivisao(divisao: { partes: number; concluidas: number }) {
+  return `Dividida · ${divisao.concluidas} de ${divisao.partes}`;
 }

@@ -17,6 +17,7 @@ import { catalogo } from "./catalogo.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, transferirItem } from "./itens.service.js";
 import { estornarPagamento, registrarPagamento } from "./pagamento.service.js";
+import { desfazerDivisao, dividirPedido, fecharParte, informarConsumidorDaParte, redividir } from "./divisao.service.js";
 import { ErroDoPdv, type Autor } from "./pdv.erros.js";
 import * as s from "./pdv.schema.js";
 import { pedidoSerializado } from "./pedido.base.js";
@@ -107,6 +108,7 @@ function leitura(acao: (autor: Autor, request: Request) => Promise<unknown>) {
 }
 
 const p = (request: Request) => request.params.id;
+const parte = (request: Request) => request.params.parteId;
 
 /** Leitura com filtros na query string, validados como um corpo. */
 function consulta<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, request: Request, response: Response) => Promise<unknown>) {
@@ -168,6 +170,17 @@ export function registrarAtendimento(router: Router) {
     return pedidoSerializado(p(r));
   }));
   router.get("/pedidos/:id/nota/danfe", leitura((_a, r) => dadosDoDanfe(p(r))));
+  // Conta dividida: cada parte recebe, informa o CPF, fecha e tem a sua nota.
+  router.post("/pedidos/:id/dividir", atendimento(s.dividirSchema, (d, a, r) => dividirPedido(p(r), d, a)));
+  router.post("/pedidos/:id/divisao/desfazer", atendimento(s.desfazerDivisaoSchema, (d, a, r) => desfazerDivisao(p(r), d, a)));
+  router.post("/pedidos/:id/divisao/redividir", atendimento(s.redividirSchema, (d, a, r) => redividir(p(r), d, a)));
+  router.post("/pedidos/:id/partes/:parteId/consumidor", atendimento(s.consumidorSchema, (d, a, r) => informarConsumidorDaParte(p(r), parte(r), d, a)));
+  router.post("/pedidos/:id/partes/:parteId/fechar", atendimento(s.fecharParteSchema, (d, a, r) => fecharParte(p(r), parte(r), d.clientId, a)));
+  router.post("/pedidos/:id/partes/:parteId/nota/reenviar", atendimento(s.vazioSchema, async (_d, a, r) => {
+    await reenviarNotaDaConta(p(r), a, parte(r));
+    return pedidoSerializado(p(r));
+  }));
+  router.get("/pedidos/:id/partes/:parteId/nota/danfe", leitura((_a, r) => dadosDoDanfe(p(r), parte(r))));
   router.post("/pedidos/:id/cancelar", atendimento(s.cancelarPedidoSchema, (d, a, r) => cancelarPedido(p(r), d, a)));
   router.post("/pagamentos/:id/estornar", atendimento(s.estornarPagamentoSchema, (d, a, r) => estornarPagamento(p(r), d, a)));
 }

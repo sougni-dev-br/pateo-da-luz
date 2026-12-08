@@ -5141,6 +5141,8 @@ enum PdvPedidoStatus {
   CANCELADO
   /// Paga e congelada; falta a NFC-e ser autorizada (D-F2-1).
   AGUARDANDO_NOTA
+  /// Dividida em partes (uma NFC-e por parte): travada para itens e ajustes, aceita pagamento por parte.
+  DIVIDIDA
 }
 
 enum PdvPedidoOrigem {
@@ -5487,6 +5489,8 @@ model PdvPedido {
   ajustes               PdvAjusteAuditoria[]
   eventos               PdvEvento[]
   notas                 NotaFiscal[]
+  divisoes              PdvDivisao[]
+  partes                PdvParte[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
@@ -5521,6 +5525,7 @@ model PdvItemPedido {
   modificadores      PdvItemModificador[]
   ajustes            PdvAjusteAuditoria[]
   eventos            PdvEvento[]
+  partes             PdvParteItem[]
 
   @@index([pedidoId])
 }
@@ -5577,9 +5582,13 @@ model PdvPagamento {
   /// Descrição da forma "outro" (xPag da NFC-e). Obrigatória nessa forma.
   descricaoOutro    String?
   eventos           PdvEvento[]
+  /// Parte da conta dividida que este pagamento quita (nulo na conta sem divisão).
+  parteId           String?
+  parte             PdvParte?          @relation(fields: [parteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([pedidoId])
   @@index([caixaId])
+  @@index([parteId])
 }
 
 /// Append-only: o serviço não tem UPDATE nem DELETE nesta tabela.
@@ -5657,6 +5666,10 @@ enum PdvEventoTipo {
   NOTA_REJEITADA
   DIA_ANTERIOR_LIBERADO
   RESUMO_ENVIADO
+  CONTA_DIVIDIDA
+  DIVISAO_DESFEITA
+  DIVISAO_REFEITA
+  PARTE_FECHADA
 }
 
 /// Trilha do PDV. Só inclusão: trigger no banco recusa UPDATE, DELETE e TRUNCATE.
@@ -5998,19 +6011,19 @@ model FiscalNumeracao {
 /// Uma linha por chave de acesso: a chave nunca é reescrita. Reenvio com chave nova é linha nova (substituiNotaId).
 /// No máximo uma nota viva (ENVIADA, AUTORIZADA, CONTINGENCIA_PENDENTE) por conta: índice único parcial na migration.
 model NotaFiscal {
-  id                   String              @id @default(cuid())
+  id                   String             @id @default(cuid())
   pedidoId             String
-  pedido               PdvPedido           @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  modelo               Int                 @default(65)
+  pedido               PdvPedido          @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  modelo               Int                @default(65)
   serie                Int
   numero               Int
   ambiente             FiscalAmbiente
-  tipoEmissao          NotaTipoEmissao     @default(NORMAL)
-  chave                String              @unique
+  tipoEmissao          NotaTipoEmissao    @default(NORMAL)
+  chave                String             @unique
   codigoNumerico       String
   estado               NotaEstado
   substituiNotaId      String?
-  valor                Decimal             @db.Decimal(14, 2)
+  valor                Decimal            @db.Decimal(14, 2)
   /// XML assinado com infNFeSupl, em gzip.
   xmlAssinadoGz        Bytes
   /// nfeProc (NFe + protNFe), em gzip, quando autorizada.
@@ -6025,13 +6038,17 @@ model NotaFiscal {
   autorizadaEm         DateTime?
   prazoTransmissaoAte  DateTime?
   prazoCancelamentoAte DateTime?
-  tentativas           Int                 @default(0)
+  tentativas           Int                @default(0)
   emitidaPorId         String
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
   eventos              NotaFiscalEvento[]
+  /// Parte da conta dividida (nulo: nota da conta inteira).
+  parteId              String?
+  parte                PdvParte?          @relation(fields: [parteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([pedidoId])
+  @@index([parteId])
   @@index([estado])
   @@index([serie, numero, ambiente])
 }
@@ -6066,4 +6083,86 @@ model FiscalLacuna {
   registradaPorId String
 
   @@unique([modelo, serie, ambiente, numero])
+}
+
+// ── Conta dividida (docs/PDV_CONTA_DIVIDIDA_PLANO.md) ─────────────────────────────────────────
+
+enum PdvDivisaoEstado {
+  ATIVA
+  DESFEITA
+}
+
+enum PdvParteStatus {
+  /// Recebendo pagamentos.
+  ABERTA
+  /// Paga; a NFC-e da parte foi montada e espera a autorização.
+  AGUARDANDO_NOTA
+  /// Paga e com nota autorizada (ou paga, com a emissão desligada).
+  CONCLUIDA
+  /// Saiu de um "desfazer" ou de uma redivisão: não recebe mais nada.
+  SUBSTITUIDA
+}
+
+/// Uma divisão da conta em partes. Desfazer não apaga: marca DESFEITA. Redividir as partes não pagas sobe a versão.
+model PdvDivisao {
+  id          String           @id @default(cuid())
+  clientId    String           @unique
+  pedidoId    String
+  pedido      PdvPedido        @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  versao      Int              @default(1)
+  pessoas     Int
+  estado      PdvDivisaoEstado @default(ATIVA)
+  criadaPorId String
+  criadaEm    DateTime         @default(now())
+  desfeitaEm  DateTime?
+  partes      PdvParte[]
+
+  @@index([pedidoId])
+}
+
+/// Uma pessoa da conta dividida: valor, pagamentos, CPF e NFC-e próprios.
+model PdvParte {
+  id                  String             @id @default(cuid())
+  divisaoId           String
+  divisao             PdvDivisao         @relation(fields: [divisaoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  pedidoId            String
+  pedido              PdvPedido          @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ordem               Int
+  status              PdvParteStatus     @default(ABERTA)
+  /// Taxa de serviço da parte (dentro ou fora da nota, conforme o emitente).
+  taxaServico         Decimal            @db.Decimal(14, 2)
+  total               Decimal            @db.Decimal(14, 2)
+  trocoValor          Decimal            @default(0) @db.Decimal(14, 2)
+  consumidorDocumento String?
+  consumidorTipo      PdvConsumidorTipo?
+  concluidaEm         DateTime?
+  createdAt           DateTime           @default(now())
+  itens               PdvParteItem[]
+  pagamentos          PdvPagamento[]
+  notas               NotaFiscal[]
+
+  // Ordem única entre as partes em vigor (status <> SUBSTITUIDA): índice único parcial só na migration
+  // 20261217090200 (o Prisma não o representa). Desfazer e dividir de novo reaproveita a numeração.
+  @@index([pedidoId])
+  @@index([divisaoId])
+}
+
+/// A fração de cada item que vai na parte. Gravada uma vez; nunca muda (trigger).
+model PdvParteItem {
+  id                  String        @id @default(cuid())
+  parteId             String
+  parte               PdvParte      @relation(fields: [parteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  itemId              String
+  item                PdvItemPedido @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  valorBruto          Decimal       @db.Decimal(14, 2)
+  desconto            Decimal       @db.Decimal(14, 2)
+  acrescimo           Decimal       @db.Decimal(14, 2)
+  taxaServico         Decimal       @db.Decimal(14, 2)
+  /// qCom/qTrib da nota da parte (4 casas).
+  quantidadeFiscal    Decimal       @db.Decimal(14, 4)
+  /// vUnCom/vUnTrib da nota da parte (até 10 casas): fecha quantidade × unitário = valor.
+  valorUnitarioFiscal Decimal       @db.Decimal(24, 10)
+
+  @@unique([parteId, itemId])
+  @@index([itemId])
 }
