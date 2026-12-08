@@ -2,6 +2,8 @@
 import type { PdvEventoTipo } from "@prisma/client";
 import { z } from "zod";
 
+import { CODIGOS_BANDEIRA, FORMAS_COM_CARTAO } from "../fiscal/bandeiras.js";
+
 export const idValido = /^[A-Za-z0-9_-]{1,40}$/;
 export const id = z.string().regex(idValido, "identificador inválido");
 export const clientId = z.string().uuid("clientId deve ser um UUID");
@@ -121,9 +123,25 @@ export const pagamentoSchema = z.object({
   forma: z.enum(FORMAS),
   valor: valorPositivo,
   bandeira: texto(30).optional(),
+  /** tBand da NFC-e, escolhido da lista (só crédito e débito). */
+  bandeiraCodigo: z.enum(CODIGOS_BANDEIRA).optional(),
+  /** Credenciadora do cartão; sem ela, vale a marcada como padrão. */
+  credenciadoraId: id.optional(),
+  /** Obrigatória na forma "outro": vai na nota como a descrição do meio de pagamento. */
+  descricaoOutro: texto(60).optional(),
   autorizacao: texto(30).optional(),
   nsu: texto(30).optional(),
   pagadorRotulo: texto(40).optional(),
+}).superRefine((d, ctx) => {
+  if (!FORMAS_COM_CARTAO.has(d.forma) && (d.bandeiraCodigo || d.credenciadoraId)) {
+    ctx.addIssue({ code: "custom", path: ["bandeiraCodigo"], message: "bandeira e credenciadora só valem para crédito e débito" });
+  }
+  if (d.forma === "OUTRO" && (d.descricaoOutro ?? "").length < 2) {
+    ctx.addIssue({ code: "custom", path: ["descricaoOutro"], message: "descreva a forma de pagamento" });
+  }
+  if (d.forma !== "OUTRO" && d.descricaoOutro) {
+    ctx.addIssue({ code: "custom", path: ["descricaoOutro"], message: "a descrição só vale para a forma outro" });
+  }
 });
 
 export const estornarPagamentoSchema = z.object({ clientId, motivo, autorizacao: autorizacaoSchema });

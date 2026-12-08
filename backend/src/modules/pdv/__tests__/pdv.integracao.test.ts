@@ -29,6 +29,7 @@ import { ipDoAparelho, pdvAparelhoRouter } from "../pdv.acesso.js";
 import { MAX_FALHAS_GERAL, zerarLimitesDePareamento } from "../pareamento.limite.js";
 import { conferirSenha, MAX_ERROS_POR_APARELHO, MAX_TENTATIVAS } from "../senha.service.js";
 import { pdvRouter } from "../pdv.routes.js";
+import { casosFiscais } from "./fiscal.casos.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
 const app = express();
@@ -71,6 +72,7 @@ const TABELAS_PDV = [
   "TurnoCaixaContagem", "TurnoCaixaMovimento", "TurnoCaixa", "PdvTabelaPrecoItem", "PdvTabelaPreco", "PdvModificadorOpcao",
   "PdvProduto", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
   "PdvEnvioResumo", "PdvDestinatarioResumo",
+  "FiscalProduto", "FiscalTributoAproximado", "PdvCredenciadora", "FiscalCertificado", "FiscalEmitente",
 ];
 
 /** Envio do resumo simulado: guarda o que sairia e falha quando o teste pede. */
@@ -157,6 +159,9 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     const supervisores = await como("caixa").get("/pdv/supervisores").expect(200);
     expect(supervisores.body).toEqual([{ id: USUARIOS.gerente.id, nome: USUARIOS.gerente.name }]);
   });
+
+  // Fase 2 (a): cadastros fiscais, com os produtos criados acima.
+  casosFiscais(como, ids);
 
   test("catálogo não leva custo nem vínculo com ficha ou insumo", async () => {
     const res = await como("caixa").get("/pdv/catalogo").expect(200);
@@ -310,7 +315,18 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     const c = como("caixa");
     await c.post(`/pdv/pedidos/${ids.pedidoA}/pagamentos`, { clientId: uid(), forma: "CREDITO", valor: "100.00" }).expect(422);
     const credito = uid();
-    await c.post(`/pdv/pedidos/${ids.pedidoA}/pagamentos`, { clientId: credito, forma: "CREDITO", valor: "50.00", bandeira: "Visa", pagadorRotulo: "Pessoa 1" }).expect(201);
+    // Bandeira e credenciadora da nota: só no cartão; "outro" pede descrição; credenciadora desativada não serve.
+    await c.post(`/pdv/pedidos/${ids.pedidoA}/pagamentos`, { clientId: uid(), forma: "DINHEIRO", valor: "1.00", bandeiraCodigo: "01" }).expect(400);
+    await c.post(`/pdv/pedidos/${ids.pedidoA}/pagamentos`, { clientId: uid(), forma: "OUTRO", valor: "1.00" }).expect(400);
+    await c.post(`/pdv/pedidos/${ids.pedidoA}/pagamentos`, { clientId: uid(), forma: "CREDITO", valor: "1.00", bandeiraCodigo: "88" }).expect(400);
+    await c.post(`/pdv/pedidos/${ids.pedidoA}/pagamentos`, { clientId: uid(), forma: "CREDITO", valor: "1.00", credenciadoraId: ids.credenciadoraInativa }).expect(422);
+    await c.post(`/pdv/pedidos/${ids.pedidoA}/pagamentos`, { clientId: credito, forma: "CREDITO", valor: "50.00", bandeiraCodigo: "01", pagadorRotulo: "Pessoa 1" }).expect(201);
+    // O caixa escolhe a maquininha pelo catálogo, que traz só as ativas, a padrão primeiro e sem CNPJ.
+    const { credenciadoras } = (await c.get("/pdv/catalogo").expect(200)).body;
+    expect(credenciadoras).toEqual([{ id: expect.any(String), nome: "Credenciadora Fictícia B", padrao: true }]);
+    // Sem credenciadora escolhida, vale a padrão; o nome da bandeira vem do código.
+    expect(await prisma.pdvPagamento.findUnique({ where: { clientId: credito }, select: { bandeira: true, bandeiraCodigo: true, cnpjCredenciadora: true } }))
+      .toEqual({ bandeira: "Visa", bandeiraCodigo: "01", cnpjCredenciadora: "44556677000186" });
     await c.post(`/pdv/pedidos/${ids.pedidoA}/pagamentos`, { clientId: credito, forma: "CREDITO", valor: "50.00" }).expect(201);
     await c.post(`/pdv/pedidos/${ids.pedidoA}/fechar`, { clientId: uid() }).expect(409);
     const pago = await c.post(`/pdv/pedidos/${ids.pedidoA}/pagamentos`, { clientId: uid(), forma: "DINHEIRO", valor: "50.00" }).expect(201);

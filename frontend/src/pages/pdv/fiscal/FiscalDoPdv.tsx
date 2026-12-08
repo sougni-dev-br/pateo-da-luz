@@ -1,0 +1,81 @@
+import { ArrowLeft } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+
+import { pdvFiscal, type CadastrosFiscais } from "../../../api/pdvFiscal";
+import { useSession } from "../../../context/SessionContext";
+import { Alert, Tabs, abaDoPainel, idDoPainel } from "../../../design-system";
+import { hasPermission } from "../../../lib/permissions";
+import "../pdv.css";
+import "./fiscal.css";
+import { useAcao } from "../useAcao";
+import { Credenciadoras } from "./Credenciadoras";
+import { EmitenteECertificado } from "./EmitenteECertificado";
+import { ProdutosFiscais } from "./ProdutosFiscais";
+import { TributosAproximados } from "./TributosAproximados";
+
+const ABAS = [
+  { value: "emitente", label: "Emitente e certificado" },
+  { value: "produtos", label: "Cadastro fiscal dos produtos" },
+  { value: "tributos", label: "Tributos aproximados" },
+  { value: "credenciadoras", label: "Credenciadoras" },
+] as const;
+type Aba = (typeof ABAS)[number]["value"];
+
+/** PDV › Fiscal: o que a NFC-e vai precisar. Esta fase só cadastra; nenhuma nota é emitida daqui. */
+export function FiscalDoPdv() {
+  const { user } = useSession();
+  const [parametros, setParametros] = useSearchParams();
+  const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "emitente") as Aba;
+  const [dados, setDados] = useState<CadastrosFiscais | null>(null);
+  const { erro, rodar } = useAcao();
+  const podeAdministrar = hasPermission(user, "pdv-fiscal", "admin");
+  const podeEditarProdutos = hasPermission(user, "pdv-fiscal", "edit");
+
+  const carregar = useCallback(() => rodar(async () => setDados(await pdvFiscal.cadastros())), [rodar]);
+  useEffect(() => { void carregar(); }, [carregar]);
+
+  return (
+    <div className="pdv pdv-fiscal">
+      <header className="pdv-barra">
+        <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>
+        <h1>Fiscal do PDV</h1>
+      </header>
+      <p className="pdv-muted pdv-fiscal-intro">
+        Os dados que a nota fiscal do salão (NFC-e) vai usar. Por enquanto só cadastro: nenhuma nota é emitida daqui.
+      </p>
+      {dados && <Situacao dados={dados} />}
+      <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-fiscal" aria-label="Fiscal do PDV" />
+      <div id={idDoPainel("pdv-fiscal")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-fiscal", aba)} className="pdv-cad-painel">
+        {erro && <Alert tone="error">{erro}</Alert>}
+        {!dados && !erro && <p className="pdv-muted">Carregando…</p>}
+        {dados && aba === "emitente" && <EmitenteECertificado dados={dados} podeAdministrar={podeAdministrar} aoSalvar={() => void carregar()} />}
+        {dados && aba === "produtos" && <ProdutosFiscais crt={dados.emitente?.crt ?? null} podeEditar={podeEditarProdutos} aoSalvar={() => void carregar()} />}
+        {dados && aba === "tributos" && <TributosAproximados versao={dados.tributos} podeAdministrar={podeAdministrar} aoImportar={() => void carregar()} />}
+        {dados && aba === "credenciadoras" && <Credenciadoras lista={dados.credenciadoras} podeAdministrar={podeAdministrar} aoSalvar={() => void carregar()} />}
+      </div>
+    </div>
+  );
+}
+
+/** O que ainda falta para a nota, em uma linha por item, do mais grave para o menos. */
+function Situacao({ dados }: { dados: CadastrosFiscais }) {
+  const avisos: Array<{ tom: "error" | "warning" | "info"; texto: string }> = [];
+  if (!dados.chaveMestraConfigurada) {
+    avisos.push({ tom: "error", texto: "O servidor está sem a chave que protege certificado e CSC (FISCAL_CHAVE_MESTRA). Sem ela, não dá para guardá-los." });
+  }
+  if (!dados.emitente) avisos.push({ tom: "warning", texto: "Falta cadastrar o emitente." });
+  if (dados.certificado?.vencido) avisos.push({ tom: "error", texto: "O certificado A1 venceu. Envie o novo." });
+  else if (!dados.certificado) avisos.push({ tom: "warning", texto: "Falta enviar o certificado A1." });
+  else if (dados.certificado.venceEmBreve) avisos.push({ tom: "warning", texto: `O certificado A1 vence em ${dados.certificado.diasParaVencer} dia(s).` });
+  if (dados.emitente && !dados.emitente.cscHomologacaoConfigurado) avisos.push({ tom: "warning", texto: "Falta o CSC de homologação." });
+  if (dados.produtos.incompletos > 0) avisos.push({ tom: "warning", texto: `${dados.produtos.incompletos} produto(s) ativo(s) com cadastro fiscal incompleto.` });
+  if (!dados.tributos) avisos.push({ tom: "warning", texto: "Falta importar a tabela de tributos aproximados (IBPT)." });
+  else if (!dados.tributos.vigente) avisos.push({ tom: "warning", texto: `A tabela de tributos ${dados.tributos.versao} saiu da vigência. Importe a nova.` });
+  if (avisos.length === 0) return <Alert tone="success">Cadastros fiscais completos para a homologação.</Alert>;
+  return (
+    <ul className="pdv-fiscal-situacao" aria-label="O que falta para a nota">
+      {avisos.map((a) => <li key={a.texto}><Alert tone={a.tom}>{a.texto}</Alert></li>)}
+    </ul>
+  );
+}

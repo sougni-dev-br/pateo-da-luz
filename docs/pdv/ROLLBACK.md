@@ -273,3 +273,45 @@ COMMIT;
 ```
 
 Reverta esta antes da Fase 1B (c).
+
+## Fase 2 (a) — cadastros fiscais (NFC-e), sem emissão
+
+Migration `20261215090000_pdv_fiscal_cadastros`. Tabelas novas `FiscalEmitente`, `FiscalCertificado`, `FiscalProduto`,
+`FiscalTributoAproximado` e `PdvCredenciadora`; colunas `PdvPagamento.bandeiraCodigo` e `PdvPagamento.descricaoOutro`;
+enums `FiscalAmbiente`, `FiscalCrt` e `TaxaServicoNaNota`; permissão `pdv-fiscal` (ADMIN e GESTAO_COMPLETA FULL,
+VISUALIZACAO VIEW). Nenhuma nota é emitida e nada fora do PDV é escrito.
+
+Variáveis novas no servidor: `FISCAL_CHAVE_MESTRA` (32 bytes em base64; cifra certificado, senha e CSC) e
+`FISCAL_PRODUCAO_LIBERADA` (só `sim` libera o ambiente de produção). **Guarde a chave mestra fora do servidor**: sem ela,
+certificado e CSC gravados não se recuperam (é preciso enviá-los de novo). Trocar a chave pede reenviar os dois.
+
+Antes: `pg_dump` obrigatório. Para desligar sem reverter o banco, basta voltar o código: as tabelas ficam sem uso e o
+pagamento continua gravando como antes (as colunas novas aceitam nulo).
+
+```sql
+BEGIN;
+-- As travas recusam apagar emitente e certificado; os gatilhos saem antes das tabelas.
+DROP TRIGGER IF EXISTS "FiscalEmitente_sem_delete" ON "FiscalEmitente";
+DROP TRIGGER IF EXISTS "FiscalEmitente_sem_truncate" ON "FiscalEmitente";
+DROP TRIGGER IF EXISTS "FiscalCertificado_sem_delete" ON "FiscalCertificado";
+DROP TRIGGER IF EXISTS "FiscalCertificado_sem_truncate" ON "FiscalCertificado";
+DROP TABLE IF EXISTS "FiscalProduto";
+DROP TABLE IF EXISTS "FiscalTributoAproximado";
+DROP TABLE IF EXISTS "FiscalCertificado";
+DROP TABLE IF EXISTS "FiscalEmitente";
+DROP TABLE IF EXISTS "PdvCredenciadora";
+-- Os pagamentos guardam a bandeira e o CNPJ da credenciadora em colunas que já existiam; só os códigos novos saem.
+ALTER TABLE "PdvPagamento" DROP CONSTRAINT IF EXISTS "PdvPagamento_bandeiraCodigo_formato";
+ALTER TABLE "PdvPagamento" DROP COLUMN IF EXISTS "bandeiraCodigo";
+ALTER TABLE "PdvPagamento" DROP COLUMN IF EXISTS "descricaoOutro";
+DROP TYPE IF EXISTS "FiscalAmbiente";
+DROP TYPE IF EXISTS "FiscalCrt";
+DROP TYPE IF EXISTS "TaxaServicoNaNota";
+DELETE FROM "RoleMenuPermission" WHERE "menuId" = 'pdv-fiscal';
+DELETE FROM "UserMenuPermission" WHERE "menuId" = 'pdv-fiscal';
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261215090000_pdv_fiscal_cadastros';
+COMMIT;
+```
+
+Reverta esta antes da Fase 1B (d). Atenção: `DROP COLUMN "descricaoOutro"` perde a descrição dos pagamentos "outro"
+já feitos; se houver algum, exporte antes (`SELECT id, "descricaoOutro" FROM "PdvPagamento" WHERE "descricaoOutro" IS NOT NULL`).

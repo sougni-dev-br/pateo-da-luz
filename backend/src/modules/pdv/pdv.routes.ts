@@ -6,6 +6,11 @@ import { getSessionUser, requestIp } from "../security/security-utils.js";
 import {
   listarCadastros, salvarConfiguracao, salvarMesa, salvarModificador, salvarPontoCaixa, salvarProduto, salvarTabela, salvarTerminal,
 } from "./cadastros.service.js";
+import {
+  aplicarFiscalEmLote, cadastrosFiscais, enviarCertificado, importarTributos, produtosFiscais, salvarCredenciadora, salvarCsc, salvarEmitente,
+  salvarFiscalDoProduto,
+} from "../fiscal/cadastros.service.js";
+import * as fs from "../fiscal/fiscal.schema.js";
 import { catalogo } from "./catalogo.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, transferirItem } from "./itens.service.js";
@@ -235,6 +240,19 @@ pdvRouter.put("/cadastros/resumo/destinatarios/:id", escrita(s.destinatarioSchem
 pdvRouter.post("/cadastros/resumo/destinatarios/:id/teste", escrita(s.vazioSchema, (_d, a, r) => enviarTeste(p(r), a)));
 pdvRouter.put("/cadastros/resumo/limite", escrita(s.limiteAlertaSchema, (d, a) => salvarLimiteDeAlerta(d.limiteAlertaDiferenca, a)));
 pdvRouter.put("/cadastros/configuracao", escrita(s.configuracaoSchema, (d, a) => salvarConfiguracao(d, a)));
+
+// ── Fiscal (pdv-fiscal): ver lê; o cadastro fiscal do produto é editar; o resto é administrar ──
+// Nada aqui emite nota. Certificado, senha e CSC entram cifrados e nunca voltam na resposta.
+pdvRouter.get("/fiscal/cadastros", leitura(() => cadastrosFiscais()));
+pdvRouter.put("/fiscal/emitente", escrita(fs.emitenteSchema, (d, a) => salvarEmitente(d, a)));
+pdvRouter.post("/fiscal/certificado", escrita(fs.certificadoSchema, (d, a) => enviarCertificado(d, a), 201));
+pdvRouter.put("/fiscal/csc", escrita(fs.cscSchema, (d, a) => salvarCsc(d, a)));
+pdvRouter.get("/fiscal/produtos", consulta(fs.filtroProdutosFiscaisSchema, (d) => produtosFiscais(d)));
+pdvRouter.put("/fiscal/produtos/:id", escrita(fs.camposFiscaisSchema, (d, a, r) => salvarFiscalDoProduto(p(r), d, a)));
+pdvRouter.post("/fiscal/produtos/aplicar", escrita(fs.aplicarFiscalSchema, (d, a) => aplicarFiscalEmLote(d, a)));
+pdvRouter.post("/fiscal/tributos", escrita(fs.tributosSchema, (d, a) => importarTributos(d, a)));
+pdvRouter.post("/fiscal/credenciadoras", escrita(fs.credenciadoraSchema, (d, a) => salvarCredenciadora(null, d, a), 201));
+pdvRouter.put("/fiscal/credenciadoras/:id", escrita(fs.credenciadoraSchema, (d, a, r) => salvarCredenciadora(p(r), d, a)));
 
 // ── Pessoas e aparelhos (o serviço exige "pdv-cadastros" administrar) ─────────
 pdvRouter.get("/cadastros/pessoas", leitura((autor) => pessoasDoPdv(autor)));

@@ -94,7 +94,8 @@ export const menuCatalog = [
   { id: "pdv", label: "PDV: vender (mesas e contas)", group: "PDV" },
   { id: "pdv-turno", label: "PDV: turno do caixa (abrir, sangria, fechar)", group: "PDV" },
   { id: "pdv-supervisao", label: "PDV: supervisão (PIN para cancelar e dar desconto)", group: "PDV" },
-  { id: "pdv-cadastros", label: "PDV: cadastros (produtos, mesas, preços, terminais)", group: "PDV" }
+  { id: "pdv-cadastros", label: "PDV: cadastros (produtos, mesas, preços, terminais)", group: "PDV" },
+  { id: "pdv-fiscal", label: "PDV: fiscal (emitente, certificado, cadastro fiscal, notas)", group: "PDV" }
 ] as const;
 
 export type MenuId = (typeof menuCatalog)[number]["id"];
@@ -508,6 +509,7 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/calendario")) return "calendar";
   if (/^\/pdv\/turno(\/|$)/.test(path)) return "pdv-turno";
   if (/^\/pdv\/cadastros(\/|$)/.test(path)) return "pdv-cadastros";
+  if (/^\/pdv\/fiscal(\/|$)/.test(path)) return "pdv-fiscal";
   if (/^\/pdv\/supervisao(\/|$)/.test(path)) return "pdv-supervisao";
   if (/^\/pdv(\/|$)/.test(path)) return "pdv";
   if (path.startsWith("/supplier-cycles")) return "supplier-cycles";
@@ -646,6 +648,11 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   if (menuId === "pdv-cadastros" && path === "/pdv/cadastros/configuracao" && method !== "GET" && method !== "HEAD") return "admin";
   // Destinatários do resumo e limite de alerta: configuração do módulo (a leitura também é conferida no serviço).
   if (menuId === "pdv-cadastros" && /^\/pdv\/cadastros\/resumo(\/|$)/.test(path)) return "admin";
+  // Fiscal: o cadastro fiscal do produto é "editar"; emitente, certificado, CSC, tributos e credenciadoras são
+  // configuração da nota (administrar). Ler é "ver" e nunca devolve segredo.
+  if (menuId === "pdv-fiscal" && method !== "GET" && method !== "HEAD") {
+    return /^\/pdv\/fiscal\/produtos(\/|$)/.test(path) ? "edit" : "admin";
+  }
 
   // O limite do aviso de desperdício e configuração do módulo: administrar, não lançar.
   if (menuId === "inventory-waste" && path.startsWith("/waste/settings")) return "admin";

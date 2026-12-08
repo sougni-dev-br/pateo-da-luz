@@ -5568,6 +5568,10 @@ model PdvPagamento {
   caixa             PdvCaixa           @relation(fields: [caixaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// Troco dado neste pagamento (só dinheiro). O esperado de cada caixa usa este valor, também com a conta aberta.
   trocoValor        Decimal            @default(0) @db.Decimal(14, 2)
+  /// Código da bandeira (tBand da NFC-e), escolhido de uma lista.
+  bandeiraCodigo    String?
+  /// Descrição da forma "outro" (xPag da NFC-e). Obrigatória nessa forma.
+  descricaoOutro    String?
   eventos           PdvEvento[]
 
   @@index([pedidoId])
@@ -5720,6 +5724,7 @@ model PdvProduto {
   itens         PdvItemPedido[]
   modificadores PdvModificadorOpcao[]
   precos        PdvTabelaPrecoItem[]
+  fiscal        FiscalProduto?
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
 
@@ -5820,4 +5825,117 @@ model PdvEnvioResumo {
 
   @@index([turnoId])
   @@index([dataOperacional])
+}
+
+// ── Fase 2 (a): cadastros fiscais da NFC-e. Nada aqui emite nota. ──────────────
+
+enum FiscalAmbiente {
+  HOMOLOGACAO
+  PRODUCAO
+}
+
+enum FiscalCrt {
+  SIMPLES
+  SIMPLES_EXCESSO
+  NORMAL
+  MEI
+}
+
+enum TaxaServicoNaNota {
+  FORA_DA_NOTA
+  OUTRAS_DESPESAS
+}
+
+/// Quem emite a NFC-e do salão. Linha única. CNPJ e endereço copiados da empresa escolhida e conferíveis aqui.
+model FiscalEmitente {
+  id                    String            @id @default("unico")
+  /// Empresa do ERP de onde os dados vieram (sem FK: a empresa não muda de estrutura por causa do PDV).
+  companyId             String
+  cnpj                  String
+  inscricaoEstadual     String
+  razaoSocial           String
+  nomeFantasia          String?
+  logradouro            String
+  numero                String
+  complemento           String?
+  bairro                String
+  codigoMunicipio       String
+  municipio             String
+  uf                    String            @default("SP")
+  cep                   String
+  telefone              String?
+  crt                   FiscalCrt
+  ambiente              FiscalAmbiente    @default(HOMOLOGACAO)
+  serieNfce             Int               @default(1)
+  taxaServicoNaNota     TaxaServicoNaNota @default(FORA_DA_NOTA)
+  idCscHomologacao      String?
+  /// Cifrado (AES-256-GCM, chave em FISCAL_CHAVE_MESTRA). Nunca sai pela API.
+  cscHomologacaoCifrado String?
+  idCscProducao         String?
+  cscProducaoCifrado    String?
+  atualizadoPorId       String
+  atualizadoEm          DateTime          @updatedAt
+}
+
+/// Certificado A1 do emitente. O arquivo e a senha ficam cifrados; a API só devolve os metadados.
+model FiscalCertificado {
+  id               String   @id
+  pfxCifrado       String
+  senhaCifrada     String
+  titular          String
+  cnpj             String
+  validoDe         DateTime
+  validoAte        DateTime
+  impressaoDigital String   @unique
+  ativo            Boolean  @default(true)
+  enviadoPorId     String
+  createdAt        DateTime @default(now())
+}
+
+/// Dados fiscais do produto vendido no PDV. "Completo" é calculado conforme o CRT do emitente.
+model FiscalProduto {
+  id             String     @id @default(cuid())
+  pdvProdutoId   String     @unique
+  pdvProduto     PdvProduto @relation(fields: [pdvProdutoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ncm            String?
+  cest           String?
+  cfop           String?
+  origem         Int?
+  cstIcms        String?
+  csosn          String?
+  cClassTrib     String?
+  cstIbsCbs      String?
+  conferidoPorId String
+  conferidoEm    DateTime   @default(now())
+  atualizadoEm   DateTime   @updatedAt
+}
+
+/// Tabela de tributos aproximados (Lei 12.741/2012), importada do arquivo do IBPT.
+model FiscalTributoAproximado {
+  id                       String   @id @default(cuid())
+  ncm                      String
+  ex                       String   @default("")
+  aliquotaFederalNacional  Decimal  @db.Decimal(7, 2)
+  aliquotaFederalImportado Decimal  @db.Decimal(7, 2)
+  aliquotaEstadual         Decimal  @db.Decimal(7, 2)
+  aliquotaMunicipal        Decimal  @db.Decimal(7, 2)
+  vigenciaInicio           DateTime @db.Date
+  vigenciaFim              DateTime @db.Date
+  versao                   String
+  fonte                    String
+  importadoEm              DateTime @default(now())
+
+  @@unique([ncm, ex, versao])
+  @@index([versao])
+}
+
+/// Credenciadoras de cartão (CNPJ da adquirente na NFC-e).
+model PdvCredenciadora {
+  id        String   @id @default(cuid())
+  nome      String
+  cnpj      String   @unique
+  padrao    Boolean  @default(false)
+  ativo     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
