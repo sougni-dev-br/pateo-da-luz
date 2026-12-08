@@ -362,7 +362,7 @@ pdvRouter.put("/fiscal/csc", escrita(fs.cscSchema, (d, a) => salvarCsc(d, a)));
 pdvRouter.get("/fiscal/produtos", consulta(fs.filtroProdutosFiscaisSchema, (d) => produtosFiscais(d)));
 pdvRouter.put("/fiscal/produtos/:id", escrita(fs.camposFiscaisSchema, (d, a, r) => salvarFiscalDoProduto(p(r), d, a)));
 pdvRouter.post("/fiscal/produtos/aplicar", escrita(fs.aplicarFiscalSchema, (d, a) => aplicarFiscalEmLote(d, a)));
-// XML autorizado para o contador (pdv-fiscal ver): só pelo login do ERP, e cada download fica na trilha.
+// XML autorizado para o contador (pdv-fiscal aprovar, §8.3 do plano): só pelo login do ERP, e cada download fica na trilha.
 pdvRouter.get("/fiscal/notas/:id/xml", async (request, response) => {
   const autor = await autorDaSessao(request, response);
   if (!autor) return;

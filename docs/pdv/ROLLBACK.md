@@ -769,7 +769,7 @@ O aviso de erro da conta passou a rolar para a vista quando aparece. No celular 
 
 **O que mudou:** a aba Turno do caixa › Cupons ganhou três coisas:
 - **Reenviar** na linha do cupom aguardando a SEFAZ ou recusado (permissão de movimentar o caixa). É o mesmo reenvio da tela da conta: consulta a SEFAZ e, se preciso, gera de novo com o mesmo número. O cupom denegado não tem esse botão: é com o contador.
-- **XML** na linha do cupom autorizado, só pelo login do ERP e com a permissão do Fiscal (ver). Cada download fica na trilha (`PDV_NOTA_XML_BAIXADO`), porque o XML traz o CPF/CNPJ inteiro do consumidor.
+- **XML** na linha do cupom autorizado, só pelo login do ERP e com a permissão do Fiscal (aprovar, como pede o §8.3 do plano). Cada download fica na trilha (`PDV_NOTA_XML_BAIXADO`), porque o XML traz o CPF/CNPJ inteiro do consumidor.
 - **Pendências:** contas (e partes) esperando a nota em outros dias, inclusive a de nota denegada (com botão para abrir o dia), as lacunas registradas da numeração (com o motivo) e, em vermelho, número reservado sem nota e sem motivo, o que não deveria acontecer.
 
 Rotas novas: `GET /pdv/turno/cupons/pendencias`, `POST /pdv/turno/cupons/:id/reenviar` e `GET /pdv/fiscal/notas/:id/xml`. A lista de cupons passou a trazer a chave de acesso.

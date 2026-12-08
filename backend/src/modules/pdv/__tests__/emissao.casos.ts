@@ -274,6 +274,8 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>) {
     // XML: só com o fiscal (o estoque não entra), só da nota autorizada, e cada download fica na trilha.
     const autorizada = await prisma.notaFiscal.findFirstOrThrow({ where: { pedidoId: ids.pedidoComNota, estado: "AUTORIZADA" } });
     await como("estoque").get(`/pdv/fiscal/notas/${autorizada.id}/xml`).expect(403);
+    // Quem só vê o fiscal abre o DANFE, mas não baixa o XML (traz o CPF inteiro): baixar é aprovar.
+    await como("leitor").get(`/pdv/fiscal/notas/${autorizada.id}/xml`).expect(403);
     const baixadosAntes = await prisma.pdvAuditoria.count({ where: { acao: "PDV_NOTA_XML_BAIXADO", entidadeId: autorizada.id } });
     const xml = await como("gerente").get(`/pdv/fiscal/notas/${autorizada.id}/xml`).expect(200);
     expect(xml.headers["content-type"]).toMatch(/^application\/xml/);
