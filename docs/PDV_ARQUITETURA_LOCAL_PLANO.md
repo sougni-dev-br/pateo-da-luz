@@ -1,6 +1,6 @@
 # PDV instalado na loja, separado do ERP — plano de arquitetura
 
-> Documento de decisão. **Sem código, sem migration, sem deploy.** Escrito em 07/12/2026 a pedido do Eli, depois do PR (b) da Fase 2 (#392) e antes do PR (c).
+> Documento de decisão, **aprovado pelo Eli em 07/12/2026** (§9). **Sem código, sem migration, sem deploy.** Escrito em 07/12/2026 a pedido do Eli, depois do PR (b) da Fase 2 (#392) e antes do PR (c).
 > Substitui a "Fase 3 — offline-first no navegador" da auditoria (`docs/AUDITORIA_PDV.md`) e muda as decisões D-F2-2 e D-F2-10 do plano da Fase 2 (`docs/PDV_FASE2_PLANO.md`).
 
 ## 1. O problema
@@ -149,6 +149,8 @@ Cada fase segue o mesmo rito: plano, testes, revisão independente, validação 
 
 ## 9. Decisões para o Eli
 
+**07/12/2026 — Eli: "Aprovo todas".** D-A1 a D-A8 aprovadas pelas recomendações. D-A9 (orçamento e suporte) continua em aberto: não bloqueia A1 nem a Fase 2; bloqueia a compra das máquinas antes da A3.
+
 | # | Decisão | Opções | Recomendação |
 |---|---|---|---|
 | D-A1 | Arquitetura | (a) servidor da loja principal + nuvem espelho; (b) nuvem principal + agente local; (c) offline no navegador | **(a)**, pelos motivos do §2.1 |
@@ -159,7 +161,7 @@ Cada fase segue o mesmo rito: plano, testes, revisão independente, validação 
 | D-A6 | Outros restaurantes | (a) decidir depois, nascendo com `lojaId`; (b) já fazer multi-cliente | **(a)** |
 | D-A7 | Ordem | (a) A1 e A2 em paralelo, depois A3 e A4; (b) parar a Fase 2 até o servidor da loja ficar pronto | **(a)** |
 | D-A8 | Se o servidor da loja quebrar no serviço | (a) aceitar a parada até a restauração; (b) máquina reserva pronta na loja; (c) réplica do banco no PC do caixa | **(b)**. A queda de internet já está coberta; a quebra da máquina não, sem reserva |
-| D-A9 | Orçamento e suporte | Mini-PC, nobreak, rede cabeada, internet reserva (4G); quem atende fora do horário comercial | Precisa de você |
+| D-A9 | Orçamento e suporte | Mini-PC, nobreak, rede cabeada, internet reserva (4G); quem atende fora do horário comercial | Precisa de você (em aberto) |
 
 **Com o contador:** confirmar que a contingência offline emitida na loja durante a queda de internet atende a operação. Ela é prevista no Ajuste SINIEF 19/16 e substitui a opção "anotar no papel e emitir depois" da D-F2-10.
 
