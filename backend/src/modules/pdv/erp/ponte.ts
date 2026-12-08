@@ -3,7 +3,7 @@
 // de pdv/ importa de security/, avisos/ ou notifications/, nem lê tabelas do ERP (o teste de fronteira garante).
 import type { Prisma } from "@prisma/client";
 
-import type { AcaoPdv, ChavePdv } from "../permissoes.js";
+import type { AcaoPdv, ChavePdv, MapaDePermissoes } from "../permissoes.js";
 import { ponteErp } from "./ponte-erp.js";
 
 /** Pessoa do ERP como o PDV a vê: só o que a grade, os nomes e as regras usam. */
@@ -31,6 +31,9 @@ export type AvisoDoPdv = { usuarioErpId: string; titulo: string; texto: string; 
 
 export type ResultadoDoEnvio = { ok: true } | { ok: false; erro: string };
 
+/** Perfil do ERP (ADMIN, GESTAO_COMPLETA...) com o padrão dele nas chaves do PDV. `tudo`: o ERP dá tudo a esse perfil. */
+export type PerfilErp = { perfil: string; tudo: boolean; permissoes: MapaDePermissoes };
+
 export interface PonteErp {
   /** false só na ponte vazia: não há ERP para consultar nem para avisar. */
   readonly temErp: boolean;
@@ -43,6 +46,10 @@ export interface PonteErp {
   usuariosAtivos(): Promise<UsuarioErp[]>;
   /** A permissão do ERP de um usuário ativo. Desligado ou inexistente: false. */
   temPermissaoNoErp(usuarioErpId: string, chave: ChavePdv, acao: AcaoPdv): Promise<boolean>;
+  /** Os perfis do ERP e o padrão de cada um nas chaves do PDV (script de papéis da A1). */
+  perfisDoErp(): Promise<PerfilErp[]>;
+  /** Perfil e permissão efetiva do ERP de um usuário, ativo ou não, nas chaves do PDV. Inexistente: null. */
+  permissoesDoErp(usuarioErpId: string): Promise<{ perfil: string; permissoes: MapaDePermissoes } | null>;
   /** A regra de módulo e ação que o ERP aplica a esta rota (`/pdv/...`), conferida para o usuário. */
   liberaRotaNoErp(usuarioErpId: string, caminho: string, metodo: string): Promise<boolean>;
   /** Categorias ativas do cardápio, na ordem do ERP (ordem de exibição e nome). */

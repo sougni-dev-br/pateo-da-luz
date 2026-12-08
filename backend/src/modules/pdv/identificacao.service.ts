@@ -52,11 +52,11 @@ export async function sessaoDoAparelho(aparelho: AparelhoAutenticado, origem: Or
 
 /** A grade "Quem está lançando?": quem está ativo, pode vender e tem senha do PDV ativa. Nunca devolve hash. */
 export async function pessoasDaGrade(agora = new Date()) {
-  const senhas = await prisma.pdvSenha.findMany({ where: { ativo: true }, select: { userId: true, bloqueadoAte: true } });
-  const usuarios = await ponte().usuarios(senhas.map((s) => s.userId), { soAtivos: true });
+  const senhas = await prisma.pdvSenha.findMany({ where: { ativo: true }, select: { pessoaId: true, bloqueadoAte: true } });
+  const usuarios = await ponte().usuarios(senhas.map((s) => s.pessoaId), { soAtivos: true });
   const lista = await Promise.all(usuarios.map(async (u) => {
     if (!(await temPermissao(u.id, "pdv", "create"))) return null;
-    const bloqueadoAte = senhas.find((s) => s.userId === u.id)?.bloqueadoAte;
+    const bloqueadoAte = senhas.find((s) => s.pessoaId === u.id)?.bloqueadoAte;
     return { id: u.id, nome: u.nome, bloqueada: Boolean(bloqueadoAte && bloqueadoAte > agora) };
   }));
   return lista.filter((p) => p !== null);
@@ -81,7 +81,7 @@ export async function identificacaoAtiva(aparelho: AparelhoAutenticado, sessaoId
   }
   const [pessoa, senha] = await Promise.all([
     ponte().usuario(ativa.operadorId),
-    prisma.pdvSenha.findUnique({ where: { userId: ativa.operadorId }, select: { ativo: true, bloqueadoAte: true } }),
+    prisma.pdvSenha.findUnique({ where: { pessoaId: ativa.operadorId }, select: { ativo: true, bloqueadoAte: true } }),
   ]);
   if (!pessoa?.ativo || !senha?.ativo || (senha.bloqueadoAte && senha.bloqueadoAte > agora)) {
     await encerrarAtiva(sessaoId, "PESSOA_OU_SENHA_INATIVA", agora);

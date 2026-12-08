@@ -57,11 +57,11 @@ export async function definirSenha(senha: string, autor: Autor) {
   if (!(await temPermissao(autor.userId, "pdv", "create"))) throw new ErroDoPdv(403, "Só quem usa o PDV define senha do PDV.");
   const senhaHash = await bcrypt.hash(senha, CUSTO_BCRYPT);
   await prisma.$transaction(async (tx) => {
-    const antes = await tx.pdvSenha.findUnique({ where: { userId: autor.userId }, select: { ativo: true } });
+    const antes = await tx.pdvSenha.findUnique({ where: { pessoaId: autor.userId }, select: { ativo: true } });
     if (antes && !antes.ativo) throw new ErroDoPdv(403, "Sua senha do PDV foi bloqueada pelo gestor. Peça para liberar.");
     await tx.pdvSenha.upsert({
-      where: { userId: autor.userId },
-      create: { userId: autor.userId, senhaHash },
+      where: { pessoaId: autor.userId },
+      create: { pessoaId: autor.userId, senhaHash },
       update: { senhaHash, tentativasFalhas: 0, bloqueadoAte: null },
     });
     await registrarEvento(tx, autor, { chave: `senha:${autor.userId}:${randomUUID()}`, tipo: "SENHA_DEFINIDA" });
@@ -71,7 +71,7 @@ export async function definirSenha(senha: string, autor: Autor) {
 }
 
 export async function minhaSenha(userId: string) {
-  const registro = await prisma.pdvSenha.findUnique({ where: { userId }, select: { atualizadoEm: true, ativo: true } });
+  const registro = await prisma.pdvSenha.findUnique({ where: { pessoaId: userId }, select: { atualizadoEm: true, ativo: true } });
   return {
     cadastrada: Boolean(registro), ativa: registro?.ativo ?? false, atualizadaEm: registro?.atualizadoEm ?? null,
     podeSupervisionar: await temPermissao(userId, "pdv-supervisao", "approve"),
@@ -116,7 +116,7 @@ async function conferirSemFila({ userId, senha, autor, agora = new Date() }: Ten
     RETURNING "senhaHash", "tentativasFalhas"`;
   const registro = reservada[0];
   if (!registro) {
-    const existe = await prisma.pdvSenha.findUnique({ where: { userId }, select: { ativo: true } });
+    const existe = await prisma.pdvSenha.findUnique({ where: { pessoaId: userId }, select: { ativo: true } });
     if (!existe || !existe.ativo) {
       // Mesmo custo de quem tem senha: o tempo de resposta não revela quem tem cadastro.
       await bcrypt.compare(senha, HASH_FALSO);
@@ -126,14 +126,14 @@ async function conferirSemFila({ userId, senha, autor, agora = new Date() }: Ten
   }
   const confere = /^\d{6}$/.test(senha) && (await bcrypt.compare(senha, registro.senhaHash));
   if (confere) {
-    await prisma.pdvSenha.update({ where: { userId }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    await prisma.pdvSenha.update({ where: { pessoaId: userId }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
     return;
   }
   const bloqueia = registro.tentativasFalhas >= MAX_TENTATIVAS;
   const duracao = bloqueia ? await duracaoDoBloqueio(userId, agora) : 0;
   await prisma.$transaction(async (tx) => {
     if (bloqueia) {
-      await tx.pdvSenha.update({ where: { userId }, data: { tentativasFalhas: 0, bloqueadoAte: new Date(agora.getTime() + duracao) } });
+      await tx.pdvSenha.update({ where: { pessoaId: userId }, data: { tentativasFalhas: 0, bloqueadoAte: new Date(agora.getTime() + duracao) } });
       // A senha bloqueada derruba na hora a identificação ativa da pessoa nos aparelhos.
       await tx.pdvIdentificacao.updateMany({ where: { operadorId: userId, revogadaEm: null }, data: { revogadaEm: agora, motivoFim: "SENHA_BLOQUEADA" } });
     }
@@ -188,11 +188,11 @@ async function exigirGestor(autor: Autor) {
 export async function pessoasDoPdv(autor: Autor, agora = new Date()) {
   await exigirGestor(autor);
   const usuarios = await ponte().usuariosAtivos();
-  const senhas = await prisma.pdvSenha.findMany({ select: { userId: true, ativo: true, bloqueadoAte: true, atualizadoEm: true } });
+  const senhas = await prisma.pdvSenha.findMany({ select: { pessoaId: true, ativo: true, bloqueadoAte: true, atualizadoEm: true } });
   const lista = await Promise.all(usuarios.map(async (u) => {
     const [vende, supervisiona] = await Promise.all([temPermissao(u.id, "pdv", "create"), temPermissao(u.id, "pdv-supervisao", "approve")]);
     if (!vende && !supervisiona) return null;
-    const senha = senhas.find((s) => s.userId === u.id);
+    const senha = senhas.find((s) => s.pessoaId === u.id);
     return {
       id: u.id, nome: u.nome, vende, supervisiona,
       senha: !senha ? "SEM_SENHA" : !senha.ativo ? "BLOQUEADA_PELO_GESTOR" : senha.bloqueadoAte && senha.bloqueadoAte > agora ? "BLOQUEADA_POR_ERROS" : "ATIVA",
@@ -205,14 +205,14 @@ export async function pessoasDoPdv(autor: Autor, agora = new Date()) {
 /** Liberar: tira o bloqueio por erros e reativa a bloqueada pelo gestor. Bloquear: a senha deixa de valer. Zerar: a pessoa define outra. */
 export async function gerirSenha(userId: string, acao: "liberar" | "bloquear" | "zerar", motivo: string, autor: Autor) {
   await exigirGestor(autor);
-  const registro = await prisma.pdvSenha.findUnique({ where: { userId } });
+  const registro = await prisma.pdvSenha.findUnique({ where: { pessoaId: userId } });
   if (!registro) throw naoEncontrado("Senha do PDV");
   await prisma.$transaction(async (tx) => {
     if (acao === "zerar") {
       // A pessoa fica sem senha até definir outra, logada no ERP. O rastro fica no evento.
-      await tx.pdvSenha.delete({ where: { userId } });
+      await tx.pdvSenha.delete({ where: { pessoaId: userId } });
     } else {
-      await tx.pdvSenha.update({ where: { userId }, data: acao === "liberar" ? { ativo: true, tentativasFalhas: 0, bloqueadoAte: null } : { ativo: false } });
+      await tx.pdvSenha.update({ where: { pessoaId: userId }, data: acao === "liberar" ? { ativo: true, tentativasFalhas: 0, bloqueadoAte: null } : { ativo: false } });
     }
     if (acao !== "liberar") {
       await tx.pdvIdentificacao.updateMany({ where: { operadorId: userId, revogadaEm: null }, data: { revogadaEm: new Date(), motivoFim: "SENHA_BLOQUEADA" } });

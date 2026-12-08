@@ -1,20 +1,26 @@
 // A ponte dentro do ERP. Único arquivo de pdv/ que importa de security/, avisos/ ou notifications/, ou que lê
 // tabelas do ERP. Só chama o que o ERP já tem: nenhuma regra do ERP muda aqui.
+import { UserRole } from "@prisma/client";
 import type { Request } from "express";
 
 import { prisma } from "../../../config/database.js";
 import { notifyUsers } from "../../avisos/notifications.service.js";
 import { sendWhatsAppText } from "../../notifications/whatsapp.service.js";
 import {
-  getEffectiveModulePermissions, permissaoQueLibera, resolvePermissionContext, userHasPermission, type MenuId, type PermissionAction,
+  getEffectiveModulePermissions, getRoleModulePermissions, permissaoQueLibera, resolvePermissionContext, userHasPermission,
+  type MenuId, type ModulePermissionMap, type PermissionAction,
 } from "../../security/menu-permissions.js";
 import { auditLog, getSessionUser, type SessionUser } from "../../security/security-utils.js";
-import type { AcaoPdv, ChavePdv } from "../permissoes.js";
+import { CHAVES_PDV, type AcaoPdv, type ChavePdv, type MapaDePermissoes } from "../permissoes.js";
 import type { PonteErp, UsuarioErp } from "./ponte.js";
 
 // As chaves e as ações do PDV são as do ERP: se um lado mudar sem o outro, o build quebra aqui.
 const menuDoErp = (chave: ChavePdv): MenuId => chave;
 const acaoDoErp = (acao: AcaoPdv): PermissionAction => acao;
+
+/** Só as chaves do PDV do mapa de permissões do ERP. */
+const doPdv = (mapa: ModulePermissionMap): MapaDePermissoes =>
+  Object.fromEntries(CHAVES_PDV.map((chave) => [chave, { ...mapa[menuDoErp(chave)] }])) as MapaDePermissoes;
 
 const comoUsuario = (u: { id: string; name: string; isActive: boolean }): UsuarioErp => ({ id: u.id, nome: u.name, ativo: u.isActive });
 const CAMPOS_USUARIO = { id: true, name: true, isActive: true } as const;
@@ -53,6 +59,17 @@ export const ponteErp: PonteErp = {
     const user = await papelDoUsuario(usuarioErpId);
     if (!user?.ativo) return false;
     return userHasPermission(user, menuDoErp(chave), acaoDoErp(acao));
+  },
+
+  async perfisDoErp() {
+    return Promise.all(Object.values(UserRole).map(async (perfil) => ({
+      perfil, tudo: perfil === "ADMIN", permissoes: doPdv(await getRoleModulePermissions(perfil)),
+    })));
+  },
+
+  async permissoesDoErp(usuarioErpId) {
+    const user = await papelDoUsuario(usuarioErpId);
+    return user ? { perfil: user.role, permissoes: doPdv(await getEffectiveModulePermissions(user)) } : null;
   },
 
   async liberaRotaNoErp(usuarioErpId, caminho, metodo) {
