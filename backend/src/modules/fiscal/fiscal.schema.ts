@@ -103,3 +103,6 @@ export const credenciadoraSchema = z.object({
 
 /** Liga ou desliga a emissão da NFC-e no fechamento da conta. */
 export const emissaoSchema = z.object({ emitirNfce: z.boolean() });
+
+/** Exportação para o contador: o mês, em Brasília. */
+export const exportacaoSchema = z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "mês inválido (use AAAA-MM)") });

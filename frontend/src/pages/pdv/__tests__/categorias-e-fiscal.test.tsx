@@ -7,6 +7,7 @@ import type { AppUser } from "../../../api/client";
 import { pdv, type Acoes, type CadastrosDoPdv as Dados, type EuNoPdv, type MapaDePermissoes } from "../../../api/pdv";
 import { pdvFiscal, type CadastrosFiscais } from "../../../api/pdvFiscal";
 import { CadastrosDoPdv } from "../CadastrosDoPdv";
+import { ExportacaoContador, mesAnterior } from "../fiscal/ExportacaoContador";
 import { FiscalDoPdv } from "../fiscal/FiscalDoPdv";
 
 // Dados fictícios.
@@ -41,7 +42,7 @@ vi.mock("../../../api/pdv", async (original) => ({
 }));
 vi.mock("../../../api/pdvFiscal", async (original) => ({
   ...(await original<typeof import("../../../api/pdvFiscal")>()),
-  pdvFiscal: { cadastros: vi.fn(), ligarEmissao: vi.fn() },
+  pdvFiscal: { cadastros: vi.fn(), ligarEmissao: vi.fn(), baixarExportacao: vi.fn(async () => undefined) },
 }));
 
 const naRota = (ui: JSX.Element, rota: string) => render(<MemoryRouter initialEntries={[rota]}>{ui}</MemoryRouter>);
@@ -126,5 +127,51 @@ describe("Fiscal do PDV pela pessoa do PDV (A1 (g))", () => {
     naRota(<FiscalDoPdv />, "/pdv/fiscal");
     expect(await screen.findByRole("button", { name: /Ligar a emissão/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Salvar emitente" })).toBeTruthy();
+  });
+  test("exportação para o contador: só aparece para quem aprova no fiscal (o XML traz o CPF inteiro)", async () => {
+    vi.mocked(pdv.eu).mockResolvedValue(euCom({ "pdv-fiscal": { ...VER, edit: true } }));
+    vi.mocked(pdvFiscal.cadastros).mockResolvedValue(fiscal);
+    naRota(<FiscalDoPdv />, "/pdv/fiscal?aba=exportacao");
+    expect(await screen.findByText(/Emissão de NFC-e desligada/)).toBeTruthy();
+    await waitFor(() => expect(pdv.eu).toHaveBeenCalled());
+    expect(screen.queryByRole("tab", { name: "Exportação para o contador" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Baixar o pacote/ })).toBeNull();
+  });
+
+  test("exportação para o contador: quem aprova vê a aba e baixa o pacote", async () => {
+    vi.mocked(pdv.eu).mockResolvedValue(euCom({ "pdv-fiscal": { ...VER, approve: true } }));
+    vi.mocked(pdvFiscal.cadastros).mockResolvedValue(fiscal);
+    naRota(<FiscalDoPdv />, "/pdv/fiscal?aba=exportacao");
+    expect(await screen.findByRole("tab", { name: "Exportação para o contador" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Baixar o pacote/ })).toBeTruthy();
+  });
+});
+
+describe("exportação para o contador", () => {
+  test("o mês sugerido é o anterior, em Brasília (janeiro volta para dezembro do ano anterior)", () => {
+    expect(mesAnterior(new Date("2026-12-08T15:00:00Z"))).toBe("2026-11");
+    expect(mesAnterior(new Date("2027-01-15T15:00:00Z"))).toBe("2026-12");
+    // 01/01 às 01:00 UTC ainda é 31/12 em Brasília: o anterior é novembro.
+    expect(mesAnterior(new Date("2027-01-01T01:00:00Z"))).toBe("2026-11");
+  });
+
+  test("baixa o mês escolhido e confirma; erro do servidor aparece na tela", async () => {
+    render(<ExportacaoContador />);
+    const mes = screen.getByLabelText("Mês");
+    fireEvent.change(mes, { target: { value: "2026-10" } });
+    fireEvent.click(screen.getByRole("button", { name: /Baixar o pacote/ }));
+    expect(await screen.findByText("Pacote de 10/2026 baixado (nfce-2026-10.zip).")).toBeTruthy();
+    expect(pdvFiscal.baixarExportacao).toHaveBeenCalledWith("2026-10");
+
+    vi.mocked(pdvFiscal.baixarExportacao).mockRejectedValueOnce(new Error("Sem permissão para baixar"));
+    fireEvent.click(screen.getByRole("button", { name: /Baixar o pacote/ }));
+    expect(await screen.findByText("Sem permissão para baixar")).toBeTruthy();
+    expect(screen.queryByText(/baixado/)).toBeNull();
+  });
+
+  test("mês apagado: o botão fica desligado", () => {
+    render(<ExportacaoContador />);
+    fireEvent.change(screen.getByLabelText("Mês"), { target: { value: "" } });
+    expect((screen.getByRole("button", { name: /Baixar o pacote/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

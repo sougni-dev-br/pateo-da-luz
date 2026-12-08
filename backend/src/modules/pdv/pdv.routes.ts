@@ -13,6 +13,7 @@ import {
 import * as fs from "../fiscal/fiscal.schema.js";
 import { ligarEmissao, reenviarNotaDaConta } from "../fiscal/emissao/emissao.service.js";
 import { dadosDoDanfe } from "../fiscal/emissao/danfe.service.js";
+import { exportarMes } from "../fiscal/emissao/exportacao.service.js";
 import { catalogo } from "./catalogo.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, transferirItem } from "./itens.service.js";
@@ -377,6 +378,18 @@ pdvRouter.get("/fiscal/notas/:id/xml", async (request, response) => {
     if (!(erro instanceof ErroDoPdv)) throw erro;
     response.status(erro.status).json({ message: erro.message });
   }
+});
+// Zip do mês para o contador (XML autorizados + planilhas de notas e lacunas): também pdv-fiscal aprovar, com trilha.
+pdvRouter.get("/fiscal/exportacao", async (request, response) => {
+  const autor = await autorDaSessao(request, response);
+  if (!autor) return;
+  const dados = parseBody(fs.exportacaoSchema, request.query ?? {}, response);
+  if (!dados) return;
+  const { nome, zip } = await exportarMes(dados.mes, autor);
+  response.setHeader("Content-Type", "application/zip");
+  response.setHeader("Cache-Control", "no-store");
+  response.setHeader("Content-Disposition", `attachment; filename="${nome}"`);
+  response.status(200).send(zip);
 });
 pdvRouter.post("/fiscal/tributos", escrita(fs.tributosSchema, (d, a) => importarTributos(d, a)));
 pdvRouter.put("/fiscal/emissao", escrita(fs.emissaoSchema, (d, a) => ligarEmissao(d.emitirNfce, a)));

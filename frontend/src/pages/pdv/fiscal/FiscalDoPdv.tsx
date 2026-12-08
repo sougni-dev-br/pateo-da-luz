@@ -11,6 +11,7 @@ import { useAcao } from "../useAcao";
 import { useEuNoPdv } from "../useEuNoPdv";
 import { Credenciadoras } from "./Credenciadoras";
 import { EmitenteECertificado } from "./EmitenteECertificado";
+import { ExportacaoContador } from "./ExportacaoContador";
 import { ProdutosFiscais } from "./ProdutosFiscais";
 import { TributosAproximados } from "./TributosAproximados";
 
@@ -19,6 +20,7 @@ const ABAS = [
   { value: "produtos", label: "Cadastro fiscal dos produtos" },
   { value: "tributos", label: "Tributos aproximados" },
   { value: "credenciadoras", label: "Credenciadoras" },
+  { value: "exportacao", label: "Exportação para o contador" },
 ] as const;
 type Aba = (typeof ABAS)[number]["value"];
 
@@ -26,7 +28,10 @@ type Aba = (typeof ABAS)[number]["value"];
 export function FiscalDoPdv() {
   const quem = useEuNoPdv();
   const [parametros, setParametros] = useSearchParams();
-  const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "emitente") as Aba;
+  // Baixar o XML traz o CPF/CNPJ inteiro: a aba de exportação só aparece para quem aprova no fiscal (plano §8.3).
+  const podeExportar = quem.pode("pdv-fiscal", "approve");
+  const abas = ABAS.filter((a) => a.value !== "exportacao" || podeExportar);
+  const aba = (abas.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "emitente") as Aba;
   const [dados, setDados] = useState<CadastrosFiscais | null>(null);
   const { erro, ocupado, rodar } = useAcao();
   // O que a pessoa faz aqui vem da pessoa do PDV (GET /pdv/eu), não da permissão do ERP (A1 (g)). Carregando: nada liberado.
@@ -62,13 +67,14 @@ export function FiscalDoPdv() {
           )}
         </div>
       )}
-      <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-fiscal" aria-label="Fiscal do PDV" />
+      <Tabs tabs={abas} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-fiscal" aria-label="Fiscal do PDV" />
       <div id={idDoPainel("pdv-fiscal")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-fiscal", aba)} className="pdv-cad-painel">
         {erro && <Alert tone="error">{erro}</Alert>}
         {!dados && !erro && <p className="pdv-muted">Carregando…</p>}
         {dados && aba === "emitente" && <EmitenteECertificado dados={dados} podeAdministrar={podeAdministrar} aoSalvar={() => void carregar()} />}
         {dados && aba === "produtos" && <ProdutosFiscais crt={dados.emitente?.crt ?? null} podeEditar={podeEditarProdutos} aoSalvar={() => void carregar()} />}
         {dados && aba === "tributos" && <TributosAproximados versao={dados.tributos} podeAdministrar={podeAdministrar} aoImportar={() => void carregar()} />}
+        {dados && aba === "exportacao" && <ExportacaoContador />}
         {dados && aba === "credenciadoras" && <Credenciadoras lista={dados.credenciadoras} podeAdministrar={podeAdministrar} aoSalvar={() => void carregar()} />}
       </div>
     </div>
