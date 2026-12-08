@@ -221,6 +221,8 @@ async function chamarAparelho<T>(rota: string, init: RequestInit = {}, { gestao 
 }
 
 const chamar = <T>(rota: string, init?: RequestInit) => (modoAparelho ? chamarAparelho<T>(rota, init) : request<T>(rota, init));
+/** Para os outros clientes do PDV (o fiscal): no aparelho, a chamada vai para /pdv-aparelho, com o gestor se houver. */
+export const chamarPdv = chamar;
 
 const json = (method: string, corpo?: unknown): RequestInit => ({
   method, headers: comSessao({ "Content-Type": "application/json" }), body: JSON.stringify(corpo ?? {}),
