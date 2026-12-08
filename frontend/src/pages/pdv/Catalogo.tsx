@@ -112,9 +112,9 @@ export const Catalogo = forwardRef<HTMLInputElement, Props>(function Catalogo({ 
     <section className="pdv-catalogo" aria-label="Produtos">
       <label className="pdv-busca">
         <Search size={16} aria-hidden />
-        <span className="sr-only">Buscar produto pelo código, nome ou atalho; 3*código lança 3</span>
+        <span className="sr-only">Buscar produto pelo código, nome ou atalho; 3*código lança 3; atalho F9</span>
         <input
-          ref={guardarBusca} value={texto} onChange={(e) => { setTexto(e.target.value); setSemCodigo(null); }} placeholder="Código ( / )  nome ou atalho · 3*12 lança 3" disabled={desabilitado}
+          ref={guardarBusca} value={texto} onChange={(e) => { setTexto(e.target.value); setSemCodigo(null); }} placeholder="Código (F9)  nome ou atalho · 3*12 lança 3" aria-keyshortcuts="F9" disabled={desabilitado}
           onKeyDown={(e) => {
             if (e.key === "Enter" && termo.trim()) { e.preventDefault(); e.stopPropagation(); enter(); }
             else if (e.key === "Enter" && !texto.trim() && aoEnterVazio) { e.preventDefault(); e.stopPropagation(); aoEnterVazio(); }
