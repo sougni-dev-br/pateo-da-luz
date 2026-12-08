@@ -1,4 +1,4 @@
-import { ClipboardList, LogOut, MonitorSmartphone, Settings } from "lucide-react";
+import { ClipboardList, FileText, LogOut, MonitorSmartphone, Settings } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -44,6 +44,7 @@ export function Pdv() {
     turno: hasPermission(user, "pdv-turno", "create"),
     verTurno: hasPermission(user, "pdv-turno", "view"),
     cadastros: hasPermission(user, "pdv-cadastros", "view"),
+    fiscal: hasPermission(user, "pdv-fiscal", "view"),
     vender: hasPermission(user, "pdv", "create"),
   };
 
@@ -60,6 +61,7 @@ export function Pdv() {
         <nav className="pdv-barra-acoes" aria-label="Atalhos do PDV">
           {pode.verTurno && <Link className="pdv-link" to="/pdv/turno"><ClipboardList size={16} aria-hidden /> Turno do caixa</Link>}
           {pode.cadastros && <Link className="pdv-link" to="/pdv/cadastros"><Settings size={16} aria-hidden /> Cadastros</Link>}
+          {pode.fiscal && <Link className="pdv-link" to="/pdv/fiscal"><FileText size={16} aria-hidden /> Fiscal</Link>}
           <button type="button" className="pdv-link" onClick={() => void rodar(async () => { await pdv.encerrarSessao(estado.sessao!.id); await recarregar(); })}>
             <LogOut size={16} aria-hidden /> Sair do terminal
           </button>

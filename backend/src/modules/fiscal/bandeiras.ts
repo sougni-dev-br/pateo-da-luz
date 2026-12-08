@@ -1,0 +1,14 @@
+// Bandeiras de cartão (tBand da NFC-e). Lista a confirmar contra a nota técnica vigente na fase (b), antes da
+// primeira emissão; aqui serve para o caixa escolher em vez de digitar.
+export const BANDEIRAS: Readonly<Record<string, string>> = {
+  "01": "Visa", "02": "Mastercard", "03": "American Express", "04": "Sorocred", "05": "Diners Club", "06": "Elo",
+  "07": "Hipercard", "08": "Aura", "09": "Cabal", "10": "Alelo", "11": "Banes Card", "12": "CalCard", "13": "Credz",
+  "14": "Discover", "15": "GoodCard", "16": "GreenCard", "17": "Hiper", "18": "JCB", "19": "Mais", "20": "MaxVan",
+  "21": "Policard", "22": "RedeCompras", "23": "Sodexo", "24": "ValeCard", "25": "Verocheque", "26": "VR", "27": "Ticket",
+  "99": "Outra",
+};
+
+export const CODIGOS_BANDEIRA = Object.keys(BANDEIRAS) as [string, ...string[]];
+
+/** Formas que levam o grupo de cartão na nota (bandeira e credenciadora). */
+export const FORMAS_COM_CARTAO = new Set(["CREDITO", "DEBITO"]);

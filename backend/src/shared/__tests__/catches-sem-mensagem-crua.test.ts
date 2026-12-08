@@ -17,6 +17,10 @@ const PERMITIDOS: Array<[arquivo: string, trecho: string]> = [
   ["imports/import.routes.ts", "error: error instanceof Error ? error.message : error"],
   ["security/auth.routes.ts", 'newValue: { message: error instanceof Error ? error.message : "jwt_config_error" }'],
   ["payroll/ficha-importacao.routes.ts", "const mensagem = conhecido ?"],
+  // Classifica o erro do OpenSSL (senha errada x arquivo inválido); a tela recebe só uma das duas frases fixas.
+  ["fiscal/certificado.ts", 'const mensagem = erro instanceof Error ? erro.message : "";'],
+  // Erro do envio do resumo (WhatsApp/e-mail), não do banco; sai sem números de telefone (semNumeros).
+  ["pdv/resumo.service.ts", 'return { status: "FALHOU", erro: semNumeros(erro instanceof Error ? erro.message : "Erro desconhecido no envio.") };'],
 ];
 
 function arquivos(dir: string): string[] {

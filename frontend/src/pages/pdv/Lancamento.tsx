@@ -237,7 +237,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
               )}
             </>
           ) : (
-            <Fechamento pedido={pedido} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} aoFechar={aoVoltar} />
+            <Fechamento pedido={pedido} credenciadoras={catalogo?.credenciadoras ?? []} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} aoFechar={aoVoltar} />
           )}
         </div>
       </div>

@@ -1,8 +1,9 @@
 // Pagamento manual (sem maquininha integrada até a fase final), troco só em dinheiro e estorno antes do fechamento.
-import type { PdvFormaPagamento } from "@prisma/client";
+import type { PdvFormaPagamento, Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { arredondar } from "../../shared/dinheiro.js";
+import { BANDEIRAS, FORMAS_COM_CARTAO } from "../fiscal/bandeiras.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { caixaParaReceber, redistribuirTroco } from "./caixa.service.js";
 import { PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
@@ -14,7 +15,27 @@ import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
 export type NovoPagamento = {
   clientId: string; forma: PdvFormaPagamento; valor: string;
   bandeira?: string; autorizacao?: string; nsu?: string; pagadorRotulo?: string;
+  bandeiraCodigo?: string; credenciadoraId?: string; descricaoOutro?: string;
 };
+
+/**
+ * Dados do cartão que a NFC-e pede (Fase 2): a bandeira escolhida da lista e o CNPJ da credenciadora. Sem
+ * credenciadora escolhida vale a padrão; sem nenhuma cadastrada, o pagamento entra assim mesmo (a nota confere depois).
+ */
+async function dadosDoCartao(tx: Prisma.TransactionClient, dados: NovoPagamento) {
+  if (!FORMAS_COM_CARTAO.has(dados.forma)) return { bandeira: dados.bandeira || null, bandeiraCodigo: null, cnpjCredenciadora: null };
+  const credenciadora = dados.credenciadoraId
+    ? await tx.pdvCredenciadora.findFirst({ where: { id: dados.credenciadoraId, ativo: true }, select: { cnpj: true } })
+    : await tx.pdvCredenciadora.findFirst({ where: { padrao: true, ativo: true }, select: { cnpj: true } });
+  if (dados.credenciadoraId && !credenciadora) throw invalido("Credenciadora não encontrada ou desativada.");
+  const codigo = dados.bandeiraCodigo ?? null;
+  return {
+    // Com o código escolhido da lista, o nome vem dele (texto livre divergente não vale).
+    bandeira: codigo ? BANDEIRAS[codigo] : dados.bandeira || null,
+    bandeiraCodigo: codigo,
+    cnpjCredenciadora: credenciadora?.cnpj ?? null,
+  };
+}
 
 export async function registrarPagamento(pedidoId: string, dados: NovoPagamento, autor: Autor) {
   const existente = await prisma.pdvPagamento.findUnique({ where: { clientId: dados.clientId }, select: { pedidoId: true } });
@@ -53,7 +74,8 @@ async function gravarPagamento(pedidoId: string, dados: NovoPagamento, autor: Au
     const pagamento = await tx.pdvPagamento.create({
       data: {
         caixaId: caixa.id, clientId: dados.clientId, pedidoId, forma: dados.forma, valor: arredondar(dados.valor),
-        bandeira: dados.bandeira || null, autorizacao: dados.autorizacao || null, nsu: dados.nsu || null,
+        ...(await dadosDoCartao(tx, dados)), descricaoOutro: dados.forma === "OUTRO" ? dados.descricaoOutro || null : null,
+        autorizacao: dados.autorizacao || null, nsu: dados.nsu || null,
         pagadorRotulo: dados.pagadorRotulo || null, integrado: false, lancadoPorId: autor.userId, operadorId: autor.userId,
       },
     });

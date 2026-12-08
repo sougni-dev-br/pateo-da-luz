@@ -28,7 +28,8 @@ export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[] };
 
 export type ProdutoDoCatalogo = { id: string; codigo: string; nome: string; tipo: string; atalho: string | null; categoriaId: string; categoria: string; preco: string; tabela: string | null };
 export type ModificadorDoCatalogo = { id: string; produtoId: string | null; categoriaId: string | null; descricao: string; precoAdicional: string };
-export type Catalogo = { produtos: ProdutoDoCatalogo[]; modificadores: ModificadorDoCatalogo[] };
+export type CredenciadoraDoCatalogo = { id: string; nome: string; padrao: boolean };
+export type Catalogo = { produtos: ProdutoDoCatalogo[]; modificadores: ModificadorDoCatalogo[]; credenciadoras: CredenciadoraDoCatalogo[] };
 
 export type ItemDoPedido = {
   id: string; produtoId: string; codigo: string; descricao: string; unidade: string; quantidade: string; precoUnitario: string; valorBruto: string;
@@ -49,6 +50,12 @@ export type Pedido = {
   trocoValor: string; fechadoEm: string | null;
 };
 export type PreConta = Pedido & { divisao: { pessoas: number; porPessoa: string[] }; emitidaEm: string };
+
+/** Bandeira e credenciadora só no cartão; a descrição só na forma "outro" (vão para a NFC-e). */
+export type NovoPagamento = {
+  clientId: string; forma: Forma; valor: string; pagadorRotulo?: string;
+  bandeiraCodigo?: string; credenciadoraId?: string; descricaoOutro?: string;
+};
 
 export type Autorizacao = { supervisorId: string; pin: string };
 export type Supervisor = { id: string; nome: string };
@@ -239,7 +246,7 @@ export const pdv = {
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/taxa`, { clientId, removida, motivo, autorizacao }),
   acrescimo: (clientId: string, pedidoId: string, valor: string, motivo: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/acrescimo`, { clientId, valor, motivo }),
   consumidor: (pedidoId: string, documento: string | null, clientId = novoClientId()) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/consumidor`, { clientId, documento }),
-  pagar: (pedidoId: string, dados: { clientId: string; forma: Forma; valor: string; pagadorRotulo?: string; bandeira?: string }) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/pagamentos`, dados),
+  pagar: (pedidoId: string, dados: NovoPagamento) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/pagamentos`, dados),
   estornar: (clientId: string, pagamentoId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/pagamentos/${id(pagamentoId)}/estornar`, { clientId, motivo, autorizacao }),
   fechar: (clientId: string, pedidoId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/fechar`, { clientId }),
   cancelar: (clientId: string, pedidoId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/cancelar`, { clientId, motivo, autorizacao }),

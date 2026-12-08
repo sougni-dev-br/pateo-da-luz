@@ -1,8 +1,9 @@
 import { CheckCircle2, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type Forma, type Pedido } from "../../api/pdv";
-import { Alert, Button, TextField } from "../../design-system";
+import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type Forma, type NovoPagamento, type Pedido } from "../../api/pdv";
+import { BANDEIRAS } from "../../api/pdvFiscal";
+import { Alert, Button, Select, TextField } from "../../design-system";
 import { centavos, dividirIgual, emTexto, ratear, reais, situacaoDoPagamento } from "../../lib/dinheiro";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { tentar, useAcao } from "./useAcao";
@@ -30,14 +31,31 @@ export function previaDoPagamento(restante: number, forma: Forma, valor: number)
   return situacaoDoPagamento(restante, [{ forma, valor: emTexto(valor) }]);
 }
 
+const COM_CARTAO = new Set<Forma>(["CREDITO", "DEBITO"]);
+
+/**
+ * O que vai para a nota além da forma e do valor: no cartão, bandeira e credenciadora (sem escolha, o servidor usa
+ * a padrão); na forma "outro", a descrição. Devolve o erro quando falta algo obrigatório.
+ */
+export function detalhesDoPagamento(forma: Forma, bandeira: string, credenciadoraId: string, descricao: string):
+  { erro: string } | Pick<NovoPagamento, "bandeiraCodigo" | "credenciadoraId" | "descricaoOutro"> {
+  if (COM_CARTAO.has(forma)) return { bandeiraCodigo: bandeira || undefined, credenciadoraId: credenciadoraId || undefined };
+  if (forma === "OUTRO") {
+    const texto = descricao.trim();
+    return texto.length >= 2 ? { descricaoOutro: texto } : { erro: "Descreva a forma de pagamento (vai na nota fiscal)." };
+  }
+  return {};
+}
+
 type Props = {
   pedido: Pedido;
+  credenciadoras?: CredenciadoraDoCatalogo[];
   aoAtualizar: (pedido: Pedido) => void;
   aoFechar: () => void;
   pedirAutorizacao: (pedido: PedidoDeAutorizacao) => void;
 };
 
-export function Fechamento({ pedido, aoAtualizar, aoFechar, pedirAutorizacao }: Props) {
+export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar, pedirAutorizacao }: Props) {
   const restante = centavos(pedido.situacao.restante);
   const [modo, setModo] = useState<Modo>("valor");
   const [pessoas, setPessoas] = useState(Math.max(1, pedido.comanda.pessoas));
@@ -45,6 +63,9 @@ export function Fechamento({ pedido, aoAtualizar, aoFechar, pedirAutorizacao }: 
   const [forma, setForma] = useState<Forma>("DINHEIRO");
   const [valorTexto, setValorTexto] = useState("");
   const [pagador, setPagador] = useState("");
+  const [bandeira, setBandeira] = useState("");
+  const [credenciadoraId, setCredenciadoraId] = useState("");
+  const [descricaoOutro, setDescricaoOutro] = useState("");
   // Um clientId por tentativa: reenviar o mesmo pagamento (rede caiu) não cobra duas vezes.
   const [clientId, setClientId] = useState(novoClientId);
   const [clientIdDoFechamento] = useState(novoClientId);
@@ -67,7 +88,9 @@ export function Fechamento({ pedido, aoAtualizar, aoFechar, pedirAutorizacao }: 
   async function pagar() {
     if (Number.isNaN(valor) || valor <= 0) return setErro("Informe um valor maior que zero, por exemplo 50,00.");
     if (previa?.erro) return setErro(previa.erro);
-    const atualizado = await rodar(() => pdv.pagar(pedido.id, { clientId, forma, valor: emTexto(valor), pagadorRotulo: pagador.trim() || undefined }));
+    const detalhes = detalhesDoPagamento(forma, bandeira, credenciadoraId, descricaoOutro);
+    if ("erro" in detalhes) return setErro(detalhes.erro);
+    const atualizado = await rodar(() => pdv.pagar(pedido.id, { clientId, forma, valor: emTexto(valor), pagadorRotulo: pagador.trim() || undefined, ...detalhes }));
     if (!atualizado) return;
     aoAtualizar(atualizado);
     setClientId(novoClientId());
@@ -75,6 +98,8 @@ export function Fechamento({ pedido, aoAtualizar, aoFechar, pedirAutorizacao }: 
     if (modo === "pessoas") setPessoas((p) => Math.max(1, p - 1));
     setValorTexto("");
     setPagador("");
+    setBandeira("");
+    setDescricaoOutro("");
     setItensEscolhidos([]);
   }
 
@@ -162,6 +187,24 @@ export function Fechamento({ pedido, aoAtualizar, aoFechar, pedirAutorizacao }: 
               </label>
             ))}
           </fieldset>
+
+          {COM_CARTAO.has(forma) && (
+            <div className="pdv-linha-campos">
+              <Select label="Bandeira" value={bandeira} onChange={(e) => setBandeira(e.target.value)}
+                options={[{ value: "", label: "Não informar" }, ...BANDEIRAS.map(([codigo, nome]) => ({ value: codigo, label: nome }))]} />
+              {credenciadoras.length > 0 && (
+                <Select label="Maquininha (credenciadora)" value={credenciadoraId} onChange={(e) => setCredenciadoraId(e.target.value)}
+                  options={[
+                    { value: "", label: `Padrão${credenciadoras.find((c) => c.padrao) ? ` (${credenciadoras.find((c) => c.padrao)!.nome})` : ""}` },
+                    ...credenciadoras.map((c) => ({ value: c.id, label: c.nome })),
+                  ]} />
+              )}
+            </div>
+          )}
+          {forma === "OUTRO" && (
+            <TextField label="Qual forma de pagamento?" value={descricaoOutro} maxLength={60} placeholder="Ex.: transferência bancária"
+              onChange={(e) => setDescricaoOutro(e.target.value)} hint="Obrigatório: vai na nota fiscal como a descrição do pagamento." />
+          )}
 
           <div className="pdv-linha-campos">
             <TextField label="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(sugerido).replace(".", ",")} onChange={(e) => setValorTexto(e.target.value)}

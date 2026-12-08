@@ -35,7 +35,7 @@ export async function precoVigente(db: Db, produto: { id: string; precoBase: Pri
 }
 
 export async function catalogo(agora = new Date()) {
-  const [produtos, modificadores, precos, config] = await Promise.all([
+  const [produtos, modificadores, precos, config, credenciadoras] = await Promise.all([
     prisma.pdvProduto.findMany({
       where: { ativo: true },
       orderBy: [{ categoria: { name: "asc" } }, { nome: "asc" }],
@@ -48,6 +48,8 @@ export async function catalogo(agora = new Date()) {
     }),
     precosVigentes(prisma, agora),
     prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } }),
+    // Credenciadoras de cartão, para o caixa escolher no pagamento (a nota leva o CNPJ). Só nome: CNPJ não precisa sair.
+    prisma.pdvCredenciadora.findMany({ where: { ativo: true }, orderBy: [{ padrao: "desc" }, { nome: "asc" }], select: { id: true, nome: true, padrao: true } }),
   ]);
   const vendaPorPeso = config?.vendaPorPesoAtiva ?? false;
   return {
@@ -60,5 +62,6 @@ export async function catalogo(agora = new Date()) {
         tabela: precos.get(p.id)?.tabela ?? null,
       })),
     modificadores: modificadores.map((m) => ({ ...m, precoAdicional: m.precoAdicional.toFixed(2) })),
+    credenciadoras,
   };
 }

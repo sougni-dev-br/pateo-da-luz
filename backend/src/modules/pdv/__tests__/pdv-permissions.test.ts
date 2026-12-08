@@ -6,8 +6,8 @@ import { isMenuId, resolvePermissionContext } from "../../security/menu-permissi
 const contexto = (method: string, path: string) => resolvePermissionContext({ method, path, body: {} } as Request);
 
 describe("permissões do PDV", () => {
-  test("os quatro módulos estão no catálogo", () => {
-    for (const id of ["pdv", "pdv-turno", "pdv-supervisao", "pdv-cadastros"]) expect(isMenuId(id)).toBe(true);
+  test("os cinco módulos estão no catálogo", () => {
+    for (const id of ["pdv", "pdv-turno", "pdv-supervisao", "pdv-cadastros", "pdv-fiscal"]) expect(isMenuId(id)).toBe(true);
   });
 
   test.each([
@@ -41,6 +41,16 @@ describe("permissões do PDV", () => {
     ["POST", "/pdv/cadastros/produtos", "pdv-cadastros", "create"],
     ["PUT", "/pdv/cadastros/produtos/abc", "pdv-cadastros", "edit"],
     ["PUT", "/pdv/cadastros/configuracao", "pdv-cadastros", "admin"],
+    ["GET", "/pdv/fiscal/cadastros", "pdv-fiscal", "view"],
+    ["GET", "/pdv/fiscal/produtos", "pdv-fiscal", "view"],
+    ["PUT", "/pdv/fiscal/produtos/abc", "pdv-fiscal", "edit"],
+    ["POST", "/pdv/fiscal/produtos/aplicar", "pdv-fiscal", "edit"],
+    ["PUT", "/pdv/fiscal/emitente", "pdv-fiscal", "admin"],
+    ["POST", "/pdv/fiscal/certificado", "pdv-fiscal", "admin"],
+    ["PUT", "/pdv/fiscal/csc", "pdv-fiscal", "admin"],
+    ["POST", "/pdv/fiscal/tributos", "pdv-fiscal", "admin"],
+    ["POST", "/pdv/fiscal/credenciadoras", "pdv-fiscal", "admin"],
+    ["PUT", "/pdv/fiscal/credenciadoras/abc", "pdv-fiscal", "admin"],
   ])("%s %s pede %s: %s", async (method, path, menuId, action) => {
     await expect(contexto(method, path)).resolves.toMatchObject({ menuId, action });
   });
@@ -50,6 +60,7 @@ describe("permissões do PDV", () => {
     ["GET", "/PDV/Estado", "pdv"],
     ["POST", "//pdv//turno//abrir", "pdv-turno"],
     ["PUT", "/pdv/CADASTROS/configuracao/", "pdv-cadastros"],
+    ["PUT", "/PDV/Fiscal/Certificado/", "pdv-fiscal"],
   ])("variação %s %s não fica aberta", async (method, path, menuId) => {
     await expect(contexto(method, path)).resolves.toMatchObject({ menuId });
   });
