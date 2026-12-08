@@ -10,6 +10,7 @@ import { criarSefazSimulada, usarTransporte, type ModoSimulado } from "../../fis
 import { campoDaResposta, FalhaDeComunicacao, type Transporte } from "../../fiscal/sefaz.js";
 import { recuperarNotasPendentes } from "../../fiscal/emissao/emissao.service.js";
 import { numerosSemExplicacao } from "../cupons.service.js";
+import { lerZip } from "../../fiscal/__tests__/zip.leitor.js";
 
 type Cliente = { get: (rota: string) => Test; post: (rota: string, corpo?: object) => Test; put: (rota: string, corpo: object) => Test };
 type Como = (quem: "gerente" | "caixa" | "leitor" | "estoque" | null) => Cliente;
@@ -321,6 +322,55 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>) {
     })).rejects.toBe(desfazer);
     expect(semNota).toEqual([{ serie: 987, ambiente: "HOMOLOGACAO", numero: 1 }, { serie: 987, ambiente: "HOMOLOGACAO", numero: 2 }]);
     expect(await prisma.fiscalNumeracao.count({ where: { serie: 987 } })).toBe(0);
+  });
+
+  test("nfce (e): zip do mês para o contador, com XML autorizados, planilhas e trilha", async () => {
+    const mes = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 7);
+    const binario = (t: Test) => t.buffer(true).parse((res, pronto) => {
+      const partes: Buffer[] = [];
+      res.on("data", (c: Buffer) => partes.push(c));
+      res.on("end", () => pronto(null, Buffer.concat(partes)));
+    });
+    const antes = await prisma.pdvAuditoria.count({ where: { acao: "PDV_NOTAS_EXPORTADAS" } });
+    await como("estoque").get(`/pdv/fiscal/exportacao?mes=${mes}`).expect(403);
+    await como("leitor").get(`/pdv/fiscal/exportacao?mes=${mes}`).expect(403);
+    await como("gerente").get("/pdv/fiscal/exportacao?mes=2026-13").expect(400);
+    // Recusada não gera zip nem fica na trilha.
+    expect(await prisma.pdvAuditoria.count({ where: { acao: "PDV_NOTAS_EXPORTADAS" } })).toBe(antes);
+
+    const resposta = await binario(como("gerente").get(`/pdv/fiscal/exportacao?mes=${mes}`)).expect(200);
+    expect(resposta.headers["content-type"]).toBe("application/zip");
+    expect(resposta.headers["cache-control"]).toBe("no-store");
+    expect(resposta.headers["content-disposition"]).toBe(`attachment; filename="nfce-${mes}.zip"`);
+    const entradas = lerZip(resposta.body as Buffer);
+    const nomes = entradas.map((e) => e.nome);
+
+    // Uma XML por nota autorizada do mês (o teste roda em homologação: pasta separada, sem valor fiscal).
+    const autorizadas = await prisma.notaFiscal.findMany({ where: { estado: "AUTORIZADA" }, select: { chave: true } });
+    expect(autorizadas.length).toBeGreaterThan(0);
+    for (const { chave } of autorizadas) expect(nomes).toContain(`homologacao-sem-valor-fiscal/NFCe-${chave}.xml`);
+    expect(nomes.filter((n) => n.endsWith(".xml"))).toHaveLength(autorizadas.length);
+    const umXml = entradas.find((e) => e.nome.endsWith(".xml"))!.dados.toString("utf8");
+    expect(umXml).toMatch(/<nfeProc/);
+
+    // Planilha de notas: todas as do mês, inclusive a recusada e a denegada, com BOM e ";".
+    const notas = entradas.find((e) => e.nome === `notas-${mes}.csv`)!.dados.toString("utf8");
+    expect(notas.startsWith("﻿Série;Número;Ambiente;Chave de acesso;Situação")).toBe(true);
+    expect(notas.split("\r\n").filter(Boolean)).toHaveLength(1 + await prisma.notaFiscal.count());
+    expect(notas).toContain(";Denegada;");
+    // Chave como texto exato no Excel (="…"), sem perder dígitos.
+    expect(notas).toContain(`;"=""${autorizadas[0].chave}""";Autorizada;`);
+    expect(notas).toContain(";Autorizada;");
+    const lacunas = entradas.find((e) => e.nome === `lacunas-${mes}.csv`)!.dados.toString("utf8");
+    expect(lacunas).toContain(";Uso denegado;");
+
+    const trilha = await prisma.pdvAuditoria.findMany({ where: { acao: "PDV_NOTAS_EXPORTADAS" }, orderBy: { em: "desc" }, take: 1 });
+    expect(await prisma.pdvAuditoria.count({ where: { acao: "PDV_NOTAS_EXPORTADAS" } })).toBe(antes + 1);
+    expect(trilha[0].depois).toMatchObject({ mes, autorizadas: autorizadas.length, semXml: 0 });
+
+    // Mês sem nota: zip só com as duas planilhas (cabeçalho).
+    const vazio = lerZip((await binario(como("gerente").get("/pdv/fiscal/exportacao?mes=2020-01")).expect(200)).body as Buffer);
+    expect(vazio.map((e) => e.nome)).toEqual(["notas-2020-01.csv", "lacunas-2020-01.csv"]);
   });
 
   test("nfce: desligada, a conta volta a fechar sem nota", async () => {

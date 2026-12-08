@@ -777,3 +777,16 @@ Rotas novas: `GET /pdv/turno/cupons/pendencias`, `POST /pdv/turno/cupons/:id/ree
 **Banco:** nenhuma migration. Só leitura, mais a linha da trilha a cada XML baixado.
 
 **Reverter:** `git revert` do commit deste PR. As linhas `PDV_NOTA_XML_BAIXADO` que ficarem na trilha são histórico e permanecem.
+
+## Fase 2 (e): exportação do mês para o contador
+
+**O que mudou:** a tela Fiscal do PDV ganhou a aba **Exportação para o contador**. Ela só aparece para quem tem a permissão do Fiscal de aprovar (§8.3 do plano: o XML traz o CPF/CNPJ inteiro). A pessoa escolhe o mês (vem sugerido o anterior) e baixa `nfce-AAAA-MM.zip` com:
+- o XML (`nfeProc`) de cada NFC-e autorizada com emissão no mês, no fuso de Brasília. Fica em `producao/` ou, se for de homologação, em `homologacao-sem-valor-fiscal/`;
+- `notas-AAAA-MM.csv`: todas as notas do mês (autorizadas, recusadas, denegadas, canceladas…), com situação, valor, protocolo e motivo. Usa separador ";" e acentos que o Excel abre direto;
+- `lacunas-AAAA-MM.csv`: os números pulados registrados no mês, com o motivo.
+
+Rota nova: `GET /pdv/fiscal/exportacao?mes=AAAA-MM`. Cada exportação fica na trilha (`PDV_NOTAS_EXPORTADAS`, com as contagens). O zip é montado pelo próprio sistema (`backend/src/modules/fiscal/zip.ts`), sem pacote novo.
+
+**Banco:** nenhuma migration. Só leitura, mais a linha da trilha a cada exportação.
+
+**Reverter:** `git revert` do commit deste PR. As linhas `PDV_NOTAS_EXPORTADAS` que ficarem na trilha são histórico e permanecem.

@@ -4285,6 +4285,11 @@ export function downloadPdvXmlDaNota(notaId: string, filename: string) {
   return download(`/pdv/fiscal/notas/${encodeURIComponent(notaId)}/xml`, filename);
 }
 
+/** Mês das NFC-e para o contador (zip com os XML e as planilhas; pdv-fiscal aprovar). O mês inteiro pode demorar. */
+export function downloadPdvExportacaoFiscal(mes: string) {
+  return download(`/pdv/fiscal/exportacao?mes=${encodeURIComponent(mes)}`, `nfce-${mes}.zip`, 120_000);
+}
+
 /** Rastreabilidade do PDV em CSV, com os mesmos filtros da consulta na tela. */
 export function downloadPdvRastreabilidadeCsv(query: string, filename: string) {
   return download(`/pdv/turno/rastreabilidade/csv?${query}`, filename);

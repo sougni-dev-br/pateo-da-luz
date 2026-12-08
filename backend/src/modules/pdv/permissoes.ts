@@ -76,7 +76,7 @@ function acaoDoCaminho(caminho: string, metodo: string, chave: ChavePdv): AcaoPd
   if (chave === "pdv-turno" && metodo === "POST" && /^\/pdv\/turno\/([^/]+\/resumo\/reenviar|dia\/[^/]+\/resumo)$/.test(caminho)) return "approve";
   if (chave === "pdv-cadastros" && caminho === "/pdv/cadastros/configuracao" && !leitura) return "admin";
   if (chave === "pdv-cadastros" && /^\/pdv\/cadastros\/resumo(\/|$)/.test(caminho)) return "admin";
-  if (chave === "pdv-fiscal" && /^\/pdv\/fiscal\/notas\/[^/]+\/xml$/.test(caminho)) return "approve";
+  if (chave === "pdv-fiscal" && /^\/pdv\/fiscal\/(notas\/[^/]+\/xml|exportacao)$/.test(caminho)) return "approve";
   if (chave === "pdv-fiscal" && !leitura) return /^\/pdv\/fiscal\/produtos(\/|$)/.test(caminho) ? "edit" : "admin";
   // Regras gerais do ERP que um caminho do PDV pode alcançar.
   if (caminho.endsWith("/qr") || caminho.endsWith("/logout") || caminho.endsWith("/restart")) return "admin";

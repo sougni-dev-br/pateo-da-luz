@@ -1,5 +1,5 @@
 // Cadastros fiscais do PDV (Fase 2 a). Só no ERP (não no aparelho). Certificado, senha e CSC só entram: nunca voltam.
-import { request } from "./client";
+import { downloadPdvExportacaoFiscal, request } from "./client";
 
 export type Ambiente = "HOMOLOGACAO" | "PRODUCAO";
 export type Crt = "SIMPLES" | "SIMPLES_EXCESSO" | "NORMAL" | "MEI";
@@ -61,6 +61,7 @@ const json = (method: string, corpo: unknown): RequestInit => ({ method, headers
 const id = encodeURIComponent;
 
 export const pdvFiscal = {
+  baixarExportacao: (mes: string) => downloadPdvExportacaoFiscal(mes),
   cadastros: () => request<CadastrosFiscais>("/pdv/fiscal/cadastros"),
   salvarEmitente: (dados: EmitenteEntrada) => request<Emitente>("/pdv/fiscal/emitente", json("PUT", dados)),
   enviarCertificado: (arquivoBase64: string, senha: string) => request<Certificado>("/pdv/fiscal/certificado", json("POST", { arquivoBase64, senha })),
