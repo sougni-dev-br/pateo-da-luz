@@ -1,5 +1,5 @@
-// Bandeiras de cartão (tBand da NFC-e). Lista a confirmar contra a nota técnica vigente na fase (b), antes da
-// primeira emissão; aqui serve para o caixa escolher em vez de digitar.
+// Bandeiras de cartão (tBand da NFC-e). Conferida em 07/12/2026 contra a "Tabela de bandeiras de cartões de
+// crédito/débito" do Portal Nacional da NF-e (publicada em 16/03/2021, vigente): 01–27 e 99.
 export const BANDEIRAS: Readonly<Record<string, string>> = {
   "01": "Visa", "02": "Mastercard", "03": "American Express", "04": "Sorocred", "05": "Diners Club", "06": "Elo",
   "07": "Hipercard", "08": "Aura", "09": "Cabal", "10": "Alelo", "11": "Banes Card", "12": "CalCard", "13": "Credz",

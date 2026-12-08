@@ -156,7 +156,7 @@ Motor próprio em TypeScript (decisão D1 da auditoria). Não depende do PDV: re
 | `montar.ts` | Monta o XML 4.00 da NFC-e a partir do pedido: `ide`, `emit`, `dest?`, `det` (com `prod`, `imposto`), `total`, `pag`, `infAdic`, `infRespTec?`. Tudo com `Decimal` e arredondamento de 2 casas no ponto certo |
 | `chave.ts` | Chave de acesso de 44 dígitos e dígito verificador (módulo 11), código numérico aleatório |
 | `qrcode.ts` | URL do QR Code v2 com hash do CSC; online e offline (com `digVal` e data) |
-| `assinar.ts` | Assinatura XMLDSig enveloped, C14N, RSA-SHA1, com o `crypto` do Node lendo o PFX |
+| `assinar.ts` | Assinatura XMLDSig enveloped, C14N, RSA-SHA1, com `xml-crypto`; o PFX é lido com `node-forge` (o `crypto` do Node não abre PKCS#12; aprovado pelo Eli em 07/12) |
 | `validar.ts` | Validação contra os XSD oficiais versionados em `fiscal/xsd/` (xmllint-wasm, sem binário) |
 | `sefaz.ts` | Cliente SOAP 1.2 com mTLS (`https` nativo, `pfx` e `passphrase`): autorização síncrona, consulta, status do serviço, evento de cancelamento. Timeout curto e configurável |
 | `danfe.ts` | Dados do DANFE NFC-e para a tela de impressão (o HTML fica no frontend) |
@@ -338,7 +338,7 @@ Feita por um revisor de arquitetura em 07/12/2026, lendo o plano, a auditoria e 
 | # | Onde | O quê |
 |---|---|---|
 | F1 | `backend/src/modules/fiscal/` | Módulo novo (não altera nada que existe) |
-| F2 | `backend/package.json` | Pacotes novos: `xml-crypto` (≥ 6.0.1, corrige CVE-2025-29774/29775) e `xmllint-wasm`. Ambos MIT |
+| F2 | `backend/package.json` | Pacotes novos: `xml-crypto` (≥ 6.0.1, corrige CVE-2025-29774/29775) e `xmllint-wasm`. Ambos MIT. Depois, aprovado pelo Eli em 07/12: `node-forge` (BSD-3/GPL-2, ≥ 1.3.2) para ler o PFX |
 | F3 | Variáveis de ambiente | `FISCAL_CHAVE_MESTRA`, `FISCAL_PRODUCAO_LIBERADA` (local agora; Render só no deploy) |
 | F4 | `security/menu-permissions.ts` | Rotas `/pdv/fiscal/*` com `pdv-fiscal` |
 | F5 | `payroll/holidays.ts` | **Só leitura** (prazo da contingência) |

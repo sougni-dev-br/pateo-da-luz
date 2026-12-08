@@ -315,3 +315,17 @@ COMMIT;
 
 Reverta esta antes da Fase 1B (d). Atenção: `DROP COLUMN "descricaoOutro"` perde a descrição dos pagamentos "outro"
 já feitos; se houver algum, exporte antes (`SELECT id, "descricaoOutro" FROM "PdvPagamento" WHERE "descricaoOutro" IS NOT NULL`).
+
+## Fase 2 (b) — motor da NFC-e (montar, chave, QR Code, assinar, validar), sem rede
+
+**Sem migration e sem rota nova.** O motor (`backend/src/modules/fiscal/nfce/`) ainda não é chamado por nenhuma
+tela nem rota: quem passa a usá-lo é o PR (c). Reverter é só código:
+
+1. Reverter o commit do PR (b) (ou não mesclar a branch `feat/pdv-fase-2-b`).
+2. Saem junto os pacotes `xml-crypto`, `xmllint-wasm` e `node-forge` (`backend/package.json` e `package-lock.json`)
+   e os XSD oficiais em `backend/src/modules/fiscal/xsd/PL_010i_v1.02/`.
+3. Nada no banco muda; nenhum dado precisa ser exportado.
+
+Atenção: os `.xsd` ficam em `src/` e o `tsc` não os copia para `dist/`. O validador procura em `src/` quando roda
+de `dist/` — o Render clona o repositório inteiro, então a pasta existe lá. Se o deploy um dia passar a levar só o
+`dist/`, copiar a pasta `xsd/` no build.
