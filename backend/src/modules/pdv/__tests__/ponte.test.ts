@@ -43,7 +43,7 @@ describe("escolha da ponte", () => {
 });
 
 describe("ponte vazia (PDV sem ERP)", () => {
-  it("não tem conta, pessoa, permissão nem categoria do ERP", async () => {
+  it("não tem conta, pessoa, permissão nem empresa do ERP", async () => {
     expect(ponteVazia.temErp).toBe(false);
     expect(await ponteVazia.contaDaSessao({ headers: { authorization: "Bearer qualquer" } })).toBeNull();
     expect(await ponteVazia.usuario("x")).toBeNull();
@@ -51,7 +51,8 @@ describe("ponte vazia (PDV sem ERP)", () => {
     expect(await ponteVazia.usuariosAtivos()).toEqual([]);
     expect(await ponteVazia.usuarioAtivo("x")).toBeNull();
     expect(await ponteVazia.permissoesDoErp("x")).toBeNull();
-    expect(await ponteVazia.categoriasDoErp()).toEqual([]);
+    expect(await ponteVazia.empresasAtivas()).toEqual([]);
+    expect(await ponteVazia.empresaAtiva("x")).toBeNull();
   });
 
   it("ficha técnica e insumo são só vínculo em texto: não há o que conferir", async () => {

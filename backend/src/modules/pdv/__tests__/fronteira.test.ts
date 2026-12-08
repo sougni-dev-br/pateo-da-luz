@@ -1,6 +1,7 @@
-// Fronteira do PDV com o ERP (A1, plano §11): fora de pdv/erp/ponte-erp.ts, nenhum arquivo de pdv/ importa código do
-// ERP nem lê tabelas do ERP. Fora do próprio pdv/, só podem ser importados config/, shared/ e, até o PR (g), fiscal/
-// (que entra nesta mesma regra no PR (g)). Pacotes (express, @prisma/client, zod...) são livres.
+// Fronteira do PDV com o ERP (A1, plano §11): fora de pdv/erp/ponte-erp.ts, nenhum arquivo de pdv/ nem de fiscal/
+// (desde o PR (g)) importa código do ERP nem lê tabelas do ERP. Fora de pdv/ e fiscal/, só podem ser importados
+// config/ e shared/. Pacotes (express, @prisma/client, zod...) são livres. Desde a contração, o PdvProduto não tem
+// mais relação com o cardápio do ERP no Prisma: o compilador já barra `dish`/`product`, e `categoria` é a do PDV.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const PASTA_PDV = join(dirname(fileURLToPath(import.meta.url)), "..");
+const PASTA_FISCAL = resolve(PASTA_PDV, "..", "fiscal");
 const PASTA_SRC = resolve(PASTA_PDV, "..", "..");
 const EXCECAO = join("erp", "ponte-erp.ts");
 const PERMITIDOS_FORA_DO_PDV = ["modules/pdv/", "modules/fiscal/", "config/", "shared/"];
@@ -21,7 +23,6 @@ const TABELAS_DO_ERP = [
 
 const REGRAS: Array<{ nome: string; padrao: RegExp }> = [
   { nome: "lê tabela do ERP pelo Prisma", padrao: new RegExp(`\\.(?:${MODELOS_DO_ERP.join("|")})\\s*\\.\\s*(?:find\\w*|count|aggregate|groupBy|create\\w*|update\\w*|upsert|delete\\w*)\\b`) },
-  { nome: "usa relação do PdvProduto com o cardápio do ERP", padrao: /\b(?:categoria|dish|product)\s*:\s*(?:\{|true\b)/ },
   { nome: "SQL cru em tabela do ERP", padrao: new RegExp(`"(?:${TABELAS_DO_ERP.join("|")})"`) },
 ];
 
@@ -30,7 +31,7 @@ function importados(codigo: string) {
   return [...codigo.matchAll(/(?:\bfrom\s+|\bimport\s+|\bimport\s*\(\s*)["']([^"']+)["']/g)].map((m) => m[1]);
 }
 
-/** Imports relativos que saem do PDV para algo que não é config/, shared/ ou fiscal/. */
+/** Imports relativos que saem do PDV e do fiscal para algo que não é config/ ou shared/. */
 function importsDoErp(arquivo: string, codigo: string) {
   return importados(codigo)
     .filter((alvo) => alvo.startsWith("."))
@@ -64,9 +65,9 @@ describe("fronteira do PDV com o ERP", () => {
     expect(violacoes(daPonte, `import { x } from "../../notifications/whatsapp.service.js";`)).toEqual(["importa modules/notifications/whatsapp.service.js"]);
     expect(violacoes(servico, `await tx.user.findMany({ where: {} })`)).toEqual(["lê tabela do ERP pelo Prisma"]);
     expect(violacoes(servico, `prisma.dishCategory\n  .findUnique({ where })`)).toEqual(["lê tabela do ERP pelo Prisma"]);
-    expect(violacoes(servico, `include: { categoria: { select: { name: true } } }`)).toEqual(["usa relação do PdvProduto com o cardápio do ERP"]);
-    expect(violacoes(servico, `include: { categoria: true }`)).toEqual(["usa relação do PdvProduto com o cardápio do ERP"]);
-    expect(violacoes(servico, `orderBy: [{ categoria: { name: "asc" } }]`)).toEqual(["usa relação do PdvProduto com o cardápio do ERP"]);
+    expect(violacoes(join(PASTA_FISCAL, "cadastros.service.ts"), `await prisma.company.findMany({ where })`)).toEqual(["lê tabela do ERP pelo Prisma"]);
+    expect(violacoes(join(PASTA_FISCAL, "emissao", "emissao.service.ts"), `import { auditLog } from "../../security/security-utils.js";`))
+      .toEqual(["importa modules/security/security-utils.js"]);
     expect(violacoes(servico, 'await db.$queryRaw`SELECT "name" FROM "User"`')).toEqual(["SQL cru em tabela do ERP"]);
   });
 
@@ -77,21 +78,26 @@ describe("fronteira do PDV com o ERP", () => {
     expect(violacoes(servico, `import { salvarEmitente } from "../fiscal/cadastros.service.js";`)).toEqual([]);
     expect(violacoes(servico, `import express from "express";\nimport { randomUUID } from "node:crypto";`)).toEqual([]);
     expect(violacoes(servico, `await prisma.pdvProduto.findMany({ select: { categoriaId: true } })`)).toEqual([]);
+    expect(violacoes(servico, `await prisma.pdvProduto.findMany({ select: { categoria: { select: { nome: true } } } })`)).toEqual([]);
+    expect(violacoes(join(PASTA_FISCAL, "cadastros.service.ts"), `import { ponte } from "../pdv/erp/ponte.js";`)).toEqual([]);
     expect(violacoes(servico, `const usuarios = await ponte().usuarios(ids); usuarios.map((u) => u.nome)`)).toEqual([]);
     expect(violacoes(servico, 'UPDATE "PdvSenha" SET "tentativasFalhas" = 0')).toEqual([]);
   });
 
-  it("nenhum arquivo de pdv/, fora da ponte do ERP, chega ao ERP", () => {
-    const arquivos = arquivosDoPdv(PASTA_PDV);
-    expect(arquivos.map((a) => relative(PASTA_PDV, a))).toContain(EXCECAO);
-    const encontrados = arquivos
-      .filter((a) => relative(PASTA_PDV, a) !== EXCECAO)
-      .flatMap((a) => violacoes(a, readFileSync(a, "utf8")).map((v) => `${relative(PASTA_PDV, a).split(sep).join("/")}: ${v}`));
+  it("nenhum arquivo de pdv/ ou fiscal/, fora da ponte do ERP, chega ao ERP", () => {
+    const doPdv = arquivosDoPdv(PASTA_PDV);
+    const doFiscal = arquivosDoPdv(PASTA_FISCAL);
+    expect(doPdv.map((a) => relative(PASTA_PDV, a))).toContain(EXCECAO);
+    expect(doFiscal.length).toBeGreaterThan(5);
+    const excecao = join(PASTA_PDV, EXCECAO);
+    const encontrados = [...doPdv, ...doFiscal]
+      .filter((a) => a !== excecao)
+      .flatMap((a) => violacoes(a, readFileSync(a, "utf8")).map((v) => `${relative(PASTA_SRC, a).split(sep).join("/")}: ${v}`));
     expect(encontrados).toEqual([]);
   });
 
   it("só a trilha do PDV copia no AuditLog: toda ação de gestão passa pela PdvAuditoria (A1 (e), D-A1-7)", () => {
-    const quemCopia = arquivosDoPdv(PASTA_PDV)
+    const quemCopia = [...arquivosDoPdv(PASTA_PDV), ...arquivosDoPdv(PASTA_FISCAL)]
       .filter((a) => !a.startsWith(join(PASTA_PDV, "erp")) && /\bauditarNoErp\s*\(/.test(readFileSync(a, "utf8")))
       .map((a) => relative(PASTA_PDV, a).split(sep).join("/"));
     expect(quemCopia).toEqual(["trilha.service.ts"]);

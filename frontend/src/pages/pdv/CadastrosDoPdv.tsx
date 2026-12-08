@@ -15,6 +15,7 @@ import { useEuNoPdv } from "./useEuNoPdv";
 
 const ABAS = [
   { value: "produtos", label: "Produtos" },
+  { value: "categorias", label: "Categorias" },
   { value: "mesas", label: "Mesas" },
   { value: "modificadores", label: "Modificadores" },
   { value: "tabelas", label: "Tabelas de preço" },
@@ -68,6 +69,7 @@ export function CadastrosDoPdv({ noAparelho = false }: { noAparelho?: boolean } 
         {(quem.carregando || (!dados && !erro)) && <p className="pdv-muted">Carregando…</p>}
         {!quem.carregando && <>
         {comum && aba === "produtos" && <Produtos {...comum} />}
+        {comum && aba === "categorias" && <Categorias {...comum} />}
         {comum && aba === "mesas" && <Mesas {...comum} />}
         {comum && aba === "modificadores" && <Modificadores {...comum} />}
         {comum && aba === "tabelas" && <Tabelas {...comum} />}
@@ -167,7 +169,7 @@ function FormProduto({ registro, dados, aoFechar, aoSalvar }: { registro: Produt
         <label className="pdv-campo">
           <span>Categoria</span>
           <select value={f.categoriaId} onChange={(e) => setF({ ...f, categoriaId: e.target.value })}>
-            <option value="" disabled>{dados.categorias.length ? "Escolha" : "Nenhuma categoria de prato ativa"}</option>
+            <option value="" disabled>{dados.categorias.length ? "Escolha" : "Nenhuma categoria ativa"}</option>
             {dados.categorias.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
@@ -179,8 +181,50 @@ function FormProduto({ registro, dados, aoFechar, aoSalvar }: { registro: Produt
         </label>
         <TextField label={f.tipo === "PESO" ? "Preço por kg (R$)" : "Preço (R$)"} inputMode="decimal" value={f.preco} onChange={(e) => setF({ ...f, preco: e.target.value })} />
       </div>
-      {dados.categorias.length === 0 && <Alert tone="warning">Não há categoria de prato ativa. Cadastre uma em Cardápio antes de criar produtos.</Alert>}
+      {dados.categorias.length === 0 && <Alert tone="warning">Não há categoria ativa. Cadastre uma na aba Categorias antes de criar produtos.</Alert>}
       <CampoAtivo ativo={f.ativo} aoMudar={(ativo) => setF({ ...f, ativo })} />
+    </Formulario>
+  );
+}
+
+type Categoria = Dados["categoriasDoPdv"][number];
+/** Categorias do próprio PDV (A1 (g)). As que vieram do cardápio do ERP continuam aqui, agora editadas no PDV. */
+function Categorias({ dados, podeEditar, aoSalvar }: Props<Categoria>) {
+  const { editando, novo, editar, fechar } = useEdicao<Categoria>();
+  const proxima = Math.max(0, ...dados.categoriasDoPdv.map((c) => c.ordem)) + 1;
+  const produtos = (n: number) => (n === 0 ? "nenhum produto" : n === 1 ? "1 produto" : `${n} produtos`);
+  return (
+    <Lista titulo="Categorias" vazio={dados.categoriasDoPdv.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormCategoria key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} proxima={proxima} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+      {dados.categoriasDoPdv.map((c) => (
+        <Linha key={c.id} titulo={c.nome} ativo={c.ativa} podeEditar={podeEditar} aoEditar={() => editar(c)}
+          detalhe={`ordem ${c.ordem} · ${produtos(c.produtos)}${c.veioDoErp ? " · veio do cardápio do ERP" : ""}`} />
+      ))}
+    </Lista>
+  );
+}
+
+function FormCategoria({ registro, proxima, aoFechar, aoSalvar }: { registro: Categoria | null; proxima: number; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ nome: registro?.nome ?? "", ordem: String(registro?.ordem ?? proxima), ativa: registro?.ativa ?? true });
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  const salvar = async () => {
+    const nome = f.nome.trim();
+    if (nome.length < 2) return setErro("Informe o nome da categoria.");
+    const ordem = Number(f.ordem || "0");
+    if (!Number.isInteger(ordem) || ordem > 9999) return setErro("Ordem: de 0 a 9999.");
+    const ok = await rodar(() => pdv.salvar("categorias", registro?.id ?? null, { nome, ordem, ativa: f.ativa }));
+    if (ok !== null) aoSalvar();
+  };
+  return (
+    <Formulario titulo={registro ? `Editar ${registro.nome}` : "Nova categoria"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+      <div className="pdv-linha-campos">
+        <TextField label="Nome" value={f.nome} maxLength={60} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: Bebidas" autoFocus />
+        <TextField label="Ordem na lista" inputMode="numeric" value={f.ordem} onChange={(e) => setF({ ...f, ordem: e.target.value.replace(/\D/g, "") })} />
+      </div>
+      {registro && !f.ativa && registro.produtos > 0 && (
+        <Alert tone="info">Os produtos que já usam esta categoria continuam com ela; ela só sai da lista de novos produtos.</Alert>
+      )}
+      <CampoAtivo ativo={f.ativa} aoMudar={(ativa) => setF({ ...f, ativa })} />
     </Formulario>
   );
 }

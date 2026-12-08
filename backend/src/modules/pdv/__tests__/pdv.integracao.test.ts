@@ -134,7 +134,8 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await aplicar(await planejar({ soIds: Object.values(USUARIOS).map((u) => u.id) }));
     usarRemetente(remetenteDeTeste);
     definirEsperaDaRetentativa(0);
-    const categoria = await prisma.dishCategory.create({ data: { name: `Categoria de teste ${uid().slice(0, 6)}` } });
+    // Desde a contração (A1 (g)) a categoria é do próprio PDV.
+    const categoria = await prisma.pdvCategoria.create({ data: { nome: `Categoria de teste ${uid().slice(0, 6)}` } });
     ids.categoria = categoria.id;
   });
 

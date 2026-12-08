@@ -3,12 +3,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { pdvFiscal, type CadastrosFiscais } from "../../../api/pdvFiscal";
-import { useSession } from "../../../context/SessionContext";
 import { Alert, Button, Tabs, abaDoPainel, idDoPainel } from "../../../design-system";
-import { hasPermission } from "../../../lib/permissions";
 import "../pdv.css";
 import "./fiscal.css";
+import { AvisoDoEu } from "../AvisoDoEu";
 import { useAcao } from "../useAcao";
+import { useEuNoPdv } from "../useEuNoPdv";
 import { Credenciadoras } from "./Credenciadoras";
 import { EmitenteECertificado } from "./EmitenteECertificado";
 import { ProdutosFiscais } from "./ProdutosFiscais";
@@ -24,17 +24,19 @@ type Aba = (typeof ABAS)[number]["value"];
 
 /** PDV › Fiscal: o que a NFC-e precisa e a chave que liga a emissão no fechamento da conta. */
 export function FiscalDoPdv() {
-  const { user } = useSession();
+  const quem = useEuNoPdv();
   const [parametros, setParametros] = useSearchParams();
   const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "emitente") as Aba;
   const [dados, setDados] = useState<CadastrosFiscais | null>(null);
   const { erro, ocupado, rodar } = useAcao();
-  const podeAdministrar = hasPermission(user, "pdv-fiscal", "admin");
-  const podeEditarProdutos = hasPermission(user, "pdv-fiscal", "edit");
+  // O que a pessoa faz aqui vem da pessoa do PDV (GET /pdv/eu), não da permissão do ERP (A1 (g)). Carregando: nada liberado.
+  const podeAdministrar = quem.pode("pdv-fiscal", "admin");
+  const podeEditarProdutos = quem.pode("pdv-fiscal", "edit");
 
   const carregar = useCallback(() => rodar(async () => setDados(await pdvFiscal.cadastros())), [rodar]);
   useEffect(() => { void carregar(); }, [carregar]);
 
+  if (quem.erro) return <div className="pdv pdv-fiscal"><AvisoDoEu erro={quem.erro} aoTentarDeNovo={() => void quem.recarregar()} /></div>;
   return (
     <div className="pdv pdv-fiscal">
       <header className="pdv-barra">

@@ -17,7 +17,7 @@ const opcional = (schema: z.ZodType<string, z.ZodTypeDef, unknown>) =>
 export const cnpj = digitos(14, "CNPJ").refine(cnpjValido, "CNPJ inválido (confira os dígitos)");
 
 export const emitenteSchema = z.object({
-  companyId: id,
+  companyId: id.nullish(),
   cnpj,
   inscricaoEstadual: digitos([2, 14], "inscrição estadual"),
   razaoSocial: texto(60).refine((v) => v.length >= 2, "informe a razão social"),

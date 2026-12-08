@@ -13,7 +13,8 @@ export const ponteVazia: PonteErp = {
   usuariosAtivos: async () => [],
   perfisDoErp: async () => [],
   permissoesDoErp: async () => null,
-  categoriasDoErp: async () => [],
+  empresasAtivas: async () => [],
+  empresaAtiva: async () => null,
   // Ficha técnica e insumo são só um vínculo em texto com o ERP: sem ERP, não há o que conferir.
   pratoExiste: async () => true,
   produtoExiste: async () => true,

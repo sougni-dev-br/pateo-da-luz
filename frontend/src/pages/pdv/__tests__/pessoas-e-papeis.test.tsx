@@ -51,7 +51,7 @@ vi.mock("../../../api/pdv", async (original) => ({
   pdv: {
     eu: vi.fn(),
     estado: vi.fn(),
-    cadastros: vi.fn(async () => ({ produtos: [], mesas: [], modificadores: [], tabelas: [], terminais: [], categorias: [], pontosCaixa: [], configuracao: null })),
+    cadastros: vi.fn(async () => ({ produtos: [], mesas: [], modificadores: [], tabelas: [], terminais: [], categorias: [], categoriasDoPdv: [], pontosCaixa: [], configuracao: null })),
     pessoasDoPdv: vi.fn(async () => []),
     papeisDoPdv: vi.fn(async () => papeis),
     contasParaVincular: vi.fn(async () => [{ id: "conta-9", nome: "Conta Fictícia" }]),
