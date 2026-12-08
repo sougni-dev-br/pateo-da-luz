@@ -43,7 +43,7 @@ export async function listarCadastros() {
     pontosCaixa,
     produtos: produtos.map((p) => ({
       id: p.id, codigo: p.codigo, nome: p.nome, categoriaId: p.categoriaId, categoria: nomeDaCategoria(p.categoriaId), tipo: p.tipo,
-      dishId: p.dishId, productId: p.productId, precoBase: comoTexto(p.precoBase), ativo: p.ativo, atalho: p.atalho,
+      dishId: p.pratoErpId, productId: p.produtoErpId, precoBase: comoTexto(p.precoBase), ativo: p.ativo, atalho: p.atalho,
     })),
     mesas,
     modificadores: modificadores.map((m) => ({ ...m, precoAdicional: comoTexto(m.precoAdicional) })),
@@ -75,7 +75,7 @@ async function validarVinculos(dados: ProdutoEntrada) {
 
 const dadosDoProduto = (dados: ProdutoEntrada) => ({
   codigo: dados.codigo, nome: dados.nome, categoriaId: dados.categoriaId, tipo: dados.tipo,
-  dishId: dados.dishId ?? null, productId: dados.productId ?? null, precoBase: arredondar(dados.precoBase),
+  pratoErpId: dados.dishId ?? null, produtoErpId: dados.productId ?? null, precoBase: arredondar(dados.precoBase),
   ativo: dados.ativo, atalho: dados.atalho || null,
 });
 
@@ -86,7 +86,9 @@ export async function salvarProduto(id: string | null, dados: ProdutoEntrada, au
     "Já existe produto com este código ou atalho.",
   );
   await registrar(autor, id ? "PDV_PRODUTO_ALTERADO" : "PDV_PRODUTO_CRIADO", "PdvProduto", produto.id, dados);
-  return produto;
+  // A resposta mantém os nomes de antes (dishId, productId): o nome novo existe só no Prisma.
+  const { pratoErpId, produtoErpId, ...resto } = produto;
+  return { ...resto, dishId: pratoErpId, productId: produtoErpId };
 }
 
 // ── Mesa ────────────────────────────────────────────────────────────────────

@@ -5362,6 +5362,7 @@ model PdvAparelho {
   identificacoes  PdvIdentificacao[]
   pareamentos     PdvPareamento[]
   eventos         PdvEvento[]
+  codigosSenha    PdvCodigoSenha[]
 
   @@index([terminalId])
 }
@@ -5657,6 +5658,14 @@ enum PdvEventoTipo {
   NOTA_REJEITADA
   DIA_ANTERIOR_LIBERADO
   RESUMO_ENVIADO
+  PESSOA_CRIADA
+  PESSOA_ALTERADA
+  PESSOA_DESLIGADA
+  PESSOA_RELIGADA
+  PAPEL_ALTERADO
+  CODIGO_SENHA_GERADO
+  CODIGO_SENHA_USADO
+  CODIGO_SENHA_FALHOU
 }
 
 /// Trilha do PDV. Só inclusão: trigger no banco recusa UPDATE, DELETE e TRUNCATE.
@@ -5705,7 +5714,8 @@ model PdvEvento {
 
 /// Senha do PDV: uma por pessoa, para se identificar no aparelho e para autorizar. Só o hash (bcrypt).
 model PdvSenha {
-  userId           String    @id
+  /// Id da PdvPessoa. A coluna continua "userId" no banco (A1, D-A1-11).
+  pessoaId         String    @id @map("userId")
   senhaHash        String
   tentativasFalhas Int       @default(0)
   bloqueadoAte     DateTime?
@@ -5721,10 +5731,12 @@ model PdvProduto {
   categoriaId   String
   categoria     DishCategory          @relation(fields: [categoriaId], references: [id], onDelete: Restrict)
   tipo          PdvProdutoTipo        @default(UNITARIO)
-  dishId        String?
-  dish          Dish?                 @relation(fields: [dishId], references: [id], onDelete: Restrict)
-  productId     String?
-  product       Product?              @relation(fields: [productId], references: [id], onDelete: Restrict)
+  /// Vínculo com a ficha técnica do ERP. A coluna continua "dishId" no banco (A1, D-A1-11).
+  pratoErpId    String?               @map("dishId")
+  dish          Dish?                 @relation(fields: [pratoErpId], references: [id], onDelete: Restrict)
+  /// Vínculo com o insumo do ERP. A coluna continua "productId" no banco.
+  produtoErpId  String?               @map("productId")
+  product       Product?              @relation(fields: [produtoErpId], references: [id], onDelete: Restrict)
   precoBase     Decimal               @db.Decimal(14, 4)
   ativo         Boolean               @default(true)
   atalho        String?               @unique
@@ -5998,19 +6010,19 @@ model FiscalNumeracao {
 /// Uma linha por chave de acesso: a chave nunca é reescrita. Reenvio com chave nova é linha nova (substituiNotaId).
 /// No máximo uma nota viva (ENVIADA, AUTORIZADA, CONTINGENCIA_PENDENTE) por conta: índice único parcial na migration.
 model NotaFiscal {
-  id                   String              @id @default(cuid())
+  id                   String             @id @default(cuid())
   pedidoId             String
-  pedido               PdvPedido           @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  modelo               Int                 @default(65)
+  pedido               PdvPedido          @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  modelo               Int                @default(65)
   serie                Int
   numero               Int
   ambiente             FiscalAmbiente
-  tipoEmissao          NotaTipoEmissao     @default(NORMAL)
-  chave                String              @unique
+  tipoEmissao          NotaTipoEmissao    @default(NORMAL)
+  chave                String             @unique
   codigoNumerico       String
   estado               NotaEstado
   substituiNotaId      String?
-  valor                Decimal             @db.Decimal(14, 2)
+  valor                Decimal            @db.Decimal(14, 2)
   /// XML assinado com infNFeSupl, em gzip.
   xmlAssinadoGz        Bytes
   /// nfeProc (NFe + protNFe), em gzip, quando autorizada.
@@ -6025,10 +6037,10 @@ model NotaFiscal {
   autorizadaEm         DateTime?
   prazoTransmissaoAte  DateTime?
   prazoCancelamentoAte DateTime?
-  tentativas           Int                 @default(0)
+  tentativas           Int                @default(0)
   emitidaPorId         String
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
   eventos              NotaFiscalEvento[]
 
   @@index([pedidoId])
@@ -6066,4 +6078,137 @@ model FiscalLacuna {
   registradaPorId String
 
   @@unique([modelo, serie, ambiente, numero])
+}
+
+// ── PDV, fase A1: o PDV com pessoas, papéis, categorias e auditoria próprios (docs/PDV_A1_SEPARACAO_PLANO.md §4) ──
+// O ERP fica ligado só por vínculos externos (ids do ERP em texto, sem chave estrangeira).
+
+/// Quem usa o PDV. Para quem veio do ERP, o id é o do usuário; o código nunca supõe isso (usa `usuarioErpId`).
+/// A senha continua em PdvSenha: o cadastro da pessoa só sabe se tem senha. Nunca é apagada (trigger).
+model PdvPessoa {
+  id                String               @id @default(cuid())
+  nome              String
+  ativo             Boolean              @default(true)
+  papelId           String?
+  papel             PdvPapel?            @relation(fields: [papelId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Opcional, mínimo de 6 dígitos (D-A1-9).
+  codigoOperador    String?              @unique
+  /// Vínculo externo com User.id, sem chave estrangeira.
+  usuarioErpId      String?              @unique
+  /// MIGRACAO_A1, PDV ou VINCULO_ERP. Só informativo.
+  origem            String
+  desativadaEm      DateTime?
+  desativadaPorId   String?
+  motivoDesativacao String?
+  criadoPorId       String?
+  criadoEm          DateTime             @default(now())
+  atualizadoEm      DateTime             @updatedAt
+  permissoes        PdvPessoaPermissao[]
+  codigosSenha      PdvCodigoSenha[]
+
+  @@index([papelId])
+  @@index([ativo])
+}
+
+/// Papel do PDV. `tudo` é o equivalente ao ADMIN do ERP: tem tudo e ignora o ajuste individual.
+model PdvPapel {
+  id           String              @id @default(cuid())
+  nome         String              @unique
+  descricao    String?
+  ativo        Boolean             @default(true)
+  tudo         Boolean             @default(false)
+  criadoEm     DateTime            @default(now())
+  atualizadoEm DateTime            @updatedAt
+  permissoes   PdvPapelPermissao[]
+  pessoas      PdvPessoa[]
+}
+
+/// O que o papel pode em cada chave do PDV (pdv, pdv-turno, pdv-supervisao, pdv-cadastros, pdv-fiscal).
+model PdvPapelPermissao {
+  id           String   @id @default(cuid())
+  papelId      String
+  papel        PdvPapel @relation(fields: [papelId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  chave        String
+  ver          Boolean  @default(false)
+  criar        Boolean  @default(false)
+  editar       Boolean  @default(false)
+  excluir      Boolean  @default(false)
+  aprovar      Boolean  @default(false)
+  administrar  Boolean  @default(false)
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@unique([papelId, chave])
+}
+
+/// Ajuste individual, como o UserMenuPermission do ERP: existindo para a chave, vale no lugar do papel (zerado bloqueia).
+model PdvPessoaPermissao {
+  id           String    @id @default(cuid())
+  pessoaId     String
+  pessoa       PdvPessoa @relation(fields: [pessoaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  chave        String
+  ver          Boolean   @default(false)
+  criar        Boolean   @default(false)
+  editar       Boolean   @default(false)
+  excluir      Boolean   @default(false)
+  aprovar      Boolean   @default(false)
+  administrar  Boolean   @default(false)
+  criadoEm     DateTime  @default(now())
+  atualizadoEm DateTime  @updatedAt
+
+  @@unique([pessoaId, chave])
+}
+
+/// Categoria do PDV. Para as que vieram do ERP, o id é o da DishCategory. Até a contração, é espelho do ERP (§8.6).
+model PdvCategoria {
+  id             String   @id @default(cuid())
+  /// Subcategoria vira "Pai › Filho". Não é único: o ERP tem o mesmo nome no salão e no delivery.
+  nome           String
+  ordem          Int      @default(0)
+  ativa          Boolean  @default(true)
+  /// Vínculo externo com DishCategory.id, sem chave estrangeira.
+  categoriaErpId String?  @unique
+  criadoEm       DateTime @default(now())
+  atualizadoEm   DateTime @updatedAt
+
+  @@index([ativa, ordem])
+}
+
+/// Trilha das ações de gestão do PDV. Só inclusão; o único UPDATE aceito é marcar a cópia no AuditLog (trigger).
+model PdvAuditoria {
+  id               String    @id @default(cuid())
+  em               DateTime  @default(now())
+  pessoaId         String?
+  usuarioErpId     String?
+  acao             String
+  entidade         String
+  entidadeId       String?
+  antes            Json?
+  depois           Json?
+  ip               String?
+  navegador        String?
+  /// PDV (gravada pelo PDV) ou AUDITLOG (copiada do ERP).
+  origem           String
+  copiadaParaErpEm DateTime?
+
+  @@index([acao, em])
+  @@index([entidade, entidadeId])
+  @@index([pessoaId, em])
+}
+
+/// Código de cadastro de senha (§8.4): uso único, 10 minutos, só o hash. Nunca é apagado (trigger).
+model PdvCodigoSenha {
+  id                String       @id @default(cuid())
+  pessoaId          String
+  pessoa            PdvPessoa    @relation(fields: [pessoaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  codigoHash        String       @unique
+  criadoPorId       String
+  criadoEm          DateTime     @default(now())
+  expiraEm          DateTime
+  usadoEm           DateTime?
+  usadoNoAparelhoId String?
+  usadoNoAparelho   PdvAparelho? @relation(fields: [usadoNoAparelhoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  canceladoEm       DateTime?
+
+  @@index([pessoaId])
 }

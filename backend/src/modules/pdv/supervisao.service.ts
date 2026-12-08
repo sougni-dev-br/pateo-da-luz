@@ -12,8 +12,8 @@ const AUTOAPROVACAO = "Quem autoriza precisa ser outra pessoa, não quem fez a a
 
 /** Quem pode autorizar agora: tem senha ativa, está ativo, tem a permissão e não é quem está operando. */
 export async function listarSupervisores(quemOpera: string) {
-  const comSenha = await prisma.pdvSenha.findMany({ where: { userId: { not: quemOpera }, ativo: true }, select: { userId: true } });
-  const usuarios = await ponte().usuarios(comSenha.map((p) => p.userId), { soAtivos: true });
+  const comSenha = await prisma.pdvSenha.findMany({ where: { pessoaId: { not: quemOpera }, ativo: true }, select: { pessoaId: true } });
+  const usuarios = await ponte().usuarios(comSenha.map((p) => p.pessoaId), { soAtivos: true });
   const permitidos = await Promise.all(usuarios.map(async (u) => ((await temPermissao(u.id, "pdv-supervisao", "approve")) ? { id: u.id, nome: u.nome } : null)));
   return permitidos.filter((u): u is { id: string; nome: string } => u !== null);
 }

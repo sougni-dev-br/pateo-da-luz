@@ -391,3 +391,58 @@ variável de ambiente nova. `fiscal/` não foi tocado.
 
 **Reverter:** `git revert` do commit deste PR. Não há SQL a rodar nem backup a restaurar. Reverta este PR antes dos PRs
 (c) em diante da A1, se eles já tiverem entrado.
+
+## Fase A1 (c) — tabelas novas do PDV, preenchimento e papéis
+
+Duas migrations aditivas: `20261218090000_pdv_a1_enums` (oito valores novos em `PdvEventoTipo`) e
+`20261218090100_pdv_a1_separacao` (tabelas `PdvPessoa`, `PdvPapel`, `PdvPapelPermissao`, `PdvPessoaPermissao`,
+`PdvCategoria`, `PdvAuditoria` e `PdvCodigoSenha`, com travas, e o preenchimento delas). Nenhuma tabela que já existia
+muda; o `@map` de `PdvSenha.pessoaId`, `PdvProduto.pratoErpId` e `PdvProduto.produtoErpId` só renomeia no código. Nenhum
+serviço lê as tabelas novas neste PR. O script `backend/scripts/pdv-a1-papeis.ts --aplicar` grava papéis e ajustes
+só nas tabelas novas.
+
+### Reverter
+
+1. Reverter antes o código dos PRs (d) em diante da A1, se já tiverem entrado, e depois o deste PR (`git revert`).
+   **Mas manter no `enum PdvEventoTipo` do `schema.prisma` os oito valores novos** (`PESSOA_CRIADA`, `PESSOA_ALTERADA`,
+   `PESSOA_DESLIGADA`, `PESSOA_RELIGADA`, `PAPEL_ALTERADO`, `CODIGO_SENHA_GERADO`, `CODIGO_SENHA_USADO`,
+   `CODIGO_SENHA_FALHOU`). A partir do (d) o PDV grava eventos com eles; o `PdvEvento` não aceita DELETE, e o Prisma
+   sem esses valores falha ao ler a linha ("Value not found in enum"), derrubando a trilha e a rastreabilidade.
+2. `pg_dump`. Pessoas, papéis, categorias e códigos criados **depois** desta migration se perdem no passo 4.
+3. Antes de apagar, salvar o que não tem cópia em outro lugar:
+
+```sql
+-- Ids de pessoa usados que não existem no ERP (rode a união do scripts/pdv-a1-preencher.sql, passo 2, como SELECT).
+-- Auditoria do PDV que ainda não foi para o AuditLog:
+INSERT INTO "AuditLog" ("id", "userId", "action", "entity", "entityId", "ipAddress", "userAgent", "previousValue", "newValue", "createdAt")
+SELECT a."id", a."usuarioErpId", a."acao", a."entidade", a."entidadeId", a."ip", a."navegador", a."antes", a."depois", a."em"
+FROM "PdvAuditoria" a
+WHERE a."origem" = 'PDV' AND a."copiadaParaErpEm" IS NULL
+ON CONFLICT DO NOTHING;
+```
+
+4. Numa transação:
+
+```sql
+BEGIN;
+DROP TABLE IF EXISTS "PdvCodigoSenha";
+DROP TABLE IF EXISTS "PdvAuditoria";
+DROP TABLE IF EXISTS "PdvPessoaPermissao";
+DROP TABLE IF EXISTS "PdvPapelPermissao";
+DROP TABLE IF EXISTS "PdvPessoa";
+DROP TABLE IF EXISTS "PdvPapel";
+DROP TABLE IF EXISTS "PdvCategoria";
+DROP FUNCTION IF EXISTS "pdv_auditoria_so_marca_copia"();
+DELETE FROM "_prisma_migrations" WHERE "migration_name" IN
+  ('20261218090000_pdv_a1_enums', '20261218090100_pdv_a1_separacao');
+COMMIT;
+```
+
+`DROP TABLE` leva as triggers da própria tabela. A função `pdv_bloquear_alteracao()` é das Fases 1B e 2 e **fica**.
+Os oito valores novos de `PdvEventoTipo` ficam no banco (o PostgreSQL não remove valor de enum) e, como dito no passo
+1, ficam também no `schema.prisma`; enquanto nenhuma linha os usar, não atrapalham. Para tirá-los do banco, só
+restaurando o `pg_dump`. O `AuditLog` e as tabelas antigas não foram alterados, então
+não há o que desfazer neles. O script de papéis não precisa de reversão à parte: as linhas dele somem no passo 4.
+
+**Conferência:** `psql -v depois=0 -f backend/scripts/pdv-a1-conferencia.sql` antes de aplicar e `-v depois=1` depois;
+as linhas C4 das duas saídas têm de ser iguais (as tabelas antigas não mudaram).

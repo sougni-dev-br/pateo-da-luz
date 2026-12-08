@@ -28,6 +28,9 @@ export const ROTULO_DO_EVENTO: Record<PdvEventoTipo, string> = {
   SENHA_ZERADA: "teve a senha zerada", CAIXA_ABERTO: "abriu o caixa", CAIXA_ENTREGUE: "entregou o caixa", CAIXA_CONFERIDO: "conferiu o caixa",
   VENDAS_ENCERRADAS: "encerrou as vendas", DIA_ANTERIOR_LIBERADO: "abriu com o dia anterior liberado", RESUMO_ENVIADO: "resumo enviado",
   CONTA_AGUARDANDO_NOTA: "fechou a conta (aguardando a nota)", NOTA_AUTORIZADA: "nota fiscal autorizada", NOTA_REJEITADA: "nota fiscal recusada",
+  PESSOA_CRIADA: "cadastrou pessoa", PESSOA_ALTERADA: "alterou pessoa", PESSOA_DESLIGADA: "desligou pessoa", PESSOA_RELIGADA: "religou pessoa",
+  PAPEL_ALTERADO: "alterou papel", CODIGO_SENHA_GERADO: "gerou código de senha", CODIGO_SENHA_USADO: "cadastrou a senha com código",
+  CODIGO_SENHA_FALHOU: "código de senha errado",
 };
 
 const EVENTOS_DE_CAIXA = new Set<PdvEventoTipo>(["SANGRIA", "SUPRIMENTO", "CAIXA_ABERTO", "CAIXA_ENTREGUE", "CAIXA_CONFERIDO", "TURNO_FECHADO", "TURNO_ABERTO"]);

@@ -150,7 +150,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await g.post("/pdv/senha", { senha: "123456" }).expect(422);
     const definido = await g.post("/pdv/senha", { senha: PIN }).expect(200);
     expect(JSON.stringify(definido.body)).not.toContain(PIN);
-    const salvo = await prisma.pdvSenha.findUnique({ where: { userId: USUARIOS.gerente.id } });
+    const salvo = await prisma.pdvSenha.findUnique({ where: { pessoaId: USUARIOS.gerente.id } });
     expect(salvo?.senhaHash).toMatch(/^\$2[aby]\$12\$/);
     // Datas (DDMMAA) também são fáceis demais.
     await g.post("/pdv/senha", { senha: "150390" }).expect(422);
@@ -561,11 +561,11 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     for (let i = 0; i < 4; i += 1) await tentar("111112").expect(403);
     await tentar("111112").expect(423);
     await tentar(PIN).expect(423);
-    const registro = await prisma.pdvSenha.findUnique({ where: { userId: USUARIOS.gerente.id } });
+    const registro = await prisma.pdvSenha.findUnique({ where: { pessoaId: USUARIOS.gerente.id } });
     expect(registro?.bloqueadoAte?.getTime()).toBeGreaterThan(Date.now() + 4 * 60 * 1000);
     // Supervisor sem a permissão de supervisão é recusado mesmo com PIN válido.
-    await prisma.pdvSenha.update({ where: { userId: USUARIOS.gerente.id }, data: { bloqueadoAte: null } });
-    await prisma.pdvSenha.upsert({ where: { userId: USUARIOS.leitor.id }, update: {}, create: { userId: USUARIOS.leitor.id, senhaHash: registro!.senhaHash } });
+    await prisma.pdvSenha.update({ where: { pessoaId: USUARIOS.gerente.id }, data: { bloqueadoAte: null } });
+    await prisma.pdvSenha.upsert({ where: { pessoaId: USUARIOS.leitor.id }, update: {}, create: { pessoaId: USUARIOS.leitor.id, senhaHash: registro!.senhaHash } });
     await como("caixa").post(`/pdv/pedidos/${pedido}/cancelar`, { clientId: uid(), motivo: "teste de permissão", autorizacao: { supervisorId: USUARIOS.leitor.id, pin: PIN } }).expect(403);
     ids.pedidoTurno2 = pedido;
   }, 30_000);
@@ -573,11 +573,11 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   test("ninguém aprova a própria ação: supervisor operando não usa o próprio PIN", async () => {
     sessoes.gerente = (await como("gerente").post("/pdv/sessoes", { terminalId: ids.terminal2 }).expect(201)).body.id;
     const g = como("gerente");
-    await prisma.pdvSenha.update({ where: { userId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    await prisma.pdvSenha.update({ where: { pessoaId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
     const recusada = await g.post(`/pdv/pedidos/${ids.pedidoTurno2}/cancelar`, { clientId: uid(), motivo: "autoaprovação", autorizacao: { supervisorId: USUARIOS.gerente.id, pin: PIN } }).expect(403);
     expect(recusada.body.message).toMatch(/outra pessoa/i);
     // A recusa não gasta tentativa do PIN e fica registrada.
-    const registro = await prisma.pdvSenha.findUnique({ where: { userId: USUARIOS.gerente.id } });
+    const registro = await prisma.pdvSenha.findUnique({ where: { pessoaId: USUARIOS.gerente.id } });
     expect(registro?.tentativasFalhas).toBe(0);
     const trilha = await prisma.auditLog.findFirst({ where: { action: "PDV_AUTOAPROVACAO_RECUSADA", userId: USUARIOS.gerente.id } });
     expect(trilha).not.toBeNull();
@@ -621,7 +621,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
 
   test("tentativas de PIN simultâneas não passam do limite de 5", async () => {
     const c = como("caixa");
-    await prisma.pdvSenha.update({ where: { userId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    await prisma.pdvSenha.update({ where: { pessoaId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
     const sessao = (await c.post("/pdv/sessoes", { terminalId: ids.terminal }).expect(201)).body.id;
     expect(sessao).toBe(sessoes.caixa);
     const pedido = (await c.post("/pdv/comandas", { clientId: uid(), pessoas: 1, sessaoId: sessao }).expect(201)).body.id;
@@ -633,7 +633,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(status.filter((x) => x === 423)).toHaveLength(8);
     const falhas = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM "AuditLog" WHERE "action" IN ('PDV_SENHA_FALHA', 'PDV_SENHA_BLOQUEADA') AND "entityId" = ${USUARIOS.gerente.id}`;
     expect(Number(falhas[0].n)).toBeGreaterThanOrEqual(5);
-    await prisma.pdvSenha.update({ where: { userId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    await prisma.pdvSenha.update({ where: { pessoaId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
     ids.pedidoParalelo = pedido;
   }, 30_000);
 
@@ -832,10 +832,10 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   }, 30_000);
 
   test("senha: o bloqueio cresce no mesmo dia (5, 15, 60 min) e volta a 5 depois que o gestor libera", async () => {
-    const gerente = await prisma.pdvSenha.findUniqueOrThrow({ where: { userId: USUARIOS.gerente.id } });
+    const gerente = await prisma.pdvSenha.findUniqueOrThrow({ where: { pessoaId: USUARIOS.gerente.id } });
     await prisma.pdvSenha.upsert({
-      where: { userId: USUARIOS.estoque.id }, update: { senhaHash: gerente.senhaHash, tentativasFalhas: 0, bloqueadoAte: null, ativo: true },
-      create: { userId: USUARIOS.estoque.id, senhaHash: gerente.senhaHash },
+      where: { pessoaId: USUARIOS.estoque.id }, update: { senhaHash: gerente.senhaHash, tentativasFalhas: 0, bloqueadoAte: null, ativo: true },
+      create: { pessoaId: USUARIOS.estoque.id, senhaHash: gerente.senhaHash },
     });
     const autor = { userId: USUARIOS.caixa.id, ipAddress: null, userAgent: "teste", forma: "SENHA_PDV" as const };
     const minuto = 60_000;
@@ -845,7 +845,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
       for (let i = 0; i < MAX_TENTATIVAS; i += 1) {
         await expect(conferirSenha({ userId: USUARIOS.estoque.id, senha: "907312", autor, agora })).rejects.toMatchObject({ status: i < MAX_TENTATIVAS - 1 ? 403 : 423 });
       }
-      const { bloqueadoAte } = await prisma.pdvSenha.findUniqueOrThrow({ where: { userId: USUARIOS.estoque.id } });
+      const { bloqueadoAte } = await prisma.pdvSenha.findUniqueOrThrow({ where: { pessoaId: USUARIOS.estoque.id } });
       return Math.round((bloqueadoAte!.getTime() - agora.getTime()) / minuto);
     };
     expect(await errarCinco(0)).toBe(5);
@@ -856,19 +856,19 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(await errarCinco(200)).toBe(5);
     // Bloqueio manual do gestor não sobe a escada: depois dele, o próximo automático é o 2º (15), não o 3º.
     await como("gerente").post(`/pdv/cadastros/pessoas/${USUARIOS.estoque.id}/senha`, { acao: "bloquear", motivo: "afastado no dia" }).expect(200);
-    await prisma.pdvSenha.update({ where: { userId: USUARIOS.estoque.id }, data: { ativo: true, tentativasFalhas: 0, bloqueadoAte: null } });
+    await prisma.pdvSenha.update({ where: { pessoaId: USUARIOS.estoque.id }, data: { ativo: true, tentativasFalhas: 0, bloqueadoAte: null } });
     expect(await errarCinco(300)).toBe(15);
     // Zerar a senha também recomeça a escada.
     await como("gerente").post(`/pdv/cadastros/pessoas/${USUARIOS.estoque.id}/senha`, { acao: "zerar", motivo: "esqueceu a senha" }).expect(200);
-    await prisma.pdvSenha.create({ data: { userId: USUARIOS.estoque.id, senhaHash: gerente.senhaHash } });
+    await prisma.pdvSenha.create({ data: { pessoaId: USUARIOS.estoque.id, senhaHash: gerente.senhaHash } });
     expect(await errarCinco(400)).toBe(5);
-    await prisma.pdvSenha.update({ where: { userId: USUARIOS.estoque.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    await prisma.pdvSenha.update({ where: { pessoaId: USUARIOS.estoque.id }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
   }, 90_000);
 
   test("aparelho: erros de senha demais param o aparelho, não as pessoas nem os outros aparelhos", async () => {
     const pc = ap(aparelho.salao);
     const pessoas = [USUARIOS.gerente.id, USUARIOS.caixa.id];
-    const zerarPessoas = () => prisma.pdvSenha.updateMany({ where: { userId: { in: pessoas } }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    const zerarPessoas = () => prisma.pdvSenha.updateMany({ where: { pessoaId: { in: pessoas } }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
     // Ninguém chega a bloquear (as tentativas das pessoas são zeradas a cada volta), mas o aparelho soma os erros de todos.
     let status = 0;
     for (let i = 0; i < MAX_ERROS_POR_APARELHO + 1 && status !== 429; i += 1) {
@@ -876,14 +876,14 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
       status = (await pc.post("/identificar", { operadorId: pessoas[i % 2], senha: "907312" })).status;
     }
     expect(status).toBe(429);
-    const antes = await prisma.pdvSenha.findUniqueOrThrow({ where: { userId: USUARIOS.gerente.id } });
+    const antes = await prisma.pdvSenha.findUniqueOrThrow({ where: { pessoaId: USUARIOS.gerente.id } });
     // Nem a senha certa entra por este aparelho, e a tentativa barrada não gasta a vez da pessoa.
     const barrada = await pc.post("/identificar", { operadorId: USUARIOS.gerente.id, senha: PIN }).expect(429);
     expect(barrada.body.message).toMatch(/neste aparelho/);
-    expect((await prisma.pdvSenha.findUniqueOrThrow({ where: { userId: USUARIOS.gerente.id } })).tentativasFalhas).toBe(antes.tentativasFalhas);
+    expect((await prisma.pdvSenha.findUniqueOrThrow({ where: { pessoaId: USUARIOS.gerente.id } })).tentativasFalhas).toBe(antes.tentativasFalhas);
     // Outro aparelho segue normal.
     await ap(aparelho.celular).post("/identificar", { operadorId: USUARIOS.gerente.id, senha: PIN }).expect(200);
-    await prisma.pdvSenha.updateMany({ where: { userId: { in: pessoas } }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    await prisma.pdvSenha.updateMany({ where: { pessoaId: { in: pessoas } }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
   }, 60_000);
 
   test("aparelho: pedidos simultâneos no limite não passam do teto de erros juntos", async () => {
@@ -892,7 +892,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     const tablet = ap(token);
     const tabletId = (await prisma.pdvAparelho.findFirstOrThrow({ where: { terminalId: terminal } })).id;
     const pessoas = [USUARIOS.gerente.id, USUARIOS.caixa.id];
-    const zerarPessoas = () => prisma.pdvSenha.updateMany({ where: { userId: { in: pessoas } }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
+    const zerarPessoas = () => prisma.pdvSenha.updateMany({ where: { pessoaId: { in: pessoas } }, data: { tentativasFalhas: 0, bloqueadoAte: null } });
     const errosDoTablet = () => prisma.pdvEvento.count({ where: { aparelhoId: tabletId, tipo: { in: ["SENHA_FALHOU", "SENHA_BLOQUEADA"] } } });
     for (let i = 0; i < MAX_ERROS_POR_APARELHO - 1; i += 1) {
       if (i % 2 === 0) await zerarPessoas();
@@ -950,7 +950,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
 
   // Fica por último: fecha o 2º turno direto no banco e muda o modo de caixa.
   test("dia anterior por conferir trava a abertura, salvo liberação; caixa por pessoa", async () => {
-    await prisma.pdvSenha.update({ where: { userId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null, ativo: true } });
+    await prisma.pdvSenha.update({ where: { pessoaId: USUARIOS.gerente.id }, data: { tentativasFalhas: 0, bloqueadoAte: null, ativo: true } });
     const anteriores = await prisma.turnoCaixa.findMany({ select: { id: true } });
     const tresDiasAtras = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() - 3));
     await prisma.turnoCaixa.updateMany({ where: { id: { in: anteriores.map((t) => t.id) } }, data: { status: "FECHADO", dataOperacional: tresDiasAtras } });
@@ -966,7 +966,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     // Quem abre não se libera, mesmo podendo conferir; a recusa não gasta tentativa da senha.
     const autoliberacao = await como("gerente").post("/pdv/turno/abrir", { numero: 1, liberacao: { supervisorId: USUARIOS.gerente.id, pin: PIN, motivo: "eu mesmo" } }).expect(403);
     expect(autoliberacao.body.message).toMatch(/outra pessoa/i);
-    expect((await prisma.pdvSenha.findUniqueOrThrow({ where: { userId: USUARIOS.gerente.id } })).tentativasFalhas).toBe(0);
+    expect((await prisma.pdvSenha.findUniqueOrThrow({ where: { pessoaId: USUARIOS.gerente.id } })).tentativasFalhas).toBe(0);
     const turno = await como("caixa").post("/pdv/turno/abrir", { numero: 1, liberacao: { supervisorId: USUARIOS.gerente.id, pin: PIN, motivo: "contador confere amanhã" } }).expect(201);
     expect(turno.body).toMatchObject({ modoCaixa: "POR_PESSOA", liberadoComDiaAbertoPorId: USUARIOS.gerente.id, motivoLiberacao: "contador confere amanhã" });
     expect(await prisma.pdvEvento.count({ where: { turnoId: turno.body.id, tipo: "DIA_ANTERIOR_LIBERADO", supervisorId: USUARIOS.gerente.id } })).toBe(1);
