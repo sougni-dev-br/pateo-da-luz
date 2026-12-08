@@ -3,7 +3,7 @@ import type { PdvTabelaPreco, Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { diaDaSemanaEmSaoPaulo, horaEmSaoPaulo, horaNaFaixa } from "../../shared/fuso-sp.js";
-import { categoriasPorId, type CategoriaDoPdv } from "./categorias.service.js";
+import { categoriasPorId, gruposDaVenda, type CategoriaDoPdv } from "./categorias.service.js";
 import { SEM_CATEGORIA } from "./erp/ponte.js";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -52,7 +52,7 @@ export function ordenarPorCategoria<T extends { categoriaId: string }>(produtos:
 }
 
 export async function catalogo(agora = new Date()) {
-  const [produtos, modificadores, precos, config, credenciadoras] = await Promise.all([
+  const [produtos, modificadores, precos, config, credenciadoras, grupos] = await Promise.all([
     prisma.pdvProduto.findMany({
       where: { ativo: true },
       orderBy: { nome: "asc" },
@@ -67,6 +67,8 @@ export async function catalogo(agora = new Date()) {
     prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } }),
     // Credenciadoras de cartão, para o caixa escolher no pagamento (a nota leva o CNPJ). Só nome: CNPJ não precisa sair.
     prisma.pdvCredenciadora.findMany({ where: { ativo: true }, orderBy: [{ padrao: "desc" }, { nome: "asc" }], select: { id: true, nome: true, padrao: true } }),
+    // Grupos da faixa de cima da tela de venda, na ordem da árvore (subgrupos depois do grupo de cima).
+    gruposDaVenda(),
   ]);
   const vendaPorPeso = config?.vendaPorPesoAtiva ?? false;
   const categorias = await categoriasPorId(produtos.map((p) => p.categoriaId));
@@ -81,5 +83,6 @@ export async function catalogo(agora = new Date()) {
       })),
     modificadores: modificadores.map((m) => ({ ...m, precoAdicional: m.precoAdicional.toFixed(2) })),
     credenciadoras,
+    grupos,
   };
 }

@@ -46,7 +46,9 @@ export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[] };
 export type ProdutoDoCatalogo = { id: string; codigo: string; nome: string; tipo: string; atalho: string | null; categoriaId: string; categoria: string; preco: string; tabela: string | null };
 export type ModificadorDoCatalogo = { id: string; produtoId: string | null; categoriaId: string | null; descricao: string; precoAdicional: string };
 export type CredenciadoraDoCatalogo = { id: string; nome: string; padrao: boolean };
-export type Catalogo = { produtos: ProdutoDoCatalogo[]; modificadores: ModificadorDoCatalogo[]; credenciadoras: CredenciadoraDoCatalogo[] };
+/** Grupo da venda (ativo), na ordem da árvore: cada grupo antes dos subgrupos. */
+export type GrupoDoCatalogo = { id: string; codigo: number; nome: string; paiId: string | null; cor: string | null };
+export type Catalogo = { produtos: ProdutoDoCatalogo[]; modificadores: ModificadorDoCatalogo[]; credenciadoras: CredenciadoraDoCatalogo[]; grupos?: GrupoDoCatalogo[] };
 
 export type ItemDoPedido = {
   id: string; produtoId: string; codigo: string; descricao: string; unidade: string; quantidade: string; precoUnitario: string; valorBruto: string;
@@ -150,8 +152,11 @@ export type CadastrosDoPdv = {
   tabelas: Array<{ id: string; nome: string; diasSemana: number[]; horaInicio: string; horaFim: string; ativa: boolean; itens: Array<{ produtoId: string; preco: string }> }>;
   terminais: Array<{ id: string; nome: string; tipo: "CAIXA" | "GARCOM"; ativo: boolean; modo: ModoTerminal; janelaSegundos: number; pontoCaixaId: string | null }>;
   categorias: Array<{ id: string; name: string }>;
-  /** Todas as categorias do PDV (A1 (g)): desde a contração, o PDV cria e altera as próprias. */
-  categoriasDoPdv: Array<{ id: string; nome: string; ordem: number; ativa: boolean; veioDoErp: boolean; produtos: number }>;
+  /** Todos os grupos do PDV, na ordem da árvore (A1 (g) + grupos em árvore): o PDV cria e altera os próprios. */
+  categoriasDoPdv: Array<{
+    id: string; codigo: number; nome: string; caminho: string; paiId: string | null; nivel: number; ordem: number; cor: string | null;
+    ativa: boolean; veioDoErp: boolean; produtos: number;
+  }>;
   pontosCaixa: Array<{ id: string; nome: string; ativo: boolean }>;
   configuracao: (EstadoPdv["configuracao"] & { modoCaixa: ModoCaixa }) | null;
 };

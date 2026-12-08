@@ -60,19 +60,19 @@ export async function listarCadastros() {
 
 // ── Produto ─────────────────────────────────────────────────────────────────
 type ProdutoEntrada = {
-  codigo: string; nome: string; categoriaId: string; tipo: PdvProdutoTipo; dishId?: string | null; productId?: string | null;
+  nome: string; categoriaId: string; tipo: PdvProdutoTipo; dishId?: string | null; productId?: string | null;
   precoBase: string; ativo: boolean; atalho?: string | null;
 };
 
 async function validarVinculos(dados: ProdutoEntrada) {
   const erp = ponte();
-  if (!(await categoriaExiste(dados.categoriaId))) throw invalido("Categoria inexistente.");
+  if (!(await categoriaExiste(dados.categoriaId))) throw invalido("Grupo inexistente.");
   if (dados.dishId && !(await erp.pratoExiste(dados.dishId))) throw invalido("Ficha técnica inexistente.");
   if (dados.productId && !(await erp.produtoExiste(dados.productId))) throw invalido("Insumo inexistente.");
 }
 
 const dadosDoProduto = (dados: ProdutoEntrada) => ({
-  codigo: dados.codigo, nome: dados.nome, categoriaId: dados.categoriaId, tipo: dados.tipo,
+  nome: dados.nome, categoriaId: dados.categoriaId, tipo: dados.tipo,
   pratoErpId: dados.dishId ?? null, produtoErpId: dados.productId ?? null, precoBase: arredondar(dados.precoBase),
   ativo: dados.ativo, atalho: dados.atalho || null,
 });
@@ -81,9 +81,9 @@ export async function salvarProduto(id: string | null, dados: ProdutoEntrada, au
   await validarVinculos(dados);
   const produto = await unico(
     () => (id ? prisma.pdvProduto.update({ where: { id }, data: dadosDoProduto(dados) }) : prisma.pdvProduto.create({ data: dadosDoProduto(dados) })),
-    "Já existe produto com este código ou atalho.",
+    "Já existe produto com este atalho.",
   );
-  await registrar(autor, id ? "PDV_PRODUTO_ALTERADO" : "PDV_PRODUTO_CRIADO", "PdvProduto", produto.id, dados);
+  await registrar(autor, id ? "PDV_PRODUTO_ALTERADO" : "PDV_PRODUTO_CRIADO", "PdvProduto", produto.id, { ...dados, codigo: produto.codigo });
   // A resposta mantém os nomes de antes (dishId, productId): o nome novo existe só no Prisma.
   const { pratoErpId, produtoErpId, ...resto } = produto;
   return { ...resto, dishId: pratoErpId, productId: produtoErpId };

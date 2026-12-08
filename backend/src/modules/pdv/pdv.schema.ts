@@ -169,8 +169,8 @@ export const identificarSchema = z.object({ operadorId: id, senha: z.string().ma
 export const usarCodigoSenhaSchema = z.object({ pessoaId: id, codigo: z.string().trim().min(8).max(12), senha: senhaDoPdv });
 
 // ── Cadastros ───────────────────────────────────────────────────────────────
+/** Sem código: o banco dá o próximo número da sequência e ele não muda mais. */
 export const produtoSchema = z.object({
-  codigo: texto(20).refine((v) => /^[A-Za-z0-9._-]{1,20}$/.test(v), "código inválido (letras, números, . _ -)"),
   nome: texto(120).refine((v) => v.length >= 2, "informe o nome"),
   categoriaId: id,
   tipo: z.enum(["UNITARIO", "POR_PESSOA", "FAIXA_HORARIO", "PESO"]).default("UNITARIO"),
@@ -178,17 +178,21 @@ export const produtoSchema = z.object({
   productId: id.nullable().optional(),
   precoBase: valor,
   ativo: z.boolean().default(true),
-  atalho: texto(10).nullable().optional(),
+  // Só número é o código do produto (automático): o atalho precisa ter letra, para a busca não confundir os dois.
+  atalho: texto(10).refine((v) => v === "" || /[^0-9]/.test(v), "o atalho precisa ter letra: só número é o código do produto").nullable().optional(),
 }).refine((p) => !(p.dishId && p.productId), { message: "aponte para uma ficha OU um insumo, não os dois", path: ["productId"] });
 
 /** Mesas numeradas de 1 a 100: o salão cabe aí e o garçom acha a mesa pelo número. */
 export const MESA_MAXIMA = 100;
 const numeroDaMesa = z.number().int().min(1, "a mesa vai de 1 a 100").max(MESA_MAXIMA, "a mesa vai de 1 a 100");
 const lugares = z.number().int().min(1).max(99).nullable().optional();
+/** Grupo da venda. Sem código: é automático. O grupo de cima é opcional; a cor, #RRGGBB. */
 export const categoriaSchema = z.object({
   nome: texto(60).refine((v) => v.length >= 2, "informe o nome"),
   ordem: z.number().int().min(0).max(9999).default(0),
   ativa: z.boolean().default(true),
+  paiId: id.nullable().optional(),
+  cor: z.string().trim().toUpperCase().regex(/^#[0-9A-F]{6}$/, "cor inválida").nullable().optional(),
 });
 
 export const mesaSchema = z.object({

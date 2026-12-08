@@ -656,3 +656,67 @@ O que muda no código:
 5. Com o código antigo, o espelho das categorias volta a rodar ao abrir os cadastros. As categorias criadas só no PDV continuam na `PdvCategoria`, sem `categoriaErpId`. O espelho não as desativa, porque só mexe nas que têm vínculo com o ERP.
 
 Reverta este PR antes do (f), se os dois forem revertidos.
+
+## Grupos em árvore e código sequencial
+
+Migration `20261221090000_pdv_grupos_codigo`. Vem depois da contração (A1 (g)).
+
+**O que muda no banco**
+
+- A `PdvCategoria` vira o "grupo" da venda e ganha três colunas:
+  - `paiId`: o grupo de cima, com FK para a própria tabela;
+  - `codigo`: automático, pela sequência `PdvCategoria_codigo_seq`, com índice único;
+  - `cor`: opcional, `#RRGGBB`.
+- As subcategorias que vieram do cardápio do ERP ficam dentro da categoria de cima. Perdem o prefixo "Pai › " no nome, mas só se o nome ainda for o que a A1 gerou.
+- O `PdvProduto.codigo` passa a ser automático, pela sequência `PdvProduto_codigo_seq`. Os produtos que já existiam são renumerados pela ordem de cadastro.
+- Cada troca de código fica na trilha, numa linha `PDV_PRODUTO_CODIGO_RENUMERADO` com o código de antes e o de depois.
+- O item vendido guarda o código da hora da venda (`codigoVendido`), então venda e nota já emitidas não mudam.
+
+**O que muda nas telas**
+
+- Cadastros: a aba "Categorias" vira "Grupos". O grupo tem grupo de cima, ordem e cor, e o código não se digita.
+- Venda: os grupos aparecem como blocos coloridos com páginas. A busca aceita `3*12`, e o Enter com número só lança o código exato.
+- O atalho do produto agora precisa ter letra, porque número sozinho é código.
+
+### Antes de aplicar
+
+`pg_dump`.
+
+### Reverter
+
+1. `pg_dump`.
+2. Trazer de volta os códigos antigos e tirar as colunas novas, numa transação. Isto vale para produtos e grupos criados depois da migration também:
+   - o produto novo fica com o número que recebeu;
+   - o grupo novo fica sem grupo de cima;
+   - antes de tudo, olhar a primeira consulta abaixo: ela mostra se algum código antigo colide com um código novo.
+
+   ```sql
+   -- Colisão: código antigo que hoje pertence a outro produto. Tem de vir vazia; se não vier, decidir caso a caso.
+   SELECT a."entidadeId", a."antes"->>'codigo' AS antigo FROM "PdvAuditoria" a
+   JOIN "PdvProduto" o ON o."codigo" = a."antes"->>'codigo' AND o."id" <> a."entidadeId"
+   WHERE a."acao" = 'PDV_PRODUTO_CODIGO_RENUMERADO';
+
+   BEGIN;
+   ALTER TABLE "PdvProduto" ALTER COLUMN "codigo" DROP DEFAULT;
+   UPDATE "PdvProduto" p SET "codigo" = '~' || p."id"
+   FROM "PdvAuditoria" a WHERE a."acao" = 'PDV_PRODUTO_CODIGO_RENUMERADO' AND a."entidadeId" = p."id";
+   UPDATE "PdvProduto" p SET "codigo" = a."antes"->>'codigo'
+   FROM "PdvAuditoria" a WHERE a."acao" = 'PDV_PRODUTO_CODIGO_RENUMERADO' AND a."entidadeId" = p."id";
+   DROP SEQUENCE "PdvProduto_codigo_seq";
+   -- Nome de volta com o caminho, como a A1 gerava (só um nível, como no ERP).
+   UPDATE "PdvCategoria" g SET "nome" = p."nome" || ' › ' || g."nome"
+   FROM "PdvCategoria" p WHERE p."id" = g."paiId" AND g."categoriaErpId" IS NOT NULL;
+   ALTER TABLE "PdvCategoria" DROP CONSTRAINT "PdvCategoria_paiId_fkey";
+   ALTER TABLE "PdvCategoria" DROP CONSTRAINT "PdvCategoria_pai_check";
+   ALTER TABLE "PdvCategoria" DROP CONSTRAINT "PdvCategoria_cor_check";
+   DROP INDEX "PdvCategoria_paiId_idx";
+   DROP INDEX "PdvCategoria_codigo_key";
+   ALTER TABLE "PdvCategoria" DROP COLUMN "paiId", DROP COLUMN "codigo", DROP COLUMN "cor";
+   DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261221090000_pdv_grupos_codigo';
+   COMMIT;
+   ```
+
+   - O `DROP COLUMN "codigo"` também apaga a sequência `PdvCategoria_codigo_seq`, porque ela pertence à coluna.
+   - As linhas da trilha ficam, porque a trilha não se apaga.
+
+3. `git revert` do commit deste PR: telas, backend e `schema.prisma`. O código antigo volta a pedir o código do produto no cadastro e a aceitar atalho só com número.

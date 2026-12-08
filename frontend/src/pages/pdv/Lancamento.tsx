@@ -86,11 +86,11 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
 
   const aberto = pedido?.status === "ABERTO";
 
-  const escolher = useCallback((produto: ProdutoDoCatalogo) => {
+  const escolher = useCallback((produto: ProdutoDoCatalogo, quantidade = 1) => {
     setRascunho((atual) => {
       const igual = atual.find((l) => l.produto.id === produto.id && l.modificadorIds.length === 0 && !l.observacao && produto.tipo !== "PESO");
-      if (igual) return atual.map((l) => (l === igual ? { ...l, clientId: novoClientId(), quantidade: l.quantidade + 1 } : l));
-      return [...atual, { chave: novoClientId(), clientId: novoClientId(), produto, quantidade: produto.tipo === "PESO" ? 0 : 1, modificadorIds: [], observacao: "" }];
+      if (igual) return atual.map((l) => (l === igual ? { ...l, clientId: novoClientId(), quantidade: Math.min(999, l.quantidade + quantidade) } : l));
+      return [...atual, { chave: novoClientId(), clientId: novoClientId(), produto, quantidade: produto.tipo === "PESO" ? 0 : Math.min(999, quantidade), modificadorIds: [], observacao: "" }];
     });
   }, []);
 
