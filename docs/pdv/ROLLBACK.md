@@ -591,3 +591,68 @@ some (o celular já tem teclado numérico). A atualização automática do mapa 
 **Banco e backend:** nada mudou.
 
 **Reverter:** `git revert` do commit deste PR. As telas voltam a aceitar só o teclado físico; nada a desfazer no banco.
+
+## Fase A1 (g) — contração e fiscal pela ponte
+
+Uma migration de contração, `20261220090000_pdv_a1_contracao`. Ela não apaga nem altera dados, só troca restrições:
+
+- **K1:** `PdvProduto` perde as FKs para `DishCategory`, `Dish` e `Product`. As colunas `categoriaId`, `dishId` e `productId` ficam, e os nomes delas no banco não mudam.
+- **K2:** `PdvProduto.categoriaId` e `PdvModificadorOpcao.categoriaId` passam a ter FK para `PdvCategoria`, com `NOT VALID` seguido de `VALIDATE`.
+- **K3:** `FiscalEmitente.companyId` deixa de ser `NOT NULL`. No Prisma, o campo se chama `empresaErpId`.
+- **K4:** `PdvSenha.userId` e `PdvIdentificacao.operadorId` passam a ter FK para `PdvPessoa`.
+- **K5 (F2):** saem do `schema.prisma` as relações de volta `pdvProdutos` e `pdvProdutosNativos` de `DishCategory`, `Dish` e `Product`. Nenhuma coluna do ERP muda.
+
+O que muda no código:
+
+- `fiscal/` deixa de importar `security/` e de ler `Company`:
+  - as empresas vêm de `ponte().empresasAtivas()` e `ponte().empresaAtiva()`;
+  - a trilha do fiscal vai para a `PdvAuditoria`, com cópia no `AuditLog`;
+  - o teste de fronteira passa a cobrir `fiscal/`.
+- O espelho das categorias do ERP **parou**. O PDV cria e altera as próprias categorias (aba Categorias, `POST/PUT /pdv/cadastros/categorias`). Uma categoria nova no cardápio do ERP não aparece mais no PDV.
+- A tela fiscal decide os botões por `GET /pdv/eu`.
+- Sem ERP, o emitente fica sem empresa.
+
+### Antes de aplicar
+
+1. Fazer o `pg_dump`.
+2. Rodar `scripts/pdv-a1-preencher.sql` de novo.
+3. Rodar a conferência. D1, D2 e D4 têm de vir vazias, e nenhum produto, modificador, senha ou identificação pode ficar sem a categoria ou a pessoa correspondente no PDV. Se ficar, o `VALIDATE` falha e a migration inteira volta.
+
+### Reverter
+
+1. `pg_dump`.
+2. Conferir antes:
+   - todo `PdvProduto.categoriaId` precisa existir em `DishCategory`;
+   - todo `dishId` precisa existir em `Dish`;
+   - todo `productId` precisa existir em `Product`;
+   - nenhum `FiscalEmitente.companyId` pode estar vazio.
+
+   Uma categoria criada só no PDV depois da contração impede recolocar a FK do ERP. Liste os produtos dela e decida caso a caso: criar a categoria no ERP com o mesmo id, ou trocar a categoria do produto.
+
+   ```sql
+   SELECT p."id", p."codigo", p."categoriaId" FROM "PdvProduto" p WHERE NOT EXISTS (SELECT 1 FROM "DishCategory" c WHERE c."id" = p."categoriaId");
+   SELECT count(*) FROM "FiscalEmitente" WHERE "companyId" IS NULL;
+   ```
+
+3. Rodar numa transação. Os nomes das restrições são os que a migration criou:
+
+   ```sql
+   BEGIN;
+   ALTER TABLE "PdvProduto" DROP CONSTRAINT "PdvProduto_categoriaId_fkey";
+   ALTER TABLE "PdvModificadorOpcao" DROP CONSTRAINT "PdvModificadorOpcao_categoriaId_fkey";
+   ALTER TABLE "PdvSenha" DROP CONSTRAINT "PdvSenha_userId_fkey";
+   ALTER TABLE "PdvIdentificacao" DROP CONSTRAINT "PdvIdentificacao_operadorId_fkey";
+   ALTER TABLE "PdvProduto" ADD CONSTRAINT "PdvProduto_categoriaId_fkey" FOREIGN KEY ("categoriaId") REFERENCES "DishCategory"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+   ALTER TABLE "PdvProduto" ADD CONSTRAINT "PdvProduto_dishId_fkey" FOREIGN KEY ("dishId") REFERENCES "Dish"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+   ALTER TABLE "PdvProduto" ADD CONSTRAINT "PdvProduto_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+   ALTER TABLE "FiscalEmitente" ALTER COLUMN "companyId" SET NOT NULL;
+   DELETE FROM "_prisma_migrations" WHERE "migration_name" LIKE '%\_pdv\_a1\_contracao';
+   COMMIT;
+   ```
+
+   Este SQL foi usado de verdade em 08/12/2026 nos bancos locais compartilhados (`pdv_limpo` e `pdv_teste`) e deixou as restrições como eram antes da contração.
+
+4. `git revert` do commit deste PR: telas, backend e `schema.prisma`, que volta a declarar as relações com o ERP.
+5. Com o código antigo, o espelho das categorias volta a rodar ao abrir os cadastros. As categorias criadas só no PDV continuam na `PdvCategoria`, sem `categoriaErpId`. O espelho não as desativa, porque só mexe nas que têm vínculo com o ERP.
+
+Reverta este PR antes do (f), se os dois forem revertidos.

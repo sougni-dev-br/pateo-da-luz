@@ -572,7 +572,6 @@ model Product {
   wasteEntries              WasteEntry[]
   createdAt                 DateTime                     @default(now())
   updatedAt                 DateTime                     @updatedAt
-  pdvProdutosNativos        PdvProduto[]
 
   @@index([normalizedName])
   @@index([unitMeasureId])
@@ -1849,25 +1848,24 @@ model InventoryRequisitionItem {
 }
 
 model DishCategory {
-  id          String         @id @default(cuid())
+  id         String         @id @default(cuid())
   // O nome so e unico dentro do mesmo pai e do mesmo cardapio ("Sobremesas" pode existir no salao e no
   // delivery): o indice unico vive na migration, porque usa COALESCE e o Prisma nao o expressa.
-  name        String
-  sortOrder   Int            @default(0)
-  isActive    Boolean        @default(true)
-  notes       String?
+  name       String
+  sortOrder  Int            @default(0)
+  isActive   Boolean        @default(true)
+  notes      String?
   // Subcategoria: aponta para a categoria de cima. So dois niveis (categoria > subcategoria), validado na rota.
-  parentId    String?
-  parent      DishCategory?  @relation("DishCategoryTree", fields: [parentId], references: [id])
-  children    DishCategory[] @relation("DishCategoryTree")
+  parentId   String?
+  parent     DishCategory?  @relation("DishCategoryTree", fields: [parentId], references: [id])
+  children   DishCategory[] @relation("DishCategoryTree")
   // CARDAPIO (salao) ou DELIVERY. A subcategoria herda o cardapio do pai.
-  menu        String         @default("CARDAPIO")
-  dishes      Dish[]         @relation("DishCategoria")
+  menu       String         @default("CARDAPIO")
+  dishes     Dish[]         @relation("DishCategoria")
   // Pratos que estao nesta categoria por serem vendidos tambem neste cardapio.
-  pdvProdutos PdvProduto[]
-  alsoDishes  Dish[]         @relation("DishCategoriaNoOutroCardapio")
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  alsoDishes Dish[]         @relation("DishCategoriaNoOutroCardapio")
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
 
   @@index([sortOrder])
   @@index([isActive])
@@ -1918,7 +1916,6 @@ model Dish {
   listings             DishListing[]
   revisions            DishRevision[]
   wasteEntries         WasteEntry[]
-  pdvProdutosNativos   PdvProduto[]
   pdvProducts          AgileProdutoPrato[]
   buffetPlateItems     BuffetPlateItem[]   @relation("BuffetPlateDish")
   createdAt            DateTime            @default(now())
@@ -5392,6 +5389,7 @@ model PdvIdentificacao {
   aparelhoId String
   aparelho   PdvAparelho @relation(fields: [aparelhoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   operadorId String
+  operador   PdvPessoa   @relation(fields: [operadorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   criadaEm   DateTime    @default(now())
   /// Vazio no modo pessoal.
   expiraEm   DateTime?
@@ -5542,15 +5540,16 @@ model PdvItemModificador {
 }
 
 model PdvModificadorOpcao {
-  id             String      @id @default(cuid())
+  id             String        @id @default(cuid())
   produtoId      String?
-  produto        PdvProduto? @relation(fields: [produtoId], references: [id], onDelete: Restrict)
+  produto        PdvProduto?   @relation(fields: [produtoId], references: [id], onDelete: Restrict)
   categoriaId    String?
+  categoria      PdvCategoria? @relation(fields: [categoriaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   descricao      String
-  precoAdicional Decimal     @default(0) @db.Decimal(14, 2)
-  ativo          Boolean     @default(true)
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  precoAdicional Decimal       @default(0) @db.Decimal(14, 2)
+  ativo          Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
   @@index([produtoId])
   @@index([categoriaId])
@@ -5729,6 +5728,7 @@ model PdvEvento {
 model PdvSenha {
   /// Id da PdvPessoa. A coluna continua "userId" no banco (A1, D-A1-11).
   pessoaId         String    @id @map("userId")
+  pessoa           PdvPessoa @relation(fields: [pessoaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   senhaHash        String
   tentativasFalhas Int       @default(0)
   bloqueadoAte     DateTime?
@@ -5742,14 +5742,12 @@ model PdvProduto {
   codigo        String                @unique
   nome          String
   categoriaId   String
-  categoria     DishCategory          @relation(fields: [categoriaId], references: [id], onDelete: Restrict)
+  categoria     PdvCategoria          @relation(fields: [categoriaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   tipo          PdvProdutoTipo        @default(UNITARIO)
-  /// Vínculo com a ficha técnica do ERP. A coluna continua "dishId" no banco (A1, D-A1-11).
+  /// Vínculo externo com a ficha técnica do ERP, sem FK desde a contração. A coluna continua "dishId" (D-A1-11).
   pratoErpId    String?               @map("dishId")
-  dish          Dish?                 @relation(fields: [pratoErpId], references: [id], onDelete: Restrict)
-  /// Vínculo com o insumo do ERP. A coluna continua "productId" no banco.
+  /// Vínculo externo com o insumo do ERP, sem FK desde a contração. A coluna continua "productId".
   produtoErpId  String?               @map("productId")
-  product       Product?              @relation(fields: [produtoErpId], references: [id], onDelete: Restrict)
   precoBase     Decimal               @db.Decimal(14, 4)
   ativo         Boolean               @default(true)
   atalho        String?               @unique
@@ -5883,8 +5881,8 @@ enum TaxaServicoNaNota {
 /// Quem emite a NFC-e do salão. Linha única. CNPJ e endereço copiados da empresa escolhida e conferíveis aqui.
 model FiscalEmitente {
   id                    String            @id @default("unico")
-  /// Empresa do ERP de onde os dados vieram (sem FK: a empresa não muda de estrutura por causa do PDV).
-  companyId             String
+  /// Empresa do ERP de onde os dados vieram, sem FK. Vazio no servidor da loja (A1 (g), K3). A coluna continua "companyId".
+  empresaErpId          String?           @map("companyId")
   cnpj                  String
   inscricaoEstadual     String
   razaoSocial           String
@@ -6122,6 +6120,8 @@ model PdvPessoa {
   atualizadoEm      DateTime             @updatedAt
   permissoes        PdvPessoaPermissao[]
   codigosSenha      PdvCodigoSenha[]
+  senha             PdvSenha?
+  identificacoes    PdvIdentificacao[]
 
   @@index([papelId])
   @@index([ativo])
@@ -6176,17 +6176,19 @@ model PdvPessoaPermissao {
   @@unique([pessoaId, chave])
 }
 
-/// Categoria do PDV. Para as que vieram do ERP, o id é o da DishCategory. Até a contração, é espelho do ERP (§8.6).
+/// Categoria do PDV. Para as que vieram do ERP, o id é o da DishCategory; desde a contração (A1 (g)) é cadastro próprio do PDV.
 model PdvCategoria {
-  id             String   @id @default(cuid())
+  id             String                @id @default(cuid())
   /// Subcategoria vira "Pai › Filho". Não é único: o ERP tem o mesmo nome no salão e no delivery.
   nome           String
-  ordem          Int      @default(0)
-  ativa          Boolean  @default(true)
+  ordem          Int                   @default(0)
+  ativa          Boolean               @default(true)
   /// Vínculo externo com DishCategory.id, sem chave estrangeira.
-  categoriaErpId String?  @unique
-  criadoEm       DateTime @default(now())
-  atualizadoEm   DateTime @updatedAt
+  categoriaErpId String?               @unique
+  criadoEm       DateTime              @default(now())
+  atualizadoEm   DateTime              @updatedAt
+  produtos       PdvProduto[]
+  modificadores  PdvModificadorOpcao[]
 
   @@index([ativa, ordem])
 }

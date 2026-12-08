@@ -150,6 +150,8 @@ export type CadastrosDoPdv = {
   tabelas: Array<{ id: string; nome: string; diasSemana: number[]; horaInicio: string; horaFim: string; ativa: boolean; itens: Array<{ produtoId: string; preco: string }> }>;
   terminais: Array<{ id: string; nome: string; tipo: "CAIXA" | "GARCOM"; ativo: boolean; modo: ModoTerminal; janelaSegundos: number; pontoCaixaId: string | null }>;
   categorias: Array<{ id: string; name: string }>;
+  /** Todas as categorias do PDV (A1 (g)): desde a contração, o PDV cria e altera as próprias. */
+  categoriasDoPdv: Array<{ id: string; nome: string; ordem: number; ativa: boolean; veioDoErp: boolean; produtos: number }>;
   pontosCaixa: Array<{ id: string; nome: string; ativo: boolean }>;
   configuracao: (EstadoPdv["configuracao"] & { modoCaixa: ModoCaixa }) | null;
 };
@@ -337,7 +339,7 @@ export const pdv = {
   definirSenha: (senha: string) => post("/pdv/senha", { senha }),
 
   cadastros: () => chamar<CadastrosDoPdv>("/pdv/cadastros"),
-  salvar: (tipo: "produtos" | "mesas" | "modificadores" | "tabelas" | "terminais" | "pontos-caixa", registroId: string | null, dados: unknown) =>
+  salvar: (tipo: "produtos" | "categorias" | "mesas" | "modificadores" | "tabelas" | "terminais" | "pontos-caixa", registroId: string | null, dados: unknown) =>
     chamar(`/pdv/cadastros/${tipo}${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
   mesasEmLote: (dados: { de: number; ate: number; capacidade: number | null }) => post<{ criadas: number; jaExistiam: number }>("/pdv/cadastros/mesas/lote", dados),
   salvarConfiguracao: (dados: EstadoPdv["configuracao"] & { modoCaixa?: ModoCaixa }) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),

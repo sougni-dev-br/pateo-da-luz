@@ -6,7 +6,8 @@ export type Crt = "SIMPLES" | "SIMPLES_EXCESSO" | "NORMAL" | "MEI";
 export type TaxaNaNota = "FORA_DA_NOTA" | "OUTRAS_DESPESAS";
 
 export type Emitente = {
-  companyId: string; cnpj: string; inscricaoEstadual: string; razaoSocial: string; nomeFantasia: string | null;
+  /** Empresa do cadastro do ERP. Vazia no servidor da loja, sem ERP (A1 (g)). */
+  companyId: string | null; cnpj: string; inscricaoEstadual: string; razaoSocial: string; nomeFantasia: string | null;
   logradouro: string; numero: string; complemento: string | null; bairro: string; codigoMunicipio: string; municipio: string;
   uf: string; cep: string; telefone: string | null; crt: Crt; ambiente: Ambiente; serieNfce: number; taxaServicoNaNota: TaxaNaNota;
   idCscHomologacao: string | null; idCscProducao: string | null; cscHomologacaoConfigurado: boolean; cscProducaoConfigurado: boolean;
@@ -36,6 +37,8 @@ export type CadastrosFiscais = {
   chaveMestraConfigurada: boolean;
   producaoLiberada: boolean;
   emitirNfce: boolean;
+  /** false no servidor da loja: não há empresa do ERP para escolher. */
+  temErp: boolean;
 };
 
 export type CamposFiscais = {

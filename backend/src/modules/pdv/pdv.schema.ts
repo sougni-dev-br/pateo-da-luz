@@ -185,6 +185,11 @@ export const produtoSchema = z.object({
 export const MESA_MAXIMA = 100;
 const numeroDaMesa = z.number().int().min(1, "a mesa vai de 1 a 100").max(MESA_MAXIMA, "a mesa vai de 1 a 100");
 const lugares = z.number().int().min(1).max(99).nullable().optional();
+export const categoriaSchema = z.object({
+  nome: texto(60).refine((v) => v.length >= 2, "informe o nome"),
+  ordem: z.number().int().min(0).max(9999).default(0),
+  ativa: z.boolean().default(true),
+});
 
 export const mesaSchema = z.object({
   numero: numeroDaMesa,

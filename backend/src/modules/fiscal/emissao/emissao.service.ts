@@ -9,11 +9,11 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import type { FiscalAmbiente, FiscalEmitente, NotaFiscal, NotaEventoTipo } from "@prisma/client";
 
 import { prisma } from "../../../config/database.js";
-import { auditLog } from "../../security/security-utils.js";
 import { concluirDivisaoSeCompleta } from "../../pdv/divisao.base.js";
 import { registrarEvento } from "../../pdv/evento.service.js";
 import type { Tx } from "../../pdv/pedido.base.js";
 import { conflito, ErroDoPdv, naoEncontrado, type Autor } from "../../pdv/pdv.erros.js";
+import { copiarTrilhaParaErp, registrarNaTrilha } from "../../pdv/trilha.service.js";
 import { producaoLiberada } from "../cadastros.service.js";
 import { ChaveMestraAusente, decifrar } from "../cifra.js";
 import { credencialDoPfx } from "../nfce/assinar.js";
@@ -245,11 +245,10 @@ async function concluirConta(tx: Tx, nota: NotaParaConcluir, autor: Autor) {
     chave: `nota:${nota.id}:autorizada`, tipo: "NOTA_AUTORIZADA", turnoId: pedido.turnoId, pedidoId: nota.pedidoId, comandaId: pedido.comandaId,
     depois: { serie: nota.serie, numero: nota.numero, chave: nota.chave, total: pedido.total.toFixed(2) },
   });
-  await auditLog({
-    userId: autor.userId, action: "PDV_CONTA_FECHADA", entity: "PdvPedido", entityId: nota.pedidoId,
-    newValue: { nfce: { serie: nota.serie, numero: nota.numero, chave: nota.chave }, total: pedido.total.toFixed(2) },
-    ipAddress: autor.ipAddress, userAgent: autor.userAgent,
-  }, tx);
+  await registrarNaTrilha(tx, autor, {
+    acao: "PDV_CONTA_FECHADA", entidade: "PdvPedido", entidadeId: nota.pedidoId,
+    depois: { nfce: { serie: nota.serie, numero: nota.numero, chave: nota.chave }, total: pedido.total.toFixed(2) },
+  });
 }
 
 async function gravarRecusa(nota: NotaFiscal, retorno: { cStat: number; xMotivo: string; resposta: string }, denegada: Protocolo | null, autor: Autor) {
@@ -465,15 +464,20 @@ export function esperaDaRecuperacao(nota: Pick<NotaFiscal, "createdAt">, agora: 
 
 async function recuperarUma(nota: NotaFiscal) {
   const autor: Autor = { userId: nota.emitidaPorId, ipAddress: null, userAgent: "recuperacao-nfce" };
-  const situacao = await umaPorConta(nota.parteId ?? nota.pedidoId, async () => {
-    const atual = await prisma.notaFiscal.findUnique({ where: { id: nota.id } });
-    if (!atual || atual.estado !== "ENVIADA") return null;
-    return atual.tentativas === 0 ? transmitir(atual, autor) : verificar(atual, autor, true);
-  });
-  // Descartada ou cancelada fora: a conta foi paga, então a nota sai de novo.
-  if (situacao !== "PENDENTE") return;
-  const depois = await prisma.notaFiscal.findUnique({ where: { id: nota.id }, select: { estado: true } });
-  if (depois?.estado === "DESCARTADA" || depois?.estado === "CANCELADA") await reenviarNotaDaConta(nota.pedidoId, autor, nota.parteId);
+  try {
+    const situacao = await umaPorConta(nota.parteId ?? nota.pedidoId, async () => {
+      const atual = await prisma.notaFiscal.findUnique({ where: { id: nota.id } });
+      if (!atual || atual.estado !== "ENVIADA") return null;
+      return atual.tentativas === 0 ? transmitir(atual, autor) : verificar(atual, autor, true);
+    });
+    // Descartada ou cancelada fora: a conta foi paga, então a nota sai de novo.
+    if (situacao !== "PENDENTE") return;
+    const depois = await prisma.notaFiscal.findUnique({ where: { id: nota.id }, select: { estado: true } });
+    if (depois?.estado === "DESCARTADA" || depois?.estado === "CANCELADA") await reenviarNotaDaConta(nota.pedidoId, autor, nota.parteId);
+  } finally {
+    // Fora de requisição não há o middleware que copia a trilha para o AuditLog do ERP.
+    void copiarTrilhaParaErp();
+  }
 }
 
 /** Rotina em segundo plano: notas ENVIADA sem resultado (servidor caiu, resposta perdida) são consultadas. Uma nota com erro não para as outras. */
@@ -517,10 +521,10 @@ export async function ligarEmissao(ligar: boolean, autor: Autor) {
   if (antes.emitirNfce === ligar) return { emitirNfce: ligar };
   await prisma.$transaction(async (tx) => {
     await tx.pdvConfiguracao.update({ where: { id: "unica" }, data: { emitirNfce: ligar } });
-    await auditLog({
-      userId: autor.userId, action: ligar ? "PDV_NFCE_LIGADA" : "PDV_NFCE_DESLIGADA", entity: "PdvConfiguracao", entityId: "unica",
-      previousValue: { emitirNfce: antes.emitirNfce }, newValue: { emitirNfce: ligar }, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
-    }, tx);
+    await registrarNaTrilha(tx, autor, {
+      acao: ligar ? "PDV_NFCE_LIGADA" : "PDV_NFCE_DESLIGADA", entidade: "PdvConfiguracao", entidadeId: "unica",
+      antes: { emitirNfce: antes.emitirNfce }, depois: { emitirNfce: ligar },
+    });
   });
   return { emitirNfce: ligar };
 }

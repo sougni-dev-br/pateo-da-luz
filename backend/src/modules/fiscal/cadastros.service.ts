@@ -5,8 +5,9 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type FiscalAmbiente, type FiscalCrt } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
-import { auditLog } from "../security/security-utils.js";
+import { ponte } from "../pdv/erp/ponte.js";
 import { conflito, ErroDoPdv, invalido, naoEncontrado, violouUnico, type Autor } from "../pdv/pdv.erros.js";
+import { auditar } from "../pdv/trilha.service.js";
 import { lerCertificado, CertificadoInvalido } from "./certificado.js";
 import { ChaveMestraAusente, chaveMestraConfigurada, cifrar } from "./cifra.js";
 import { pendenciasFiscais, type CamposFiscais } from "./completude.js";
@@ -23,8 +24,9 @@ const AVISO_VENCIMENTO_DIAS = 30;
 /** Produção só com a liberação explícita no servidor (FISCAL_PRODUCAO_LIBERADA=sim), além das conferências. */
 export const producaoLiberada = () => process.env.FISCAL_PRODUCAO_LIBERADA?.trim().toLowerCase() === "sim";
 
+// Desde a A1 (g), a trilha do fiscal é a do PDV (PdvAuditoria, com cópia no AuditLog): a pessoa fica em pessoaId.
 async function registrar(autor: Autor, action: string, entity: string, entityId: string, newValue: unknown) {
-  await auditLog({ userId: autor.userId, action, entity, entityId, newValue, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await auditar(autor, { acao: action, entidade: entity, entidadeId: entityId, depois: newValue });
 }
 
 /** Sem a chave mestra não há como guardar segredo: responde explicando, em vez de erro genérico. */
@@ -44,8 +46,11 @@ const diasAte = (data: Date, agora = new Date()) => Math.floor((data.getTime() -
 // ── Leitura ─────────────────────────────────────────────────────────────────
 function emitenteVisivel(e: Awaited<ReturnType<typeof prisma.fiscalEmitente.findUnique>>) {
   if (!e) return null;
-  const { cscHomologacaoCifrado, cscProducaoCifrado, ...resto } = e;
-  return { ...resto, cscHomologacaoConfigurado: Boolean(cscHomologacaoCifrado), cscProducaoConfigurado: Boolean(cscProducaoCifrado) };
+  const { cscHomologacaoCifrado, cscProducaoCifrado, empresaErpId, ...resto } = e;
+  // A resposta mantém o nome de antes (companyId): o nome novo existe só no Prisma.
+  return {
+    ...resto, companyId: empresaErpId, cscHomologacaoConfigurado: Boolean(cscHomologacaoCifrado), cscProducaoConfigurado: Boolean(cscProducaoCifrado),
+  };
 }
 
 const certificadoVisivel = (c: { id: string; titular: string; cnpj: string; validoDe: Date; validoAte: Date; impressaoDigital: string; createdAt: Date }) => {
@@ -78,13 +83,7 @@ export async function cadastrosFiscais() {
     prisma.fiscalEmitente.findUnique({ where: { id: "unico" } }),
     prisma.fiscalCertificado.findFirst({ where: { ativo: true }, select: SELECAO_CERTIFICADO }),
     prisma.pdvCredenciadora.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
-    prisma.company.findMany({
-      where: { isActive: true }, orderBy: { tradeName: "asc" },
-      select: {
-        id: true, tradeName: true, legalName: true, cnpj: true, stateRegistration: true, phone: true, zipCode: true, address: true,
-        addressNumber: true, addressComplement: true, neighborhood: true, city: true, state: true,
-      },
-    }),
+    ponte().empresasAtivas(),
     produtosFiscais({ situacao: "todos" }),
     versaoDosTributos(),
     prisma.pdvConfiguracao.findUnique({ where: { id: "unica" }, select: { emitirNfce: true } }),
@@ -100,12 +99,15 @@ export async function cadastrosFiscais() {
     chaveMestraConfigurada: chaveMestraConfigurada(),
     producaoLiberada: producaoLiberada(),
     emitirNfce: Boolean(configuracao?.emitirNfce),
+    // Sem ERP (servidor da loja), o emitente não se liga a uma empresa do cadastro.
+    temErp: ponte().temErp,
   };
 }
 
 // ── Emitente ────────────────────────────────────────────────────────────────
 export type EmitenteEntrada = {
-  companyId: string; cnpj: string; inscricaoEstadual: string; razaoSocial: string; nomeFantasia?: string | null;
+  /** Empresa do cadastro do ERP. Obrigatória com ERP; sem ERP, fica vazia. */
+  companyId?: string | null; cnpj: string; inscricaoEstadual: string; razaoSocial: string; nomeFantasia?: string | null;
   logradouro: string; numero: string; complemento?: string | null; bairro: string; codigoMunicipio: string; municipio: string;
   uf: string; cep: string; telefone?: string | null; crt: FiscalCrt; ambiente: FiscalAmbiente; serieNfce: number;
   taxaServicoNaNota: "FORA_DA_NOTA" | "OUTRAS_DESPESAS";
@@ -123,17 +125,24 @@ async function conferirProducao(dados: EmitenteEntrada, atual: { cscProducaoCifr
   if (!atual?.cscProducaoCifrado) throw invalido("Para produção, cadastre antes o CSC de produção.");
 }
 
+/** Com ERP, a empresa é obrigatória e tem de estar ativa no cadastro. Sem ERP, o emitente fica sem empresa (K3). */
+async function empresaDoEmitente(companyId: string | null | undefined) {
+  if (!ponte().temErp) return null;
+  if (!companyId || !(await ponte().empresaAtiva(companyId))) throw invalido("Escolha uma empresa ativa do cadastro.");
+  return companyId;
+}
+
 export async function salvarEmitente(dados: EmitenteEntrada, autor: Autor) {
-  const empresa = await prisma.company.findUnique({ where: { id: dados.companyId }, select: { id: true, isActive: true } });
-  if (!empresa?.isActive) throw invalido("Escolha uma empresa ativa do cadastro.");
+  const empresaErpId = await empresaDoEmitente(dados.companyId);
   const atual = await prisma.fiscalEmitente.findUnique({ where: { id: "unico" } });
   if (dados.ambiente === "PRODUCAO") await conferirProducao(dados, atual);
   const certificado = await prisma.fiscalCertificado.findFirst({ where: { ativo: true }, select: { cnpj: true } });
   if (certificado && raiz(certificado.cnpj) !== raiz(dados.cnpj)) {
     throw invalido("O certificado ativo é de outro CNPJ. Envie o certificado da nova empresa antes de trocar o CNPJ.");
   }
+  const { companyId: _empresa, ...semEmpresa } = dados;
   const campos = {
-    ...dados, nomeFantasia: dados.nomeFantasia ?? null, complemento: dados.complemento ?? null, telefone: dados.telefone ?? null,
+    ...semEmpresa, empresaErpId, nomeFantasia: dados.nomeFantasia ?? null, complemento: dados.complemento ?? null, telefone: dados.telefone ?? null,
     atualizadoPorId: autor.userId,
   };
   const salvo = await prisma.fiscalEmitente.upsert({ where: { id: "unico" }, create: { id: "unico", ...campos }, update: campos });
@@ -218,7 +227,7 @@ export async function produtosFiscais(filtro: { situacao: "todos" | "incompletos
     prisma.fiscalEmitente.findUnique({ where: { id: "unico" }, select: { crt: true } }),
     prisma.pdvProduto.findMany({
       orderBy: [{ ativo: "desc" }, { nome: "asc" }],
-      select: { id: true, codigo: true, nome: true, ativo: true, categoria: { select: { name: true } }, fiscal: true },
+      select: { id: true, codigo: true, nome: true, ativo: true, categoria: { select: { nome: true } }, fiscal: true },
     }),
   ]);
   const ncms = [...new Set(produtos.map((p) => p.fiscal?.ncm).filter((n): n is string => Boolean(n)))];
@@ -233,7 +242,7 @@ export async function produtosFiscais(filtro: { situacao: "todos" | "incompletos
       : SEM_FISCAL;
     const pendencias = pendenciasFiscais(campos, emitente?.crt ?? null);
     return {
-      id: p.id, codigo: p.codigo, nome: p.nome, ativo: p.ativo, categoria: p.categoria.name, ...campos,
+      id: p.id, codigo: p.codigo, nome: p.nome, ativo: p.ativo, categoria: p.categoria.nome, ...campos,
       conferidoEm: p.fiscal?.conferidoEm ?? null, completo: pendencias.length === 0, pendencias,
       semTributoAproximado: Boolean(campos.ncm) && !comTabela.has(campos.ncm!),
     };

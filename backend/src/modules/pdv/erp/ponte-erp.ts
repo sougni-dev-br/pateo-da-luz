@@ -68,14 +68,18 @@ export const ponteErp: PonteErp = {
     return user ? { perfil: user.role, permissoes: doPdv(await getEffectiveModulePermissions(user)) } : null;
   },
 
-  async categoriasDoErp() {
-    const categorias = await prisma.dishCategory.findMany({ select: { id: true, name: true, sortOrder: true, isActive: true, parentId: true } });
-    const nomes = new Map(categorias.map((c) => [c.id, c.name]));
-    // O mesmo nome do preenchimento (§6.2): subcategoria leva o nome do pai, porque o PDV não tem hierarquia.
-    return categorias.map((c) => {
-      const pai = c.parentId ? nomes.get(c.parentId) : undefined;
-      return { id: c.id, nome: pai ? `${pai} › ${c.name}` : c.name, ordem: c.sortOrder, ativa: c.isActive };
+  async empresasAtivas() {
+    return prisma.company.findMany({
+      where: { isActive: true }, orderBy: { tradeName: "asc" },
+      select: {
+        id: true, tradeName: true, legalName: true, cnpj: true, stateRegistration: true, phone: true, zipCode: true, address: true,
+        addressNumber: true, addressComplement: true, neighborhood: true, city: true, state: true,
+      },
     });
+  },
+
+  async empresaAtiva(id) {
+    return Boolean((await prisma.company.findUnique({ where: { id }, select: { isActive: true } }))?.isActive);
   },
 
   async pratoExiste(id) {

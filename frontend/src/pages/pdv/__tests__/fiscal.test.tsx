@@ -24,7 +24,7 @@ const dados: CadastrosFiscais = {
   produtos: { ativos: 2, completos: 1, incompletos: 1 },
   tributos: null,
   chaveMestraConfigurada: true,
-  producaoLiberada: false, emitirNfce: false,
+  producaoLiberada: false, emitirNfce: false, temErp: true,
 };
 
 const produto = (p: Partial<ProdutoFiscal>): ProdutoFiscal => ({
@@ -127,6 +127,20 @@ describe("Fiscal do PDV: telas", () => {
     fireEvent.click(screen.getByRole("button", { name: "Salvar CSC" }));
     await waitFor(() => expect(pdvFiscal.salvarCsc).toHaveBeenCalledWith("HOMOLOGACAO", "2", "AbCdEf0123456789XyZ0"));
     await waitFor(() => expect(campo.value).toBe(""));
+  });
+
+  test("A1 (g): sem ERP (servidor da loja), não há empresa para escolher e o emitente sai sem empresa", async () => {
+    render(<EmitenteECertificado dados={{ ...dados, temErp: false, empresas: [] }} podeAdministrar aoSalvar={() => undefined} />);
+    expect(screen.queryByLabelText(/Empresa do cadastro/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Salvar emitente" }));
+    await waitFor(() => expect(pdvFiscal.salvarEmitente).toHaveBeenCalledWith(expect.objectContaining({ companyId: null, cnpj: "11222333000181" })));
+  });
+
+  test("com ERP, a empresa do cadastro aparece e vai no emitente", async () => {
+    render(<EmitenteECertificado dados={dados} podeAdministrar aoSalvar={() => undefined} />);
+    expect(screen.getByLabelText(/Empresa do cadastro/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Salvar emitente" }));
+    await waitFor(() => expect(pdvFiscal.salvarEmitente).toHaveBeenCalledWith(expect.objectContaining({ companyId: "e1" })));
   });
 
   test("produção fica desabilitada enquanto o servidor não libera", () => {

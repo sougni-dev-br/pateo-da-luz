@@ -135,7 +135,8 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await aplicar(await planejar({ soIds: Object.values(USUARIOS).map((u) => u.id) }));
     usarRemetente(remetenteDeTeste);
     definirEsperaDaRetentativa(0);
-    const categoria = await prisma.dishCategory.create({ data: { name: `Categoria de teste ${uid().slice(0, 6)}` } });
+    // Desde a contração (A1 (g)) a categoria é do próprio PDV.
+    const categoria = await prisma.pdvCategoria.create({ data: { nome: `Categoria de teste ${uid().slice(0, 6)}` } });
     ids.categoria = categoria.id;
   });
 
@@ -878,6 +879,12 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
 
   test("senha: o bloqueio cresce no mesmo dia (5, 15, 60 min) e volta a 5 depois que o gestor libera", async () => {
     const gerente = await prisma.pdvSenha.findUniqueOrThrow({ where: { pessoaId: USUARIOS.gerente.id } });
+    // Desde a contração (A1 (g)) a senha exige a pessoa. A semente só cria pessoa para quem tem permissão do PDV; o
+    // estoque não tem, e num banco novo ainda não existe (nos antigos sobrava de rodadas anteriores).
+    await prisma.pdvPessoa.upsert({
+      where: { id: USUARIOS.estoque.id }, update: {},
+      create: { id: USUARIOS.estoque.id, nome: USUARIOS.estoque.name, origem: "MIGRACAO_A1", usuarioErpId: USUARIOS.estoque.id },
+    });
     await prisma.pdvSenha.upsert({
       where: { pessoaId: USUARIOS.estoque.id }, update: { senhaHash: gerente.senhaHash, tentativasFalhas: 0, bloqueadoAte: null, ativo: true },
       create: { pessoaId: USUARIOS.estoque.id, senhaHash: gerente.senhaHash },

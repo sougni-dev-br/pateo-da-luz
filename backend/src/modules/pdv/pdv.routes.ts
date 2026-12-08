@@ -5,6 +5,7 @@ import { parseBody } from "../../shared/validate-body.js";
 import {
   criarMesasEmLote, listarCadastros, salvarConfiguracao, salvarMesa, salvarModificador, salvarPontoCaixa, salvarProduto, salvarTabela, salvarTerminal,
 } from "./cadastros.service.js";
+import { salvarCategoria } from "./categorias.service.js";
 import {
   aplicarFiscalEmLote, cadastrosFiscais, enviarCertificado, importarTributos, produtosFiscais, salvarCredenciadora, salvarCsc, salvarEmitente,
   salvarFiscalDoProduto,
@@ -250,7 +251,7 @@ registrarAtendimento(pdvRouter);
 registrarCaixas(pdvRouter);
 
 /**
- * Gestão: turno, rastreabilidade, cadastros (sem o fiscal, que muda no PR (g)), pessoas e aparelhos. No /pdv pelo
+ * Gestão: turno, rastreabilidade, cadastros, pessoas e aparelhos. O fiscal fica só no /pdv (login do ERP). No /pdv pelo
  * login do ERP e na gestão do aparelho (pdv.gestao.ts), onde quem age é o gestor que digitou nome e senha.
  */
 export function registrarGestao(router: Router) {
@@ -295,6 +296,8 @@ export function registrarGestao(router: Router) {
   router.get("/cadastros", leitura(() => listarCadastros()));
   router.post("/cadastros/produtos", escrita(s.produtoSchema, (d, a) => salvarProduto(null, d, a), 201));
   router.put("/cadastros/produtos/:id", escrita(s.produtoSchema, (d, a, r) => salvarProduto(p(r), d, a)));
+  router.post("/cadastros/categorias", escrita(s.categoriaSchema, (d, a) => salvarCategoria(null, d, a), 201));
+  router.put("/cadastros/categorias/:id", escrita(s.categoriaSchema, (d, a, r) => salvarCategoria(p(r), d, a)));
   router.post("/cadastros/mesas", escrita(s.mesaSchema, (d, a) => salvarMesa(null, d, a), 201));
   router.post("/cadastros/mesas/lote", escrita(s.loteDeMesasSchema, (d, a) => criarMesasEmLote(d, a), 201));
   router.put("/cadastros/mesas/:id", escrita(s.mesaSchema, (d, a, r) => salvarMesa(p(r), d, a)));

@@ -3,7 +3,7 @@ import type { PdvModoCaixa, PdvModoTerminal, PdvProdutoTipo, PdvTerminalTipo } f
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto } from "../../shared/dinheiro.js";
-import { categoriaExiste, categoriasAtivas, espelharCategorias, nomesDasCategorias } from "./categorias.service.js";
+import { categoriaExiste, categoriasAtivas, nomesDasCategorias, todasAsCategorias } from "./categorias.service.js";
 import { ponte } from "./erp/ponte.js";
 import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
 import { auditar } from "./trilha.service.js";
@@ -23,9 +23,7 @@ async function unico<T>(acao: () => Promise<T>, mensagem: string) {
 
 // ── Listas ──────────────────────────────────────────────────────────────────
 export async function listarCadastros() {
-  // Abrir os cadastros acerta o espelho das categorias do ERP (§8.6).
-  await espelharCategorias();
-  const [produtos, mesas, modificadores, tabelas, terminais, config, categorias, pontosCaixa] = await Promise.all([
+  const [produtos, mesas, modificadores, tabelas, terminais, config, categorias, pontosCaixa, todas] = await Promise.all([
     prisma.pdvProduto.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
     prisma.pdvMesa.findMany({ orderBy: { numero: "asc" } }),
     prisma.pdvModificadorOpcao.findMany({ orderBy: [{ ativo: "desc" }, { descricao: "asc" }] }),
@@ -34,6 +32,7 @@ export async function listarCadastros() {
     prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } }),
     categoriasAtivas(),
     prisma.pdvPontoCaixa.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }], select: { id: true, nome: true, ativo: true } }),
+    todasAsCategorias(),
   ]);
   const nomeDaCategoria = await nomesDasCategorias(produtos.map((p) => p.categoriaId));
   return {
@@ -48,6 +47,8 @@ export async function listarCadastros() {
     terminais,
     // A tela lê `name`: o formato da resposta não muda com a ponte.
     categorias: categorias.map((c) => ({ id: c.id, name: c.nome })),
+    // A aba Categorias (A1 (g)): todas, com a ordem, se está ativa e quantos produtos usam.
+    categoriasDoPdv: todas,
     configuracao: config && {
       taxaServicoPercentual: comoTexto(config.taxaServicoPercentual),
       descontoMaximoSemSupervisor: comoTexto(config.descontoMaximoSemSupervisor),
@@ -65,7 +66,6 @@ type ProdutoEntrada = {
 
 async function validarVinculos(dados: ProdutoEntrada) {
   const erp = ponte();
-  await espelharCategorias();
   if (!(await categoriaExiste(dados.categoriaId))) throw invalido("Categoria inexistente.");
   if (dados.dishId && !(await erp.pratoExiste(dados.dishId))) throw invalido("Ficha técnica inexistente.");
   if (dados.productId && !(await erp.produtoExiste(dados.productId))) throw invalido("Insumo inexistente.");
@@ -123,10 +123,7 @@ type ModificadorEntrada = { produtoId?: string | null; categoriaId?: string | nu
 
 export async function salvarModificador(id: string | null, dados: ModificadorEntrada, autor: Autor) {
   if (dados.produtoId && !(await prisma.pdvProduto.findUnique({ where: { id: dados.produtoId }, select: { id: true } }))) throw invalido("Produto inexistente.");
-  if (dados.categoriaId) {
-    await espelharCategorias();
-    if (!(await categoriaExiste(dados.categoriaId))) throw invalido("Categoria inexistente.");
-  }
+  if (dados.categoriaId && !(await categoriaExiste(dados.categoriaId))) throw invalido("Categoria inexistente.");
   const data = { produtoId: dados.produtoId ?? null, categoriaId: dados.categoriaId ?? null, descricao: dados.descricao, precoAdicional: arredondar(dados.precoAdicional), ativo: dados.ativo };
   const opcao = id ? await prisma.pdvModificadorOpcao.update({ where: { id }, data }) : await prisma.pdvModificadorOpcao.create({ data });
   await registrar(autor, id ? "PDV_MODIFICADOR_ALTERADO" : "PDV_MODIFICADOR_CRIADO", "PdvModificadorOpcao", opcao.id, dados);
