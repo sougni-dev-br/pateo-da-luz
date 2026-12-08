@@ -20,12 +20,14 @@ type Props = {
   aoTrocarDeConta: (pedidoId: string) => void;
 };
 
-/** Teclas do PDV fora dos campos de texto. Exportada para teste. */
+/** Teclas do PDV. As de função valem até dentro do campo de busca; as outras, só fora dos campos. Exportada para teste. */
 export function acaoDaTecla(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">, digitando: boolean):
-  "buscar" | "pre-conta" | "pagar" | "lancar" | "mais" | "menos" | "voltar" | null {
+  "buscar" | "pre-conta" | "mesas" | "pagar" | "lancar" | "mais" | "menos" | "voltar" | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   if (e.key === "F2") return "pre-conta";
+  if (e.key === "F3") return "mesas";
   if (e.key === "F4") return "pagar";
+  if (e.key === "F9") return "buscar";
   if (digitando) return null;
   if (e.key === "/") return "buscar";
   if (e.key === "Enter") return "lancar";
@@ -34,6 +36,8 @@ export function acaoDaTecla(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey"
   if (e.key === "Escape") return "voltar";
   return null;
 }
+
+const AVISO_DO_RASCUNHO = "Há itens no rascunho: lance (Enter) ou tire os itens antes de voltar às mesas.";
 
 // Botões e links também: Enter num botão focado é o clique dele, não "lançar".
 const ehCampo = (alvo: EventTarget | null) => alvo instanceof HTMLElement
@@ -64,8 +68,15 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const [autorizacao, setAutorizacao] = useState<PedidoDeAutorizacao | null>(null);
   const buscaRef = useRef<HTMLInputElement>(null);
+  const avisoRef = useRef<HTMLDivElement>(null);
   const { ocupado, erro, setErro, rodar } = useAcao();
   const { imprimir, portal } = useImpressaoDaPreConta();
+
+  // O aviso fica no topo da conta: com a página rolada (rascunho comprido), ele vem para a vista.
+  const mostrarAviso = useCallback(() => avisoRef.current?.scrollIntoView?.({ block: "nearest" }), []);
+  useEffect(() => { if (erro) mostrarAviso(); }, [erro, mostrarAviso]);
+  // Rascunho esvaziado: o aviso de F3 já não vale.
+  useEffect(() => { if (rascunho.length === 0) setErro((atual) => (atual === AVISO_DO_RASCUNHO ? null : atual)); }, [rascunho.length, setErro]);
 
   const carregar = useCallback(() => rodar(async () => setPedido(await pdv.pedido(pedidoId))), [pedidoId, rodar]);
   useEffect(() => { setPedido(null); setRascunho([]); setPainel("conta"); void carregar(); }, [carregar]);
@@ -128,7 +139,16 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
       const acao = acaoDaTecla(e, ehCampo(e.target));
       if (!acao) return;
       e.preventDefault();
-      if (acao === "buscar") { setAbaMobile("produtos"); buscaRef.current?.focus(); }
+      if (acao === "buscar") { setAbaMobile("produtos"); buscaRef.current?.focus(); buscaRef.current?.select(); }
+      // F3 é a saída rápida para o mapa; com itens no rascunho ela avisa em vez de largar o que foi digitado.
+      // Com ação em andamento (pré-conta imprimindo, lançamento) não sai; no pagamento, volta à conta como o Esc.
+      else if (acao === "mesas") {
+        if (ocupado) return;
+        if (painel === "pagar") setPainel("conta");
+        else if (rascunho.length === 0) aoVoltar();
+        else if (erro === AVISO_DO_RASCUNHO) mostrarAviso();
+        else setErro(AVISO_DO_RASCUNHO);
+      }
       else if (acao === "pre-conta") void preConta();
       else if (acao === "pagar" && aberto) { setPainel("pagar"); setAbaMobile("conta"); }
       else if (acao === "lancar") void lancar();
@@ -138,7 +158,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
     };
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
-  }, [dialogo, autorizacao, preConta, lancar, aberto, painel, rascunho.length, aoVoltar]);
+  }, [dialogo, autorizacao, preConta, lancar, aberto, painel, rascunho.length, aoVoltar, setErro, ocupado, erro, mostrarAviso]);
 
   if (!pedido) {
     return erro
@@ -183,7 +203,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
   return (
     <div className="pdv-lancamento">
       <header className="pdv-lancamento-topo">
-        <button type="button" className="pdv-link" onClick={aoVoltar}><ArrowLeft size={16} aria-hidden /> Mesas</button>
+        <button type="button" className="pdv-link" onClick={aoVoltar} aria-keyshortcuts="F3"><ArrowLeft size={16} aria-hidden /> Mesas <span aria-hidden>(F3)</span></button>
         <h1>{titulo}</h1>
         <span className={`pdv-selo pdv-selo-${pedido.status.toLowerCase()}`}>{ROTULO_DO_STATUS[pedido.status] ?? pedido.status}{pedido.status === "ABERTO" && pedido.comanda.status === "CONTA_PEDIDA" ? " · conta pedida" : ""}</span>
         <div className="pdv-contador pdv-contador-pequeno" role="group" aria-label="Pessoas na mesa">
@@ -199,21 +219,10 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
         <button type="button" aria-pressed={abaMobile === "conta"} onClick={() => setAbaMobile("conta")}>Conta · {reais(pedido.totais.total)}</button>
       </nav>
 
-      {erro && <Alert tone="error">{erro}</Alert>}
+      {erro && <div ref={avisoRef}><Alert tone="error">{erro}</Alert></div>}
 
       <div className="pdv-lancamento-corpo">
-        <div className={`pdv-coluna-produtos${abaMobile === "produtos" ? " ativa" : ""}`}>
-          {aberto ? (
-            <>
-              <Catalogo ref={buscaRef} catalogo={catalogo} erro={erroCatalogo} desabilitado={ocupado} aoEscolher={escolher} aoEnterVazio={() => void lancar()} />
-              <Rascunho linhas={rascunho} modificadores={catalogo?.modificadores ?? []} enviando={ocupado}
-                aoMudar={(id, mudanca) => setRascunho((atual) => atual.map((l) => (l.chave === id ? { ...l, ...mudanca, clientId: novoClientId() } : l)))}
-                aoRemover={(id) => setRascunho((atual) => atual.filter((l) => l.chave !== id))}
-                aoLancar={() => void lancar()} />
-            </>
-          ) : <Alert tone="info">{motivoSemItens(pedido.status)}</Alert>}
-        </div>
-
+        {/* Conta à esquerda e produtos à direita, como no caixa que a equipe já usa. */}
         <div className={`pdv-coluna-conta${abaMobile === "conta" ? " ativa" : ""}`}>
           <div className="pdv-conta-abas" role="tablist" aria-label="Conta ou pagamento">
             <button type="button" role="tab" aria-selected={painel === "conta"} onClick={() => setPainel("conta")}><Receipt size={15} aria-hidden /> Conta</button>
@@ -252,6 +261,18 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
             <Fechamento pedido={pedido} credenciadoras={catalogo?.credenciadoras ?? []} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} aoFechar={aoVoltar} />
           )}
         </div>
+        <div className={`pdv-coluna-produtos${abaMobile === "produtos" ? " ativa" : ""}`}>
+          {aberto ? (
+            <>
+              <Catalogo ref={buscaRef} catalogo={catalogo} erro={erroCatalogo} desabilitado={ocupado} aoEscolher={escolher} aoEnterVazio={() => void lancar()} />
+              <Rascunho linhas={rascunho} modificadores={catalogo?.modificadores ?? []} enviando={ocupado}
+                aoMudar={(id, mudanca) => setRascunho((atual) => atual.map((l) => (l.chave === id ? { ...l, ...mudanca, clientId: novoClientId() } : l)))}
+                aoRemover={(id) => setRascunho((atual) => atual.filter((l) => l.chave !== id))}
+                aoLancar={() => void lancar()} />
+            </>
+          ) : <Alert tone="info">{motivoSemItens(pedido.status)}</Alert>}
+        </div>
+
       </div>
 
       <DialogosDaConta dialogo={dialogo} configuracao={configuracao} pedido={pedido} aoFechar={() => setDialogo(null)} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} />

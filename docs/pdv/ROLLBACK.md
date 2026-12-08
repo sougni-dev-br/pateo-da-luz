@@ -752,3 +752,15 @@ Migration `20261221090000_pdv_grupos_codigo`. Vem depois da contração (A1 (g))
    ```
 
 3. `git revert` do commit deste PR.
+
+## Atalhos F3 e F9 e conta à esquerda no lançamento
+
+**O que mudou:** na tela da conta (lançamento), a conta e os totais passaram para a esquerda e os produtos (grupos, busca, rascunho) para a direita, como no caixa que a equipe já usa. Entraram duas teclas que valem até dentro do campo de busca:
+- **F3** volta ao mapa de mesas. Com item no rascunho, não sai: avisa para lançar ou tirar os itens antes, e o aviso some quando o rascunho esvazia. No painel de pagamento volta à conta, como o Esc. Com uma ação em andamento (pré-conta imprimindo, lançamento), não faz nada.
+- **F9** leva à busca de produto e seleciona o que estava digitado. A tecla "/" faz o mesmo e, por isso, também passou a selecionar o texto.
+
+O aviso de erro da conta passou a rolar para a vista quando aparece. No celular nada muda: continuam as abas Produtos e Conta.
+
+**Banco e backend:** nada mudou.
+
+**Reverter:** `git revert` do commit deste PR.
