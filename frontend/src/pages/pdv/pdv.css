@@ -367,3 +367,29 @@
 .pdv-sem-cupom { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-sm); cursor: pointer; }
 .pdv-sem-cupom input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .pdv-parte { transition: none; } }
+
+/* ── Tela inicial do PDV ───────────────────────────────────────────────────────── */
+.pdv-inicio-topo { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
+.pdv-inicio-topo h1 { margin: 0; font-size: 28px; letter-spacing: -0.01em; }
+.pdv-inicio-situacao { margin: 0; display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-sm); }
+.pdv-inicio-situacao::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
+.pdv-inicio-vazia::before { display: none; }
+.pdv-inicio-aberto { color: var(--text); }
+.pdv-inicio-aberto::before { background: var(--success, #2f855a); }
+.pdv-inicio-grade { list-style: none; margin: var(--space-4) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); }
+.pdv-inicio-principal { grid-column: 1 / -1; }
+.pdv-inicio-bloco {
+  height: 100%; min-height: 132px; display: grid; grid-template-rows: auto auto 1fr; gap: 6px; align-content: start;
+  padding: var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--paper); color: var(--text);
+  text-decoration: none; transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.pdv-inicio-bloco svg { color: var(--muted); }
+.pdv-inicio-bloco strong { font-size: var(--fs-lg); }
+.pdv-inicio-bloco span { color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+.pdv-inicio-bloco:hover { transform: translateY(-2px); box-shadow: var(--shadow-sm); border-color: var(--gold); }
+.pdv-inicio-bloco:active { transform: translateY(0); }
+.pdv-inicio-bloco:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.pdv-inicio-principal .pdv-inicio-bloco { min-height: 150px; background: var(--pdv-ocupada, var(--tint-warning)); border-color: var(--gold); }
+.pdv-inicio-principal .pdv-inicio-bloco svg { color: var(--text); }
+.pdv-inicio-principal .pdv-inicio-bloco strong { font-size: 26px; }
+@media (prefers-reduced-motion: reduce) { .pdv-inicio-bloco, .pdv-inicio-bloco:hover { transition: none; transform: none; } }

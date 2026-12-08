@@ -133,6 +133,7 @@ const Users = lazy(() => import("./pages/Users").then((module) => ({ default: mo
 const FichasTecnicas = lazy(() => import("./pages/cardapio/fichas/FichasTecnicas").then((module) => ({ default: module.FichasTecnicas })));
 const PainelEventos = lazy(() => import("./pages/operacao/eventos/PainelEventos").then((module) => ({ default: module.PainelEventos })));
 const Pdv = lazy(() => import("./pages/pdv/Pdv").then((module) => ({ default: module.Pdv })));
+const InicioDoPdv = lazy(() => import("./pages/pdv/InicioDoPdv").then((module) => ({ default: module.InicioDoPdv })));
 const TurnoDoCaixa = lazy(() => import("./pages/pdv/TurnoDoCaixa").then((module) => ({ default: module.TurnoDoCaixa })));
 const CadastrosDoPdv = lazy(() => import("./pages/pdv/CadastrosDoPdv").then((module) => ({ default: module.CadastrosDoPdv })));
 const FiscalDoPdv = lazy(() => import("./pages/pdv/fiscal/FiscalDoPdv").then((module) => ({ default: module.FiscalDoPdv })));
@@ -193,7 +194,9 @@ const sections = [
   { id: "dashboard", label: "Dashboard", icon: BarChart3, showInSidebar: true, group: "Visão geral", path: "/", matchers: ["/", "/dashboard"], hidePageHeader: true },
   { id: "calendar", label: "Calendário", icon: CalendarDays, showInSidebar: true, group: "Visão geral", path: "/calendario", matchers: ["/calendario"], description: "O mês do restaurante: eventos, folgas, anotações e datas comemorativas", hidePageHeader: true },
   { id: "calendar-board", label: "Modo Lousa", icon: CalendarDays, showInSidebar: false, group: "Visão geral", path: "/calendario/lousa", matchers: ["/calendario/lousa"], hidePageHeader: true },
-  { id: "pdv", label: "PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv", matchers: ["/pdv"], hidePageHeader: true },
+  // /pdv é a tela inicial do PDV: abre para quem tem qualquer tela do PDV. A venda (/pdv/vender) exige o PDV.
+  { id: "pdv", label: "PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv", matchers: ["/pdv"], permissionAnyOf: ["pdv", "pdv-turno", "pdv-cadastros", "pdv-fiscal"], hidePageHeader: true },
+  { id: "pdv-vender", label: "PDV", icon: Store, showInSidebar: false, group: "PDV", path: "/pdv/vender", matchers: ["/pdv/vender"], permissionId: "pdv", hidePageHeader: true },
   { id: "pdv-turno", label: "Turno do caixa", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv/turno", matchers: ["/pdv/turno"], hidePageHeader: true },
   { id: "pdv-cadastros", label: "Cadastros do PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv/cadastros", matchers: ["/pdv/cadastros"], hidePageHeader: true },
   { id: "pdv-fiscal", label: "Fiscal do PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv/fiscal", matchers: ["/pdv/fiscal"], hidePageHeader: true },
@@ -855,7 +858,8 @@ export function App() {
               <Route path="/cardapio/fichas-tecnicas" element={<FichasTecnicas />} />
               <Route path="/cardapio/radar-insumos" element={<RadarInsumos />} />
               <Route path="/cardapio/plaquinhas" element={<Plaquinhas />} />
-              <Route path="/pdv" element={<Pdv />} />
+              <Route path="/pdv" element={<InicioDoPdv />} />
+              <Route path="/pdv/vender" element={<Pdv />} />
               <Route path="/pdv/turno" element={<TurnoDoCaixa />} />
               <Route path="/pdv/cadastros" element={<CadastrosDoPdv />} />
               <Route path="/pdv/fiscal" element={<FiscalDoPdv />} />

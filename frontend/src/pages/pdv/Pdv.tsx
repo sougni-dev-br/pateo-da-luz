@@ -1,4 +1,4 @@
-import { ClipboardList, FileText, LogOut, MonitorSmartphone, Settings } from "lucide-react";
+import { ClipboardList, FileText, House, LogOut, MonitorSmartphone, Settings } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -14,7 +14,10 @@ import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import "./pdv.css";
 import { tentar, useAcao } from "./useAcao";
 
-/** Entrada do PDV: turno do caixa → terminal → mapa de mesas → conta. */
+/** Caminho de volta à tela inicial nas telas de carregamento, abertura do turno e escolha do terminal. */
+const VOLTAR_AO_INICIO = <Link className="pdv-link pdv-link-discreto" to="/pdv"><House size={16} aria-hidden /> Início do PDV</Link>;
+
+/** Venda (/pdv/vender): turno do caixa → terminal → mapa de mesas → conta. */
 export function Pdv() {
   const { user } = useSession();
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
@@ -35,6 +38,7 @@ export function Pdv() {
   if (!estado) {
     return (
       <div className="pdv">
+        {VOLTAR_AO_INICIO}
         {erro ? <Alert tone="error">{erro} <Button size="sm" variant="secondary" onClick={() => void recarregar()}>Tentar de novo</Button></Alert> : <p className="pdv-muted">Carregando o PDV…</p>}
       </div>
     );
@@ -48,8 +52,8 @@ export function Pdv() {
     vender: hasPermission(user, "pdv", "create"),
   };
 
-  if (!estado.turno) return <AberturaDoTurno estado={estado} podeAbrir={pode.turno} aoAbrir={recarregar} />;
-  if (!estado.sessao) return <EscolhaDoTerminal estado={estado} podeCadastrar={pode.cadastros} podeVender={pode.vender} aoEntrar={recarregar} />;
+  if (!estado.turno) return <>{VOLTAR_AO_INICIO}<AberturaDoTurno estado={estado} podeAbrir={pode.turno} aoAbrir={recarregar} /></>;
+  if (!estado.sessao) return <>{VOLTAR_AO_INICIO}<EscolhaDoTerminal estado={estado} podeCadastrar={pode.cadastros} podeVender={pode.vender} aoEntrar={recarregar} /></>;
 
   return (
     <div className="pdv">
@@ -59,6 +63,7 @@ export function Pdv() {
           <span>{estado.sessao.terminal.nome}</span>
         </div>
         <nav className="pdv-barra-acoes" aria-label="Atalhos do PDV">
+          <Link className="pdv-link" to="/pdv"><House size={16} aria-hidden /> Início</Link>
           {pode.verTurno && <Link className="pdv-link" to="/pdv/turno"><ClipboardList size={16} aria-hidden /> Turno do caixa</Link>}
           {pode.cadastros && <Link className="pdv-link" to="/pdv/cadastros"><Settings size={16} aria-hidden /> Cadastros</Link>}
           {pode.fiscal && <Link className="pdv-link" to="/pdv/fiscal"><FileText size={16} aria-hidden /> Fiscal</Link>}

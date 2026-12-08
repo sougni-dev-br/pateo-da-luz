@@ -452,3 +452,14 @@ alguma de circulação, desative-a (não há exclusão física).
 
 **Antes de publicar:** conferir que não há mesa acima de 100 (`SELECT numero FROM "PdvMesa" WHERE numero > 100;`). Se houver,
 ela não pode mais ser editada pela tela: renumere antes.
+
+## Tela inicial do PDV
+
+**O que mudou:** `/pdv` passou a ser a tela inicial (blocos PDV, Caixa, Cadastros, Usuários, Configurações e Fiscal, cada um
+conforme a permissão). A venda (turno → terminal → mapa de mesas → conta) foi para `/pdv/vender`. A seção "PDV" do menu abre para
+quem tem qualquer permissão do PDV; a nova seção oculta "pdv-vender" exige a permissão "pdv".
+
+**Banco e backend:** nada mudou.
+
+**Reverter:** `git revert` do commit deste PR. Links salvos para `/pdv/vender` deixam de existir e caem na tela de entrada do
+ERP; `/pdv` volta a abrir a venda.
