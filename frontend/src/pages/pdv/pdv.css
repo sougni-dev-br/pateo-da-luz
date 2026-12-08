@@ -102,6 +102,9 @@
 .pdv-teclado button:disabled { opacity: 0.5; cursor: not-allowed; }
 .pdv-teclado .pdv-teclado-ok { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .pdv-teclado .pdv-teclado-ok:hover:not(:disabled) { background: var(--ink); opacity: 0.9; }
+.pdv-mesas-escondidas { margin: 0; padding: var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius-md); }
+.pdv-preferencia { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.pdv-preferencia p { margin: var(--space-1) 0 0; }
 .pdv-mesas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: var(--space-3); }
 .pdv-mesa {
   width: 100%; min-height: 108px; display: grid; grid-template-rows: auto auto 1fr auto; gap: 2px; align-content: start; text-align: left;

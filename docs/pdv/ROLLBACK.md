@@ -720,3 +720,35 @@ Migration `20261221090000_pdv_grupos_codigo`. Vem depois da contração (A1 (g))
    - As linhas da trilha ficam, porque a trilha não se apaga.
 
 3. `git revert` do commit deste PR: telas, backend e `schema.prisma`. O código antigo volta a pedir o código do produto no cadastro e a aceitar atalho só com número.
+
+## Mesas até 999 e preferências do operador
+
+**O que mudou:**
+- O número da mesa passou de 1 a 100 para 1 a 999, na tela e no servidor (só validação; o banco nunca teve trava de faixa).
+- Cada pessoa do PDV ganhou preferências de tela, guardadas por pessoa e válidas no ERP e em qualquer aparelho onde ela se identificar. A primeira é "Mostrar as mesas livres no mapa": desligada, o mapa mostra só as mesas ocupadas, e a mesa livre continua abrindo pelo número digitado.
+- Rotas novas: `GET /pdv/preferencias` e `POST /pdv/preferencias` (`{ mostrarMesasLivres? }`), também em `/pdv-aparelho`. O POST pede a permissão "pdv" de criar, a mesma de abrir mesa. A preferência é só aparência: não vai à trilha e não muda venda, caixa nem permissão.
+
+**Banco:** migration `20261222090000_pdv_preferencias`, que cria a tabela `PdvPreferencias` (chave = pessoa do PDV, chave estrangeira com RESTRICT). Ela só acrescenta; não altera nem renumera nada que já existe.
+
+**Antes de aplicar:** pg_dump do banco.
+
+**Reverter:**
+
+1. Conferir se há mesa acima de 100 (essas mesas não poderiam mais ser editadas pela tela depois de voltar o código):
+
+   ```sql
+   SELECT numero FROM "PdvMesa" WHERE numero > 100 ORDER BY numero;
+   ```
+
+   Se houver, desative ou renumere essas mesas antes. Elas continuam no banco: não há exclusão física de mesa.
+
+2. Tirar a tabela de preferências (as preferências salvas se perdem; todos voltam ao padrão, que mostra todas as mesas):
+
+   ```sql
+   BEGIN;
+   DROP TABLE "PdvPreferencias";
+   DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261222090000_pdv_preferencias';
+   COMMIT;
+   ```
+
+3. `git revert` do commit deste PR.

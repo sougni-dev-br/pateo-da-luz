@@ -34,29 +34,31 @@ function abrirMesas(numeros: number[]) {
 afterEach(() => vi.clearAllMocks());
 
 describe("número da mesa", () => {
-  test("só de 1 a 100", () => {
+  test("de 1 a 999: cabe salão com mais de 300 mesas", () => {
     expect(numeroDeMesa("1")).toBe(1);
-    expect(numeroDeMesa("100")).toBe(100);
+    expect(numeroDeMesa("350")).toBe(350);
+    expect(numeroDeMesa("999")).toBe(999);
     expect(numeroDeMesa("0")).toBeNull();
-    expect(numeroDeMesa("101")).toBeNull();
+    expect(numeroDeMesa("1000")).toBeNull();
     expect(numeroDeMesa("")).toBeNull();
   });
-  test("sugere o primeiro número livre; nenhum quando as 100 existem", () => {
+  test("sugere o primeiro número livre; nenhum quando as 999 existem", () => {
     expect(proximaMesaLivre([])).toBe(1);
     expect(proximaMesaLivre([1, 2, 4])).toBe(3);
-    expect(proximaMesaLivre(Array.from({ length: 100 }, (_, i) => i + 1))).toBeNull();
+    expect(proximaMesaLivre(Array.from({ length: 100 }, (_, i) => i + 1))).toBe(101);
+    expect(proximaMesaLivre(Array.from({ length: 999 }, (_, i) => i + 1))).toBeNull();
   });
 });
 
 describe("cadastro de mesas", () => {
-  test("mesa nova acima de 100 é recusada antes de ir ao servidor", async () => {
+  test("mesa nova acima de 999 é recusada antes de ir ao servidor", async () => {
     abrirMesas([1, 2]);
     fireEvent.click(await screen.findByRole("button", { name: "Novo" }));
-    const numero = screen.getByLabelText("Número (1 a 100)");
+    const numero = screen.getByLabelText("Número (1 a 999)");
     expect(numero).toHaveValue("3");
-    fireEvent.change(numero, { target: { value: "150" } });
+    fireEvent.change(numero, { target: { value: "1500" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    expect(await screen.findByText("O número da mesa vai de 1 a 100.")).toBeInTheDocument();
+    expect(await screen.findByText("O número da mesa vai de 1 a 999.")).toBeInTheDocument();
     expect(pdv.salvar).not.toHaveBeenCalled();
   });
 
@@ -76,17 +78,17 @@ describe("cadastro de mesas", () => {
     expect(pdv.cadastros).toHaveBeenCalledTimes(2);
   });
 
-  test("em lote: faixa invertida ou acima de 100 não vai ao servidor", async () => {
+  test("em lote: faixa invertida ou acima de 999 não vai ao servidor", async () => {
     abrirMesas([]);
     fireEvent.click(await screen.findByRole("button", { name: "Cadastrar várias" }));
     fireEvent.change(screen.getByLabelText("Da mesa"), { target: { value: "20" } });
     fireEvent.change(screen.getByLabelText("Até a mesa"), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(await screen.findByText("O número inicial não pode passar do final.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Até a mesa"), { target: { value: "120" } });
+    fireEvent.change(screen.getByLabelText("Até a mesa"), { target: { value: "1200" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     // A frase aparece na dica do formulário e no aviso de erro.
-    await waitFor(() => expect(screen.getAllByText("As mesas vão de 1 a 100.")).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText("As mesas vão de 1 a 999.")).toHaveLength(2));
     expect(pdv.mesasEmLote).not.toHaveBeenCalled();
   });
 });

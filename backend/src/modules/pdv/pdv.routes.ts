@@ -30,6 +30,7 @@ import { regraDaRota } from "./permissoes.js";
 import { alterarPessoa, contasParaVincular, criarPessoa, desligarOuReligar, listarPessoas, papeis } from "./pessoas.gestao.service.js";
 import { ativoEfetivo, CONTA_SEM_PESSOA, eu, pessoaDaConta, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES, temPermissao } from "./pessoas.service.js";
 import { listarSupervisores } from "./supervisao.service.js";
+import { minhasPreferencias, salvarPreferencias } from "./preferencias.service.js";
 import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
 import { cuponsDoDia, danfeDoCupom } from "./cupons.service.js";
 import { consultarTrilha, historicoDaConta, opcoesDaTrilha, trilhaEmCsv } from "./rastreabilidade.service.js";
@@ -189,6 +190,9 @@ export function registrarAtendimento(router: Router) {
   router.get("/mapa", leitura(() => mapa()));
   router.get("/catalogo", leitura(() => catalogo()));
   router.get("/supervisores", leitura((autor) => listarSupervisores(autor.userId)));
+  // Preferências de tela de quem está operando (a pessoa identificada no aparelho, ou a da conta do ERP).
+  router.get("/preferencias", leitura((autor) => minhasPreferencias(autor.userId)));
+  router.post("/preferencias", escrita(s.preferenciasSchema, (d, autor) => salvarPreferencias(autor.userId, d)));
 
   // ── Comandas ──────────────────────────────────────────────────────────────
   // Toda escrita de atendimento exige sessão de terminal (X-Pdv-Sessao no ERP; a do aparelho, no aparelho).

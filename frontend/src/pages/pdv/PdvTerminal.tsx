@@ -216,7 +216,7 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
         ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} />
         : estado.sessao && (contaAberta
         ? <Lancamento pedidoId={contaAberta} configuracao={estado.configuracao} aoVoltar={() => setContaAberta(null)} aoTrocarDeConta={setContaAberta} />
-        : <MapaDeMesas sessaoId={estado.sessao.id} podeVender aoAbrirConta={setContaAberta} />)}
+        : <MapaDeMesas key={quem.operadorId} sessaoId={estado.sessao.id} podeVender aoAbrirConta={setContaAberta} />)}
       {grade}
     </main>
   );
