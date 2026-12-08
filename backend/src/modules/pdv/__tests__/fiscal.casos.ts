@@ -8,7 +8,11 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import type { Test } from "supertest";
 
 import { prisma } from "../../../config/database.js";
+import { salvarEmitente } from "../../fiscal/cadastros.service.js";
 import { decifrar } from "../../fiscal/cifra.js";
+import { emitenteSchema } from "../../fiscal/fiscal.schema.js";
+import { usarPonte } from "../erp/ponte.js";
+import { ponteVazia } from "../erp/ponte-vazia.js";
 
 type Resposta = Test;
 type Cliente = {
@@ -28,7 +32,7 @@ const CNPJ_FILIAL = "11222333000262";
 const CNPJ_OUTRA_EMPRESA = "99887766000105";
 const CNPJ_CREDENCIADORA = "44556677000186";
 
-const emitente = (companyId: string, extra: object = {}) => ({
+const emitente = (companyId: string | null, extra: object = {}) => ({
   companyId, cnpj: "11.222.333/0001-81", inscricaoEstadual: "123456789012", razaoSocial: "Restaurante Fictício de Teste Ltda",
   nomeFantasia: "Restaurante Fictício", logradouro: "Rua das Amostras", numero: "100", complemento: "", bairro: "Centro",
   codigoMunicipio: "3550308", municipio: "São Paulo", uf: "sp", cep: "01000-000", telefone: "", crt: "SIMPLES",
@@ -75,6 +79,23 @@ export function casosFiscais(como: Como, ids: Record<string, string>) {
     const salvo = await g.put("/pdv/fiscal/emitente", emitente(ids.empresa)).expect(200);
     expect(salvo.body).toMatchObject({ cnpj: CNPJ_EMITENTE, uf: "SP", cep: "01000000", complemento: null, telefone: null, ambiente: "HOMOLOGACAO" });
     expect(salvo.body).not.toHaveProperty("cscHomologacaoCifrado");
+    expect(salvo.body.companyId).toBe(ids.empresa);
+    // A1 (g): com ERP, a empresa é obrigatória; a trilha do fiscal é a do PDV (PdvAuditoria, com cópia no AuditLog).
+    await g.put("/pdv/fiscal/emitente", emitente(null)).expect(422);
+    const naTrilha = await prisma.pdvAuditoria.findFirst({ where: { acao: { in: ["FISCAL_EMITENTE_CRIADO", "FISCAL_EMITENTE_ALTERADO"] } }, orderBy: { em: "desc" } });
+    expect(naTrilha?.origem).toBe("PDV");
+    expect(await prisma.auditLog.count({ where: { id: naTrilha!.id } })).toBe(1);
+    // Sem ERP (servidor da loja), o emitente fica sem empresa (K3), mesmo que venha uma.
+    usarPonte(ponteVazia);
+    try {
+      const autor = { userId: "pessoa-de-teste-fiscal", ipAddress: null, userAgent: "teste" };
+      const semErp = await salvarEmitente(emitenteSchema.parse(emitente("empresa-qualquer")), autor);
+      expect(semErp.companyId).toBeNull();
+      expect((await prisma.fiscalEmitente.findUniqueOrThrow({ where: { id: "unico" } })).empresaErpId).toBeNull();
+    } finally {
+      usarPonte();
+    }
+    await g.put("/pdv/fiscal/emitente", emitente(ids.empresa)).expect(200);
     process.env.FISCAL_PRODUCAO_LIBERADA = "sim";
     const semCertificado = await g.put("/pdv/fiscal/emitente", emitente(ids.empresa, { ambiente: "PRODUCAO" })).expect(422);
     expect(semCertificado.body.message).toMatch(/certificado/);

@@ -1,5 +1,6 @@
-// Casos da fase A1, PR (e): trilha própria das ações de gestão (PdvAuditoria) com cópia no AuditLog, espelho das
-// categorias do ERP e a contagem do resumo. Rodam DENTRO de pdv.integracao.test.ts (mesmo banco de teste e limpeza).
+// Casos da fase A1, PR (e): trilha própria das ações de gestão (PdvAuditoria) com cópia no AuditLog e a contagem do
+// resumo; do PR (g): categorias próprias do PDV e as chaves da contração. Rodam DENTRO de pdv.integracao.test.ts
+// (mesmo banco de teste e limpeza).
 // Dados fictícios.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -98,22 +99,47 @@ export function casosDaTrilha(como: Como, gerenteId: string) {
     expect(await prisma.auditLog.count({ where: { id: semErp!.id } })).toBe(1);
   });
 
-  test("A1 (e): categorias do PDV espelham o ERP (nova, renomeada, subcategoria, desativada)", async () => {
-    const pai = await prisma.dishCategory.create({ data: { name: `Bebidas ${marca}`, sortOrder: 3 } });
-    const filha = await prisma.dishCategory.create({ data: { name: `Sucos ${marca}`, parentId: pai.id } });
-    const lista = async () => ((await como("gerente").get("/pdv/cadastros").expect(200)).body.categorias as Array<{ id: string; name: string }>);
-    let categorias = await lista();
-    expect(categorias.find((c) => c.id === pai.id)?.name).toBe(`Bebidas ${marca}`);
-    expect(categorias.find((c) => c.id === filha.id)?.name).toBe(`Bebidas ${marca} › Sucos ${marca}`);
-    expect(await prisma.pdvCategoria.findUnique({ where: { id: filha.id }, select: { categoriaErpId: true } })).toEqual({ categoriaErpId: filha.id });
+  test("A1 (g): categorias próprias do PDV; a categoria nova do ERP não entra mais (o espelho parou)", async () => {
+    // `como` troca quem está logado para as próximas requisições: o leitor vem antes do cliente do gerente.
+    await como("leitor").post("/pdv/cadastros/categorias", { nome: `Bebidas ${marca}` }).expect(403);
+    const g = como("gerente");
+    const criada = await g.post("/pdv/cadastros/categorias", { nome: `Bebidas ${marca}`, ordem: 3 }).expect(201);
+    expect(criada.body).toMatchObject({ nome: `Bebidas ${marca}`, ordem: 3, ativa: true, veioDoErp: false });
+    const doErp = await prisma.dishCategory.create({ data: { name: `Sucos do ERP ${marca}` } });
+    let cadastros = (await g.get("/pdv/cadastros").expect(200)).body as {
+      categorias: Array<{ id: string; name: string }>; categoriasDoPdv: Array<{ id: string; ativa: boolean; produtos: number }>;
+    };
+    expect(cadastros.categorias.find((c) => c.id === criada.body.id)?.name).toBe(`Bebidas ${marca}`);
+    expect(cadastros.categorias.some((c) => c.id === doErp.id)).toBe(false);
+    expect(await prisma.pdvCategoria.findUnique({ where: { id: doErp.id } })).toBeNull();
+    // Produto só aceita categoria do PDV: a do ERP é "inexistente".
+    await g.post("/pdv/cadastros/produtos", { codigo: `C${marca.slice(0, 6)}`, nome: "Água", categoriaId: doErp.id, precoBase: "4" }).expect(422);
+    await g.post("/pdv/cadastros/produtos", { codigo: `C${marca.slice(0, 6)}`, nome: "Água", categoriaId: criada.body.id, precoBase: "4" }).expect(201);
 
-    await prisma.dishCategory.update({ where: { id: pai.id }, data: { name: `Bebidas geladas ${marca}` } });
-    await prisma.dishCategory.update({ where: { id: filha.id }, data: { isActive: false } });
-    categorias = await lista();
-    expect(categorias.find((c) => c.id === pai.id)?.name).toBe(`Bebidas geladas ${marca}`);
-    expect(categorias.some((c) => c.id === filha.id)).toBe(false);
-    expect(await prisma.pdvCategoria.findUnique({ where: { id: filha.id }, select: { ativa: true, nome: true } }))
-      .toEqual({ ativa: false, nome: `Bebidas geladas ${marca} › Sucos ${marca}` });
+    const g2 = g as Cliente & { put: (rota: string, corpo: object) => Test };
+    await g2.put(`/pdv/cadastros/categorias/${randomUUID()}`, { nome: "Nenhuma" }).expect(404);
+    await g2.put(`/pdv/cadastros/categorias/${criada.body.id}`, { nome: `Bebidas geladas ${marca}`, ordem: 3, ativa: false }).expect(200);
+    cadastros = (await g.get("/pdv/cadastros").expect(200)).body;
+    expect(cadastros.categorias.some((c) => c.id === criada.body.id)).toBe(false);
+    expect(cadastros.categoriasDoPdv.find((c) => c.id === criada.body.id)).toMatchObject({ ativa: false, produtos: 1 });
+    const trilha = await prisma.pdvAuditoria.findMany({ where: { entidade: "PdvCategoria", entidadeId: criada.body.id }, orderBy: { em: "asc" } });
+    expect(trilha.map((t) => t.acao)).toEqual(["PDV_CATEGORIA_CRIADA", "PDV_CATEGORIA_ALTERADA"]);
+    expect(trilha[1].antes).toMatchObject({ nome: `Bebidas ${marca}`, ativa: true });
+  });
+
+  test("A1 (g): contração — senha e identificação só de pessoa do PDV; produto sem FK com o ERP", async () => {
+    await expect(prisma.pdvSenha.create({ data: { pessoaId: `sem-pessoa-${marca}`, senhaHash: "x" } })).rejects.toThrow();
+    const restricoes = await prisma.$queryRaw<Array<{ nome: string; alvo: string }>>`
+      SELECT conname AS nome, confrelid::regclass::text AS alvo FROM pg_constraint
+      WHERE contype = 'f' AND conrelid::regclass::text IN ('"PdvProduto"', '"PdvModificadorOpcao"', '"PdvSenha"', '"PdvIdentificacao"')
+        AND confrelid::regclass::text NOT IN ('"PdvAparelho"', '"PdvSessao"', '"PdvProduto"')
+      ORDER BY 1`;
+    expect(restricoes).toEqual([
+      { nome: "PdvIdentificacao_operadorId_fkey", alvo: '"PdvPessoa"' },
+      { nome: "PdvModificadorOpcao_categoriaId_fkey", alvo: '"PdvCategoria"' },
+      { nome: "PdvProduto_categoriaId_fkey", alvo: '"PdvCategoria"' },
+      { nome: "PdvSenha_userId_fkey", alvo: '"PdvPessoa"' },
+    ]);
   });
 
   test("A1 (e): o resumo conta a autoaprovação recusada pela trilha do PDV, não pelo AuditLog", async () => {

@@ -6,8 +6,12 @@ import { ponteErp } from "./ponte-erp.js";
 
 /** Pessoa do ERP como o PDV a vê: só o que a grade, os nomes e as regras usam. */
 export type UsuarioErp = { id: string; nome: string; ativo: boolean };
-/** Categoria do cardápio do ERP como o espelho do PDV a guarda: subcategoria já vem como "Pai › Filho" (D-A1-6). */
-export type CategoriaErp = { id: string; nome: string; ordem: number; ativa: boolean };
+/** Empresa do cadastro do ERP, com o que preenche o emitente da NFC-e (A1 (g)). Os nomes são os do ERP. */
+export type EmpresaErp = {
+  id: string; tradeName: string; legalName: string; cnpj: string; stateRegistration: string | null; phone: string | null;
+  zipCode: string | null; address: string | null; addressNumber: string | null; addressComplement: string | null;
+  neighborhood: string | null; city: string | null; state: string | null;
+};
 /** Nome mostrado quando a ponte não devolve a categoria de um produto. */
 export const SEM_CATEGORIA = "Sem categoria";
 
@@ -54,8 +58,10 @@ export interface PonteErp {
   perfisDoErp(): Promise<PerfilErp[]>;
   /** Perfil e permissão efetiva do ERP de um usuário, ativo ou não, nas chaves do PDV. Inexistente: null. */
   permissoesDoErp(usuarioErpId: string): Promise<{ perfil: string; permissoes: MapaDePermissoes } | null>;
-  /** Todas as categorias do cardápio, ativas ou não: a origem do espelho `PdvCategoria` até a contração (§8.6). */
-  categoriasDoErp(): Promise<CategoriaErp[]>;
+  /** Empresas ativas do cadastro do ERP, em ordem de nome fantasia: a escolha do emitente fiscal. */
+  empresasAtivas(): Promise<EmpresaErp[]>;
+  /** A empresa existe e está ativa no ERP? Sem ERP: null (não decide nada). */
+  empresaAtiva(id: string): Promise<boolean | null>;
   pratoExiste(id: string): Promise<boolean>;
   produtoExiste(id: string): Promise<boolean>;
   /** Cópia no AuditLog do ERP, com o id da PdvAuditoria. Repetir a mesma cópia não grava duas linhas. */

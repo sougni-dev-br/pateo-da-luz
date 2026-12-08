@@ -1,6 +1,7 @@
 -- PDV, fase A1: preenchimento de pessoas, categorias e auditoria. É o mesmo SQL da migration
 -- 20261218090100_pdv_a1_separacao (um teste confere que os dois não se separam).
 -- Roda de novo, sem duplicar, antes dos PRs (d), (e) e (g) da A1, para cobrir o que foi gravado no meio do caminho.
+-- Depois da contração (PR (g)) não rode mais: ele copiaria de novo categorias do cardápio do ERP para a PdvCategoria.
 -- Só no banco local e com autorização; em produção, entra no checklist do dia (R-A1-7). pg_dump antes.
 --   psql "<url do banco>" -v ON_ERROR_STOP=1 -f scripts/pdv-a1-preencher.sql
 BEGIN;

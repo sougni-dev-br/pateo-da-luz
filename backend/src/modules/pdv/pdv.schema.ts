@@ -170,6 +170,12 @@ export const produtoSchema = z.object({
   atalho: texto(10).nullable().optional(),
 }).refine((p) => !(p.dishId && p.productId), { message: "aponte para uma ficha OU um insumo, não os dois", path: ["productId"] });
 
+export const categoriaSchema = z.object({
+  nome: texto(60).refine((v) => v.length >= 2, "informe o nome"),
+  ordem: z.number().int().min(0).max(9999).default(0),
+  ativa: z.boolean().default(true),
+});
+
 export const mesaSchema = z.object({
   numero: z.number().int().min(1).max(9999),
   nome: texto(40).nullable().optional(),

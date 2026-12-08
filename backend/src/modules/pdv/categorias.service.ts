@@ -1,42 +1,28 @@
-// Categorias do PDV (fase A1, docs/PDV_A1_SEPARACAO_PLANO.md §4.3 e §8.6). O PDV lê só a PdvCategoria. Até a
-// contração ela é espelho das categorias do cardápio do ERP, com o MESMO id (o PdvProduto ainda tem a FK para a
-// DishCategory): o espelho cria as novas, acerta nome, ordem e ativa, e desativa a que sumiu do ERP. Sem ERP, não há
-// o que espelhar e vale o que já está na PdvCategoria.
+// Categorias do PDV (fase A1, docs/PDV_A1_SEPARACAO_PLANO.md §4.3 e §8.6). O PDV lê só a PdvCategoria. Desde a
+// contração (PR (g)) ela é do próprio PDV: o gestor cria e altera em Cadastros, e o espelho do cardápio do ERP parou.
+// As que vieram do ERP guardam `categoriaErpId` só como histórico. Sem exclusão: desativar.
 import { prisma } from "../../config/database.js";
-import { ponte, SEM_CATEGORIA } from "./erp/ponte.js";
+import { SEM_CATEGORIA } from "./erp/ponte.js";
+import { naoEncontrado, type Autor } from "./pdv.erros.js";
+import { auditar } from "./trilha.service.js";
 
 export type CategoriaDoPdv = { id: string; nome: string };
-
-/** Acerta a PdvCategoria com o cardápio do ERP. Roda ao abrir os cadastros e antes de salvar produto ou modificador. */
-export async function espelharCategorias() {
-  if (!ponte().temErp) return;
-  const [doErp, espelho, produtos, modificadores] = await Promise.all([
-    ponte().categoriasDoErp(),
-    prisma.pdvCategoria.findMany({ where: { categoriaErpId: { not: null } } }),
-    prisma.pdvProduto.findMany({ distinct: ["categoriaId"], select: { categoriaId: true } }),
-    prisma.pdvModificadorOpcao.findMany({ where: { categoriaId: { not: null } }, distinct: ["categoriaId"], select: { categoriaId: true } }),
-  ]);
-  // Lista vazia do ERP não é "o ERP apagou tudo": não desativa nada.
-  if (!doErp.length) return;
-  const emUso = new Set([...produtos, ...modificadores].map((p) => p.categoriaId));
-  const noEspelho = new Map(espelho.map((c) => [c.categoriaErpId, c]));
-  const noErp = new Set(doErp.map((c) => c.id));
-  for (const c of doErp) {
-    const atual = noEspelho.get(c.id);
-    if (!atual) {
-      // Entra a ativa e a inativa que o PDV usa (o produto antigo continua com nome e salvando).
-      if (c.ativa || emUso.has(c.id)) await prisma.pdvCategoria.createMany({ data: [{ id: c.id, nome: c.nome, ordem: c.ordem, ativa: c.ativa, categoriaErpId: c.id }], skipDuplicates: true });
-    } else if (atual.nome !== c.nome || atual.ordem !== c.ordem || atual.ativa !== c.ativa) {
-      await prisma.pdvCategoria.update({ where: { id: atual.id }, data: { nome: c.nome, ordem: c.ordem, ativa: c.ativa } });
-    }
-  }
-  const sumiram = espelho.filter((c) => c.ativa && !noErp.has(c.categoriaErpId!)).map((c) => c.id);
-  if (sumiram.length) await prisma.pdvCategoria.updateMany({ where: { id: { in: sumiram } }, data: { ativa: false } });
-}
 
 /** Categorias ativas, na ordem de exibição e nome: a lista do cadastro de produto. */
 export async function categoriasAtivas(): Promise<CategoriaDoPdv[]> {
   return prisma.pdvCategoria.findMany({ where: { ativa: true }, orderBy: [{ ordem: "asc" }, { nome: "asc" }, { id: "asc" }], select: { id: true, nome: true } });
+}
+
+/** Todas as categorias, ativas primeiro, com quantos produtos cada uma tem: a lista da aba Categorias. */
+export async function todasAsCategorias() {
+  const [categorias, uso] = await Promise.all([
+    prisma.pdvCategoria.findMany({ orderBy: [{ ativa: "desc" }, { ordem: "asc" }, { nome: "asc" }, { id: "asc" }] }),
+    prisma.pdvProduto.groupBy({ by: ["categoriaId"], _count: { _all: true } }),
+  ]);
+  const produtos = new Map(uso.map((u) => [u.categoriaId, u._count._all]));
+  return categorias.map((c) => ({
+    id: c.id, nome: c.nome, ordem: c.ordem, ativa: c.ativa, veioDoErp: c.categoriaErpId !== null, produtos: produtos.get(c.id) ?? 0,
+  }));
 }
 
 /** As categorias destes ids, ativas ou não, em ordem de nome. */
@@ -51,7 +37,25 @@ export async function nomesDasCategorias(ids: string[]) {
   return (id: string) => nomes.get(id) ?? SEM_CATEGORIA;
 }
 
-/** A categoria existe no PDV (ativa ou não, como antes no ERP: o produto antigo continua salvando). */
+/** A categoria existe no PDV (ativa ou não: o produto antigo continua salvando). */
 export async function categoriaExiste(id: string) {
   return Boolean(await prisma.pdvCategoria.findUnique({ where: { id }, select: { id: true } }));
+}
+
+type CategoriaEntrada = { nome: string; ordem: number; ativa: boolean };
+
+/**
+ * Cria ou altera. O nome não é único (o ERP tinha o mesmo nome no salão e no delivery). Desativar tira a categoria da
+ * lista do cadastro de produto; os produtos que já a usam continuam com ela.
+ */
+export async function salvarCategoria(id: string | null, dados: CategoriaEntrada, autor: Autor) {
+  const data = { nome: dados.nome, ordem: dados.ordem, ativa: dados.ativa };
+  let antes = null;
+  if (id) {
+    antes = await prisma.pdvCategoria.findUnique({ where: { id }, select: { nome: true, ordem: true, ativa: true } });
+    if (!antes) throw naoEncontrado("Categoria");
+  }
+  const salva = id ? await prisma.pdvCategoria.update({ where: { id }, data }) : await prisma.pdvCategoria.create({ data });
+  await auditar(autor, { acao: id ? "PDV_CATEGORIA_ALTERADA" : "PDV_CATEGORIA_CRIADA", entidade: "PdvCategoria", entidadeId: salva.id, antes, depois: data });
+  return { id: salva.id, nome: salva.nome, ordem: salva.ordem, ativa: salva.ativa, veioDoErp: salva.categoriaErpId !== null };
 }

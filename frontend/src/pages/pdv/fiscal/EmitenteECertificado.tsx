@@ -62,16 +62,20 @@ function FormEmitente({ dados, podeAdministrar, aoSalvar }: Props) {
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
-    if (await rodar(() => pdvFiscal.salvarEmitente({ ...f, serieNfce: Number(f.serieNfce) }))) { setSalvo(true); aoSalvar(); }
+    const companyId = dados.temErp ? f.companyId || null : null;
+    if (await rodar(() => pdvFiscal.salvarEmitente({ ...f, companyId, serieNfce: Number(f.serieNfce) }))) { setSalvo(true); aoSalvar(); }
   }
 
   return (
     <form className="pdv-cartao pdv-form" onSubmit={(e) => void salvar(e)} aria-labelledby="fiscal-emitente">
       <h2 id="fiscal-emitente">Emitente</h2>
-      <Select label="Empresa do cadastro" value={f.companyId} disabled={!podeAdministrar}
-        onChange={(e) => { const emp = dados.empresas.find((x) => x.id === e.target.value); if (emp) { setSalvo(false); setF(emitenteDaEmpresa(emp, f)); } }}
-        options={[{ value: "", label: "Escolha…" }, ...dados.empresas.map((x) => ({ value: x.id, label: `${x.tradeName} · ${cnpjLegivel(soDigitos(x.cnpj))}` }))]}
-        hint="Os dados da empresa vêm preenchidos; confira cada um com o cartão do CNPJ e a inscrição estadual." />
+      {/* Sem ERP (servidor da loja), não há empresa do cadastro: os dados do emitente são digitados aqui. */}
+      {dados.temErp && (
+        <Select label="Empresa do cadastro" value={f.companyId ?? ""} disabled={!podeAdministrar}
+          onChange={(e) => { const emp = dados.empresas.find((x) => x.id === e.target.value); if (emp) { setSalvo(false); setF(emitenteDaEmpresa(emp, f)); } }}
+          options={[{ value: "", label: "Escolha…" }, ...dados.empresas.map((x) => ({ value: x.id, label: `${x.tradeName} · ${cnpjLegivel(soDigitos(x.cnpj))}` }))]}
+          hint="Os dados da empresa vêm preenchidos; confira cada um com o cartão do CNPJ e a inscrição estadual." />
+      )}
       <div className="pdv-linha-campos">
         <TextField label="CNPJ" inputMode="numeric" {...campo("cnpj")} />
         <TextField label="Inscrição estadual" inputMode="numeric" {...campo("inscricaoEstadual")} />
