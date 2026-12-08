@@ -22,6 +22,7 @@ import * as s from "./pdv.schema.js";
 import { pedidoSerializado } from "./pedido.base.js";
 import { aplicarAcrescimo, aplicarDesconto, alterarTaxa, cancelarPedido, fecharPedido, informarConsumidor, preConta } from "./pedido.service.js";
 import { gerarPareamento, listarAparelhos, revogarAparelho } from "./aparelho.service.js";
+import { gerarCodigoDeSenha } from "./codigo-senha.service.js";
 import { definirSenha, gerirSenha, minhaSenha } from "./senha.service.js";
 import { regraDaRota } from "./permissoes.js";
 import { alterarPessoa, contasParaVincular, criarPessoa, desligarOuReligar, listarPessoas, papeis } from "./pessoas.gestao.service.js";
@@ -145,7 +146,7 @@ function atendimento<T>(schema: Schema<T>, acao: (dados: T, autor: Autor, reques
   };
 }
 
-function leitura(acao: (autor: Autor, request: Request) => Promise<unknown>) {
+export function leitura(acao: (autor: Autor, request: Request) => Promise<unknown>) {
   return async (request: Request, response: Response) => {
     const autor = await autorDaSessao(request, response);
     if (!autor) return;
@@ -234,42 +235,88 @@ export function registrarCaixas(router: Router) {
 registrarAtendimento(pdvRouter);
 registrarCaixas(pdvRouter);
 
-// ── Turno e sessão ──────────────────────────────────────────────────────────
-pdvRouter.post("/turno/abrir", escrita(s.abrirTurnoSchema, (d, a) => abrirTurno(d, a), 201));
-pdvRouter.get("/turno/:id/resumo", leitura((a, r) => resumoDoTurno(p(r), a)));
-pdvRouter.get("/turno/:id/resumo/envios", leitura((_a, r) => enviosDoTurno(p(r))));
-pdvRouter.post("/turno/:id/resumo/reenviar", escrita(s.vazioSchema, (_d, a, r) => reenviarResumoDoTurno(p(r), a)));
-pdvRouter.post("/turno/dia/:dia/resumo", escrita(s.vazioSchema, async (_d, a, r) => {
-  const dia = s.dia.safeParse(r.params.dia);
-  if (!dia.success) throw new ErroDoPdv(422, "Dia inválido.");
-  return enviarResumoDoDia(dia.data, a);
-}));
-pdvRouter.post("/turno/:id/encerrar", escrita(s.encerrarVendasSchema, (d, a, r) => encerrarVendas(p(r), d, a)));
+/**
+ * Gestão: turno, rastreabilidade, cadastros (sem o fiscal, que muda no PR (g)), pessoas e aparelhos. No /pdv pelo
+ * login do ERP e na gestão do aparelho (pdv.gestao.ts), onde quem age é o gestor que digitou nome e senha.
+ */
+export function registrarGestao(router: Router) {
+  // ── Turno e sessão ──────────────────────────────────────────────────────────
+  router.post("/turno/abrir", escrita(s.abrirTurnoSchema, (d, a) => abrirTurno(d, a), 201));
+  router.get("/turno/:id/resumo", leitura((a, r) => resumoDoTurno(p(r), a)));
+  router.get("/turno/:id/resumo/envios", leitura((_a, r) => enviosDoTurno(p(r))));
+  router.post("/turno/:id/resumo/reenviar", escrita(s.vazioSchema, (_d, a, r) => reenviarResumoDoTurno(p(r), a)));
+  router.post("/turno/dia/:dia/resumo", escrita(s.vazioSchema, async (_d, a, r) => {
+    const dia = s.dia.safeParse(r.params.dia);
+    if (!dia.success) throw new ErroDoPdv(422, "Dia inválido.");
+    return enviarResumoDoDia(dia.data, a);
+  }));
+  router.post("/turno/:id/encerrar", escrita(s.encerrarVendasSchema, (d, a, r) => encerrarVendas(p(r), d, a)));
+
+  // ── Rastreabilidade (pdv-turno ver) ─────────────────────────────────────────
+  router.get("/turno/rastreabilidade", consulta(s.paginaTrilhaSchema, (d, a) => consultarTrilha(d, a)));
+  router.get("/turno/rastreabilidade/opcoes", consulta(s.filtroTrilhaSchema, (d) => {
+    if (!d.dia) throw new ErroDoPdv(422, "Escolha o dia.");
+    return opcoesDaTrilha(d.dia);
+  }));
+  router.get("/turno/rastreabilidade/csv", async (request, response) => {
+    const autor = await autorDaSessao(request, response);
+    if (!autor) return;
+    const dados = parseBody(s.filtroTrilhaSchema, request.query ?? {}, response);
+    if (!dados) return;
+    try {
+      const csv = await trilhaEmCsv(dados, autor);
+      response.setHeader("Content-Type", "text/csv; charset=utf-8");
+      response.setHeader("Content-Disposition", `attachment; filename="pdv-rastreabilidade-${dados.dia ?? "turno"}.csv"`);
+      response.status(200).send(csv);
+    } catch (erro) {
+      if (!(erro instanceof ErroDoPdv)) throw erro;
+      response.status(erro.status).json({ message: erro.message });
+    }
+  });
+
+  // ── Cadastros ───────────────────────────────────────────────────────────────
+  router.get("/cadastros", leitura(() => listarCadastros()));
+  router.post("/cadastros/produtos", escrita(s.produtoSchema, (d, a) => salvarProduto(null, d, a), 201));
+  router.put("/cadastros/produtos/:id", escrita(s.produtoSchema, (d, a, r) => salvarProduto(p(r), d, a)));
+  router.post("/cadastros/mesas", escrita(s.mesaSchema, (d, a) => salvarMesa(null, d, a), 201));
+  router.put("/cadastros/mesas/:id", escrita(s.mesaSchema, (d, a, r) => salvarMesa(p(r), d, a)));
+  router.post("/cadastros/modificadores", escrita(s.modificadorSchema, (d, a) => salvarModificador(null, d, a), 201));
+  router.put("/cadastros/modificadores/:id", escrita(s.modificadorSchema, (d, a, r) => salvarModificador(p(r), d, a)));
+  router.post("/cadastros/tabelas", escrita(s.tabelaPrecoSchema, (d, a) => salvarTabela(null, d, a), 201));
+  router.put("/cadastros/tabelas/:id", escrita(s.tabelaPrecoSchema, (d, a, r) => salvarTabela(p(r), d, a)));
+  router.post("/cadastros/terminais", escrita(s.terminalSchema, (d, a) => salvarTerminal(null, d, a), 201));
+  router.put("/cadastros/terminais/:id", escrita(s.terminalSchema, (d, a, r) => salvarTerminal(p(r), d, a)));
+  router.post("/cadastros/pontos-caixa", escrita(s.pontoCaixaSchema, (d, a) => salvarPontoCaixa(null, d, a), 201));
+  router.put("/cadastros/pontos-caixa/:id", escrita(s.pontoCaixaSchema, (d, a, r) => salvarPontoCaixa(p(r), d, a)));
+  router.get("/cadastros/resumo", leitura((a) => configuracaoDoResumo(a)));
+  router.post("/cadastros/resumo/destinatarios", escrita(s.destinatarioSchema, (d, a) => salvarDestinatario(null, d, a), 201));
+  router.put("/cadastros/resumo/destinatarios/:id", escrita(s.destinatarioSchema, (d, a, r) => salvarDestinatario(p(r), d, a)));
+  router.post("/cadastros/resumo/destinatarios/:id/teste", escrita(s.vazioSchema, (_d, a, r) => enviarTeste(p(r), a)));
+  router.put("/cadastros/resumo/limite", escrita(s.limiteAlertaSchema, (d, a) => salvarLimiteDeAlerta(d.limiteAlertaDiferenca, a)));
+  router.put("/cadastros/configuracao", escrita(s.configuracaoSchema, (d, a) => salvarConfiguracao(d, a)));
+
+  // ── Pessoas e aparelhos (o serviço exige "pdv-cadastros" administrar) ─────────
+  router.get("/cadastros/pessoas", leitura((autor) => listarPessoas(autor)));
+  router.get("/cadastros/pessoas/contas-do-erp", leitura((autor) => contasParaVincular(autor)));
+  router.get("/cadastros/papeis", leitura((autor) => papeis(autor)));
+  router.post("/cadastros/pessoas", escrita(s.novaPessoaSchema, (d, a) => criarPessoa(d, a), 201));
+  router.put("/cadastros/pessoas/:id", escrita(s.alterarPessoaSchema, (d, a, r) => alterarPessoa(p(r), d, a)));
+  router.post("/cadastros/pessoas/:id/desligar", escrita(s.desligarPessoaSchema, (d, a, r) => desligarOuReligar(p(r), "desligar", d, a)));
+  router.post("/cadastros/pessoas/:id/religar", escrita(s.desligarPessoaSchema, (d, a, r) => desligarOuReligar(p(r), "religar", d, a)));
+  router.post("/cadastros/pessoas/:id/senha", escrita(s.gerirSenhaSchema, (d, a, r) => gerirSenha(p(r), d.acao, d.motivo, a)));
+  // O código aparece só nesta resposta; a pessoa o usa na própria entrada da grade do aparelho (A1 §8.4).
+  router.post("/cadastros/pessoas/:id/codigo-senha", escrita(s.vazioSchema, (_d, a, r) => gerarCodigoDeSenha(p(r), a), 201));
+  router.get("/cadastros/aparelhos", leitura((autor) => listarAparelhos(autor)));
+  router.post("/cadastros/terminais/:id/pareamento", escrita(s.vazioSchema, (_d, a, r) => gerarPareamento(p(r), a), 201));
+  router.post("/cadastros/aparelhos/:id/revogar", escrita(s.revogarAparelhoSchema, (d, a, r) => revogarAparelho(p(r), d.motivo, a)));
+}
+
+registrarGestao(pdvRouter);
+
+// ── Sessões de terminal do ERP (o aparelho tem a própria sessão) ─────────────
 pdvRouter.get("/sessoes", leitura((autor) => sessoesAbertas(autor.userId)));
 pdvRouter.post("/sessoes", escrita(s.abrirSessaoSchema, (d, a) => abrirSessao(d.terminalId, a), 201));
 pdvRouter.post("/sessoes/:id/encerrar", escrita(s.encerrarSessaoSchema, (d, a, r) => encerrarSessao(p(r), d.motivo, a)));
-
-// ── Rastreabilidade (pdv-turno ver) ─────────────────────────────────────────
-pdvRouter.get("/turno/rastreabilidade", consulta(s.paginaTrilhaSchema, (d, a) => consultarTrilha(d, a)));
-pdvRouter.get("/turno/rastreabilidade/opcoes", consulta(s.filtroTrilhaSchema, (d) => {
-  if (!d.dia) throw new ErroDoPdv(422, "Escolha o dia.");
-  return opcoesDaTrilha(d.dia);
-}));
-pdvRouter.get("/turno/rastreabilidade/csv", async (request, response) => {
-  const autor = await autorDaSessao(request, response);
-  if (!autor) return;
-  const dados = parseBody(s.filtroTrilhaSchema, request.query ?? {}, response);
-  if (!dados) return;
-  try {
-    const csv = await trilhaEmCsv(dados, autor);
-    response.setHeader("Content-Type", "text/csv; charset=utf-8");
-    response.setHeader("Content-Disposition", `attachment; filename="pdv-rastreabilidade-${dados.dia ?? "turno"}.csv"`);
-    response.status(200).send(csv);
-  } catch (erro) {
-    if (!(erro instanceof ErroDoPdv)) throw erro;
-    response.status(erro.status).json({ message: erro.message });
-  }
-});
 
 // ── A própria pessoa: quem é, o papel e o que pode no PDV (os botões das telas usam isto) ──
 pdvRouter.get(ROTA_EU, leitura((autor) => eu(autor.userId, autor.contaLogadaId ?? null)));
@@ -277,27 +324,6 @@ pdvRouter.get(ROTA_EU, leitura((autor) => eu(autor.userId, autor.contaLogadaId ?
 // ── Senha do PDV (a própria) ────────────────────────────────────────────────
 pdvRouter.get("/senha", leitura((autor) => minhaSenha(autor.userId)));
 pdvRouter.post("/senha", escrita(s.senhaSchema, (d, a) => definirSenha(d.senha, a)));
-
-// ── Cadastros ───────────────────────────────────────────────────────────────
-pdvRouter.get("/cadastros", leitura(() => listarCadastros()));
-pdvRouter.post("/cadastros/produtos", escrita(s.produtoSchema, (d, a) => salvarProduto(null, d, a), 201));
-pdvRouter.put("/cadastros/produtos/:id", escrita(s.produtoSchema, (d, a, r) => salvarProduto(p(r), d, a)));
-pdvRouter.post("/cadastros/mesas", escrita(s.mesaSchema, (d, a) => salvarMesa(null, d, a), 201));
-pdvRouter.put("/cadastros/mesas/:id", escrita(s.mesaSchema, (d, a, r) => salvarMesa(p(r), d, a)));
-pdvRouter.post("/cadastros/modificadores", escrita(s.modificadorSchema, (d, a) => salvarModificador(null, d, a), 201));
-pdvRouter.put("/cadastros/modificadores/:id", escrita(s.modificadorSchema, (d, a, r) => salvarModificador(p(r), d, a)));
-pdvRouter.post("/cadastros/tabelas", escrita(s.tabelaPrecoSchema, (d, a) => salvarTabela(null, d, a), 201));
-pdvRouter.put("/cadastros/tabelas/:id", escrita(s.tabelaPrecoSchema, (d, a, r) => salvarTabela(p(r), d, a)));
-pdvRouter.post("/cadastros/terminais", escrita(s.terminalSchema, (d, a) => salvarTerminal(null, d, a), 201));
-pdvRouter.put("/cadastros/terminais/:id", escrita(s.terminalSchema, (d, a, r) => salvarTerminal(p(r), d, a)));
-pdvRouter.post("/cadastros/pontos-caixa", escrita(s.pontoCaixaSchema, (d, a) => salvarPontoCaixa(null, d, a), 201));
-pdvRouter.put("/cadastros/pontos-caixa/:id", escrita(s.pontoCaixaSchema, (d, a, r) => salvarPontoCaixa(p(r), d, a)));
-pdvRouter.get("/cadastros/resumo", leitura((a) => configuracaoDoResumo(a)));
-pdvRouter.post("/cadastros/resumo/destinatarios", escrita(s.destinatarioSchema, (d, a) => salvarDestinatario(null, d, a), 201));
-pdvRouter.put("/cadastros/resumo/destinatarios/:id", escrita(s.destinatarioSchema, (d, a, r) => salvarDestinatario(p(r), d, a)));
-pdvRouter.post("/cadastros/resumo/destinatarios/:id/teste", escrita(s.vazioSchema, (_d, a, r) => enviarTeste(p(r), a)));
-pdvRouter.put("/cadastros/resumo/limite", escrita(s.limiteAlertaSchema, (d, a) => salvarLimiteDeAlerta(d.limiteAlertaDiferenca, a)));
-pdvRouter.put("/cadastros/configuracao", escrita(s.configuracaoSchema, (d, a) => salvarConfiguracao(d, a)));
 
 // ── Fiscal (pdv-fiscal): ver lê; o cadastro fiscal do produto é editar; o resto é administrar ──
 // Nada aqui emite nota (a emissão é no fechamento da conta; aqui só se liga ou desliga). Certificado, senha e CSC entram cifrados e nunca voltam na resposta.
@@ -312,16 +338,3 @@ pdvRouter.post("/fiscal/tributos", escrita(fs.tributosSchema, (d, a) => importar
 pdvRouter.put("/fiscal/emissao", escrita(fs.emissaoSchema, (d, a) => ligarEmissao(d.emitirNfce, a)));
 pdvRouter.post("/fiscal/credenciadoras", escrita(fs.credenciadoraSchema, (d, a) => salvarCredenciadora(null, d, a), 201));
 pdvRouter.put("/fiscal/credenciadoras/:id", escrita(fs.credenciadoraSchema, (d, a, r) => salvarCredenciadora(p(r), d, a)));
-
-// ── Pessoas e aparelhos (o serviço exige "pdv-cadastros" administrar) ─────────
-pdvRouter.get("/cadastros/pessoas", leitura((autor) => listarPessoas(autor)));
-pdvRouter.get("/cadastros/pessoas/contas-do-erp", leitura((autor) => contasParaVincular(autor)));
-pdvRouter.get("/cadastros/papeis", leitura((autor) => papeis(autor)));
-pdvRouter.post("/cadastros/pessoas", escrita(s.novaPessoaSchema, (d, a) => criarPessoa(d, a), 201));
-pdvRouter.put("/cadastros/pessoas/:id", escrita(s.alterarPessoaSchema, (d, a, r) => alterarPessoa(p(r), d, a)));
-pdvRouter.post("/cadastros/pessoas/:id/desligar", escrita(s.desligarPessoaSchema, (d, a, r) => desligarOuReligar(p(r), "desligar", d, a)));
-pdvRouter.post("/cadastros/pessoas/:id/religar", escrita(s.desligarPessoaSchema, (d, a, r) => desligarOuReligar(p(r), "religar", d, a)));
-pdvRouter.post("/cadastros/pessoas/:id/senha", escrita(s.gerirSenhaSchema, (d, a, r) => gerirSenha(p(r), d.acao, d.motivo, a)));
-pdvRouter.get("/cadastros/aparelhos", leitura((autor) => listarAparelhos(autor)));
-pdvRouter.post("/cadastros/terminais/:id/pareamento", escrita(s.vazioSchema, (_d, a, r) => gerarPareamento(p(r), a), 201));
-pdvRouter.post("/cadastros/aparelhos/:id/revogar", escrita(s.revogarAparelhoSchema, (d, a, r) => revogarAparelho(p(r), d.motivo, a)));

@@ -77,7 +77,8 @@ export function Pdv() {
   );
 }
 
-function AberturaDoTurno({ estado, podeAbrir, aoAbrir }: { estado: EstadoPdv; podeAbrir: boolean; aoAbrir: () => void }) {
+/** Também na gestão do aparelho (`noAparelho`): lá não há as páginas do ERP, então os atalhos viram texto. */
+export function AberturaDoTurno({ estado, podeAbrir, aoAbrir, noAparelho = false }: { estado: EstadoPdv; podeAbrir: boolean; aoAbrir: () => void; noAparelho?: boolean }) {
   const [numero, setNumero] = useState<1 | 2>(new Date().getHours() < 16 ? 1 : 2);
   const [fundos, setFundos] = useState<Record<string, string>>({});
   const [liberando, setLiberando] = useState<PedidoDeAutorizacao | null>(null);
@@ -132,7 +133,7 @@ function AberturaDoTurno({ estado, podeAbrir, aoAbrir }: { estado: EstadoPdv; po
         <p className="pdv-muted">O turno do PDV é separado do formulário do Caixa Operacional Diário e não grava no faturamento.</p>
         {pendentes.length > 0 && (
           <Alert tone="warning">
-            Há turno de dia anterior por conferir. <Link to="/pdv/turno">Conferir os caixas</Link> antes de abrir, ou peça a liberação de quem confere.
+            Há turno de dia anterior por conferir. {noAparelho ? "Confira os caixas na aba Turno" : <Link to="/pdv/turno">Conferir os caixas</Link>} antes de abrir, ou peça a liberação de quem confere.
           </Alert>
         )}
         <fieldset className="pdv-segmentos">
@@ -143,7 +144,7 @@ function AberturaDoTurno({ estado, podeAbrir, aoAbrir }: { estado: EstadoPdv; po
             </label>
           ))}
         </fieldset>
-        {semPonto && <Alert tone="warning">Nenhum ponto de caixa ativo. <Link to="/pdv/cadastros?aba=pontos">Cadastrar um ponto de caixa</Link></Alert>}
+        {semPonto && <Alert tone="warning">Nenhum ponto de caixa ativo. {noAparelho ? "Cadastre um ponto de caixa na aba Cadastros." : <Link to="/pdv/cadastros?aba=pontos">Cadastrar um ponto de caixa</Link>}</Alert>}
         {fixo && estado.pontosCaixa.map((ponto, i) => (
           <TextField key={ponto.id} label={estado.pontosCaixa.length === 1 ? "Fundo de troco (R$)" : `Fundo de troco · ${ponto.nome} (R$)`} inputMode="decimal"
             value={fundos[ponto.id] ?? ""} onChange={(e) => setFundos((atual) => ({ ...atual, [ponto.id]: e.target.value }))} placeholder="0,00" autoFocus={i === 0}

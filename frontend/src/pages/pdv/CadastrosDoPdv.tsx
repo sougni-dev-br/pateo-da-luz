@@ -37,7 +37,8 @@ export function valorParaEnvio(texto: string): string | null {
 
 type Props<T> = { dados: Dados; podeEditar: boolean; aoSalvar: () => void; editar?: T };
 
-export function CadastrosDoPdv() {
+/** `noAparelho`: na gestão do aparelho, sem o atalho de volta ao PDV do ERP. */
+export function CadastrosDoPdv({ noAparelho = false }: { noAparelho?: boolean } = {}) {
   const quem = useEuNoPdv();
   const [parametros, setParametros] = useSearchParams();
   const [dados, setDados] = useState<Dados | null>(null);
@@ -58,7 +59,7 @@ export function CadastrosDoPdv() {
   return (
     <div className="pdv pdv-cadastros">
       <header className="pdv-barra">
-        <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>
+        {!noAparelho && <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>}
         <h1>Cadastros do PDV</h1>
       </header>
       <Tabs tabs={[...abas]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-cad" aria-label="Cadastros do PDV" />

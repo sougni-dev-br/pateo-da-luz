@@ -459,3 +459,31 @@ revert:
 - as categorias voltam a ser lidas do ERP; a `PdvCategoria` fica como estava.
 
 Reverta este PR antes do (d), se os dois forem revertidos.
+
+## Fase A1 (f) — gestão no aparelho sem o ERP e código de cadastro de senha, sem migration
+
+Backend e telas. O que muda:
+
+- **Gestão no aparelho** (`/pdv-aparelho/gestao`, `pdv.gestao.ts`): quem administra os cadastros do PDV escolhe o
+  nome e digita a senha do PDV; nome e senha vão em toda requisição (cabeçalhos `X-Pdv-Gestor` e
+  `X-Pdv-Gestor-Senha`) e o servidor confere senha, ativo efetivo, "pdv-cadastros" administrar e a regra da rota a
+  cada ação. Abre o turno, mostra o Turno do caixa e os cadastros (sem o fiscal, que muda no (g)). A tela guarda nome
+  e senha só em memória e sai sozinha depois de 90 segundos parada ou quando a tela fica oculta;
+- **código de cadastro de senha** (§8.4): o gestor gera em Pessoas e papéis (no ERP ou na gestão do aparelho) para
+  quem está ativo, ainda sem senha e sem poder de aprovar nem administrar; a pessoa usa na própria entrada da grade do aparelho
+  (`POST /pdv-aparelho/codigo-senha`). Grava em `PdvCodigoSenha` (só o hash) e os eventos `CODIGO_SENHA_*`;
+  a primeira identificação depois do uso mostra o aviso, e a lista de Pessoas e papéis mostra "senha definida por
+  código" até a pessoa trocar; zerar ou definir a senha e desligar a pessoa cancelam o código pendente;
+- `pdv.routes.ts` agrupou as rotas de gestão em `registrarGestao` (mesmas rotas e regras no `/pdv`);
+  `pareamento.limite.ts` passou a servir também ao código (teto de 5 erros por aparelho em 10 minutos).
+
+**Reverter:** primeiro o frontend (publicar o build anterior), depois `git revert` do commit deste PR no backend. Não
+há SQL a rodar. Com o backend antigo e as telas novas, o botão "Gestão" e o cadastro por código só dariam erro.
+Depois do revert:
+
+- as senhas definidas por código continuam valendo (ficam na `PdvSenha`, como qualquer outra);
+- os códigos ainda não usados deixam de valer (a rota some); as linhas da `PdvCodigoSenha` ficam (o banco recusa
+  apagar) e não atrapalham o código antigo, que não as lê;
+- quem ficou sem senha volta a defini-la só pelo ERP, em PDV › Turno do caixa.
+
+Reverta este PR antes do (e), se os dois forem revertidos.

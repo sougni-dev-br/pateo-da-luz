@@ -5,7 +5,9 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 
 import { liberaRota, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES } from "./pessoas.service.js";
 import { autenticarAparelho, parear, type AparelhoAutenticado } from "./aparelho.service.js";
-import { autorDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
+import { autorDoAparelho, gestoresDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
+import { usarCodigoDeSenha } from "./codigo-senha.service.js";
+import { gestaoDoAparelho } from "./pdv.gestao.js";
 import { ErroDoPdv, type SessaoDoAutor } from "./pdv.erros.js";
 import { registrarAtendimento, registrarCaixas, responder, validarId, type RequisicaoDoAparelho } from "./pdv.routes.js";
 import * as s from "./pdv.schema.js";
@@ -84,6 +86,8 @@ pdvAparelhoRouter.get("/eu", async (request, response) => {
     ocupado,
     identificacao,
     pessoas: sessao ? await pessoasDaGrade() : [],
+    // Para a gestão no aparelho (nome e senha a cada ação), que vale também sem turno aberto.
+    gestores: await gestoresDoAparelho(),
   });
 });
 
@@ -105,6 +109,36 @@ pdvAparelhoRouter.post("/sair", async (request, response) => {
   const sessao = await sessaoOuErro(req, response);
   if (sessao === undefined) return;
   await responder(response, 200, async () => (sessao ? sairDoAparelho(req.aparelho!, sessao, origemDe(request)) : { ok: true }));
+});
+
+/** A primeira senha sem o ERP: a pessoa, na própria entrada da grade, digita o código do gestor e escolhe a senha. */
+pdvAparelhoRouter.post("/codigo-senha", async (request, response) => {
+  const req = request as ComAparelho;
+  const dados = parseBody(s.usarCodigoSenhaSchema, request.body ?? {}, response);
+  if (!dados) return;
+  const sessao = await sessaoOuErro(req, response);
+  if (sessao === undefined) return;
+  await responder(response, 200, () => usarCodigoDeSenha(req.aparelho!, sessao, dados, origemDe(request)));
+});
+
+// ── Gestão no aparelho, sem o ERP: nome e senha do gestor a cada ação (pdv.gestao.ts) ──
+pdvAparelhoRouter.use("/gestao", async (request: Request, response: Response, next: NextFunction) => {
+  const req = request as ComAparelho;
+  const autor = await gestaoDoAparelho.autenticar(request, response, (gestorId) => autorDoAparelho(req.aparelho!, origemDe(request), gestorId));
+  if (!autor) return;
+  // A sessão do aparelho só abre depois de o gestor ser conferido: senha errada não deixa sessão aberta no turno.
+  let sessao: SessaoDoAutor | null = null;
+  try {
+    sessao = await sessaoDoAparelho(req.aparelho!, origemDe(request));
+  } catch (erro) {
+    // Terminal ocupado por outro aparelho: a gestão segue, sem sessão (o turno e os cadastros não dependem dela).
+    if (!(erro instanceof ErroDoPdv)) throw erro;
+  }
+  req.autorDoPdv = { ...autor, sessao };
+  next();
+}, gestaoDoAparelho.router, (_request: Request, response: Response) => {
+  // Sem isto, a rota que a gestão não tem cairia no atendimento abaixo e pediria identificação.
+  response.status(404).json({ message: "Esta ação não está na gestão do aparelho." });
 });
 
 // ── Atendimento: pessoa identificada e com a permissão do PDV que a rota pede ──

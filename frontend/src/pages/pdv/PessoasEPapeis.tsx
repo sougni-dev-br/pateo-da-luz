@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import {
   ACOES_PDV, CHAVES_PDV, ROTULO_ACAO, ROTULO_CHAVE, novoClientId, pdv,
-  type Acoes, type AlteracaoDaPessoa, type ChavePdv, type ContaDoErp, type MapaDePermissoes, type PapelDoPdv, type PessoaDoPdv, type SituacaoDaSenha,
+  type Acoes, type AlteracaoDaPessoa, type ChavePdv, type CodigoDeSenha, type ContaDoErp, type MapaDePermissoes, type PapelDoPdv, type PessoaDoPdv, type SituacaoDaSenha,
 } from "../../api/pdv";
 import { Alert, Button, EmptyState, TextField } from "../../design-system";
 import { PedirMotivo, quando } from "./AparelhosEPessoas";
@@ -53,7 +53,11 @@ type Pedido =
   | { tipo: "nova"; vinculo: boolean }
   | { tipo: "editar"; pessoa: PessoaDoPdv }
   | { tipo: "desligar" | "religar"; pessoa: PessoaDoPdv; clientId: string }
-  | { tipo: "senha"; pessoa: PessoaDoPdv; acao: AcaoDeSenha };
+  | { tipo: "senha"; pessoa: PessoaDoPdv; acao: AcaoDeSenha }
+  | { tipo: "codigo"; pessoa: PessoaDoPdv };
+
+/** Código de cadastro de senha (A1 §8.4): para quem está ativo, ainda sem senha, e não é quem gera. */
+const podeReceberCodigo = (p: PessoaDoPdv, souEu: boolean) => !souEu && p.ativoEfetivo && p.senha === "SEM_SENHA";
 
 /**
  * Cadastros do PDV › Pessoas e papéis: quem usa o PDV, o papel de cada um e os ajustes individuais.
@@ -63,6 +67,7 @@ export function PessoasEPapeis({ euId }: { euId: string | null }) {
   const [pessoas, setPessoas] = useState<PessoaDoPdv[] | null>(null);
   const [papeis, setPapeis] = useState<PapelDoPdv[]>([]);
   const [pedido, setPedido] = useState<Pedido | null>(null);
+  const [codigo, setCodigo] = useState<CodigoDeSenha | null>(null);
   const { erro, rodar } = useAcao();
 
   const carregar = useCallback(() => rodar(async () => {
@@ -86,8 +91,8 @@ export function PessoasEPapeis({ euId }: { euId: string | null }) {
       </div>
       <p className="pdv-muted">
         O que cada pessoa faz dentro do PDV vem do papel dela e dos ajustes individuais feitos aqui, não das permissões do ERP.
-        Quem entra no PDV pelo login do ERP precisa estar vinculado a uma conta do ERP. Cada pessoa define a própria senha de 6 dígitos;
-        ninguém, nem o gestor, vê a senha.
+        Quem entra no PDV pelo login do ERP precisa estar vinculado a uma conta do ERP. Cada pessoa define a própria senha de 6 dígitos
+        (no ERP, ou no aparelho com um código de cadastro de senha gerado aqui); ninguém, nem o gestor, vê a senha.
       </p>
       {erro && <Alert tone="error">{erro}</Alert>}
       {pedido?.tipo === "nova" && <FormNovaPessoa key={String(pedido.vinculo)} vinculo={pedido.vinculo} papeis={papeis} aoCancelar={fechar} aoSalvar={salvo} />}
@@ -105,6 +110,27 @@ export function PessoasEPapeis({ euId }: { euId: string | null }) {
       {pedido?.tipo === "senha" && (
         <PedirMotivo titulo={`${ACOES_DE_SENHA[pedido.acao]} a senha de ${pedido.pessoa.nome}`} rotulo={ACOES_DE_SENHA[pedido.acao]} aoCancelar={fechar}
           aoConfirmar={async (motivo) => { await pdv.gerirSenha(pedido.pessoa.id, pedido.acao, motivo); await carregar(); return true; }} />
+      )}
+      {pedido?.tipo === "codigo" && (
+        <div className="pdv-cartao pdv-form" role="dialog" aria-label={`Código de cadastro de senha para ${pedido.pessoa.nome}`}>
+          <h3>Código de cadastro de senha para {pedido.pessoa.nome}</h3>
+          <p className="pdv-muted">
+            Entregue o código só a {pedido.pessoa.nome}. No aparelho, ela toca no próprio nome, digita o código e escolhe a senha.
+            Vale 10 minutos e uma vez só; gerar outro cancela este. Fica registrado que foi você quem gerou, e ela é avisada na primeira entrada.
+          </p>
+          <div className="pdv-acoes">
+            <Button variant="secondary" onClick={fechar}>Cancelar</Button>
+            <Button onClick={() => void rodar(async () => { setCodigo(await pdv.gerarCodigoSenha(pedido.pessoa.id)); setPedido(null); })}>Gerar código</Button>
+          </div>
+        </div>
+      )}
+      {codigo && (
+        <div className="pdv-cartao pdv-form" role="status">
+          <h3>Código para {codigo.pessoa}</h3>
+          <p className="pdv-codigo-pareamento"><strong>{codigo.codigo}</strong></p>
+          <p className="pdv-muted">Vale até {quando(codigo.expiraEm)}, uma vez só. Este código não aparece de novo.</p>
+          <div className="pdv-acoes"><Button variant="secondary" onClick={() => { setCodigo(null); void carregar(); }}>Fechar</Button></div>
+        </div>
       )}
       {!pessoas && !erro && <p className="pdv-muted">Carregando…</p>}
       {pessoas && pessoas.length === 0 && <EmptyState title="Nenhuma pessoa no PDV" description="Cadastre uma pessoa só do PDV ou vincule uma conta do ERP." />}
@@ -130,6 +156,7 @@ function LinhaDaPessoa({ pessoa: p, souEu, aoPedir }: { pessoa: PessoaDoPdv; sou
           {" · "}{SITUACAO_DA_SENHA[p.senha]}{p.senhaDefinidaEm ? ` em ${quando(p.senhaDefinidaEm)}` : ""}
         </small>
         <small>Pode: {resumoDoEfetivo(p.permissoes)}</small>
+        {p.senhaPorCodigo && <small className="pdv-alerta-texto">Senha definida por código em {quando(p.senhaPorCodigo.em)}; vale até a pessoa trocar.</small>}
         {comAjuste.length > 0 && <small>Ajuste individual em: {comAjuste.map((c) => ROTULO_CHAVE[c]).join(", ")}</small>}
         {p.ativo && p.ativoNoErp === false && <small>Para voltar ao PDV, religue a conta no ERP.</small>}
       </div>
@@ -142,6 +169,11 @@ function LinhaDaPessoa({ pessoa: p, souEu, aoPedir }: { pessoa: PessoaDoPdv; sou
               ? <Button size="sm" variant="secondary" onClick={() => aoPedir({ tipo: "desligar", pessoa: p, clientId: novoClientId() })}>Desligar</Button>
               : <Button size="sm" variant="secondary" onClick={() => aoPedir({ tipo: "religar", pessoa: p, clientId: novoClientId() })}>Religar</Button>}
           </>}
+        {podeReceberCodigo(p, souEu) && (
+          <Button size="sm" variant="secondary" aria-label={`Gerar código de cadastro de senha para ${p.nome}`} onClick={() => aoPedir({ tipo: "codigo", pessoa: p })}>
+            Código de senha
+          </Button>
+        )}
         {acoesDeSenha(p).map((a) => (
           <Button key={a} size="sm" variant="secondary" aria-label={`${ACOES_DE_SENHA[a]} a senha de ${p.nome}`} onClick={() => aoPedir({ tipo: "senha", pessoa: p, acao: a })}>
             {ACOES_DE_SENHA[a]} senha

@@ -34,3 +34,6 @@ main.pdvt-tela { min-height: 100dvh; padding: var(--space-4); background: var(--
 
 /* Caixa no aparelho: mesma largura da conta, em coluna. */
 .pdvt-caixa { display: grid; gap: var(--space-4); max-width: 760px; width: 100%; margin: 0 auto; }
+
+/* Gestão no aparelho (A1 PR f): o botão fica abaixo da grade, discreto. */
+.pdvt-gestao { justify-content: center; padding: 0 1rem 1.5rem; }

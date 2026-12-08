@@ -34,6 +34,7 @@ import { casosFiscais } from "./fiscal.casos.js";
 import { casosDeEmissao } from "./emissao.casos.js";
 import { casosDePessoas, type Conta } from "./pessoas.casos.js";
 import { casosDaTrilha } from "./trilha.casos.js";
+import { casosDaGestaoNoAparelho } from "./gestao.casos.js";
 import { aplicar, planejar } from "../a1/papeis.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
@@ -87,7 +88,7 @@ function como(quem: Quem | null) {
 const TABELAS_PDV = [
   "PdvEvento", "PdvAjusteAuditoria", "PdvPagamento", "PdvItemModificador", "PdvItemPedido", "PdvPedido", "PdvComanda", "PdvSessao",
   "TurnoCaixaContagem", "TurnoCaixaMovimento", "TurnoCaixa", "PdvTabelaPrecoItem", "PdvTabelaPreco", "PdvModificadorOpcao",
-  "PdvProduto", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
+  "PdvProduto", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvCodigoSenha", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
   "PdvEnvioResumo", "PdvDestinatarioResumo",
   "FiscalProduto", "FiscalTributoAproximado", "PdvCredenciadora", "FiscalCertificado", "FiscalEmitente",
   "NotaFiscalEvento", "NotaFiscal", "FiscalLacuna", "FiscalNumeracao",
@@ -928,6 +929,9 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(await errosDoTablet()).toBe(MAX_ERROS_POR_APARELHO);
     await zerarPessoas();
   }, 60_000);
+
+  // A1 (f): gestão no aparelho e código de cadastro de senha, com o 2º turno ainda aberto.
+  casosDaGestaoNoAparelho(como, ap, { gerenteId: USUARIOS.gerente.id, caixaId: USUARIOS.caixa.id, pin: PIN, gerarCodigo });
 
   test("aparelho revogado volta ao pareamento na próxima requisição", async () => {
     const celular = await prisma.pdvAparelho.findFirstOrThrow({ where: { terminalId: ids.celular } });
