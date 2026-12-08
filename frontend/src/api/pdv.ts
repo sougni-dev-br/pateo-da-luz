@@ -42,6 +42,8 @@ export type ComandaNoMapa = {
 };
 export type MesaNoMapa = { id: string; numero: number; nome: string | null; capacidade: number | null; status: "LIVRE" | "OCUPADA" | "CONTA_PEDIDA"; comandas: ComandaNoMapa[] };
 export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[] };
+/** Preferências de tela de quem está operando (valem no ERP e em qualquer aparelho). */
+export type Preferencias = { mostrarMesasLivres: boolean };
 
 export type ProdutoDoCatalogo = { id: string; codigo: string; nome: string; tipo: string; atalho: string | null; categoriaId: string; categoria: string; preco: string; tabela: string | null };
 export type ModificadorDoCatalogo = { id: string; produtoId: string | null; categoriaId: string | null; descricao: string; precoAdicional: string };
@@ -272,6 +274,9 @@ export const pdv = {
   mapa: () => chamar<Mapa>("/pdv/mapa"),
   catalogo: () => chamar<Catalogo>("/pdv/catalogo"),
   supervisores: () => chamar<Supervisor[]>("/pdv/supervisores"),
+  preferencias: () => chamar<Preferencias>("/pdv/preferencias"),
+  /** Manda só o que mudou; devolve todas. */
+  salvarPreferencias: (mudancas: Partial<Preferencias>) => post<Preferencias>("/pdv/preferencias", mudancas),
 
   abrirTurno: (dados: AbrirTurno) => post<{ id: string }>("/pdv/turno/abrir", dados),
   resumoDoTurno: (turnoId: string) => chamar<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/resumo`),

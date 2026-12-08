@@ -90,7 +90,7 @@ const TABELAS_PDV = [
   "PdvEvento", "PdvAjusteAuditoria", "PdvPagamento", "PdvItemModificador", "PdvItemPedido", "PdvPedido", "PdvComanda", "PdvSessao",
   "TurnoCaixaContagem", "TurnoCaixaMovimento", "TurnoCaixa", "PdvTabelaPrecoItem", "PdvTabelaPreco", "PdvModificadorOpcao",
   "PdvProduto", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvCodigoSenha", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
-  "PdvEnvioResumo", "PdvDestinatarioResumo",
+  "PdvEnvioResumo", "PdvDestinatarioResumo", "PdvPreferencias",
   "FiscalProduto", "FiscalTributoAproximado", "PdvCredenciadora", "FiscalCertificado", "FiscalEmitente",
   "PdvParteItem", "PdvParte", "PdvDivisao", "NotaFiscalEvento", "NotaFiscal", "FiscalLacuna", "FiscalNumeracao",
 ];
@@ -177,13 +177,16 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     ids.semCebola = (await g.post("/pdv/cadastros/modificadores", { produtoId: ids.prato, descricao: "Sem cebola" }).expect(201)).body.id;
     ids.mesa1 = (await g.post("/pdv/cadastros/mesas", { numero: 1, capacidade: 4 }).expect(201)).body.id;
     ids.mesa2 = (await g.post("/pdv/cadastros/mesas", { numero: 2 }).expect(201)).body.id;
-    // Mesas vão de 1 a 100.
+    // Mesas vão de 1 a 999 (salão com mais de 300 mesas cabe).
     await g.post("/pdv/cadastros/mesas", { numero: 0 }).expect(400);
-    await g.post("/pdv/cadastros/mesas", { numero: 101 }).expect(400);
-    await g.put(`/pdv/cadastros/mesas/${ids.mesa2}`, { numero: 150 }).expect(400);
+    await g.post("/pdv/cadastros/mesas", { numero: 1000 }).expect(400);
+    await g.put(`/pdv/cadastros/mesas/${ids.mesa2}`, { numero: 1500 }).expect(400);
+    const grande = await g.post("/pdv/cadastros/mesas", { numero: 999, ativa: false }).expect(201);
+    expect(grande.body).toMatchObject({ numero: 999, ativa: false });
+    await prisma.pdvMesa.delete({ where: { id: grande.body.id } });
     // Em lote: cria só as que faltam; a 1 e a 2 ficam como estão (a 1 continua com 4 lugares).
     await g.post("/pdv/cadastros/mesas/lote", { de: 5, ate: 3 }).expect(400);
-    await g.post("/pdv/cadastros/mesas/lote", { de: 1, ate: 101 }).expect(400);
+    await g.post("/pdv/cadastros/mesas/lote", { de: 1, ate: 1000 }).expect(400);
     const auditadosAntes = await prisma.pdvAuditoria.count({ where: { acao: "PDV_MESAS_CRIADAS_EM_LOTE" } });
     const lote = await g.post("/pdv/cadastros/mesas/lote", { de: 1, ate: 5, capacidade: 2 }).expect(201);
     expect(lote.body).toEqual({ criadas: 3, jaExistiam: 2 });
@@ -833,6 +836,22 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(semSenha.body.message).toMatch(/senha do PDV/);
     await pc.post(`/turno/caixas/${caixaDoTurno.id}/conferir`, { justificativa: "teste", senha: PIN }).expect(409);
     ids.pedidoAparelho = pedido;
+  });
+
+  test("preferências: cada pessoa tem as suas, no aparelho e no ERP; sem nada salvo, o padrão", async () => {
+    const pc = ap(aparelho.salao);
+    await pc.post("/identificar", { operadorId: USUARIOS.caixa.id, senha: SENHA_CAIXA }).expect(200);
+    expect((await pc.get("/preferencias").expect(200)).body).toEqual({ mostrarMesasLivres: true });
+    expect((await pc.post("/preferencias", { mostrarMesasLivres: false }).expect(200)).body).toEqual({ mostrarMesasLivres: false });
+    // A mesma pessoa pelo ERP vê o que salvou no aparelho; outra pessoa continua no padrão.
+    expect((await como("caixa").get("/pdv/preferencias").expect(200)).body).toEqual({ mostrarMesasLivres: false });
+    expect((await como("gerente").get("/pdv/preferencias").expect(200)).body).toEqual({ mostrarMesasLivres: true });
+    // Corpo vazio não apaga nada; campo desconhecido ou tipo errado é recusado.
+    expect((await como("caixa").post("/pdv/preferencias", {}).expect(200)).body).toEqual({ mostrarMesasLivres: false });
+    await como("caixa").post("/pdv/preferencias", { mostrarMesasLivres: "não" }).expect(400);
+    await como("caixa").post("/pdv/preferencias", { outra: true }).expect(400);
+    expect((await como("caixa").post("/pdv/preferencias", { mostrarMesasLivres: true }).expect(200)).body).toEqual({ mostrarMesasLivres: true });
+    await pc.post("/identificar", { operadorId: USUARIOS.gerente.id, senha: PIN }).expect(200);
   });
 
   test("aparelho: quem fez não autoriza; outra pessoa autoriza com a própria senha", async () => {

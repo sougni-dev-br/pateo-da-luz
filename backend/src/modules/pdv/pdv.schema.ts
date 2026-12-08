@@ -182,9 +182,9 @@ export const produtoSchema = z.object({
   atalho: texto(10).refine((v) => v === "" || /[^0-9]/.test(v), "o atalho precisa ter letra: só número é o código do produto").nullable().optional(),
 }).refine((p) => !(p.dishId && p.productId), { message: "aponte para uma ficha OU um insumo, não os dois", path: ["productId"] });
 
-/** Mesas numeradas de 1 a 100: o salão cabe aí e o garçom acha a mesa pelo número. */
-export const MESA_MAXIMA = 100;
-const numeroDaMesa = z.number().int().min(1, "a mesa vai de 1 a 100").max(MESA_MAXIMA, "a mesa vai de 1 a 100");
+/** Mesas numeradas de 1 a 999 (três dígitos): cabe salão grande, e o garçom acha a mesa pelo número. */
+export const MESA_MAXIMA = 999;
+const numeroDaMesa = z.number().int().min(1, `a mesa vai de 1 a ${MESA_MAXIMA}`).max(MESA_MAXIMA, `a mesa vai de 1 a ${MESA_MAXIMA}`);
 const lugares = z.number().int().min(1).max(99).nullable().optional();
 /** Grupo da venda. Sem código: é automático. O grupo de cima é opcional; a cor, #RRGGBB. */
 export const categoriaSchema = z.object({
@@ -243,6 +243,9 @@ export const configuracaoSchema = z.object({
   vendaPorPesoAtiva: z.boolean(),
   modoCaixa: z.enum(["FIXO", "POR_PESSOA"]).optional(),
 });
+
+/** Preferências da pessoa: manda só o que mudou. */
+export const preferenciasSchema = z.object({ mostrarMesasLivres: z.boolean().optional() }).strict();
 
 export const vazioSchema = z.object({}).passthrough().transform(() => ({}));
 export const pessoasSchema = z.object({ clientId, pessoas: z.number().int().min(1).max(99) });

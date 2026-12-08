@@ -28,8 +28,9 @@ const ABAS = [
   { value: "configuracao", label: "Configuração" },
 ] as const;
 type Aba = (typeof ABAS)[number]["value"];
-/** Mesas vão de 1 a 100 (o servidor recusa fora disso). */
-export const MESA_MAXIMA = 100;
+/** Mesas vão de 1 a 999, três dígitos (o servidor recusa fora disso). */
+export const MESA_MAXIMA = 999;
+const FAIXA_DAS_MESAS = `1 a ${MESA_MAXIMA}`;
 const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const TIPOS_PRODUTO = { UNITARIO: "Unidade", POR_PESSOA: "Por pessoa", FAIXA_HORARIO: "Faixa de horário", PESO: "Por quilo" } as const;
 
@@ -278,7 +279,7 @@ function FormCategoria({ registro, todos, aoFechar, aoSalvar }: { registro: Cate
 }
 
 type Mesa = Dados["mesas"][number];
-/** Primeiro número livre de 1 a 100, para sugerir na mesa nova; vazio se todas já existem. */
+/** Primeiro número livre da faixa, para sugerir na mesa nova; vazio se todas já existem. */
 export function proximaMesaLivre(numeros: number[]): number | null {
   const usados = new Set(numeros);
   for (let n = 1; n <= MESA_MAXIMA; n += 1) if (!usados.has(n)) return n;
@@ -305,7 +306,7 @@ function Mesas({ dados, podeEditar, aoSalvar }: Props<Mesa>) {
   );
 }
 
-/** Número de mesa digitado: inteiro de 1 a 100, senão null. */
+/** Número de mesa digitado: inteiro da faixa, senão null. */
 export function numeroDeMesa(texto: string): number | null {
   const n = Number(texto);
   return texto !== "" && Number.isInteger(n) && n >= 1 && n <= MESA_MAXIMA ? n : null;
@@ -323,7 +324,7 @@ function FormMesa({ registro, proximo, aoFechar, aoSalvar }: { registro: Mesa | 
   const { ocupado, erro, setErro, rodar } = useAcao();
   const salvar = async () => {
     const numero = numeroDeMesa(f.numero);
-    if (numero === null) return setErro("O número da mesa vai de 1 a 100.");
+    if (numero === null) return setErro(`O número da mesa vai de ${FAIXA_DAS_MESAS}.`);
     const capacidade = lugaresDaMesa(f.capacidade);
     if (capacidade === undefined) return setErro("Lugares: de 1 a 99.");
     const ok = await rodar(() => pdv.salvar("mesas", registro?.id ?? null, { numero, nome: f.nome.trim() || null, capacidade, ativa: f.ativa }));
@@ -332,7 +333,7 @@ function FormMesa({ registro, proximo, aoFechar, aoSalvar }: { registro: Mesa | 
   return (
     <Formulario titulo={registro ? `Editar mesa ${registro.numero}` : "Nova mesa"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
       <div className="pdv-linha-campos">
-        <TextField label="Número (1 a 100)" inputMode="numeric" maxLength={3} value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value.replace(/\D/g, "") })} autoFocus />
+        <TextField label={`Número (${FAIXA_DAS_MESAS})`} inputMode="numeric" maxLength={3} value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value.replace(/\D/g, "") })} autoFocus />
         <TextField label="Lugares (opcional)" inputMode="numeric" value={f.capacidade} onChange={(e) => setF({ ...f, capacidade: e.target.value.replace(/\D/g, "") })} />
       </div>
       <TextField label="Apelido (opcional)" value={f.nome} maxLength={40} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: varanda" />
@@ -349,7 +350,7 @@ function FormLoteDeMesas({ inicio, aoFechar, aoSalvar }: { inicio: number | null
   const ate = numeroDeMesa(f.ate);
   const faixaOk = de !== null && ate !== null && de <= ate;
   const salvar = async () => {
-    if (de === null || ate === null) return setErro("As mesas vão de 1 a 100.");
+    if (de === null || ate === null) return setErro(`As mesas vão de ${FAIXA_DAS_MESAS}.`);
     if (de > ate) return setErro("O número inicial não pode passar do final.");
     const capacidade = lugaresDaMesa(f.capacidade);
     if (capacidade === undefined) return setErro("Lugares: de 1 a 99.");
@@ -367,7 +368,7 @@ function FormLoteDeMesas({ inicio, aoFechar, aoSalvar }: { inicio: number | null
         <TextField label="Até a mesa" inputMode="numeric" maxLength={3} value={f.ate} onChange={campo("ate")} />
         <TextField label="Lugares (opcional)" inputMode="numeric" maxLength={2} value={f.capacidade} onChange={campo("capacidade")} />
       </div>
-      <p className="pdv-muted">{faixaOk ? `Cria as mesas de ${de} a ${ate} que ainda não existem. As que já existem ficam como estão.` : "As mesas vão de 1 a 100."}</p>
+      <p className="pdv-muted">{faixaOk ? `Cria as mesas de ${de} a ${ate} que ainda não existem. As que já existem ficam como estão.` : `As mesas vão de ${FAIXA_DAS_MESAS}.`}</p>
     </Formulario>
   );
 }

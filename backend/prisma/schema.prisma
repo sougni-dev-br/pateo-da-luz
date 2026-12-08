@@ -6123,9 +6123,19 @@ model PdvPessoa {
   codigosSenha      PdvCodigoSenha[]
   senha             PdvSenha?
   identificacoes    PdvIdentificacao[]
+  preferencias      PdvPreferencias?
 
   @@index([papelId])
   @@index([ativo])
+}
+
+/// Preferências de tela da pessoa do PDV (no ERP e em qualquer aparelho). Sem linha = padrão.
+model PdvPreferencias {
+  pessoaId           String    @id
+  pessoa             PdvPessoa @relation(fields: [pessoaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Falso: o mapa esconde as mesas livres (a mesa livre ainda abre pelo número).
+  mostrarMesasLivres Boolean   @default(true)
+  atualizadoEm       DateTime  @default(now()) @updatedAt
 }
 
 /// Papel do PDV. `tudo` é o equivalente ao ADMIN do ERP: tem tudo e ignora o ajuste individual.

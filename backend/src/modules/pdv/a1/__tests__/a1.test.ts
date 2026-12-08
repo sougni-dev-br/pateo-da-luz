@@ -47,8 +47,9 @@ describe("A1: script de preenchimento", () => {
   });
 });
 
-// Tabelas novas da A1: guardam a pessoa do próprio PDV, não um id que precise virar pessoa.
-const TABELAS_DA_A1 = new Set(["PdvPessoa", "PdvPapel", "PdvPapelPermissao", "PdvPessoaPermissao", "PdvCategoria", "PdvAuditoria", "PdvCodigoSenha"]);
+// Tabelas novas da A1 (e as de depois, como PdvPreferencias): guardam a pessoa do próprio PDV, com chave estrangeira,
+// não um id que precise virar pessoa.
+const TABELAS_DA_A1 = new Set(["PdvPessoa", "PdvPapel", "PdvPapelPermissao", "PdvPessoaPermissao", "PdvCategoria", "PdvAuditoria", "PdvCodigoSenha", "PdvPreferencias"]);
 const DO_PDV = /^(Pdv|Fiscal|NotaFiscal|TurnoCaixa)/;
 const DE_PESSOA = /(Por|^usuario|^operador|^supervisor|^responsavel|^autor|^user|^pessoa)Id$/;
 
