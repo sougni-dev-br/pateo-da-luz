@@ -94,6 +94,21 @@ export async function salvarMesa(id: string | null, dados: MesaEntrada, autor: A
   return mesa;
 }
 
+// Cria as mesas que faltam na faixa; as que já existem (ativas ou não) ficam como estão.
+export async function criarMesasEmLote(dados: { de: number; ate: number; capacidade?: number | null }, autor: Autor) {
+  const numeros = Array.from({ length: dados.ate - dados.de + 1 }, (_, i) => dados.de + i);
+  const resultado = await prisma.$transaction(async (tx) => {
+    const existentes = await tx.pdvMesa.findMany({ where: { numero: { in: numeros } }, select: { numero: true } });
+    const ja = new Set(existentes.map((m) => m.numero));
+    const novas = numeros.filter((n) => !ja.has(n));
+    const { count } = await tx.pdvMesa.createMany({ data: novas.map((numero) => ({ numero, capacidade: dados.capacidade ?? null })), skipDuplicates: true });
+    // Pela contagem do banco: se outra pessoa criou uma da faixa no meio do caminho, ela conta como já existente.
+    return { criadas: count, jaExistiam: numeros.length - count };
+  });
+  await registrar(autor, "PDV_MESAS_CRIADAS_EM_LOTE", "PdvMesa", `${dados.de}-${dados.ate}`, { ...dados, ...resultado });
+  return resultado;
+}
+
 // ── Modificador ─────────────────────────────────────────────────────────────
 type ModificadorEntrada = { produtoId?: string | null; categoriaId?: string | null; descricao: string; precoAdicional: string; ativo: boolean };
 

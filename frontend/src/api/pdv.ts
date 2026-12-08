@@ -309,6 +309,7 @@ export const pdv = {
   cadastros: () => chamar<CadastrosDoPdv>("/pdv/cadastros"),
   salvar: (tipo: "produtos" | "mesas" | "modificadores" | "tabelas" | "terminais" | "pontos-caixa", registroId: string | null, dados: unknown) =>
     chamar(`/pdv/cadastros/${tipo}${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
+  mesasEmLote: (dados: { de: number; ate: number; capacidade: number | null }) => post<{ criadas: number; jaExistiam: number }>("/pdv/cadastros/mesas/lote", dados),
   salvarConfiguracao: (dados: EstadoPdv["configuracao"] & { modoCaixa?: ModoCaixa }) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),
 
   pessoasDoPdv: () => chamar<PessoaDoPdv[]>("/pdv/cadastros/pessoas"),
