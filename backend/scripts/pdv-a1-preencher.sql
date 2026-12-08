@@ -5,6 +5,24 @@
 --   psql "<url do banco>" -v ON_ERROR_STOP=1 -f scripts/pdv-a1-preencher.sql
 BEGIN;
 
+-- 0. Antes do corpo (que é igual ao da migration e não muda): a auditoria gravada a partir do PR (d), em que o
+--    AuditLog.userId é a conta do ERP e a pessoa, quando difere, está em newValue.pessoaDoPdv. O fiscal (até o PR (g))
+--    ainda grava o id da pessoa em userId: o JOIN com PdvPessoa acha a conta dela. Para as linhas anteriores ao (d),
+--    dá o mesmo resultado que o passo 4, que depois as ignora pelo ON CONFLICT. Do PR (e) em diante, o PDV grava na
+--    PdvAuditoria e copia no AuditLog com o mesmo id, e as duas consultas as ignoram (D-A1-13).
+INSERT INTO "PdvAuditoria" ("id", "em", "pessoaId", "usuarioErpId", "acao", "entidade", "entidadeId",
+                            "antes", "depois", "ip", "navegador", "origem", "copiadaParaErpEm")
+SELECT l."id", l."createdAt",
+       COALESCE(NULLIF(l."newValue"->>'pessoaDoPdv', ''), NULLIF(l."userId", '')),
+       -- userId que é pessoa do PDV: vale o vínculo dela (null para pessoa só do PDV); senão, é a conta do ERP.
+       CASE WHEN p."id" IS NOT NULL THEN p."usuarioErpId" ELSE NULLIF(l."userId", '') END,
+       l."action", l."entity", l."entityId",
+       l."previousValue", l."newValue", l."ipAddress", l."userAgent", 'AUDITLOG', l."createdAt"
+FROM "AuditLog" l
+LEFT JOIN "PdvPessoa" p ON p."id" = l."userId"
+WHERE l."action" LIKE 'PDV\_%' OR l."action" LIKE 'FISCAL\_%'
+ON CONFLICT DO NOTHING;
+
 -- ── Preenchimento da A1 (docs/PDV_A1_SEPARACAO_PLANO.md §6.2) ── início
 -- Idempotente: todo INSERT usa ON CONFLICT DO NOTHING. Nenhuma linha que já existe é alterada.
 

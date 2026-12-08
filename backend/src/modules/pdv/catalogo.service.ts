@@ -3,7 +3,8 @@ import type { PdvTabelaPreco, Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { diaDaSemanaEmSaoPaulo, horaEmSaoPaulo, horaNaFaixa } from "../../shared/fuso-sp.js";
-import { ponte, SEM_CATEGORIA, type CategoriaErp } from "./erp/ponte.js";
+import { categoriasPorId, type CategoriaDoPdv } from "./categorias.service.js";
+import { SEM_CATEGORIA } from "./erp/ponte.js";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -40,7 +41,7 @@ export async function precoVigente(db: Db, produto: { id: string; precoBase: Pri
  * vem em ordem de nome, como o banco ordena; categorias de mesmo nome dividem a posição, para os produtos delas se
  * misturarem por nome como no ORDER BY do banco. Categoria desconhecida vai para o fim.
  */
-export function ordenarPorCategoria<T extends { categoriaId: string }>(produtos: T[], categorias: CategoriaErp[]): Array<T & { categoria: string }> {
+export function ordenarPorCategoria<T extends { categoriaId: string }>(produtos: T[], categorias: CategoriaDoPdv[]): Array<T & { categoria: string }> {
   const posicaoDoNome = new Map<string, number>();
   categorias.forEach((c, i) => { if (!posicaoDoNome.has(c.nome)) posicaoDoNome.set(c.nome, i); });
   const nomeDe = new Map(categorias.map((c) => [c.id, c.nome]));
@@ -68,7 +69,7 @@ export async function catalogo(agora = new Date()) {
     prisma.pdvCredenciadora.findMany({ where: { ativo: true }, orderBy: [{ padrao: "desc" }, { nome: "asc" }], select: { id: true, nome: true, padrao: true } }),
   ]);
   const vendaPorPeso = config?.vendaPorPesoAtiva ?? false;
-  const categorias = await ponte().categorias([...new Set(produtos.map((p) => p.categoriaId))]);
+  const categorias = await categoriasPorId(produtos.map((p) => p.categoriaId));
   return {
     produtos: ordenarPorCategoria(produtos, categorias)
       .filter((p) => vendaPorPeso || p.tipo !== "PESO")

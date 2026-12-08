@@ -1,8 +1,8 @@
 import type { PdvAjusteTipo, PdvEventoTipo, Prisma } from "@prisma/client";
 
-import { ponte } from "./erp/ponte.js";
 import { chaveDoEvento, registrarEvento } from "./evento.service.js";
 import type { Autor } from "./pdv.erros.js";
+import { registrarNaTrilha } from "./trilha.service.js";
 
 const EVENTO_DO_AJUSTE: Record<PdvAjusteTipo, PdvEventoTipo | null> = {
   DESCONTO: "DESCONTO",
@@ -63,15 +63,12 @@ export async function registrarAjuste(tx: Prisma.TransactionClient, ajuste: Ajus
       depois: { ...(ajuste.valorDepois != null ? { valor: String(ajuste.valorDepois) } : {}), ...(ajuste.detalhe && typeof ajuste.detalhe === "object" ? { detalhe: ajuste.detalhe } : {}) },
     });
   }
-  await ponte().auditarNoErp({
-    userId: autor.userId,
-    action: `PDV_${ajuste.tipo}`,
-    entity: "PdvAjusteAuditoria",
-    entityId: registro.id,
-    newValue: { ...ajuste, supervisorId: ajuste.supervisorId ?? null },
-    ipAddress: autor.ipAddress,
-    userAgent: autor.userAgent,
-  }, tx);
+  await registrarNaTrilha(tx, autor, {
+    acao: `PDV_${ajuste.tipo}`,
+    entidade: "PdvAjusteAuditoria",
+    entidadeId: registro.id,
+    depois: { ...ajuste, supervisorId: ajuste.supervisorId ?? null }
+  });
   return registro;
 }
 

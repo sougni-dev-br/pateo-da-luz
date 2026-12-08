@@ -1,13 +1,15 @@
-// Cadastros do PDV. Sem exclusão física: desativar. Toda alteração vai para o AuditLog.
+// Cadastros do PDV. Sem exclusão física: desativar. Toda alteração vai para a trilha do PDV (e a cópia no AuditLog).
 import type { PdvModoCaixa, PdvModoTerminal, PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto } from "../../shared/dinheiro.js";
-import { ponte, SEM_CATEGORIA } from "./erp/ponte.js";
+import { categoriaExiste, categoriasAtivas, espelharCategorias, nomesDasCategorias } from "./categorias.service.js";
+import { ponte } from "./erp/ponte.js";
 import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
+import { auditar } from "./trilha.service.js";
 
 async function registrar(autor: Autor, action: string, entity: string, entityId: string, newValue: unknown) {
-  await ponte().auditarNoErp({ userId: autor.userId, action, entity, entityId, newValue, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await auditar(autor, { acao: action, entidade: entity, entidadeId: entityId, depois: newValue });
 }
 
 async function unico<T>(acao: () => Promise<T>, mensagem: string) {
@@ -20,14 +22,9 @@ async function unico<T>(acao: () => Promise<T>, mensagem: string) {
 }
 
 // ── Listas ──────────────────────────────────────────────────────────────────
-/** O nome de cada categoria, pela ponte. Categoria que o ERP não tem mais aparece como "Sem categoria". */
-async function nomesDasCategorias(ids: string[]) {
-  const categorias = await ponte().categorias([...new Set(ids)]);
-  const nomes = new Map(categorias.map((c) => [c.id, c.nome]));
-  return (id: string) => nomes.get(id) ?? SEM_CATEGORIA;
-}
-
 export async function listarCadastros() {
+  // Abrir os cadastros acerta o espelho das categorias do ERP (§8.6).
+  await espelharCategorias();
   const [produtos, mesas, modificadores, tabelas, terminais, config, categorias, pontosCaixa] = await Promise.all([
     prisma.pdvProduto.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
     prisma.pdvMesa.findMany({ orderBy: { numero: "asc" } }),
@@ -35,7 +32,7 @@ export async function listarCadastros() {
     prisma.pdvTabelaPreco.findMany({ orderBy: { nome: "asc" }, include: { itens: true } }),
     prisma.pdvTerminal.findMany({ orderBy: { nome: "asc" } }),
     prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } }),
-    ponte().categoriasAtivas(),
+    categoriasAtivas(),
     prisma.pdvPontoCaixa.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }], select: { id: true, nome: true, ativo: true } }),
   ]);
   const nomeDaCategoria = await nomesDasCategorias(produtos.map((p) => p.categoriaId));
@@ -68,7 +65,8 @@ type ProdutoEntrada = {
 
 async function validarVinculos(dados: ProdutoEntrada) {
   const erp = ponte();
-  if (!(await erp.categoriaExiste(dados.categoriaId))) throw invalido("Categoria inexistente.");
+  await espelharCategorias();
+  if (!(await categoriaExiste(dados.categoriaId))) throw invalido("Categoria inexistente.");
   if (dados.dishId && !(await erp.pratoExiste(dados.dishId))) throw invalido("Ficha técnica inexistente.");
   if (dados.productId && !(await erp.produtoExiste(dados.productId))) throw invalido("Insumo inexistente.");
 }
@@ -110,7 +108,10 @@ type ModificadorEntrada = { produtoId?: string | null; categoriaId?: string | nu
 
 export async function salvarModificador(id: string | null, dados: ModificadorEntrada, autor: Autor) {
   if (dados.produtoId && !(await prisma.pdvProduto.findUnique({ where: { id: dados.produtoId }, select: { id: true } }))) throw invalido("Produto inexistente.");
-  if (dados.categoriaId && !(await ponte().categoriaExiste(dados.categoriaId))) throw invalido("Categoria inexistente.");
+  if (dados.categoriaId) {
+    await espelharCategorias();
+    if (!(await categoriaExiste(dados.categoriaId))) throw invalido("Categoria inexistente.");
+  }
   const data = { produtoId: dados.produtoId ?? null, categoriaId: dados.categoriaId ?? null, descricao: dados.descricao, precoAdicional: arredondar(dados.precoAdicional), ativo: dados.ativo };
   const opcao = id ? await prisma.pdvModificadorOpcao.update({ where: { id }, data }) : await prisma.pdvModificadorOpcao.create({ data });
   await registrar(autor, id ? "PDV_MODIFICADOR_ALTERADO" : "PDV_MODIFICADOR_CRIADO", "PdvModificadorOpcao", opcao.id, dados);
@@ -192,10 +193,10 @@ export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Auto
       atualizadoPorId: autor.userId,
     },
   });
-  await ponte().auditarNoErp({
-    userId: autor.userId, action: "PDV_CONFIGURACAO_ALTERADA", entity: "PdvConfiguracao", entityId: "unica",
-    previousValue: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva, modoCaixa: antes.modoCaixa },
-    newValue: dados, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+  await auditar(autor, {
+    acao: "PDV_CONFIGURACAO_ALTERADA", entidade: "PdvConfiguracao", entidadeId: "unica",
+    antes: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva, modoCaixa: antes.modoCaixa },
+    depois: dados
   });
   return depois;
 }

@@ -8,7 +8,7 @@ import { sendWhatsAppText } from "../../notifications/whatsapp.service.js";
 import {
   getEffectiveModulePermissions, getRoleModulePermissions, type MenuId, type ModulePermissionMap,
 } from "../../security/menu-permissions.js";
-import { auditLog, getSessionUser, type SessionUser } from "../../security/security-utils.js";
+import { getSessionUser, type SessionUser } from "../../security/security-utils.js";
 import { CHAVES_PDV, type ChavePdv, type MapaDePermissoes } from "../permissoes.js";
 import type { PonteErp, UsuarioErp } from "./ponte.js";
 
@@ -68,20 +68,14 @@ export const ponteErp: PonteErp = {
     return user ? { perfil: user.role, permissoes: doPdv(await getEffectiveModulePermissions(user)) } : null;
   },
 
-  async categoriasAtivas() {
-    const categorias = await prisma.dishCategory.findMany({
-      where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true },
+  async categoriasDoErp() {
+    const categorias = await prisma.dishCategory.findMany({ select: { id: true, name: true, sortOrder: true, isActive: true, parentId: true } });
+    const nomes = new Map(categorias.map((c) => [c.id, c.name]));
+    // O mesmo nome do preenchimento (§6.2): subcategoria leva o nome do pai, porque o PDV não tem hierarquia.
+    return categorias.map((c) => {
+      const pai = c.parentId ? nomes.get(c.parentId) : undefined;
+      return { id: c.id, nome: pai ? `${pai} › ${c.name}` : c.name, ordem: c.sortOrder, ativa: c.isActive };
     });
-    return categorias.map((c) => ({ id: c.id, nome: c.name }));
-  },
-
-  async categorias(ids) {
-    const categorias = await prisma.dishCategory.findMany({ where: { id: { in: ids } }, orderBy: { name: "asc" }, select: { id: true, name: true } });
-    return categorias.map((c) => ({ id: c.id, nome: c.name }));
-  },
-
-  async categoriaExiste(id) {
-    return Boolean(await prisma.dishCategory.findUnique({ where: { id }, select: { id: true } }));
   },
 
   async pratoExiste(id) {
@@ -92,26 +86,18 @@ export const ponteErp: PonteErp = {
     return Boolean(await prisma.product.findUnique({ where: { id }, select: { id: true } }));
   },
 
-  async auditarNoErp(registro, db) {
-    // O autor do PDV é uma pessoa (R-A1-4). No AuditLog do ERP, `userId` é sempre a conta do ERP ligada a ela (null
-    // para pessoa só do PDV), e o id da pessoa vai em `newValue.pessoaDoPdv` quando difere. Assim a cópia do PR (e)
-    // não herda id de pessoa como se fosse de usuário.
-    const pessoa = registro.userId
-      ? await prisma.pdvPessoa.findUnique({ where: { id: registro.userId }, select: { usuarioErpId: true } })
-      : null;
-    if (!pessoa || pessoa.usuarioErpId === registro.userId) {
-      await auditLog(registro, db);
-      return;
-    }
-    const valor = registro.newValue;
-    const newValue = valor && typeof valor === "object" && !Array.isArray(valor)
-      ? { ...(valor as Record<string, unknown>), pessoaDoPdv: registro.userId }
-      : valor === undefined || valor === null ? { pessoaDoPdv: registro.userId } : { valor, pessoaDoPdv: registro.userId };
-    await auditLog({ ...registro, userId: pessoa.usuarioErpId, newValue }, db);
-  },
-
-  async contarAuditoriaNoErp(acao, janela) {
-    return prisma.auditLog.count({ where: { action: acao, createdAt: janela } });
+  async auditarNoErp(registro) {
+    // O mesmo INSERT do auditLog do ERP, mas com o id da PdvAuditoria (D-A1-13): repetir a cópia não duplica, e o
+    // preenchimento da A1, rodado de novo, reconhece a linha pelo id.
+    await prisma.$executeRaw`
+      INSERT INTO "AuditLog" ("id", "createdAt", "userId", "action", "entity", "entityId", "ipAddress", "userAgent", "previousValue", "newValue")
+      VALUES (
+        ${registro.id}, ${registro.em}, ${registro.userId ?? null}, ${registro.action}, ${registro.entity}, ${registro.entityId ?? null},
+        ${registro.ipAddress ?? null}, ${registro.userAgent ?? null},
+        CAST(${JSON.stringify(registro.previousValue ?? null)} AS jsonb), CAST(${JSON.stringify(registro.newValue ?? null)} AS jsonb)
+      )
+      ON CONFLICT ("id") DO NOTHING
+    `;
   },
 
   async avisoJaEnviado(chave) {

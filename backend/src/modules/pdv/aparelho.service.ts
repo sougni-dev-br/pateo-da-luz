@@ -4,11 +4,11 @@
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 
 import { prisma } from "../../config/database.js";
-import { ponte } from "./erp/ponte.js";
 import { registrarEvento } from "./evento.service.js";
 import { ErroDoPdv, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { contarFalhaDePareamento, pareamentoBloqueado } from "./pareamento.limite.js";
 import { temPermissao } from "./senha.service.js";
+import { auditar } from "./trilha.service.js";
 
 export const VALIDADE_CODIGO_MS = 10 * 60 * 1000;
 /** Prefixo: o token nunca tem o formato de uma sessão do ERP (64 hex ou JWT), então o ERP o recusa de cara. */
@@ -107,7 +107,7 @@ export async function revogarAparelho(aparelhoId: string, motivo: string, autor:
     await tx.pdvSessao.updateMany({ where: { aparelhoId, fechadaEm: null }, data: { fechadaEm: agora } });
     await registrarEvento(tx, { ...autor, aparelhoId }, { chave: `aparelho:${aparelhoId}:revogado`, tipo: "APARELHO_REVOGADO", terminalId: aparelho.terminalId, motivo });
   });
-  await ponte().auditarNoErp({ userId: autor.userId, action: "PDV_APARELHO_REVOGADO", entity: "PdvAparelho", entityId: aparelhoId, newValue: { motivo }, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await auditar(autor, { acao: "PDV_APARELHO_REVOGADO", entidade: "PdvAparelho", entidadeId: aparelhoId, depois: { motivo } });
   return { ok: true };
 }
 

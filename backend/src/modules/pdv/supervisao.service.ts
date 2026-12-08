@@ -1,10 +1,10 @@
 // Autorização de supervisor com a senha do PDV de quem autoriza. Quem pode autorizar vem da permissão
 // "pdv-supervisao" (aprovar), nunca do cargo nem da senha. Quem fez a ação nunca autoriza a própria ação.
 import { prisma } from "../../config/database.js";
-import { ponte } from "./erp/ponte.js";
 import { pessoas } from "./pessoas.service.js";
 import { ErroDoPdv, type Autor } from "./pdv.erros.js";
 import { conferirSenha, temPermissao } from "./senha.service.js";
+import { auditar } from "./trilha.service.js";
 
 /** `pin` é a senha do PDV de quem autoriza (o nome do campo ficou da Fase 1). */
 export type Autorizacao = { supervisorId: string; pin: string };
@@ -25,9 +25,9 @@ export async function validarSupervisor(autorizacao: Autorizacao | undefined | n
   // A recusa vem antes da senha: não gasta tentativa e não revela se a senha digitada estava certa.
   // Vale para quem fez a ação (a pessoa identificada no aparelho) e para a conta logada no ERP.
   if (autorizacao.supervisorId === autor.userId || autorizacao.supervisorId === autor.pessoaDaContaLogadaId) {
-    await ponte().auditarNoErp({
-      userId: autor.userId, action: "PDV_AUTOAPROVACAO_RECUSADA", entity: "PdvSenha",
-      entityId: autorizacao.supervisorId, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+    await auditar(autor, {
+      acao: "PDV_AUTOAPROVACAO_RECUSADA", entidade: "PdvSenha",
+      entidadeId: autorizacao.supervisorId
     });
     throw new ErroDoPdv(403, AUTOAPROVACAO);
   }

@@ -7,10 +7,10 @@ import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 
 import { prisma } from "../../config/database.js";
-import { ponte } from "./erp/ponte.js";
 import { temPermissao } from "./pessoas.service.js";
 import { registrarEvento } from "./evento.service.js";
 import { ErroDoPdv, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
+import { auditar } from "./trilha.service.js";
 
 export const CUSTO_BCRYPT = 12;
 export const MAX_TENTATIVAS = 5;
@@ -64,7 +64,7 @@ export async function definirSenha(senha: string, autor: Autor) {
     });
     await registrarEvento(tx, autor, { chave: `senha:${autor.userId}:${randomUUID()}`, tipo: "SENHA_DEFINIDA" });
   });
-  await ponte().auditarNoErp({ userId: autor.userId, action: "PDV_SENHA_DEFINIDA", entity: "PdvSenha", entityId: autor.userId, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await auditar(autor, { acao: "PDV_SENHA_DEFINIDA", entidade: "PdvSenha", entidadeId: autor.userId });
   return { ok: true };
 }
 
@@ -142,9 +142,9 @@ async function conferirSemFila({ userId, senha, autor, agora = new Date() }: Ten
         : { pessoa: userId, tentativa: registro.tentativasFalhas },
     });
   });
-  await ponte().auditarNoErp({
-    userId: autor.userId, action: bloqueia ? "PDV_SENHA_BLOQUEADA" : "PDV_SENHA_FALHA", entity: "PdvSenha",
-    entityId: userId, newValue: { tentativa: registro.tentativasFalhas }, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+  await auditar(autor, {
+    acao: bloqueia ? "PDV_SENHA_BLOQUEADA" : "PDV_SENHA_FALHA", entidade: "PdvSenha",
+    entidadeId: userId, depois: { tentativa: registro.tentativasFalhas }
   });
   throw new ErroDoPdv(bloqueia ? 423 : 403, bloqueia ? SENHA_BLOQUEADA : SENHA_NEGADA);
 }
@@ -203,6 +203,6 @@ export async function gerirSenha(userId: string, acao: "liberar" | "bloquear" | 
       motivo, depois: { pessoa: userId },
     });
   });
-  await ponte().auditarNoErp({ userId: autor.userId, action: `PDV_SENHA_${acao.toUpperCase()}`, entity: "PdvSenha", entityId: userId, newValue: { motivo }, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await auditar(autor, { acao: `PDV_SENHA_${acao.toUpperCase()}`, entidade: "PdvSenha", entidadeId: userId, depois: { motivo } });
   return { ok: true };
 }

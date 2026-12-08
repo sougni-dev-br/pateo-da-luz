@@ -13,6 +13,7 @@ import { registrarEvento } from "./evento.service.js";
 import { conflito, ErroDoPdv, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
 import { dadosDoDia, dadosDoTurno, textoDoDia, textoDoTurno } from "./resumo.texto.js";
 import { temPermissao } from "./senha.service.js";
+import { auditar } from "./trilha.service.js";
 
 type Resultado = { status: PdvEnvioStatus; erro?: string | null };
 export type Remetente = (canal: PdvCanalResumo, destino: string, titulo: string, texto: string, chave: string) => Promise<Resultado>;
@@ -249,10 +250,9 @@ export async function salvarDestinatario(id: string | null, dados: DestinatarioE
       ? await prisma.pdvDestinatarioResumo.update({ where: { id }, data: valores })
       : await prisma.pdvDestinatarioResumo.create({ data: valores });
     // O número não vai para o AuditLog: só canal e nome.
-    await ponte().auditarNoErp({
-      userId: autor.userId, action: id ? "PDV_DESTINATARIO_RESUMO_ALTERADO" : "PDV_DESTINATARIO_RESUMO_CRIADO", entity: "PdvDestinatarioResumo", entityId: salvo.id,
-      newValue: { nome: salvo.nome, canal: salvo.canal, recebeTurno: salvo.recebeTurno, recebeDia: salvo.recebeDia, ativo: salvo.ativo },
-      ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+    await auditar(autor, {
+      acao: id ? "PDV_DESTINATARIO_RESUMO_ALTERADO" : "PDV_DESTINATARIO_RESUMO_CRIADO", entidade: "PdvDestinatarioResumo", entidadeId: salvo.id,
+      depois: { nome: salvo.nome, canal: salvo.canal, recebeTurno: salvo.recebeTurno, recebeDia: salvo.recebeDia, ativo: salvo.ativo }
     });
     return configuracaoDoResumo(autor);
   } catch (erro) {
@@ -266,10 +266,9 @@ export async function salvarLimiteDeAlerta(limite: string, autor: Autor) {
   await exigirAdministrador(autor);
   const antes = await prisma.pdvConfiguracao.findUniqueOrThrow({ where: { id: "unica" }, select: { limiteAlertaDiferenca: true } });
   await prisma.pdvConfiguracao.update({ where: { id: "unica" }, data: { limiteAlertaDiferenca: arredondar(limite), atualizadoPorId: autor.userId } });
-  await ponte().auditarNoErp({
-    userId: autor.userId, action: "PDV_LIMITE_ALERTA_ALTERADO", entity: "PdvConfiguracao", entityId: "unica",
-    previousValue: { limiteAlertaDiferenca: comoTexto(antes.limiteAlertaDiferenca) }, newValue: { limiteAlertaDiferenca: comoTexto(limite) },
-    ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+  await auditar(autor, {
+    acao: "PDV_LIMITE_ALERTA_ALTERADO", entidade: "PdvConfiguracao", entidadeId: "unica",
+    antes: { limiteAlertaDiferenca: comoTexto(antes.limiteAlertaDiferenca) }, depois: { limiteAlertaDiferenca: comoTexto(limite) }
   });
   return configuracaoDoResumo(autor);
 }
@@ -280,9 +279,9 @@ export async function enviarTeste(id: string, autor: Autor) {
   const d = await prisma.pdvDestinatarioResumo.findUnique({ where: { id } });
   if (!d) throw naoEncontrado("Destinatário");
   const resultado = await tentar(d.canal, d.destino, "PDV · teste do resumo", "Teste do resumo do PDV: se você recebeu esta mensagem, o envio está funcionando.", `teste:${id}:${randomUUID()}`);
-  await ponte().auditarNoErp({
-    userId: autor.userId, action: "PDV_RESUMO_TESTE", entity: "PdvDestinatarioResumo", entityId: id,
-    newValue: { canal: d.canal, status: resultado.status }, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
+  await auditar(autor, {
+    acao: "PDV_RESUMO_TESTE", entidade: "PdvDestinatarioResumo", entidadeId: id,
+    depois: { canal: d.canal, status: resultado.status }
   });
   return { status: resultado.status, erro: resultado.erro ?? null };
 }
