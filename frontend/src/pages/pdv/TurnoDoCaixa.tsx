@@ -26,10 +26,12 @@ const ABAS = [
 ] as const;
 type Aba = (typeof ABAS)[number]["value"];
 
-export function TurnoDoCaixa() {
+/** `noAparelho`: na gestão do aparelho, sem as partes que só existem no ERP (atalhos, sessões de terminal do ERP, senha própria e CSV). */
+export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = {}) {
   const quem = useEuNoPdv();
   const [parametros, setParametros] = useSearchParams();
-  const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "turno") as Aba;
+  const abas = noAparelho ? ABAS.filter((a) => a.value !== "rastreabilidade") : ABAS;
+  const aba = (abas.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "turno") as Aba;
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [resumo, setResumo] = useState<ResumoDoTurno | null>(null);
@@ -60,13 +62,13 @@ export function TurnoDoCaixa() {
   return (
     <div className="pdv pdv-turno">
       <header className="pdv-barra">
-        <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>
+        {!noAparelho && <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>}
         <h1>Turno do caixa</h1>
       </header>
-      <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-turno" aria-label="Turno do caixa" />
+      <Tabs tabs={[...abas]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-turno" aria-label="Turno do caixa" />
       <div id={idDoPainel("pdv-turno")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-turno", aba)} className="pdv-cad-painel">
       {aba === "resumos" && <ResumosEnviados podeReenviar={pode.conferir} />}
-      {aba === "rastreabilidade" && <Rastreabilidade />}
+      {aba === "rastreabilidade" && !noAparelho && <Rastreabilidade />}
       {aba === "turno" && <>
       {erro && <Alert tone="error">{erro}</Alert>}
       {estado && turnos.length === 0 && <EmptyState title="Nenhum turno aberto nem em conferência" description="Abra o turno na tela do PDV. Turnos fechados ficam em “Resumos enviados” e “Rastreabilidade”." />}
@@ -85,13 +87,13 @@ export function TurnoDoCaixa() {
       {!quem.carregando && resumo && caixas && (
         <div className="pdv-turno-grade">
           <ResumoDoCaixa resumo={resumo} />
-          <CaixasDoTurno lista={caixas} euId={euId} podeEntregar={pode.movimentar} aoMudar={carregar} />
+          <CaixasDoTurno lista={caixas} euId={euId} podeEntregar={pode.movimentar} pedeSenha={noAparelho} aoMudar={carregar} />
           {aberto && pode.movimentar && <Movimento turnoId={resumo.turno.id} caixas={caixas} aoSalvar={carregar} />}
-          {aberto && pode.conferir && <SessoesAbertas euId={euId} />}
+          {aberto && pode.conferir && !noAparelho && <SessoesAbertas euId={euId} />}
           {aberto && pode.conferir && <EncerrarVendas resumo={resumo} aoEncerrar={carregar} />}
         </div>
       )}
-      <MinhaSenhaDoPdv />
+      {!noAparelho && <MinhaSenhaDoPdv />}
       </>}
       </div>
     </div>

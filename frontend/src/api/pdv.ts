@@ -189,17 +189,32 @@ export const esquecerAparelho = () => localStorage.removeItem(CHAVE_APARELHO);
 /** A tela /pdv-terminal liga este modo: as mesmas chamadas do PDV passam a ir para /pdv-aparelho. */
 export const usarAparelho = (ligado: boolean) => { modoAparelho = ligado; };
 
-async function chamarAparelho<T>(rota: string, init: RequestInit = {}): Promise<T> {
+// Gestão no aparelho, sem o ERP (A1 §8.1): nome e senha do gestor ficam só nesta variável, em memória (nunca no
+// localStorage), e vão em toda chamada; o servidor confere de novo a cada ação. Com o gestor ligado, as mesmas
+// chamadas do PDV vão para /pdv-aparelho/gestao.
+export type GestorDoAparelho = { id: string; senha: string };
+let gestorDoAparelho: GestorDoAparelho | null = null;
+export const EVENTO_GESTOR_NEGADO = "pdv:gestor-negado";
+export const usarGestor = (gestor: GestorDoAparelho | null) => { gestorDoAparelho = gestor; };
+
+async function chamarAparelho<T>(rota: string, init: RequestInit = {}, { gestao = Boolean(gestorDoAparelho) } = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.delete("X-Pdv-Sessao");
   const token = tokenDoAparelho();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const resposta = await fetch(`${API_BASE_URL}${rota.replace(/^\/pdv\//, "/pdv-aparelho/")}`, { ...init, headers });
+  if (gestao && gestorDoAparelho) {
+    headers.set("X-Pdv-Gestor", gestorDoAparelho.id);
+    headers.set("X-Pdv-Gestor-Senha", gestorDoAparelho.senha);
+  }
+  const destino = gestao ? "/pdv-aparelho/gestao/" : "/pdv-aparelho/";
+  const resposta = await fetch(`${API_BASE_URL}${rota.replace(/^\/pdv\//, destino)}`, { ...init, headers });
   const corpo = await resposta.json().catch(() => null) as Record<string, unknown> | null;
   if (resposta.ok) return corpo as T;
   // O aparelho foi revogado: volta à tela de pareamento. Ninguém identificado: pede nome e senha sem perder o rascunho.
   if (resposta.status === 401 && corpo?.code === "APARELHO_INVALIDO") window.dispatchEvent(new Event(EVENTO_APARELHO_INVALIDO));
-  if (resposta.status === 428) window.dispatchEvent(new Event(EVENTO_IDENTIFICACAO_NECESSARIA));
+  if (!gestao && resposta.status === 428) window.dispatchEvent(new Event(EVENTO_IDENTIFICACAO_NECESSARIA));
+  // Senha do gestor recusada ou bloqueada no meio da gestão: a tela sai da gestão e apaga o que guardava.
+  if (gestao && (corpo?.code === "GESTOR_NEGADO" || corpo?.code === "GESTOR_NECESSARIO")) window.dispatchEvent(new Event(EVENTO_GESTOR_NEGADO));
   throw new ApiError(typeof corpo?.message === "string" ? corpo.message : `Erro HTTP ${resposta.status}`, resposta.status, corpo ?? undefined);
 }
 
@@ -294,6 +309,8 @@ export const pdv = {
   desligarPessoa: (clientId: string, pessoaId: string, motivo: string) => post(`/pdv/cadastros/pessoas/${id(pessoaId)}/desligar`, { clientId, motivo }),
   religarPessoa: (clientId: string, pessoaId: string, motivo: string) => post(`/pdv/cadastros/pessoas/${id(pessoaId)}/religar`, { clientId, motivo }),
   gerirSenha: (pessoaId: string, acao: "liberar" | "bloquear" | "zerar", motivo: string) => post(`/pdv/cadastros/pessoas/${id(pessoaId)}/senha`, { acao, motivo }),
+  /** O código só vem nesta resposta. A pessoa o usa na própria entrada da grade do aparelho. */
+  gerarCodigoSenha: (pessoaId: string) => post<CodigoDeSenha>(`/pdv/cadastros/pessoas/${id(pessoaId)}/codigo-senha`),
   aparelhos: () => chamar<AparelhoPareado[]>("/pdv/cadastros/aparelhos"),
   gerarPareamento: (terminalId: string) => post<{ codigo: string; expiraEm: string; terminal: string }>(`/pdv/cadastros/terminais/${id(terminalId)}/pareamento`),
   revogarAparelho: (aparelhoId: string, motivo: string) => post(`/pdv/cadastros/aparelhos/${id(aparelhoId)}/revogar`, { motivo }),
@@ -342,6 +359,8 @@ export type PessoaDoPdv = {
   permissoes: MapaDePermissoes;
   vende: boolean; supervisiona: boolean;
   senha: SituacaoDaSenha; senhaDefinidaEm: string | null;
+  /** A senha atual veio de um código de cadastro de senha (até a própria pessoa trocar): quando e quem gerou. */
+  senhaPorCodigo?: { em: string; geradoPorId: string | null } | null;
 };
 export type PapelDoPdv = { id: string; nome: string; descricao: string | null; tudo: boolean; permissoes: MapaDePermissoes };
 export type ContaDoErp = { id: string; nome: string };
@@ -353,25 +372,36 @@ export type AparelhoPareado = {
   ultimoIp: string | null; ultimoNavegador: string | null; revogadoEm: string | null; motivoRevogacao: string | null;
 };
 
-export type Identificado = { operadorId: string; nome: string; expiraEm: string | null };
+export type CodigoDeSenha = { codigo: string; expiraEm: string; pessoa: string };
+/** Na primeira identificação depois de a senha ser definida por código: quando e em que aparelho. */
+export type SenhaPorCodigo = { definidaEm: string; aparelho: string | null };
+export type Identificado = { operadorId: string; nome: string; expiraEm: string | null; senhaPorCodigo?: SenhaPorCodigo | null };
 export type EuDoAparelho = {
   aparelho: { id: string; nome: string };
   terminal: { id: string; nome: string; modo: ModoTerminal; janelaSegundos: number };
   turnoAberto: boolean;
   ocupado: string | null;
   identificacao: Identificado | null;
-  pessoas: Array<{ id: string; nome: string; bloqueada: boolean }>;
+  /** `cadastrarSenha`: ainda sem senha, com código do gestor valendo; a entrada pede o código. */
+  pessoas: Array<{ id: string; nome: string; bloqueada: boolean; cadastrarSenha?: boolean }>;
+  /** Quem pode entrar na gestão do aparelho (também sem turno aberto). */
+  gestores: Array<{ id: string; nome: string }>;
 };
+
+const SEM_GESTAO = { gestao: false };
 
 /** Só o aparelho pareado chama estas. Parear é a única sem token. */
 export const aparelhoPdv = {
   parear: async (codigo: string, nome?: string) => {
-    const r = await chamarAparelho<{ token: string; terminal: { nome: string } }>("/pdv/parear", json("POST", { codigo, nome: nome || undefined }));
+    const r = await chamarAparelho<{ token: string; terminal: { nome: string } }>("/pdv/parear", json("POST", { codigo, nome: nome || undefined }), SEM_GESTAO);
     localStorage.setItem(CHAVE_APARELHO, r.token);
     return r;
   },
-  eu: () => chamarAparelho<EuDoAparelho>("/pdv/eu"),
-  identificar: (operadorId: string, senha: string) => chamarAparelho<Identificado>("/pdv/identificar", json("POST", { operadorId, senha })),
-  sair: () => chamarAparelho("/pdv/sair", json("POST")),
-  trocarSenha: (atual: string, nova: string) => chamarAparelho("/pdv/senha", json("POST", { atual, nova })),
+  eu: () => chamarAparelho<EuDoAparelho>("/pdv/eu", {}, SEM_GESTAO),
+  identificar: (operadorId: string, senha: string) => chamarAparelho<Identificado>("/pdv/identificar", json("POST", { operadorId, senha }), SEM_GESTAO),
+  sair: () => chamarAparelho("/pdv/sair", json("POST"), SEM_GESTAO),
+  trocarSenha: (atual: string, nova: string) => chamarAparelho("/pdv/senha", json("POST", { atual, nova }), SEM_GESTAO),
+  /** A primeira senha sem o ERP, com o código que o gestor gerou para esta pessoa. */
+  usarCodigoSenha: (pessoaId: string, codigo: string, senha: string) =>
+    chamarAparelho<{ ok: true; nome: string }>("/pdv/codigo-senha", json("POST", { pessoaId, codigo, senha }), SEM_GESTAO),
 };

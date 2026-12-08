@@ -19,7 +19,11 @@ const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const INTERVALO_ULTIMO_USO_MS = 60 * 1000;
 
 export const hashDe = (valor: string) => createHash("sha256").update(valor).digest("hex");
-const normalizarCodigo = (codigo: string) => codigo.toUpperCase().replace(/[^A-Z0-9]/g, "");
+export const normalizarCodigo = (codigo: string) => codigo.toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** 8 caracteres sem os que se confundem (0/O, 1/I/L). */
+export const gerarCodigo = () => Array.from({ length: 8 }, () => ALFABETO[randomInt(ALFABETO.length)]).join("");
+/** "ABCD-EFGH": mais fácil de ditar e digitar. */
+export const codigoParaMostrar = (codigo: string) => `${codigo.slice(0, 4)}-${codigo.slice(4)}`;
 
 async function exigirGestor(autor: Autor) {
   if (!(await temPermissao(autor.userId, "pdv-cadastros", "admin"))) throw new ErroDoPdv(403, "Só quem administra os cadastros do PDV pareia e revoga aparelhos.");
@@ -30,14 +34,14 @@ export async function gerarPareamento(terminalId: string, autor: Autor, agora = 
   await exigirGestor(autor);
   const terminal = await prisma.pdvTerminal.findUnique({ where: { id: terminalId } });
   if (!terminal?.ativo) throw naoEncontrado("Terminal");
-  const codigo = Array.from({ length: 8 }, () => ALFABETO[randomInt(ALFABETO.length)]).join("");
+  const codigo = gerarCodigo();
   const expiraEm = new Date(agora.getTime() + VALIDADE_CODIGO_MS);
   await prisma.$transaction(async (tx) => {
     await tx.pdvPareamento.updateMany({ where: { terminalId, usadoEm: null, canceladoEm: null }, data: { canceladoEm: agora } });
     const pareamento = await tx.pdvPareamento.create({ data: { terminalId, codigoHash: hashDe(codigo), criadoPorId: autor.userId, expiraEm } });
     await registrarEvento(tx, autor, { chave: `pareamento:${pareamento.id}:gerado`, tipo: "PAREAMENTO_GERADO", terminalId });
   });
-  return { codigo: `${codigo.slice(0, 4)}-${codigo.slice(4)}`, expiraEm, terminal: terminal.nome };
+  return { codigo: codigoParaMostrar(codigo), expiraEm, terminal: terminal.nome };
 }
 
 type Origem = { ip: string | null; navegador: string };

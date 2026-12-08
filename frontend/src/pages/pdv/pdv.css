@@ -345,3 +345,6 @@
 .danfe-chave { font-weight: 700; letter-spacing: 0.02em; }
 .danfe-qr { display: block; width: 30mm; height: 30mm; margin: 2mm auto; }
 .pdv-nota-pendente { display: grid; gap: var(--space-2); }
+
+/* A1 (f): senha vinda de código de cadastro de senha, em Pessoas e papéis. */
+.pdv-alerta-texto { color: var(--warning); }

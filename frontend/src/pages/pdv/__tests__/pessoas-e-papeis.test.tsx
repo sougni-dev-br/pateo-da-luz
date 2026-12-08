@@ -60,6 +60,7 @@ vi.mock("../../../api/pdv", async (original) => ({
     desligarPessoa: vi.fn(async () => ({})),
     religarPessoa: vi.fn(async () => ({})),
     gerirSenha: vi.fn(async () => ({})),
+    gerarCodigoSenha: vi.fn(async () => ({ codigo: "ABCD-EF23", expiraEm: "2026-12-08T14:10:00Z", pessoa: "Atendente Nova" })),
     minhaSenha: vi.fn(async () => ({ cadastrada: true, ativa: true, atualizadaEm: null, podeSupervisionar: false })),
     resumoDoTurno: vi.fn(async () => ({
       turno: { id: "t1", numero: 1, status: "ABERTO", modoCaixa: "FIXO", dataOperacional: "2026-12-08", abertoEm: "2026-12-08T14:00:00Z", fechadoEm: null, liberadoComDiaAberto: false, motivoLiberacao: null },
@@ -259,5 +260,23 @@ describe("funções da aba", () => {
     expect(ajustesAlterados({ pdv: VER }, { pdv: VER })).toBeUndefined();
     expect(ajustesAlterados({ pdv: VER }, {})).toEqual({ pdv: null });
     expect(ajustesAlterados({}, { "pdv-fiscal": NADA })).toEqual({ "pdv-fiscal": NADA });
+  });
+
+  test("A1 (f): código de cadastro de senha só para quem está ativo e sem senha, e nunca para si", async () => {
+    vi.mocked(pdv.pessoasDoPdv).mockResolvedValue([
+      pessoa({ id: "p1", nome: "Atendente A" }),
+      pessoa({ id: "p2", nome: "Atendente Nova", senha: "SEM_SENHA" }),
+      pessoa({ id: "p3", nome: "Atendente Desligada", senha: "SEM_SENHA", ativo: false, ativoEfetivo: false }),
+      pessoa({ id: "pessoa-eu", nome: "Gestora Fictícia", senha: "SEM_SENHA" }),
+    ]);
+    render(<PessoasEPapeis euId="pessoa-eu" />);
+    const botao = await screen.findByRole("button", { name: "Gerar código de cadastro de senha para Atendente Nova" });
+    expect(screen.queryByRole("button", { name: /código de cadastro de senha para Atendente A$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /código de cadastro de senha para Atendente Desligada/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /código de cadastro de senha para Gestora/ })).toBeNull();
+    fireEvent.click(botao);
+    fireEvent.click(screen.getByRole("button", { name: "Gerar código" }));
+    expect(await screen.findByText("ABCD-EF23")).toBeTruthy();
+    expect(pdv.gerarCodigoSenha).toHaveBeenCalledWith("p2");
   });
 });

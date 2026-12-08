@@ -5,6 +5,7 @@
 import { prisma } from "../../config/database.js";
 import { ativoEfetivo, pessoa, pessoas } from "./pessoas.service.js";
 import type { AparelhoAutenticado } from "./aparelho.service.js";
+import { avisoDeSenhaPorCodigo } from "./codigo-senha.service.js";
 import { registrarEvento } from "./evento.service.js";
 import { conflito, ErroDoPdv, violouUnico, type Autor, type SessaoDoAutor } from "./pdv.erros.js";
 import { conferirSenha, temPermissao } from "./senha.service.js";
@@ -50,15 +51,32 @@ export async function sessaoDoAparelho(aparelho: AparelhoAutenticado, origem: Or
   }
 }
 
-/** A grade "Quem está lançando?": quem está ativo, pode vender e tem senha do PDV ativa. Nunca devolve hash. */
+/**
+ * A grade "Quem está lançando?": quem está ativo, pode vender e tem senha do PDV ativa, e quem ainda não tem senha
+ * mas tem um código de cadastro de senha valendo (`cadastrarSenha`: a entrada pede o código). Nunca devolve hash.
+ */
 export async function pessoasDaGrade(agora = new Date()) {
-  const senhas = await prisma.pdvSenha.findMany({ where: { ativo: true }, select: { pessoaId: true, bloqueadoAte: true } });
-  const usuarios = await pessoas(senhas.map((s) => s.pessoaId), { soAtivas: true });
+  const [senhas, codigos, todasAsSenhas] = await Promise.all([
+    prisma.pdvSenha.findMany({ where: { ativo: true }, select: { pessoaId: true, bloqueadoAte: true } }),
+    prisma.pdvCodigoSenha.findMany({ where: { usadoEm: null, canceladoEm: null, expiraEm: { gt: agora } }, select: { pessoaId: true } }),
+    prisma.pdvSenha.findMany({ select: { pessoaId: true } }),
+  ]);
+  const comSenha = new Set(todasAsSenhas.map((s) => s.pessoaId));
+  const aCadastrar = new Set(codigos.map((c) => c.pessoaId).filter((id) => !comSenha.has(id)));
+  const usuarios = await pessoas([...senhas.map((s) => s.pessoaId), ...aCadastrar], { soAtivas: true });
   const lista = await Promise.all(usuarios.map(async (u) => {
     if (!(await temPermissao(u.id, "pdv", "create"))) return null;
     const bloqueadoAte = senhas.find((s) => s.pessoaId === u.id)?.bloqueadoAte;
-    return { id: u.id, nome: u.nome, bloqueada: Boolean(bloqueadoAte && bloqueadoAte > agora) };
+    return { id: u.id, nome: u.nome, bloqueada: Boolean(bloqueadoAte && bloqueadoAte > agora), cadastrarSenha: aCadastrar.has(u.id) };
   }));
+  return lista.filter((p) => p !== null);
+}
+
+/** Quem pode entrar na gestão do aparelho: ativo, com senha do PDV ativa e "pdv-cadastros" administrar. */
+export async function gestoresDoAparelho() {
+  const senhas = await prisma.pdvSenha.findMany({ where: { ativo: true }, select: { pessoaId: true } });
+  const ativas = await pessoas(senhas.map((s) => s.pessoaId), { soAtivas: true });
+  const lista = await Promise.all(ativas.map(async (u) => ((await temPermissao(u.id, "pdv-cadastros", "admin")) ? { id: u.id, nome: u.nome } : null)));
   return lista.filter((p) => p !== null);
 }
 
@@ -104,13 +122,15 @@ export async function identificar(aparelho: AparelhoAutenticado, sessao: SessaoD
   // `temPermissao` já recusa a pessoa desligada (no PDV ou na conta do ERP).
   if (!quem || !(await temPermissao(dados.operadorId, "pdv", "create"))) throw new ErroDoPdv(403, "Esta pessoa não pode lançar neste PDV.");
   await conferirSenha({ userId: dados.operadorId, senha: dados.senha, autor, agora });
+  // Lido antes de gravar esta identificação: depois dela, já não é a primeira.
+  const senhaPorCodigo = await avisoDeSenhaPorCodigo(dados.operadorId);
   const expiraEm = aparelho.terminal.modo === "COMPARTILHADO" ? new Date(agora.getTime() + aparelho.terminal.janelaSegundos * 1000) : null;
   await prisma.$transaction(async (tx) => {
     await tx.pdvIdentificacao.updateMany({ where: { sessaoId: sessao.id, revogadaEm: null }, data: { revogadaEm: agora, motivoFim: "TROCA" } });
     const nova = await tx.pdvIdentificacao.create({ data: { sessaoId: sessao.id, aparelhoId: aparelho.id, operadorId: dados.operadorId, expiraEm } });
     await registrarEvento(tx, autor, { chave: `identificacao:${nova.id}`, tipo: "IDENTIFICACAO", depois: { modo: aparelho.terminal.modo } });
   });
-  return { operadorId: dados.operadorId, nome: quem.nome, expiraEm };
+  return { operadorId: dados.operadorId, nome: quem.nome, expiraEm, senhaPorCodigo };
 }
 
 /** "Sair" (pessoal) ou "trocar" (compartilhado): a identificação acaba na hora. */

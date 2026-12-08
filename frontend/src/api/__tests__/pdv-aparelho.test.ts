@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { aparelhoPdv, EVENTO_APARELHO_INVALIDO, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, tokenDoAparelho, usarAparelho } from "../pdv";
+import { aparelhoPdv, EVENTO_APARELHO_INVALIDO, EVENTO_GESTOR_NEGADO, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, tokenDoAparelho, usarAparelho, usarGestor } from "../pdv";
 
 // No aparelho pareado, as chamadas do PDV vão para /pdv-aparelho com o token do aparelho, nunca com a sessão do ERP.
 const originalFetch = globalThis.fetch;
@@ -23,6 +23,7 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch;
   usarAparelho(false);
+  usarGestor(null);
   vi.restoreAllMocks();
 });
 
@@ -67,5 +68,60 @@ describe("PDV no aparelho pareado", () => {
       window.removeEventListener(EVENTO_APARELHO_INVALIDO, revogado);
       window.removeEventListener(EVENTO_IDENTIFICACAO_NECESSARIA, identificar);
     }
+  });
+});
+
+describe("A1 (f) gestão no aparelho", () => {
+  test("com o gestor, as chamadas do PDV vão para /pdv-aparelho/gestao com nome e senha; a grade não", async () => {
+    localStorage.setItem("pdv_aparelho_token", TOKEN_FICTICIO);
+    usarAparelho(true);
+    usarGestor({ id: "pessoa-gestora", senha: "482915" });
+    responder(200, []);
+    await pdv.pessoasDoPdv();
+    expect(chamadas[0].url).toMatch(/\/pdv-aparelho\/gestao\/cadastros\/pessoas$/);
+    expect(cabecalhos(0).get("X-Pdv-Gestor")).toBe("pessoa-gestora");
+    expect(cabecalhos(0).get("X-Pdv-Gestor-Senha")).toBe("482915");
+    expect(cabecalhos(0).get("Authorization")).toBe(`Bearer ${TOKEN_FICTICIO}`);
+
+    await aparelhoPdv.eu();
+    expect(chamadas[1].url).toMatch(/\/pdv-aparelho\/eu$/);
+    expect(cabecalhos(1).get("X-Pdv-Gestor-Senha")).toBeNull();
+
+    usarGestor(null);
+    await pdv.mapa();
+    expect(chamadas[2].url).toMatch(/\/pdv-aparelho\/mapa$/);
+    expect(cabecalhos(2).get("X-Pdv-Gestor")).toBeNull();
+  });
+
+  test("senha do gestor recusada avisa a tela para sair da gestão; o 428 da gestão não pede identificação", async () => {
+    usarAparelho(true);
+    usarGestor({ id: "pessoa-gestora", senha: "000000" });
+    const negado = vi.fn();
+    const identificar = vi.fn();
+    window.addEventListener(EVENTO_GESTOR_NEGADO, negado);
+    window.addEventListener(EVENTO_IDENTIFICACAO_NECESSARIA, identificar);
+    try {
+      responder(403, { code: "GESTOR_NEGADO", message: "Senha do PDV inválida." });
+      await expect(pdv.cadastros()).rejects.toThrow("Senha do PDV inválida.");
+      expect(negado).toHaveBeenCalledTimes(1);
+      responder(428, { message: "x" });
+      await expect(pdv.cadastros()).rejects.toThrow();
+      expect(identificar).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(EVENTO_GESTOR_NEGADO, negado);
+      window.removeEventListener(EVENTO_IDENTIFICACAO_NECESSARIA, identificar);
+    }
+  });
+
+  test("código de cadastro de senha: pelo aparelho, sem gestor; o gerar vai para a rota da pessoa", async () => {
+    usarAparelho(true);
+    usarGestor({ id: "pessoa-gestora", senha: "482915" });
+    responder(200, { ok: true, nome: "Pessoa fictícia" });
+    await aparelhoPdv.usarCodigoSenha("pessoa-1", "ABCD-EF23", "583920");
+    expect(chamadas[0].url).toMatch(/\/pdv-aparelho\/codigo-senha$/);
+    expect(cabecalhos(0).get("X-Pdv-Gestor")).toBeNull();
+    expect(JSON.parse(String(chamadas[0].init?.body))).toEqual({ pessoaId: "pessoa-1", codigo: "ABCD-EF23", senha: "583920" });
+    await pdv.gerarCodigoSenha("pessoa-1");
+    expect(chamadas[1].url).toMatch(/\/pdv-aparelho\/gestao\/cadastros\/pessoas\/pessoa-1\/codigo-senha$/);
   });
 });

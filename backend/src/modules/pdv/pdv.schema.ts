@@ -154,6 +154,8 @@ export const gerirSenhaSchema = z.object({ acao: z.enum(["liberar", "bloquear", 
 export const revogarAparelhoSchema = z.object({ motivo });
 export const parearSchema = z.object({ codigo: z.string().trim().min(8).max(12), nome: texto(40).optional() });
 export const identificarSchema = z.object({ operadorId: id, senha: z.string().max(6) });
+/** O código vem como o gestor mostrou ("ABCD-EFGH"); a senha nova passa pela regra de senha fraca no serviço. */
+export const usarCodigoSenhaSchema = z.object({ pessoaId: id, codigo: z.string().trim().min(8).max(12), senha: senhaDoPdv });
 
 // ── Cadastros ───────────────────────────────────────────────────────────────
 export const produtoSchema = z.object({

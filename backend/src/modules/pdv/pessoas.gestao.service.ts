@@ -71,6 +71,7 @@ export async function listarPessoas(autor: Autor, agora = new Date()) {
     }),
     prisma.pdvSenha.findMany({ select: { pessoaId: true, ativo: true, bloqueadoAte: true, atualizadoEm: true } }),
   ]);
+  const porCodigo = await senhasDefinidasPorCodigo(senhas.map((s) => s.pessoaId));
   const ligadas = lidas.flatMap((p) => (p.usuarioErpId ? [p.usuarioErpId] : []));
   const contas = ponte().temErp && ligadas.length ? new Map((await ponte().usuarios(ligadas)).map((u) => [u.id, u])) : null;
   return lidas.map((p) => {
@@ -89,8 +90,28 @@ export async function listarPessoas(autor: Autor, agora = new Date()) {
       ajustes, permissoes,
       vende: permissoes.pdv.create, supervisiona: permissoes["pdv-supervisao"].approve,
       senha: estadoDaSenha(senha, agora), senhaDefinidaEm: senha?.atualizadoEm ?? null,
+      // Até a própria pessoa trocar a senha: quem gerou o código pode tê-la escolhido (R-A1-12).
+      senhaPorCodigo: porCodigo.get(p.id) ?? null,
     };
   });
+}
+
+/** Quem tem a senha atual vinda de um código (o último evento de senha da pessoa é o uso do código): quando e quem gerou. */
+async function senhasDefinidasPorCodigo(pessoaIds: string[]) {
+  const eventos = pessoaIds.length
+    ? await prisma.pdvEvento.findMany({
+      where: { operadorId: { in: pessoaIds }, tipo: { in: ["CODIGO_SENHA_USADO", "SENHA_DEFINIDA"] } },
+      orderBy: { em: "desc" }, select: { operadorId: true, tipo: true, em: true, depois: true },
+    })
+    : [];
+  const resultado = new Map<string, { em: Date; geradoPorId: string | null }>();
+  const vistas = new Set<string>();
+  for (const e of eventos) {
+    if (!e.operadorId || vistas.has(e.operadorId)) continue;
+    vistas.add(e.operadorId);
+    if (e.tipo === "CODIGO_SENHA_USADO") resultado.set(e.operadorId, { em: e.em, geradoPorId: (e.depois as { geradoPor?: string } | null)?.geradoPor ?? null });
+  }
+  return resultado;
 }
 
 /** Contas ativas do ERP que ainda não estão ligadas a uma pessoa: para "vincular conta do ERP". */
@@ -225,6 +246,7 @@ export async function desligarOuReligar(pessoaId: string, acao: "desligar" | "re
     if (count !== 1) return false;
     if (desligar) {
       await tx.pdvIdentificacao.updateMany({ where: { operadorId: pessoaId, revogadaEm: null }, data: { revogadaEm: agora, motivoFim: "PESSOA_OU_SENHA_INATIVA" } });
+      await tx.pdvCodigoSenha.updateMany({ where: { pessoaId, usadoEm: null, canceladoEm: null }, data: { canceladoEm: agora } });
     }
     await registrarEvento(tx, autor, {
       chave: chaveDoEvento(dados.clientId), tipo: desligar ? "PESSOA_DESLIGADA" : "PESSOA_RELIGADA", motivo: dados.motivo, depois: { pessoa: pessoaId },

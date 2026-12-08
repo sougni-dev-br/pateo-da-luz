@@ -1,12 +1,13 @@
-import { ArrowLeft, LogOut, RefreshCw, UserRound, Wallet } from "lucide-react";
+import { ArrowLeft, LogOut, RefreshCw, ShieldCheck, UserRound, Wallet } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import {
   aparelhoPdv, esquecerAparelho, EVENTO_APARELHO_INVALIDO, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, tokenDoAparelho, usarAparelho,
-  type CaixasDoTurno as ListaDeCaixas, type EstadoPdv, type EuDoAparelho, type Identificado,
+  type CaixasDoTurno as ListaDeCaixas, type EstadoPdv, type EuDoAparelho, type Identificado, type SenhaPorCodigo,
 } from "../../api/pdv";
 import { Alert, Button, TextField } from "../../design-system";
 import { CaixasDoTurno, Movimento } from "./CaixasDoTurno";
+import { GestaoNoAparelho } from "./GestaoNoAparelho";
 import { GradeDeIdentificacao } from "./GradeDeIdentificacao";
 import { Lancamento } from "./Lancamento";
 import { MapaDeMesas } from "./MapaDeMesas";
@@ -80,6 +81,7 @@ function Pareamento({ aoParear }: { aoParear: () => void }) {
 function AparelhoPareado() {
   const [eu, setEu] = useState<EuDoAparelho | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [naGestao, setNaGestao] = useState(false);
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -99,7 +101,12 @@ function AparelhoPareado() {
     );
   }
 
-  const aviso = eu.ocupado ?? (!eu.turnoAberto ? "O caixa ainda não foi aberto. Peça ao gestor para abrir o turno no ERP." : null);
+  if (naGestao) return <GestaoNoAparelho gestores={eu.gestores} aoSair={() => { setNaGestao(false); void carregar(); }} />;
+  const botaoDaGestao = eu.gestores.length > 0 && (
+    <Button variant="secondary" leadingIcon={<ShieldCheck size={16} aria-hidden />} onClick={() => setNaGestao(true)}>Gestão</Button>
+  );
+
+  const aviso = eu.ocupado ?? (!eu.turnoAberto ? "O caixa ainda não foi aberto. Peça ao gestor para abrir o turno, aqui em Gestão ou no ERP." : null);
   if (aviso) {
     return (
       <main className="pdv pdv-centro pdvt-tela">
@@ -107,13 +114,19 @@ function AparelhoPareado() {
           <h1>{eu.terminal.nome}</h1>
           <Alert tone="warning">{aviso}</Alert>
           <Button variant="secondary" leadingIcon={<RefreshCw size={16} aria-hidden />} onClick={() => void carregar()}>Atualizar</Button>
+          {botaoDaGestao}
         </section>
       </main>
     );
   }
 
   if (!eu.identificacao) {
-    return <main className="pdvt-tela"><GradeDeIdentificacao pessoas={eu.pessoas} aoIdentificar={(quem) => setEu({ ...eu, identificacao: quem })} /></main>;
+    return (
+      <main className="pdvt-tela">
+        <GradeDeIdentificacao pessoas={eu.pessoas} aoIdentificar={(quem) => setEu({ ...eu, identificacao: quem })} />
+        {botaoDaGestao && <div className="pdv-acoes pdvt-gestao">{botaoDaGestao}</div>}
+      </main>
+    );
   }
   return <Atendimento eu={eu} identificado={eu.identificacao} aoTrocar={() => void carregar()} />;
 }
@@ -198,6 +211,7 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
         </div>
       </header>
       {erro && <Alert tone="error">{erro}</Alert>}
+      {quem.senhaPorCodigo && <AvisoDeSenhaPorCodigo key={quem.operadorId} aviso={quem.senhaPorCodigo} aoFechar={() => setQuem({ ...quem, senhaPorCodigo: null })} />}
       {noCaixa && estado.turno
         ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} />
         : estado.sessao && (contaAberta
@@ -237,5 +251,58 @@ function CaixaNoAparelho({ turnoId, euId }: { turnoId: string; euId: string }) {
       <CaixasDoTurno lista={lista} euId={euId} podeEntregar pedeSenha aoMudar={() => void carregar()} />
       {lista.turno.status === "ABERTO" && <Movimento turnoId={turnoId} caixas={lista} aoSalvar={() => void carregar()} />}
     </div>
+  );
+}
+
+const quandoFoi = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+
+/**
+ * Primeira entrada depois de a senha ser definida por código (A1 §8.4): se não foi a própria pessoa, o gestor pode
+ * ter escolhido a senha por ela. Ela troca na hora, com a senha atual.
+ */
+function AvisoDeSenhaPorCodigo({ aviso, aoFechar }: { aviso: SenhaPorCodigo; aoFechar: () => void }) {
+  const [trocando, setTrocando] = useState(false);
+  const [atual, setAtual] = useState("");
+  const [nova, setNova] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const digitos = (v: string) => v.replace(/\D/g, "").slice(0, 6);
+
+  async function trocar(e: FormEvent) {
+    e.preventDefault();
+    setEnviando(true);
+    setErro(null);
+    try {
+      await aparelhoPdv.trocarSenha(atual, nova);
+      aoFechar();
+    } catch (falha) {
+      setErro(falha instanceof Error ? falha.message : "Não foi possível trocar a senha.");
+    } finally {
+      setAtual("");
+      setNova("");
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Alert tone="warning" title="Sua senha foi definida por código">
+      Em {quandoFoi(aviso.definidaEm)}{aviso.aparelho ? `, no aparelho ${aviso.aparelho}` : ""}. Se não foi você, avise o gestor e troque a senha agora.
+      {!trocando ? (
+        <div className="pdv-acoes pdv-acoes-esquerda">
+          <Button size="sm" onClick={() => setTrocando(true)}>Trocar minha senha</Button>
+          <Button size="sm" variant="secondary" onClick={aoFechar}>Fui eu</Button>
+        </div>
+      ) : (
+        <form className="pdv-form" onSubmit={trocar} autoComplete="off">
+          <TextField label="Senha atual" type="password" inputMode="numeric" value={atual} onChange={(ev) => setAtual(digitos(ev.target.value))} autoFocus />
+          <TextField label="Nova senha" type="password" inputMode="numeric" value={nova} onChange={(ev) => setNova(digitos(ev.target.value))} />
+          {erro && <Alert tone="error">{erro}</Alert>}
+          <div className="pdv-acoes pdv-acoes-esquerda">
+            <Button size="sm" type="submit" disabled={enviando || atual.length !== 6 || nova.length !== 6}>{enviando ? "Trocando…" : "Trocar"}</Button>
+            <Button size="sm" type="button" variant="secondary" onClick={() => setTrocando(false)}>Cancelar</Button>
+          </div>
+        </form>
+      )}
+    </Alert>
   );
 }

@@ -41,7 +41,8 @@ export function senhaFraca(senha: string) {
 /** Pessoa ativa com a permissão, pelas tabelas do PDV (pessoas.service.ts). */
 export { temPermissao };
 
-function validarFormato(senha: string) {
+/** 6 dígitos e não fácil demais. */
+export function validarFormato(senha: string) {
   if (!/^\d{6}$/.test(senha)) throw invalido("A senha do PDV tem 6 dígitos.");
   if (senhaFraca(senha)) throw invalido("Senha fácil demais. Evite números repetidos, sequências e datas.");
 }
@@ -62,6 +63,8 @@ export async function definirSenha(senha: string, autor: Autor) {
       create: { pessoaId: autor.userId, senhaHash },
       update: { senhaHash, tentativasFalhas: 0, bloqueadoAte: null },
     });
+    // Código de cadastro de senha ainda valendo perde o sentido: a pessoa já escolheu a senha.
+    await tx.pdvCodigoSenha.updateMany({ where: { pessoaId: autor.userId, usadoEm: null, canceladoEm: null }, data: { canceladoEm: new Date() } });
     await registrarEvento(tx, autor, { chave: `senha:${autor.userId}:${randomUUID()}`, tipo: "SENHA_DEFINIDA" });
   });
   await auditar(autor, { acao: "PDV_SENHA_DEFINIDA", entidade: "PdvSenha", entidadeId: autor.userId });
@@ -194,6 +197,8 @@ export async function gerirSenha(userId: string, acao: "liberar" | "bloquear" | 
     } else {
       await tx.pdvSenha.update({ where: { pessoaId: userId }, data: acao === "liberar" ? { ativo: true, tentativasFalhas: 0, bloqueadoAte: null } : { ativo: false } });
     }
+    // Zerar ou bloquear não reaproveita código antigo: se for preciso, o gestor gera outro (e isso fica na trilha).
+    await tx.pdvCodigoSenha.updateMany({ where: { pessoaId: userId, usadoEm: null, canceladoEm: null }, data: { canceladoEm: new Date() } });
     if (acao !== "liberar") {
       await tx.pdvIdentificacao.updateMany({ where: { operadorId: userId, revogadaEm: null }, data: { revogadaEm: new Date(), motivoFim: "SENHA_BLOQUEADA" } });
     }
