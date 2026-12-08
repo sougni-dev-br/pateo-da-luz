@@ -4,6 +4,7 @@
 import type { PdvEventoTipo, Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
+import { ponte } from "./erp/ponte.js";
 import { dinheiro } from "../../shared/dinheiro.js";
 import { horaEmSaoPaulo } from "../../shared/fuso-sp.js";
 import { invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
@@ -68,10 +69,10 @@ async function mapaDeNomes(eventos: EventoLinha[]) {
   const pessoasIds = [...new Set(eventos.flatMap((e) => [e.operadorId, e.supervisorId]).filter((id): id is string => Boolean(id)))];
   const terminaisIds = [...new Set(eventos.map((e) => e.terminalId).filter((id): id is string => Boolean(id)))];
   const [pessoas, terminais] = await Promise.all([
-    prisma.user.findMany({ where: { id: { in: pessoasIds } }, select: { id: true, name: true } }),
+    ponte().usuarios(pessoasIds),
     prisma.pdvTerminal.findMany({ where: { id: { in: terminaisIds } }, select: { id: true, nome: true } }),
   ]);
-  const p = new Map(pessoas.map((x) => [x.id, x.name]));
+  const p = new Map(pessoas.map((x) => [x.id, x.nome]));
   const t = new Map(terminais.map((x) => [x.id, x.nome]));
   return {
     pessoa: (id: string | null) => (id ? p.get(id) ?? "Pessoa removida" : null),
@@ -164,14 +165,14 @@ export async function opcoesDaTrilha(dia: string) {
   });
   const pessoasIds = [...new Set([...operadores.map((o) => o.operadorId!), ...caixas.map((c) => c.responsavelId)])];
   const [pessoas, nomesTerminais] = await Promise.all([
-    prisma.user.findMany({ where: { id: { in: pessoasIds } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    ponte().usuarios(pessoasIds),
     prisma.pdvTerminal.findMany({ where: { id: { in: terminais.map((t) => t.terminalId!) } }, select: { id: true, nome: true }, orderBy: { nome: "asc" } }),
   ]);
-  const nome = new Map(pessoas.map((p) => [p.id, p.name]));
+  const nome = new Map(pessoas.map((p) => [p.id, p.nome]));
   return {
     turnos,
     caixas: caixas.map((c) => ({ id: c.id, turnoId: c.turnoId, nome: c.pontoCaixa?.nome ?? `Caixa de ${nome.get(c.responsavelId) ?? "pessoa removida"}` })),
-    pessoas: pessoas.filter((p) => operadores.some((o) => o.operadorId === p.id)).map((p) => ({ id: p.id, nome: p.name })),
+    pessoas: pessoas.filter((p) => operadores.some((o) => o.operadorId === p.id)).map((p) => ({ id: p.id, nome: p.nome })),
     terminais: nomesTerminais,
     tipos: Object.entries(ROTULO_DO_EVENTO).map(([tipo, acao]) => ({ tipo, acao })),
   };

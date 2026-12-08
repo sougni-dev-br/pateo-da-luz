@@ -1,7 +1,7 @@
 // Autorização de supervisor com a senha do PDV de quem autoriza. Quem pode autorizar vem da permissão
 // "pdv-supervisao" (aprovar), nunca do cargo nem da senha. Quem fez a ação nunca autoriza a própria ação.
 import { prisma } from "../../config/database.js";
-import { auditLog } from "../security/security-utils.js";
+import { ponte } from "./erp/ponte.js";
 import { ErroDoPdv, type Autor } from "./pdv.erros.js";
 import { conferirSenha, temPermissao } from "./senha.service.js";
 
@@ -13,12 +13,8 @@ const AUTOAPROVACAO = "Quem autoriza precisa ser outra pessoa, não quem fez a a
 /** Quem pode autorizar agora: tem senha ativa, está ativo, tem a permissão e não é quem está operando. */
 export async function listarSupervisores(quemOpera: string) {
   const comSenha = await prisma.pdvSenha.findMany({ where: { userId: { not: quemOpera }, ativo: true }, select: { userId: true } });
-  const usuarios = await prisma.user.findMany({
-    where: { id: { in: comSenha.map((p) => p.userId) }, isActive: true },
-    select: { id: true, name: true },
-    orderBy: { name: "asc" },
-  });
-  const permitidos = await Promise.all(usuarios.map(async (u) => ((await temPermissao(u.id, "pdv-supervisao", "approve")) ? { id: u.id, nome: u.name } : null)));
+  const usuarios = await ponte().usuarios(comSenha.map((p) => p.userId), { soAtivos: true });
+  const permitidos = await Promise.all(usuarios.map(async (u) => ((await temPermissao(u.id, "pdv-supervisao", "approve")) ? { id: u.id, nome: u.nome } : null)));
   return permitidos.filter((u): u is { id: string; nome: string } => u !== null);
 }
 
@@ -28,7 +24,7 @@ export async function validarSupervisor(autorizacao: Autorizacao | undefined | n
   // A recusa vem antes da senha: não gasta tentativa e não revela se a senha digitada estava certa.
   // Vale para quem fez a ação (a pessoa identificada no aparelho) e para a conta logada no ERP.
   if (autorizacao.supervisorId === autor.userId || autorizacao.supervisorId === autor.contaLogadaId) {
-    await auditLog({
+    await ponte().auditarNoErp({
       userId: autor.userId, action: "PDV_AUTOAPROVACAO_RECUSADA", entity: "PdvSenha",
       entityId: autorizacao.supervisorId, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
     });

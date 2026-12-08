@@ -4,7 +4,7 @@
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 
 import { prisma } from "../../config/database.js";
-import { auditLog } from "../security/security-utils.js";
+import { ponte } from "./erp/ponte.js";
 import { registrarEvento } from "./evento.service.js";
 import { ErroDoPdv, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { contarFalhaDePareamento, pareamentoBloqueado } from "./pareamento.limite.js";
@@ -107,7 +107,7 @@ export async function revogarAparelho(aparelhoId: string, motivo: string, autor:
     await tx.pdvSessao.updateMany({ where: { aparelhoId, fechadaEm: null }, data: { fechadaEm: agora } });
     await registrarEvento(tx, { ...autor, aparelhoId }, { chave: `aparelho:${aparelhoId}:revogado`, tipo: "APARELHO_REVOGADO", terminalId: aparelho.terminalId, motivo });
   });
-  await auditLog({ userId: autor.userId, action: "PDV_APARELHO_REVOGADO", entity: "PdvAparelho", entityId: aparelhoId, newValue: { motivo }, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await ponte().auditarNoErp({ userId: autor.userId, action: "PDV_APARELHO_REVOGADO", entity: "PdvAparelho", entityId: aparelhoId, newValue: { motivo }, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
   return { ok: true };
 }
 

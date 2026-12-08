@@ -3,6 +3,7 @@ import type { PdvTabelaPreco, Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { diaDaSemanaEmSaoPaulo, horaEmSaoPaulo, horaNaFaixa } from "../../shared/fuso-sp.js";
+import { ponte, SEM_CATEGORIA, type CategoriaErp } from "./erp/ponte.js";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -34,12 +35,27 @@ export async function precoVigente(db: Db, produto: { id: string; precoBase: Pri
   return precos.get(produto.id)?.preco ?? produto.precoBase;
 }
 
+/**
+ * A ordem do catálogo: nome da categoria e, dentro dela, a ordem em que os produtos chegam (por nome). `categorias`
+ * vem em ordem de nome, como o banco ordena; categorias de mesmo nome dividem a posição, para os produtos delas se
+ * misturarem por nome como no ORDER BY do banco. Categoria desconhecida vai para o fim.
+ */
+export function ordenarPorCategoria<T extends { categoriaId: string }>(produtos: T[], categorias: CategoriaErp[]): Array<T & { categoria: string }> {
+  const posicaoDoNome = new Map<string, number>();
+  categorias.forEach((c, i) => { if (!posicaoDoNome.has(c.nome)) posicaoDoNome.set(c.nome, i); });
+  const nomeDe = new Map(categorias.map((c) => [c.id, c.nome]));
+  const posicao = (id: string) => posicaoDoNome.get(nomeDe.get(id) ?? "") ?? categorias.length;
+  return produtos
+    .map((p) => ({ ...p, categoria: nomeDe.get(p.categoriaId) ?? SEM_CATEGORIA }))
+    .sort((a, b) => posicao(a.categoriaId) - posicao(b.categoriaId));
+}
+
 export async function catalogo(agora = new Date()) {
   const [produtos, modificadores, precos, config, credenciadoras] = await Promise.all([
     prisma.pdvProduto.findMany({
       where: { ativo: true },
-      orderBy: [{ categoria: { name: "asc" } }, { nome: "asc" }],
-      select: { id: true, codigo: true, nome: true, tipo: true, atalho: true, precoBase: true, categoriaId: true, categoria: { select: { name: true } } },
+      orderBy: { nome: "asc" },
+      select: { id: true, codigo: true, nome: true, tipo: true, atalho: true, precoBase: true, categoriaId: true },
     }),
     prisma.pdvModificadorOpcao.findMany({
       where: { ativo: true },
@@ -52,12 +68,13 @@ export async function catalogo(agora = new Date()) {
     prisma.pdvCredenciadora.findMany({ where: { ativo: true }, orderBy: [{ padrao: "desc" }, { nome: "asc" }], select: { id: true, nome: true, padrao: true } }),
   ]);
   const vendaPorPeso = config?.vendaPorPesoAtiva ?? false;
+  const categorias = await ponte().categorias([...new Set(produtos.map((p) => p.categoriaId))]);
   return {
-    produtos: produtos
+    produtos: ordenarPorCategoria(produtos, categorias)
       .filter((p) => vendaPorPeso || p.tipo !== "PESO")
       .map((p) => ({
         id: p.id, codigo: p.codigo, nome: p.nome, tipo: p.tipo, atalho: p.atalho,
-        categoriaId: p.categoriaId, categoria: p.categoria.name,
+        categoriaId: p.categoriaId, categoria: p.categoria,
         preco: (precos.get(p.id)?.preco ?? p.precoBase).toFixed(2),
         tabela: precos.get(p.id)?.tabela ?? null,
       })),

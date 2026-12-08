@@ -7,8 +7,8 @@ import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 
 import { prisma } from "../../config/database.js";
-import { userHasPermission, type MenuId, type PermissionAction } from "../security/menu-permissions.js";
-import { auditLog, type SessionUser } from "../security/security-utils.js";
+import { ponte } from "./erp/ponte.js";
+import type { AcaoPdv, ChavePdv } from "./permissoes.js";
 import { registrarEvento } from "./evento.service.js";
 import { ErroDoPdv, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 
@@ -38,10 +38,9 @@ export function senhaFraca(senha: string) {
   return dia >= 1 && dia <= 31 && mes >= 1 && mes <= 12;
 }
 
-export async function temPermissao(userId: string, menu: MenuId, acao: PermissionAction) {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, isActive: true } });
-  if (!user?.isActive) return false;
-  return userHasPermission({ id: user.id, role: user.role as SessionUser["role"] }, menu, acao);
+/** Pessoa ativa com a permissão. Até o PR (d) da A1 a permissão é a do ERP, pela ponte. */
+export async function temPermissao(userId: string, chave: ChavePdv, acao: AcaoPdv) {
+  return ponte().temPermissaoNoErp(userId, chave, acao);
 }
 
 function validarFormato(senha: string) {
@@ -67,7 +66,7 @@ export async function definirSenha(senha: string, autor: Autor) {
     });
     await registrarEvento(tx, autor, { chave: `senha:${autor.userId}:${randomUUID()}`, tipo: "SENHA_DEFINIDA" });
   });
-  await auditLog({ userId: autor.userId, action: "PDV_SENHA_DEFINIDA", entity: "PdvSenha", entityId: autor.userId, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await ponte().auditarNoErp({ userId: autor.userId, action: "PDV_SENHA_DEFINIDA", entity: "PdvSenha", entityId: autor.userId, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
   return { ok: true };
 }
 
@@ -145,7 +144,7 @@ async function conferirSemFila({ userId, senha, autor, agora = new Date() }: Ten
         : { pessoa: userId, tentativa: registro.tentativasFalhas },
     });
   });
-  await auditLog({
+  await ponte().auditarNoErp({
     userId: autor.userId, action: bloqueia ? "PDV_SENHA_BLOQUEADA" : "PDV_SENHA_FALHA", entity: "PdvSenha",
     entityId: userId, newValue: { tentativa: registro.tentativasFalhas }, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
   });
@@ -188,15 +187,14 @@ async function exigirGestor(autor: Autor) {
 /** Quem pode usar o PDV, se tem senha, se está bloqueado. Nunca devolve o hash. */
 export async function pessoasDoPdv(autor: Autor, agora = new Date()) {
   await exigirGestor(autor);
-  const usuarios = await prisma.user.findMany({ where: { isActive: true }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } });
+  const usuarios = await ponte().usuariosAtivos();
   const senhas = await prisma.pdvSenha.findMany({ select: { userId: true, ativo: true, bloqueadoAte: true, atualizadoEm: true } });
   const lista = await Promise.all(usuarios.map(async (u) => {
-    const user = { id: u.id, role: u.role as SessionUser["role"] };
-    const [vende, supervisiona] = await Promise.all([userHasPermission(user, "pdv", "create"), userHasPermission(user, "pdv-supervisao", "approve")]);
+    const [vende, supervisiona] = await Promise.all([temPermissao(u.id, "pdv", "create"), temPermissao(u.id, "pdv-supervisao", "approve")]);
     if (!vende && !supervisiona) return null;
     const senha = senhas.find((s) => s.userId === u.id);
     return {
-      id: u.id, nome: u.name, vende, supervisiona,
+      id: u.id, nome: u.nome, vende, supervisiona,
       senha: !senha ? "SEM_SENHA" : !senha.ativo ? "BLOQUEADA_PELO_GESTOR" : senha.bloqueadoAte && senha.bloqueadoAte > agora ? "BLOQUEADA_POR_ERROS" : "ATIVA",
       senhaDefinidaEm: senha?.atualizadoEm ?? null,
     };
@@ -225,6 +223,6 @@ export async function gerirSenha(userId: string, acao: "liberar" | "bloquear" | 
       motivo, depois: { pessoa: userId },
     });
   });
-  await auditLog({ userId: autor.userId, action: `PDV_SENHA_${acao.toUpperCase()}`, entity: "PdvSenha", entityId: userId, newValue: { motivo }, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await ponte().auditarNoErp({ userId: autor.userId, action: `PDV_SENHA_${acao.toUpperCase()}`, entity: "PdvSenha", entityId: userId, newValue: { motivo }, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
   return { ok: true };
 }
