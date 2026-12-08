@@ -552,3 +552,21 @@ O que muda no código:
 5. Com o código antigo, o espelho das categorias volta a rodar ao abrir os cadastros. As categorias criadas só no PDV continuam na `PdvCategoria`, sem `categoriaErpId`. O espelho não as desativa, porque só mexe nas que têm vínculo com o ERP.
 
 Reverta este PR antes do (f), se os dois forem revertidos.
+
+## Fase A1 (h) — fiscal na gestão do aparelho, sem migration
+
+Backend e telas. O que muda:
+
+- as rotas do fiscal (`/fiscal/...`) passaram para `registrarGestao` em `pdv.routes.ts`. No `/pdv` ficam as mesmas
+  rotas, com as mesmas regras. Na gestão do aparelho (`/pdv-aparelho/gestao/fiscal/...`) valem as regras de toda a
+  gestão: senha do gestor a cada ação, "pdv-cadastros" administrar e a regra da rota (`pdv-fiscal`: ver, editar no
+  cadastro fiscal do produto, administrar no resto);
+- o cliente `api/pdvFiscal.ts` usa o mesmo caminho das outras chamadas do PDV: no aparelho, com o gestor, vai para
+  `/pdv-aparelho/gestao`. A gestão do aparelho ganhou a aba "Fiscal". Sem ERP, a escolha de empresa some (A1 (g)).
+
+**Reverter:** primeiro o frontend (publicar o build anterior), depois `git revert` do commit deste PR no backend. Não
+há SQL a rodar. Com o backend antigo e as telas novas, a aba "Fiscal" da gestão do aparelho só daria 404. O que já
+foi salvo pela gestão do aparelho (emitente, certificado, CSC, credenciadoras) fica, e o ERP continua a ler e a
+editar como antes.
+
+Reverta este PR antes do (g), se os dois forem revertidos.

@@ -175,8 +175,8 @@ export const validarId = (_request: Request, response: Response, next: () => voi
 pdvRouter.param("id", validarId);
 
 /**
- * Consultas e atendimento: as mesmas no /pdv do ERP e no aparelho pareado. Turno, sessões, senha própria e
- * cadastros ficam só no ERP nesta fase.
+ * Consultas e atendimento: as mesmas no /pdv do ERP e no aparelho pareado. Turno, cadastros e fiscal no aparelho
+ * só pela gestão (registrarGestao); sessões de terminal do ERP e a senha própria, só no /pdv.
  */
 export function registrarAtendimento(router: Router) {
   // ── Estado, mapa, catálogo ────────────────────────────────────────────────
@@ -237,7 +237,7 @@ registrarAtendimento(pdvRouter);
 registrarCaixas(pdvRouter);
 
 /**
- * Gestão: turno, rastreabilidade, cadastros, pessoas e aparelhos. O fiscal fica só no /pdv (login do ERP). No /pdv pelo
+ * Gestão: turno, rastreabilidade, cadastros, pessoas e aparelhos. No /pdv pelo
  * login do ERP e na gestão do aparelho (pdv.gestao.ts), onde quem age é o gestor que digitou nome e senha.
  */
 export function registrarGestao(router: Router) {
@@ -312,6 +312,21 @@ export function registrarGestao(router: Router) {
   router.get("/cadastros/aparelhos", leitura((autor) => listarAparelhos(autor)));
   router.post("/cadastros/terminais/:id/pareamento", escrita(s.vazioSchema, (_d, a, r) => gerarPareamento(p(r), a), 201));
   router.post("/cadastros/aparelhos/:id/revogar", escrita(s.revogarAparelhoSchema, (d, a, r) => revogarAparelho(p(r), d.motivo, a)));
+
+  // ── Fiscal (pdv-fiscal): ver lê; o cadastro fiscal do produto é editar; o resto é administrar ──
+  // Nada aqui emite nota (a emissão é no fechamento da conta; aqui só se liga ou desliga). Certificado, senha e CSC
+  // entram cifrados e nunca voltam na resposta. Sem ERP, o emitente fica sem empresa do cadastro (A1 (g)).
+  router.get("/fiscal/cadastros", leitura(() => cadastrosFiscais()));
+  router.put("/fiscal/emitente", escrita(fs.emitenteSchema, (d, a) => salvarEmitente(d, a)));
+  router.post("/fiscal/certificado", escrita(fs.certificadoSchema, (d, a) => enviarCertificado(d, a), 201));
+  router.put("/fiscal/csc", escrita(fs.cscSchema, (d, a) => salvarCsc(d, a)));
+  router.get("/fiscal/produtos", consulta(fs.filtroProdutosFiscaisSchema, (d) => produtosFiscais(d)));
+  router.put("/fiscal/produtos/:id", escrita(fs.camposFiscaisSchema, (d, a, r) => salvarFiscalDoProduto(p(r), d, a)));
+  router.post("/fiscal/produtos/aplicar", escrita(fs.aplicarFiscalSchema, (d, a) => aplicarFiscalEmLote(d, a)));
+  router.post("/fiscal/tributos", escrita(fs.tributosSchema, (d, a) => importarTributos(d, a)));
+  router.put("/fiscal/emissao", escrita(fs.emissaoSchema, (d, a) => ligarEmissao(d.emitirNfce, a)));
+  router.post("/fiscal/credenciadoras", escrita(fs.credenciadoraSchema, (d, a) => salvarCredenciadora(null, d, a), 201));
+  router.put("/fiscal/credenciadoras/:id", escrita(fs.credenciadoraSchema, (d, a, r) => salvarCredenciadora(p(r), d, a)));
 }
 
 registrarGestao(pdvRouter);
@@ -328,16 +343,3 @@ pdvRouter.get(ROTA_EU, leitura((autor) => eu(autor.userId, autor.contaLogadaId ?
 pdvRouter.get("/senha", leitura((autor) => minhaSenha(autor.userId)));
 pdvRouter.post("/senha", escrita(s.senhaSchema, (d, a) => definirSenha(d.senha, a)));
 
-// ── Fiscal (pdv-fiscal): ver lê; o cadastro fiscal do produto é editar; o resto é administrar ──
-// Nada aqui emite nota (a emissão é no fechamento da conta; aqui só se liga ou desliga). Certificado, senha e CSC entram cifrados e nunca voltam na resposta.
-pdvRouter.get("/fiscal/cadastros", leitura(() => cadastrosFiscais()));
-pdvRouter.put("/fiscal/emitente", escrita(fs.emitenteSchema, (d, a) => salvarEmitente(d, a)));
-pdvRouter.post("/fiscal/certificado", escrita(fs.certificadoSchema, (d, a) => enviarCertificado(d, a), 201));
-pdvRouter.put("/fiscal/csc", escrita(fs.cscSchema, (d, a) => salvarCsc(d, a)));
-pdvRouter.get("/fiscal/produtos", consulta(fs.filtroProdutosFiscaisSchema, (d) => produtosFiscais(d)));
-pdvRouter.put("/fiscal/produtos/:id", escrita(fs.camposFiscaisSchema, (d, a, r) => salvarFiscalDoProduto(p(r), d, a)));
-pdvRouter.post("/fiscal/produtos/aplicar", escrita(fs.aplicarFiscalSchema, (d, a) => aplicarFiscalEmLote(d, a)));
-pdvRouter.post("/fiscal/tributos", escrita(fs.tributosSchema, (d, a) => importarTributos(d, a)));
-pdvRouter.put("/fiscal/emissao", escrita(fs.emissaoSchema, (d, a) => ligarEmissao(d.emitirNfce, a)));
-pdvRouter.post("/fiscal/credenciadoras", escrita(fs.credenciadoraSchema, (d, a) => salvarCredenciadora(null, d, a), 201));
-pdvRouter.put("/fiscal/credenciadoras/:id", escrita(fs.credenciadoraSchema, (d, a, r) => salvarCredenciadora(p(r), d, a)));

@@ -1,5 +1,5 @@
-// Cadastros fiscais do PDV (Fase 2 a). Só no ERP (não no aparelho). Certificado, senha e CSC só entram: nunca voltam.
-import { request } from "./client";
+// Cadastros fiscais do PDV (Fase 2 a). No ERP e na gestão do aparelho (A1 (h)). Certificado, senha e CSC só entram: nunca voltam.
+import { chamarPdv as request } from "./pdv";
 
 export type Ambiente = "HOMOLOGACAO" | "PRODUCAO";
 export type Crt = "SIMPLES" | "SIMPLES_EXCESSO" | "NORMAL" | "MEI";

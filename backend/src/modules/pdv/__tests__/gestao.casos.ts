@@ -16,7 +16,11 @@ type Contexto = { gerenteId: string; caixaId: string; pin: string; gerarCodigo: 
 
 const sha256 = (valor: string) => createHash("sha256").update(valor).digest("hex");
 const SENHA_NOVA = "583920";
+/** CNPJ fictício, com dígitos válidos, só para a credenciadora cadastrada pela gestão do aparelho. */
+const CNPJ_DA_GESTAO = "47381526000122";
 const SO_VENDE = { view: true, create: true, edit: false, delete: false, approve: false, admin: false };
+const SO_VER = { ...SO_VENDE, create: false };
+const ADMINISTRA = { view: true, create: true, edit: true, delete: true, approve: false, admin: true };
 
 export function casosDaGestaoNoAparelho(como: Como, ap: Ap, { gerenteId, caixaId, pin, gerarCodigo }: Contexto) {
   const marca = randomUUID().slice(0, 8);
@@ -28,6 +32,7 @@ export function casosDaGestaoNoAparelho(como: Como, ap: Ap, { gerenteId, caixaId
     return {
       get: (rota: string) => ap(token).get(`/gestao${rota}`).set(h),
       post: (rota: string, corpo: object = {}) => ap(token).post(`/gestao${rota}`, corpo).set(h),
+      put: (rota: string, corpo: object) => ap(token).put!(`/gestao${rota}`, corpo).set(h),
     };
   };
   const doGerente = () => gestao(gerenteId, pin);
@@ -57,8 +62,20 @@ export function casosDaGestaoNoAparelho(como: Como, ap: Ap, { gerenteId, caixaId
     await doGerente().get("/estado").expect(200);
     // Turno já aberto: a rota existe e chega ao serviço, que recusa.
     expect((await doGerente().post("/turno/abrir", { fundoTroco: "0.00" })).status).not.toBeOneOf([401, 403, 404, 428]);
-    // O fiscal fica fora da gestão do aparelho até o PR (g).
-    await doGerente().get("/fiscal/cadastros").expect(404);
+  });
+
+  test("A1 (h) fiscal na gestão do aparelho: sem o ERP, no nome do gestor e com a regra de rota do /pdv", async () => {
+    await gestao(gerenteId, "907312").get("/fiscal/cadastros").expect(403);
+    const cadastros = (await doGerente().get("/fiscal/cadastros").expect(200)).body as { emitirNfce: boolean; temErp: boolean };
+    expect(cadastros).toHaveProperty("temErp");
+    await doGerente().get("/fiscal/produtos?situacao=incompletos").expect(200);
+    // A chave com o mesmo valor passa pela rota e não muda nada para os outros casos.
+    await doGerente().put("/fiscal/emissao", { emitirNfce: cadastros.emitirNfce }).expect(200);
+    const nova = await doGerente().post("/fiscal/credenciadoras", { nome: `Credenciadora da gestão ${marca}`, cnpj: CNPJ_DA_GESTAO }).expect(201);
+    const trilha = await prisma.pdvAuditoria.findFirstOrThrow({ where: { acao: "PDV_CREDENCIADORA_CRIADA", entidadeId: nova.body.id } });
+    expect(trilha).toMatchObject({ pessoaId: gerenteId, origem: "PDV" });
+    // Zod de sempre: corpo inválido não chega ao serviço.
+    await doGerente().put("/fiscal/emitente", { cnpj: "x" }).expect(400);
   });
 
   test("A1 (f) gestão no aparelho: cadastrar pessoa fica no nome do gestor, com o aparelho na trilha", async () => {
@@ -130,6 +147,22 @@ export function casosDaGestaoNoAparelho(como: Como, ap: Ap, { gerenteId, caixaId
     // Sem "pdv-cadastros" administrar, a senha certa não abre a gestão.
     const vendedora = await gestao(ids.pessoa, SENHA_NOVA).get("/cadastros/pessoas").expect(403);
     expect(vendedora.body.message).toMatch(/administra os cadastros/);
+  });
+
+  test("A1 (h) fiscal na gestão do aparelho: administrar os cadastros não basta para administrar o fiscal", async () => {
+    const ajustar = (ajustes: object) => como("gerente").put!(`/pdv/cadastros/pessoas/${ids.pessoa}`, { clientId: randomUUID(), ajustes }).expect(200);
+    await ajustar({ pdv: SO_VENDE, "pdv-cadastros": ADMINISTRA, "pdv-fiscal": { ...SO_VER, edit: true } });
+    try {
+      const gestora = gestao(ids.pessoa, SENHA_NOVA);
+      await gestora.get("/fiscal/cadastros").expect(200);
+      await gestora.put("/fiscal/emissao", { emitirNfce: false }).expect(403);
+      await gestora.post("/fiscal/credenciadoras", { nome: `Sem poder ${marca}`, cnpj: CNPJ_DA_GESTAO }).expect(403);
+      // Editar alcança só o cadastro fiscal do produto: a rota passa e chega ao serviço.
+      const produto = await prisma.pdvProduto.findFirstOrThrow({ select: { id: true } });
+      expect((await gestora.put(`/fiscal/produtos/${produto.id}`, {})).status).not.toBeOneOf([401, 403, 404]);
+    } finally {
+      await ajustar({ pdv: SO_VENDE });
+    }
   });
 
   test("A1 (f) código de cadastro de senha: vencido não vale; erros demais param o aparelho por 10 minutos", async () => {

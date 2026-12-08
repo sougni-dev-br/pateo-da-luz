@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { pdvFiscal } from "../pdvFiscal";
 import { aparelhoPdv, EVENTO_APARELHO_INVALIDO, EVENTO_GESTOR_NEGADO, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, tokenDoAparelho, usarAparelho, usarGestor } from "../pdv";
 
 // No aparelho pareado, as chamadas do PDV vão para /pdv-aparelho com o token do aparelho, nunca com a sessão do ERP.
@@ -123,5 +124,26 @@ describe("A1 (f) gestão no aparelho", () => {
     expect(JSON.parse(String(chamadas[0].init?.body))).toEqual({ pessoaId: "pessoa-1", codigo: "ABCD-EF23", senha: "583920" });
     await pdv.gerarCodigoSenha("pessoa-1");
     expect(chamadas[1].url).toMatch(/\/pdv-aparelho\/gestao\/cadastros\/pessoas\/pessoa-1\/codigo-senha$/);
+  });
+});
+
+describe("A1 (h) fiscal na gestão do aparelho", () => {
+  test("com o gestor, o fiscal vai para /pdv-aparelho/gestao/fiscal com nome e senha; no ERP, continua em /pdv/fiscal", async () => {
+    localStorage.setItem("pdv_aparelho_token", TOKEN_FICTICIO);
+    usarAparelho(true);
+    usarGestor({ id: "pessoa-gestora", senha: "482915" });
+    responder(200, { emitirNfce: false });
+    await pdvFiscal.ligarEmissao(false);
+    expect(chamadas[0].url).toMatch(/\/pdv-aparelho\/gestao\/fiscal\/emissao$/);
+    expect(chamadas[0].init?.method).toBe("PUT");
+    expect(cabecalhos(0).get("X-Pdv-Gestor")).toBe("pessoa-gestora");
+    expect(cabecalhos(0).get("Authorization")).toBe(`Bearer ${TOKEN_FICTICIO}`);
+
+    usarGestor(null);
+    usarAparelho(false);
+    await pdvFiscal.cadastros();
+    expect(chamadas[1].url).toMatch(/\/pdv\/fiscal\/cadastros$/);
+    expect(chamadas[1].url).not.toMatch(/pdv-aparelho/);
+    expect(cabecalhos(1).get("X-Pdv-Gestor")).toBeNull();
   });
 });

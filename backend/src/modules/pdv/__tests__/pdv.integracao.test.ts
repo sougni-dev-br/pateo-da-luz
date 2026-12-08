@@ -720,6 +720,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     return {
       get: (rota: string) => request(app).get(`/pdv-aparelho${rota}`).set(h),
       post: (rota: string, corpo: object = {}) => request(app).post(`/pdv-aparelho${rota}`).set(h).send(corpo),
+      put: (rota: string, corpo: object) => request(app).put(`/pdv-aparelho${rota}`).set(h).send(corpo),
     };
   };
   const sha256 = (valor: string) => createHash("sha256").update(valor).digest("hex");
