@@ -54,6 +54,8 @@ export function TurnoDoCaixa() {
 
   const turnos = estado ? [...(estado.turno ? [{ ...estado.turno, aberto: true }] : []), ...estado.turnosEmConferencia.map((t) => ({ ...t, aberto: false }))] : [];
   const aberto = resumo?.turno.status === "ABERTO";
+  const diaPronto = estado !== null || erro !== null;
+  const diaDoTurno = estado?.turno?.dataOperacional;
 
   return (
     <div className="pdv pdv-turno">
@@ -63,10 +65,10 @@ export function TurnoDoCaixa() {
       </header>
       <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-turno" aria-label="Turno do caixa" />
       <div id={idDoPainel("pdv-turno")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-turno", aba)} className="pdv-cad-painel">
-      {/* Espera o estado do turno para abrir no dia operacional dele; se a consulta falhar, abre em hoje. */}
-      {aba === "cupons" && (estado || erro) && <CuponsDoDia diaDoTurno={estado?.turno?.dataOperacional} />}
-      {aba === "resumos" && <ResumosEnviados podeReenviar={pode.conferir} />}
-      {aba === "rastreabilidade" && <Rastreabilidade />}
+      {/* As abas do dia esperam o estado do turno para abrir no dia operacional dele; se a consulta falhar, abrem em hoje. */}
+      {aba === "cupons" && diaPronto && <CuponsDoDia diaDoTurno={diaDoTurno} />}
+      {aba === "resumos" && diaPronto && <ResumosEnviados podeReenviar={pode.conferir} diaDoTurno={diaDoTurno} />}
+      {aba === "rastreabilidade" && diaPronto && <Rastreabilidade diaDoTurno={diaDoTurno} />}
       {aba === "turno" && <>
       {erro && <Alert tone="error">{erro}</Alert>}
       {estado && turnos.length === 0 && <EmptyState title="Nenhum turno aberto nem em conferência" description="Abra o turno na tela do PDV. Turnos fechados ficam em “Resumos enviados” e “Rastreabilidade”." />}
