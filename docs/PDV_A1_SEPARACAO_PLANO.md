@@ -2,7 +2,7 @@
 
 Data: 07/12/2026 · Branch: `feat/pdv-a1-separacao` (a partir de `feat/pdv-arquitetura-local`, PR #393) · Base: [PDV_ARQUITETURA_LOCAL_PLANO.md](PDV_ARQUITETURA_LOCAL_PLANO.md) §4, aprovado pelo Eli em 07/12/2026 (D-A1 a D-A8).
 
-Este documento é **só o plano**. Nenhuma migration foi criada ou aplicada, nenhum pacote foi instalado e nenhum código mudou. Tudo abaixo depende da sua autorização, item por item (§17). O plano passou por uma revisão independente antes de chegar a você (§15).
+**Aprovado pelo Eli em 08/12/2026** (§16): todas as decisões pelas recomendações, e começar pelo PR (b). O plano passou por uma revisão independente antes da aprovação (§15). Migrations, scripts com `--aplicar` e deploy continuam pedindo autorização no momento de cada um (§17).
 
 Nomes de pessoas, categorias e valores nos exemplos são fictícios.
 
@@ -814,6 +814,8 @@ Feita por um revisor de arquitetura em 07/12/2026. Ele leu o plano, a arquitetur
 **Desvio consciente em relação à arquitetura:** o §4 dela diz que o ERP lê a auditoria do PDV "pela API". Na A1, enquanto PDV e ERP dividem o servidor, a cópia no `AuditLog` (D-A1-7) mantém a tela de auditoria do ERP funcionando. A API de leitura vem na A4.
 
 ## 16. Decisões para o Eli (recomendação em negrito)
+
+**08/12/2026 — Eli: "Aprovo todas pelas recomendações, pode começar o PR (b)".** D-A1-1 a D-A1-12 aprovadas como recomendado abaixo.
 
 | # | Tema | Opções | Recomendação |
 |---|---|---|---|
