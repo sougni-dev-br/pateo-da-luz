@@ -361,7 +361,7 @@ WITH usados AS (
   WHERE id IS NOT NULL AND id <> ''
 )
 INSERT INTO "PdvPessoa" ("id", "nome", "ativo", "usuarioErpId", "origem", "criadoEm", "atualizadoEm")
-SELECT u."id", u."name", u."isActive", u."id", 'MIGRACAO_A1', now(), now()
+SELECT u."id", u."name", true, u."id", 'MIGRACAO_A1', now(), now()
 FROM "User" u JOIN usados a ON a.id = u."id"
 ON CONFLICT ("id") DO NOTHING;
 ```
@@ -480,10 +480,10 @@ FROM "PdvEvento" t;
 -- D1. Todo id usado virou pessoa (tem que dar zero linhas).
 SELECT a.id FROM usados a LEFT JOIN "PdvPessoa" p ON p."id" = a.id WHERE p."id" IS NULL;
 
--- D2. Pessoa migrada com nome, ativo e vínculo iguais aos do ERP (zero linhas).
+-- D2. Pessoa migrada ativa, com nome e vínculo iguais aos do ERP (zero linhas).
 SELECT p."id" FROM "PdvPessoa" p JOIN "User" u ON u."id" = p."id"
 WHERE p."origem" = 'MIGRACAO_A1'
-  AND (p."nome" <> u."name" OR p."ativo" <> u."isActive" OR p."usuarioErpId" IS DISTINCT FROM u."id");
+  AND (p."nome" <> u."name" OR NOT p."ativo" OR p."usuarioErpId" IS DISTINCT FROM u."id");
 
 -- D3. Órfãos viraram pessoa inativa (bate com C1).
 SELECT count(*) FROM "PdvPessoa" WHERE "origem" = 'MIGRACAO_A1' AND "usuarioErpId" IS NULL;
@@ -695,7 +695,7 @@ Telas em 1366 de largura e 390×844, declarando os limites.
 | R-A1-5 | Uma coluna de pessoa fica fora do preenchimento | Teste de cobertura que lê o schema; conferência D1 |
 | R-A1-6 | Categorias com o mesmo nome confundem a tela | Subcategoria com o nome do pai. Conferência D5. Até a contração, renomear no ERP (a categoria é espelho); depois, no PDV |
 | R-A1-7 | Em produção, a migration roda sozinha no boot do Render, mas o script de papéis não: ninguém teria permissão no PDV | O script entra no checklist do dia da produção, rodado por quem fizer o deploy, com a sua autorização, logo depois do boot. Enquanto não houver papel nenhum, o PDV recusa as rotas com o aviso "permissões do PDV ainda não configuradas" (o PR (d) implementa). Sem a conferência com zero diferenças, o (d) não vai para produção |
-| R-A1-8 | A cópia no `AuditLog` falha e a ação de gestão volta erro | A `PdvAuditoria` grava na mesma transação da ação. A cópia no `AuditLog` vem depois, com o `usuarioErpId` da pessoa em `userId` (ou vazio) e o nome dela em `newValue`. Se falhar, vai para o log do servidor com a ação e o id, `copiadaParaErpEm` fica vazio e uma rotina tenta de novo, sem desfazer a ação |
+| R-A1-8 | A cópia no `AuditLog` falha e a ação de gestão volta erro | A `PdvAuditoria` grava na mesma transação da ação. A cópia no `AuditLog` vem depois, **com o mesmo id da linha da `PdvAuditoria`** (D-A1-13, com teste), com o `usuarioErpId` da pessoa em `userId` (ou vazio) e o nome dela em `newValue`. Se falhar, vai para o log do servidor com a ação e o id, `copiadaParaErpEm` fica vazio e uma rotina tenta de novo, sem desfazer a ação |
 | R-A1-9 | As telas do PDV mostram ou escondem botões pela permissão do ERP | `GET /pdv/eu`; teste de tela |
 | R-A1-10 | A fase é grande | Seis PRs pequenos; a ponte primeiro, sem banco |
 | R-A1-11 | Pessoas e auditoria gravadas entre a migration (c) e os PRs (d)/(e) ficam sem cópia | O script de preenchimento, idempotente, roda de novo antes do (d), do (e) e do (g), seguido da conferência |
@@ -817,6 +817,8 @@ Feita por um revisor de arquitetura em 07/12/2026. Ele leu o plano, a arquitetur
 
 **08/12/2026 — Eli: "Aprovo todas pelas recomendações, pode começar o PR (b)".** D-A1-1 a D-A1-12 aprovadas como recomendado abaixo.
 
+**08/12/2026 — Eli: "Seguir as recomendações"** (achados da revisão do PR (c)). D-A1-13 e D-A1-14 aprovadas como recomendado abaixo; a D-A1-14 já entra no próprio PR (c).
+
 | # | Tema | Opções | Recomendação |
 |---|---|---|---|
 | D-A1-1 | Quem vira `PdvPessoa` no preenchimento | (a) só os ids já usados pelo PDV; (b) os usados + todo usuário ativo com alguma permissão do PDV; (c) todos os usuários do ERP | **(b)**: ninguém que pode usar o PDV fica de fora, e o PDV não herda gente que nunca vai usá-lo |
@@ -831,6 +833,8 @@ Feita por um revisor de arquitetura em 07/12/2026. Ele leu o plano, a arquitetur
 | D-A1-10 | Contas do painel com e-mail e senha | (a) na A4, junto com o painel na nuvem; (b) já na A1 | **(a)**: na A1 o painel continua sendo o `/pdv` do ERP |
 | D-A1-11 | Renomear `dishId`, `productId` e `companyId` no banco | (a) não; o nome novo só no Prisma (`@map`); (b) renomear na contração | **(a)**: renomear coluna quebra a volta para o código antigo, sem ganho para quem usa |
 | D-A1-12 | Primeira senha sem o ERP | (a) código de cadastro de senha gerado pelo gestor no aparelho, no PR (f), com as contenções do §8.4; (b) deixar para a A3 | **(a)**: é o que falta para o PDV ser usável sem o ERP, e reaproveita o desenho do pareamento |
+| D-A1-13 | Preenchimento rodado de novo depois do (d)/(e) duplicaria a auditoria que o PDV já gravou e copiou no `AuditLog` | (a) a cópia no `AuditLog` usa o mesmo id da linha da `PdvAuditoria`, e o `ON CONFLICT` do passo 4 a ignora; (b) `JOIN` com `PdvPessoa` no passo 4; (c) data de corte | **(a)**: uma linha só por ação, sem regra de data; o PR (e) tem teste que confere o id |
+| D-A1-14 | `ativo` da pessoa migrada | (a) entra ativa toda pessoa que tem usuário no ERP; o desligamento no ERP chega pela ponte (D-A1-5); (b) copiar `User.isActive` | **(a)**: com (b), quem estava inativo no dia da migração ficaria desligado no PDV mesmo depois de religado no ERP, e o §4.1 já diz que o desligado no ERP não é gravado aqui |
 
 ## 17. Autorizações pedidas
 

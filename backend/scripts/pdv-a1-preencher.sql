@@ -9,6 +9,7 @@ BEGIN;
 -- Idempotente: todo INSERT usa ON CONFLICT DO NOTHING. Nenhuma linha que já existe é alterada.
 
 -- 1. Pessoas: uma por id de pessoa que o PDV já usa, com o mesmo id do usuário do ERP (D-A1-1).
+--    Entra ativa: o desligamento no ERP chega pela ponte e não é gravado aqui (§4.1, D-A1-14).
 WITH usados AS (
   SELECT DISTINCT id FROM (
     SELECT "abertoPorId" AS id FROM "TurnoCaixa"
@@ -50,7 +51,7 @@ WITH usados AS (
   WHERE id IS NOT NULL AND id <> ''
 )
 INSERT INTO "PdvPessoa" ("id", "nome", "ativo", "usuarioErpId", "origem", "criadoEm", "atualizadoEm")
-SELECT u."id", u."name", u."isActive", u."id", 'MIGRACAO_A1', now(), now()
+SELECT u."id", u."name", true, u."id", 'MIGRACAO_A1', now(), now()
 FROM "User" u JOIN usados a ON a.id = u."id"
 ON CONFLICT DO NOTHING;
 

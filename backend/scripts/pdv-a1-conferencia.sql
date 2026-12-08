@@ -137,10 +137,10 @@ WITH usados AS (
 )
 SELECT a.id FROM usados a LEFT JOIN "PdvPessoa" p ON p."id" = a.id WHERE p."id" IS NULL ORDER BY 1;
 
-\echo '== D2. Pessoa migrada com nome, ativo ou vínculo diferente do ERP (tem que vir vazio)'
+\echo '== D2. Pessoa migrada inativa, ou com nome ou vínculo diferente do ERP (tem que vir vazio)'
 SELECT p."id" FROM "PdvPessoa" p JOIN "User" u ON u."id" = p."id"
 WHERE p."origem" = 'MIGRACAO_A1'
-  AND (p."nome" <> u."name" OR p."ativo" <> u."isActive" OR p."usuarioErpId" IS DISTINCT FROM u."id")
+  AND (p."nome" <> u."name" OR NOT p."ativo" OR p."usuarioErpId" IS DISTINCT FROM u."id")
 ORDER BY 1;
 
 \echo '== D3. Pessoas sem cadastro no ERP (bate com sem_usuario_no_erp de C1)'

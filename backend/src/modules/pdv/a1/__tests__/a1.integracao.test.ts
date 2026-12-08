@@ -66,10 +66,14 @@ describe.skipIf(!URL_TESTE)("A1 (c): tabelas novas no banco local de teste", { t
     const usuario = await prisma.user.create({
       data: { id: `a1-usuario-${marca}`, name: `Usuário A1 ${marca}`, email: `a1-${marca}@exemplo.test`, passwordHash: "x", role: "VISUALIZACAO" },
     });
+    const deFerias = await prisma.user.create({
+      data: { id: `a1-ferias-${marca}`, name: `De férias A1 ${marca}`, email: `a1-ferias-${marca}@exemplo.test`, passwordHash: "x", role: "VISUALIZACAO", isActive: false },
+    });
     const orfao = `a1-orfao-${marca}`;
     await prisma.auditLog.createMany({
       data: [
         { id: `a1-log-1-${marca}`, userId: usuario.id, action: "PDV_TESTE_A1", entity: "Teste" },
+        { id: `a1-log-4-${marca}`, userId: deFerias.id, action: "PDV_TESTE_A1", entity: "Teste" },
         { id: `a1-log-2-${marca}`, userId: orfao, action: "FISCAL_TESTE_A1", entity: "Teste" },
         { id: `a1-log-3-${marca}`, userId: `a1-fora-${marca}`, action: "ESTOQUE_TESTE_A1", entity: "Teste" },
       ],
@@ -80,6 +84,8 @@ describe.skipIf(!URL_TESTE)("A1 (c): tabelas novas no banco local de teste", { t
 
     const pessoa = await prisma.pdvPessoa.findUniqueOrThrow({ where: { id: usuario.id } });
     expect(pessoa).toMatchObject({ nome: usuario.name, ativo: true, usuarioErpId: usuario.id, origem: "MIGRACAO_A1" });
+    // Inativo no ERP entra ativo no PDV: o desligamento no ERP chega pela ponte, não é gravado aqui (D-A1-14).
+    expect(await prisma.pdvPessoa.findUniqueOrThrow({ where: { id: deFerias.id } })).toMatchObject({ ativo: true, usuarioErpId: deFerias.id });
     expect(await prisma.pdvPessoa.findUniqueOrThrow({ where: { id: orfao } }))
       .toMatchObject({ nome: "Pessoa sem cadastro no ERP", ativo: false, usuarioErpId: null });
     // Ação que não é do PDV nem do fiscal não vira pessoa nem auditoria.
