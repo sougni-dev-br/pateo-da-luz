@@ -1,12 +1,13 @@
-import { Printer } from "lucide-react";
+import { FileCode2, Printer, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { pdv, type CupomDoDia, type CuponsDoDia as Dados } from "../../api/pdv";
+import { pdv, type CupomDoDia, type CuponsDoDia as Dados, type PendenciasFiscais as Pendencias } from "../../api/pdv";
 import { Alert, Button, EmptyState, TextField } from "../../design-system";
 import { reais } from "../../lib/dinheiro";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
+import { PendenciasFiscais } from "./PendenciasFiscais";
 import { hojeEmSaoPaulo } from "./ResumosEnviados";
-import { useAcao } from "./useAcao";
+import { mensagemDe, useAcao } from "./useAcao";
 
 export const ESTADO_DO_CUPOM: Record<CupomDoDia["estado"], string> = {
   AUTORIZADA: "Autorizada",
@@ -16,6 +17,18 @@ export const ESTADO_DO_CUPOM: Record<CupomDoDia["estado"], string> = {
   DENEGADA: "Denegada",
   CANCELADA: "Cancelada",
 };
+
+/** Aguardando a SEFAZ ou recusada: o caixa pode mandar de novo. Denegada não: é com o contador. */
+const REENVIAVEL: CupomDoDia["estado"][] = ["ENVIADA", "REJEITADA"];
+/** Só a nota que a SEFAZ autorizou tem o XML de autorização; o da cancelada (por fora) não existe no PDV. */
+const COM_XML: CupomDoDia["estado"][] = ["AUTORIZADA"];
+
+const RESULTADO_DO_REENVIO = {
+  AUTORIZADA: "Cupom autorizado pela SEFAZ.",
+  PENDENTE: "A SEFAZ ainda não respondeu: o PDV tenta de novo sozinho.",
+  REJEITADA: "A SEFAZ recusou de novo: veja o motivo na linha do cupom.",
+  DENEGADA: "A SEFAZ denegou o uso desta nota: fale com o contador.",
+} as const;
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
 
@@ -29,9 +42,15 @@ export function ondeFoi(c: Pick<CupomDoDia, "mesa" | "comanda" | "parte">): stri
  * Caixa › Cupons: as NFC-e do dia, com os totais e a reimpressão do cupom autorizado.
  * Abre no dia operacional do turno aberto: depois da meia-noite o turno ainda é do dia anterior.
  */
-export function CuponsDoDia({ diaDoTurno }: { diaDoTurno?: string | null }) {
+export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = false }: {
+  diaDoTurno?: string | null; podeReenviar?: boolean; podeBaixarXml?: boolean;
+}) {
   const [dia, setDia] = useState(() => diaDoTurno ?? hojeEmSaoPaulo());
   const [dados, setDados] = useState<Dados | null>(null);
+  const [pendencias, setPendencias] = useState<Pendencias | null>(null);
+  const [erroDasPendencias, setErroDasPendencias] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const campoDoDia = useRef<HTMLDivElement>(null);
   const { erro, ocupado, rodar } = useAcao();
   const { imprimir, portal } = useImpressaoDoDanfe();
   const diaValido = /^\d{4}-\d{2}-\d{2}$/.test(dia);
@@ -46,22 +65,63 @@ export function CuponsDoDia({ diaDoTurno }: { diaDoTurno?: string | null }) {
       if (diaAtual.current === dia) setDados(resposta);
     });
   }, [dia, diaValido, rodar]);
-  useEffect(() => { setDados(null); carregar(); }, [carregar]);
+  useEffect(() => { setDados(null); setAviso(null); carregar(); }, [carregar]);
+
+  // Pendências não dependem do dia: lidas ao abrir, no Atualizar e depois de um reenvio. A falha delas não esconde a lista.
+  const carregarPendencias = useCallback(async () => {
+    try {
+      setPendencias(await pdv.pendenciasFiscais());
+      setErroDasPendencias(null);
+    } catch (e) {
+      setErroDasPendencias(mensagemDe(e));
+    }
+  }, []);
+  useEffect(() => { void carregarPendencias(); }, [carregarPendencias]);
+
+  function atualizar() {
+    setAviso(null);
+    carregar();
+    void carregarPendencias();
+  }
+
+  // O botão do dia some quando o dia abre: o foco vai para o campo do dia, e não se perde na página.
+  function abrirDia(novo: string) {
+    setDia(novo);
+    campoDoDia.current?.querySelector("input")?.focus();
+  }
 
   async function reimprimir(id: string) {
     const danfe = await rodar(() => pdv.danfeDoCupom(id));
     if (danfe) imprimir(danfe);
   }
 
+  async function reenviar(id: string) {
+    setAviso(null);
+    const doDia = dia;
+    const resultado = await rodar(() => pdv.reenviarCupom(id));
+    void carregarPendencias();
+    // Trocou de dia durante o reenvio: o resultado não é do dia na tela.
+    if (!resultado || diaAtual.current !== doDia) return;
+    setAviso(RESULTADO_DO_REENVIO[resultado.situacao]);
+    carregar();
+  }
+
+  const baixarXml = (cupom: CupomDoDia) => void rodar(() => pdv.baixarXmlDoCupom(cupom));
+
   const t = dados?.totais;
   const homologacao = dados?.cupons.some((c) => c.homologacao);
   return (
     <div className="pdv-cupons">
       <div className="pdv-filtros">
-        <TextField label="Dia" type="date" value={dia} max={hojeEmSaoPaulo()} onChange={(e) => setDia(e.target.value)} />
-        <Button variant="secondary" disabled={ocupado || !diaValido} onClick={carregar}>Atualizar</Button>
+        <div ref={campoDoDia}>
+          <TextField label="Dia" type="date" value={dia} max={hojeEmSaoPaulo()} onChange={(e) => setDia(e.target.value)} />
+        </div>
+        <Button variant="secondary" disabled={ocupado || !diaValido} onClick={atualizar}>Atualizar</Button>
       </div>
       {erro && <Alert tone="error">{erro}</Alert>}
+      {aviso && <Alert tone="info">{aviso}</Alert>}
+      {erroDasPendencias && <Alert tone="warning">Não foi possível ler as pendências fiscais: {erroDasPendencias}</Alert>}
+      {pendencias && diaValido && <PendenciasFiscais dados={pendencias} diaAberto={dia} aoAbrirDia={abrirDia} />}
       {!diaValido && <Alert tone="info">Escolha o dia.</Alert>}
       {t && (
         <p className="pdv-cupons-totais" role="status">
@@ -90,10 +150,18 @@ export function CuponsDoDia({ diaDoTurno }: { diaDoTurno?: string | null }) {
                   <td>{c.consumidor ? `${c.consumidor.tipo} final ${c.consumidor.final}` : <span className="pdv-muted">—</span>}</td>
                   <td>{reais(c.valor)}</td>
                   <td>{ESTADO_DO_CUPOM[c.estado]}{c.motivo && <small> · {c.motivo}</small>}</td>
-                  <td>
+                  <td className="pdv-cupom-acoes">
                     {c.estado === "AUTORIZADA" && (
                       <Button size="sm" variant="secondary" leadingIcon={<Printer size={14} aria-hidden />} disabled={ocupado}
                         aria-label={`Reimprimir o cupom ${c.numero}`} onClick={() => void reimprimir(c.id)}>Reimprimir</Button>
+                    )}
+                    {podeReenviar && REENVIAVEL.includes(c.estado) && (
+                      <Button size="sm" variant="secondary" leadingIcon={<RotateCw size={14} aria-hidden />} disabled={ocupado}
+                        aria-label={`Reenviar o cupom ${c.numero} à SEFAZ`} onClick={() => void reenviar(c.id)}>Reenviar</Button>
+                    )}
+                    {podeBaixarXml && COM_XML.includes(c.estado) && (
+                      <Button size="sm" variant="secondary" leadingIcon={<FileCode2 size={14} aria-hidden />} disabled={ocupado}
+                        aria-label={`Baixar o XML do cupom ${c.numero}`} onClick={() => baixarXml(c)}>XML</Button>
                     )}
                   </td>
                 </tr>

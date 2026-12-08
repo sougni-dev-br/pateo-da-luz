@@ -650,6 +650,8 @@ function actionFromRequest(request: Request, menuId: MenuId): PermissionAction {
   if (menuId === "pdv-cadastros" && /^\/pdv\/cadastros\/resumo(\/|$)/.test(path)) return "admin";
   // Fiscal: o cadastro fiscal do produto é "editar"; emitente, certificado, CSC, tributos e credenciadoras são
   // configuração da nota (administrar). Ler é "ver" e nunca devolve segredo.
+  // XML da NFC-e traz o CPF/CNPJ inteiro: baixar é "aprovar" (plano da Fase 2, §8.3); quem só vê abre o DANFE.
+  if (menuId === "pdv-fiscal" && /^\/pdv\/fiscal\/notas\/[^/]+\/xml$/.test(path)) return "approve";
   if (menuId === "pdv-fiscal" && method !== "GET" && method !== "HEAD") {
     return /^\/pdv\/fiscal\/produtos(\/|$)/.test(path) ? "edit" : "admin";
   }

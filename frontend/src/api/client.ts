@@ -4280,6 +4280,11 @@ export function downloadPurchaseOrderCsv(id: string, code?: string) {
   return download(`/purchase-orders/${id}/export.csv`, `${code ?? "pedido-compra"}.csv`);
 }
 
+/** XML autorizado da NFC-e (pdv-fiscal aprovar), para o contador. */
+export function downloadPdvXmlDaNota(notaId: string, filename: string) {
+  return download(`/pdv/fiscal/notas/${encodeURIComponent(notaId)}/xml`, filename);
+}
+
 /** Rastreabilidade do PDV em CSV, com os mesmos filtros da consulta na tela. */
 export function downloadPdvRastreabilidadeCsv(query: string, filename: string) {
   return download(`/pdv/turno/rastreabilidade/csv?${query}`, filename);

@@ -1,10 +1,12 @@
 // Caixa › Cupons: as NFC-e do dia operacional, uma linha por conta (ou parte da conta dividida), com a reimpressão.
-import type { NotaEstado } from "@prisma/client";
+import type { FiscalAmbiente, NotaEstado, Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { comoTexto, somar } from "../../shared/dinheiro.js";
 import { dadosDoDanfe } from "../fiscal/emissao/danfe.service.js";
-import { conflito, naoEncontrado } from "./pdv.erros.js";
+import { reenviarNotaDaConta, xmlDe } from "../fiscal/emissao/emissao.service.js";
+import { conflito, naoEncontrado, type Autor } from "./pdv.erros.js";
+import { registrarNaTrilha } from "./trilha.service.js";
 
 /** Teto de segurança: um dia do salão fica bem abaixo disso. */
 const LIMITE_DO_DIA = 2000;
@@ -29,7 +31,7 @@ function buscar(dia: string) {
     // Um a mais que o teto: só assim dá para saber que houve corte.
     take: LIMITE_DO_DIA + 1,
     select: {
-      id: true, numero: true, serie: true, ambiente: true, estado: true, valor: true, dhEmi: true, autorizadaEm: true, cStat: true, xMotivo: true,
+      id: true, chave: true, numero: true, serie: true, ambiente: true, estado: true, valor: true, dhEmi: true, autorizadaEm: true, cStat: true, xMotivo: true,
       pedidoId: true, parteId: true, createdAt: true,
       parte: { select: { ordem: true, consumidorDocumento: true, consumidorTipo: true } },
       pedido: {
@@ -67,6 +69,7 @@ export async function cuponsDoDia(dia: string) {
   const cupons = notas
     .map((n) => ({
       id: n.id,
+      chave: n.chave,
       numero: n.numero,
       serie: n.serie,
       homologacao: n.ambiente !== "PRODUCAO",
@@ -107,4 +110,96 @@ export async function danfeDoCupom(notaId: string) {
   if (!nota) throw naoEncontrado("Cupom");
   if (nota.estado !== "AUTORIZADA") throw conflito("Só cupom autorizado pode ser reimpresso.");
   return dadosDoDanfe(nota.pedidoId, nota.parteId);
+}
+
+// ── Fase 2 (d): XML para o contador, reenviar pendente e lacunas da numeração ──
+
+const REENVIAVEIS: NotaEstado[] = ["ENVIADA", "REJEITADA"];
+/** Teto das listas de lacunas e pendências: o normal é zero; muitas é sinal de problema, não de lista para ler inteira. */
+const LIMITE_DA_LISTA = 200;
+
+/**
+ * XML autorizado (nfeProc) para o contador: só nota que a SEFAZ autorizou. A cancelada (por fora, na consulta) nunca teve
+ * o XML de autorização gravado; o XML do cancelamento é da etapa (e).
+ * O XML traz o CPF/CNPJ inteiro do consumidor, por isso cada download fica na trilha.
+ */
+export async function xmlDoCupom(notaId: string, autor: Autor) {
+  const nota = await prisma.notaFiscal.findUnique({
+    where: { id: notaId },
+    select: { chave: true, serie: true, numero: true, ambiente: true, xmlAutorizadoGz: true },
+  });
+  if (!nota) throw naoEncontrado("Cupom");
+  if (!nota.xmlAutorizadoGz) throw conflito("Só nota autorizada pela SEFAZ tem XML para o contador.");
+  await registrarNaTrilha(prisma, autor, {
+    acao: "PDV_NOTA_XML_BAIXADO", entidade: "NotaFiscal", entidadeId: notaId,
+    depois: { serie: nota.serie, numero: nota.numero, ambiente: nota.ambiente, chave: nota.chave },
+  });
+  return { nome: `NFCe-${nota.chave}.xml`, xml: xmlDe(nota.xmlAutorizadoGz) };
+}
+
+/** "Reenviar" a partir do Caixa: o mesmo da tela da conta (consulta a SEFAZ e, se preciso, gera de novo com o mesmo número). */
+export async function reenviarCupom(notaId: string, autor: Autor) {
+  const nota = await prisma.notaFiscal.findUnique({ where: { id: notaId }, select: { pedidoId: true, parteId: true, estado: true } });
+  if (!nota) throw naoEncontrado("Cupom");
+  if (!REENVIAVEIS.includes(nota.estado)) throw conflito("Só cupom aguardando a SEFAZ ou recusado pode ser reenviado.");
+  const situacao = await reenviarNotaDaConta(nota.pedidoId, autor, nota.parteId);
+  return { situacao };
+}
+
+type NumeroSemNota = { serie: number; ambiente: FiscalAmbiente; numero: number };
+
+/** Números já reservados (abaixo do próximo) sem nota nenhuma e sem lacuna registrada: não deveria haver; se houver, é para o contador. */
+export function numerosSemExplicacao(db: Prisma.TransactionClient | typeof prisma = prisma) {
+  return db.$queryRaw<NumeroSemNota[]>`
+    SELECT n."serie", n."ambiente"::text AS "ambiente", g."numero"::int AS "numero"
+    FROM "FiscalNumeracao" n
+    CROSS JOIN LATERAL generate_series(1, n."proximoNumero" - 1) AS g("numero")
+    WHERE NOT EXISTS (
+        SELECT 1 FROM "NotaFiscal" f
+        WHERE f."modelo" = n."modelo" AND f."serie" = n."serie" AND f."ambiente" = n."ambiente" AND f."numero" = g."numero")
+      AND NOT EXISTS (
+        SELECT 1 FROM "FiscalLacuna" l
+        WHERE l."modelo" = n."modelo" AND l."serie" = n."serie" AND l."ambiente" = n."ambiente" AND l."numero" = g."numero")
+    -- Produção primeiro: é o que o contador informa; homologação é teste.
+    ORDER BY n."ambiente" DESC, n."serie", g."numero"
+    LIMIT ${LIMITE_DA_LISTA + 1}`;
+}
+
+/**
+ * Contas (e partes da conta dividida) que ainda esperam a nota, por dia operacional, qualquer que seja o estado da nota:
+ * a denegada também prende a conta (e o encerramento do turno). O Caixa vê um dia; uma pendência de ontem some da vista.
+ */
+function contasEsperandoNota() {
+  return prisma.$queryRaw<Array<{ dia: string; quantidade: number }>>`
+    SELECT to_char(x."dia", 'YYYY-MM-DD') AS "dia", count(*)::int AS "quantidade"
+    FROM (
+      SELECT p."dataOperacional" AS "dia" FROM "PdvPedido" p WHERE p."status" = 'AGUARDANDO_NOTA'
+      UNION ALL
+      SELECT p."dataOperacional" FROM "PdvParte" pt JOIN "PdvPedido" p ON p."id" = pt."pedidoId" WHERE pt."status" = 'AGUARDANDO_NOTA'
+    ) x
+    GROUP BY x."dia"
+    ORDER BY x."dia"`;
+}
+
+/** O que o Caixa precisa resolver fora do dia escolhido: contas esperando nota em outros dias e lacunas na numeração. */
+export async function pendenciasFiscais() {
+  const [pendentes, registradas, semNota] = await Promise.all([
+    contasEsperandoNota(),
+    prisma.fiscalLacuna.findMany({
+      // Produção primeiro e as mais novas no topo: com o teto, as velhas de homologação é que ficam de fora.
+      orderBy: [{ ambiente: "desc" }, { registradaEm: "desc" }],
+      take: LIMITE_DA_LISTA + 1,
+      select: { serie: true, ambiente: true, numero: true, motivo: true, observacao: true, registradaEm: true },
+    }),
+    numerosSemExplicacao(),
+  ]);
+  const comoLacuna = (l: { serie: number; ambiente: FiscalAmbiente; numero: number }) => ({
+    serie: l.serie, numero: l.numero, homologacao: l.ambiente !== "PRODUCAO",
+  });
+  return {
+    pendentes,
+    lacunas: registradas.slice(0, LIMITE_DA_LISTA).map((l) => ({ ...comoLacuna(l), motivo: l.motivo, observacao: l.observacao, registradaEm: l.registradaEm })),
+    semExplicacao: semNota.slice(0, LIMITE_DA_LISTA).map(comoLacuna),
+    limiteAtingido: registradas.length > LIMITE_DA_LISTA || semNota.length > LIMITE_DA_LISTA,
+  };
 }

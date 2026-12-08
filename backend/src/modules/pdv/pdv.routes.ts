@@ -32,7 +32,7 @@ import { ativoEfetivo, CONTA_SEM_PESSOA, eu, pessoaDaConta, permissoesConfigurad
 import { listarSupervisores } from "./supervisao.service.js";
 import { minhasPreferencias, salvarPreferencias } from "./preferencias.service.js";
 import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
-import { cuponsDoDia, danfeDoCupom } from "./cupons.service.js";
+import { cuponsDoDia, danfeDoCupom, pendenciasFiscais, reenviarCupom, xmlDoCupom } from "./cupons.service.js";
 import { consultarTrilha, historicoDaConta, opcoesDaTrilha, trilhaEmCsv } from "./rastreabilidade.service.js";
 import {
   configuracaoDoResumo, enviarResumoDoDia, enviarTeste, enviosDoTurno, reenviarResumoDoTurno, salvarDestinatario, salvarLimiteDeAlerta,
@@ -275,6 +275,9 @@ export function registrarGestao(router: Router) {
   // Caixa › Cupons: NFC-e do dia e reimpressão (permissão do turno do caixa).
   router.get("/turno/cupons", consulta(s.cuponsSchema, (d) => cuponsDoDia(d.dia)));
   router.get("/turno/cupons/:id/danfe", leitura((_a, r) => danfeDoCupom(p(r))));
+  // Pendências que o dia escolhido não mostra (notas de outros dias, lacunas) e o reenvio da nota pendente ou recusada.
+  router.get("/turno/cupons/pendencias", leitura(() => pendenciasFiscais()));
+  router.post("/turno/cupons/:id/reenviar", escrita(s.vazioSchema, (_d, a, r) => reenviarCupom(p(r), a)));
   router.get("/turno/rastreabilidade", consulta(s.paginaTrilhaSchema, (d, a) => consultarTrilha(d, a)));
   router.get("/turno/rastreabilidade/opcoes", consulta(s.filtroTrilhaSchema, (d) => {
     if (!d.dia) throw new ErroDoPdv(422, "Escolha o dia.");
@@ -359,6 +362,22 @@ pdvRouter.put("/fiscal/csc", escrita(fs.cscSchema, (d, a) => salvarCsc(d, a)));
 pdvRouter.get("/fiscal/produtos", consulta(fs.filtroProdutosFiscaisSchema, (d) => produtosFiscais(d)));
 pdvRouter.put("/fiscal/produtos/:id", escrita(fs.camposFiscaisSchema, (d, a, r) => salvarFiscalDoProduto(p(r), d, a)));
 pdvRouter.post("/fiscal/produtos/aplicar", escrita(fs.aplicarFiscalSchema, (d, a) => aplicarFiscalEmLote(d, a)));
+// XML autorizado para o contador (pdv-fiscal aprovar, §8.3 do plano): só pelo login do ERP, e cada download fica na trilha.
+pdvRouter.get("/fiscal/notas/:id/xml", async (request, response) => {
+  const autor = await autorDaSessao(request, response);
+  if (!autor) return;
+  try {
+    const { nome, xml } = await xmlDoCupom(p(request), autor);
+    response.setHeader("Content-Type", "application/xml; charset=utf-8");
+    // O XML traz o CPF/CNPJ inteiro: nada de cópia em cache do navegador ou de proxy.
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Content-Disposition", `attachment; filename="${nome}"`);
+    response.status(200).send(xml);
+  } catch (erro) {
+    if (!(erro instanceof ErroDoPdv)) throw erro;
+    response.status(erro.status).json({ message: erro.message });
+  }
+});
 pdvRouter.post("/fiscal/tributos", escrita(fs.tributosSchema, (d, a) => importarTributos(d, a)));
 pdvRouter.put("/fiscal/emissao", escrita(fs.emissaoSchema, (d, a) => ligarEmissao(d.emitirNfce, a)));
 pdvRouter.post("/fiscal/credenciadoras", escrita(fs.credenciadoraSchema, (d, a) => salvarCredenciadora(null, d, a), 201));

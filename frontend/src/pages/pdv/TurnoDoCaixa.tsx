@@ -72,7 +72,7 @@ export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = 
       <Tabs tabs={[...abas]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-turno" aria-label="Turno do caixa" />
       <div id={idDoPainel("pdv-turno")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-turno", aba)} className="pdv-cad-painel">
       {/* As abas do dia esperam o estado do turno para abrir no dia operacional dele; se a consulta falhar, abrem em hoje. */}
-      {aba === "cupons" && diaPronto && <CuponsDoDia diaDoTurno={diaDoTurno} />}
+      {aba === "cupons" && diaPronto && <CuponsDoDia diaDoTurno={diaDoTurno} podeReenviar={pode.movimentar} podeBaixarXml={!noAparelho && quem.pode("pdv-fiscal", "approve")} />}
       {aba === "resumos" && diaPronto && <ResumosEnviados podeReenviar={pode.conferir} diaDoTurno={diaDoTurno} />}
       {aba === "rastreabilidade" && !noAparelho && diaPronto && <Rastreabilidade diaDoTurno={diaDoTurno} />}
       {aba === "turno" && <>
