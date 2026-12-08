@@ -1,6 +1,6 @@
 import type { PdvAjusteTipo, PdvEventoTipo, Prisma } from "@prisma/client";
 
-import { auditLog } from "../security/security-utils.js";
+import { ponte } from "./erp/ponte.js";
 import { chaveDoEvento, registrarEvento } from "./evento.service.js";
 import type { Autor } from "./pdv.erros.js";
 
@@ -63,7 +63,7 @@ export async function registrarAjuste(tx: Prisma.TransactionClient, ajuste: Ajus
       depois: { ...(ajuste.valorDepois != null ? { valor: String(ajuste.valorDepois) } : {}), ...(ajuste.detalhe && typeof ajuste.detalhe === "object" ? { detalhe: ajuste.detalhe } : {}) },
     });
   }
-  await auditLog({
+  await ponte().auditarNoErp({
     userId: autor.userId,
     action: `PDV_${ajuste.tipo}`,
     entity: "PdvAjusteAuditoria",

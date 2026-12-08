@@ -3,9 +3,7 @@
 // exige uma pessoa identificada com nome e senha do PDV, e a permissão conferida é a DESSA pessoa, a cada ação.
 import { Router, type NextFunction, type Request, type Response } from "express";
 
-import { getEffectiveModulePermissions, permissaoQueLibera, resolvePermissionContext } from "../security/menu-permissions.js";
-import { type SessionUser } from "../security/security-utils.js";
-import { prisma } from "../../config/database.js";
+import { ponte } from "./erp/ponte.js";
 import { autenticarAparelho, parear, type AparelhoAutenticado } from "./aparelho.service.js";
 import { autorDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
 import { ErroDoPdv, type SessaoDoAutor } from "./pdv.erros.js";
@@ -125,10 +123,7 @@ pdvAparelhoRouter.use(async (request: Request, response: Response, next: NextFun
     return;
   }
   // A mesma regra de módulo e ação do /pdv do ERP, aplicada à pessoa identificada.
-  const contexto = await resolvePermissionContext({ path: `/pdv${request.path}`, method: request.method } as Request);
-  const pessoa = await prisma.user.findUnique({ where: { id: identificacao.operadorId }, select: { id: true, role: true } });
-  const permissoes = pessoa ? await getEffectiveModulePermissions({ id: pessoa.id, role: pessoa.role as SessionUser["role"] }) : null;
-  if (!contexto || !permissoes || !permissaoQueLibera(permissoes, contexto)) {
+  if (!(await ponte().liberaRotaNoErp(identificacao.operadorId, `/pdv${request.path}`, request.method))) {
     response.status(403).json({ message: `${identificacao.nome} não tem permissão para esta ação no PDV.` });
     return;
   }

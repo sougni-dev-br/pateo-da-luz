@@ -382,3 +382,12 @@ COMMIT;
 O PostgreSQL não remove valor de enum: `AGUARDANDO_NOTA`, `NFCE` e os três tipos de evento ficam no banco sem uso, o
 que não atrapalha o código antigo. Se precisar removê-los mesmo, recriar o tipo (procedimento à parte, com o contador
 de dependências em mãos). Reverta esta fase antes da Fase 2 (a).
+
+## Fase A1 (b) — ponte com o ERP, sem migration
+
+Só código: todo acesso do `pdv/` ao ERP (sessão, usuários, permissões, categorias, ficha técnica, insumo, `AuditLog`,
+avisos e WhatsApp) passa a ir por `backend/src/modules/pdv/erp/`. O comportamento é o mesmo; nenhum banco muda, nenhuma
+variável de ambiente nova. `fiscal/` não foi tocado.
+
+**Reverter:** `git revert` do commit deste PR. Não há SQL a rodar nem backup a restaurar. Reverta este PR antes dos PRs
+(c) em diante da A1, se eles já tiverem entrado.

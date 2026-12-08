@@ -1,7 +1,7 @@
 // Ajustes da conta (desconto, taxa, acréscimo, CPF/CNPJ), pré-conta, fechamento com rateio e cancelamento.
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto, dividirIgual } from "../../shared/dinheiro.js";
-import { auditLog } from "../security/security-utils.js";
+import { ponte } from "./erp/ponte.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { descontoAplicado, PagamentoInvalido, ratearPorItens, situacaoDoPagamento } from "./calculo.js";
 import { documentoDoConsumidor } from "./documento.js";
@@ -186,7 +186,7 @@ export async function fecharPedido(pedidoId: string, clientId: string, autor: Au
       chave: chaveDoEvento(clientId), tipo: "CONTA_FECHADA", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId,
       depois: { total: comoTexto(totais.total), troco: comoTexto(situacao.troco), pagamentos: pagamentosAprovados(pedido.pagamentos).map((p) => ({ forma: p.forma, valor: comoTexto(p.valor) })) },
     });
-    await auditLog({
+    await ponte().auditarNoErp({
       userId: autor.userId, action: "PDV_CONTA_FECHADA", entity: "PdvPedido", entityId: pedidoId,
       newValue: { total: comoTexto(totais.total), troco: comoTexto(situacao.troco), pagamentos: pagamentosAprovados(pedido.pagamentos).map((p) => ({ forma: p.forma, valor: comoTexto(p.valor) })) },
       ipAddress: autor.ipAddress, userAgent: autor.userAgent,

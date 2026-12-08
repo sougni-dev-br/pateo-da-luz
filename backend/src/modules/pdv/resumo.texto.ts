@@ -3,6 +3,7 @@
 import type { PdvFormaPagamento } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
+import { ponte } from "./erp/ponte.js";
 import { somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
 import { dataDaColuna, diaDaColuna, horaEmSaoPaulo } from "../../shared/fuso-sp.js";
 import { naoEncontrado } from "./pdv.erros.js";
@@ -41,8 +42,8 @@ const total = (valores: Dinheiro[]): Total => ({ qtd: valores.length, valor: som
 
 async function nomes(ids: Array<string | null>) {
   const unicos = [...new Set(ids.filter((id): id is string => Boolean(id)))];
-  const pessoas = await prisma.user.findMany({ where: { id: { in: unicos } }, select: { id: true, name: true } });
-  const mapa = new Map(pessoas.map((p) => [p.id, p.name]));
+  const pessoas = await ponte().usuarios(unicos);
+  const mapa = new Map(pessoas.map((p) => [p.id, p.nome]));
   return (id: string | null) => (id ? mapa.get(id) ?? "Pessoa removida" : null);
 }
 
@@ -68,7 +69,7 @@ async function alertasDoTurno(turno: { id: string; abertoEm: Date; fechadoEm: Da
   const [sangriasAcima, bloqueios, autoaprovacoes] = await Promise.all([
     prisma.turnoCaixaMovimento.count({ where: { turnoId: turno.id, acimaDoEsperado: true } }),
     prisma.pdvEvento.count({ where: { tipo: "SENHA_BLOQUEADA", em: janela } }),
-    prisma.auditLog.count({ where: { action: "PDV_AUTOAPROVACAO_RECUSADA", createdAt: janela } }),
+    ponte().contarAuditoriaNoErp("PDV_AUTOAPROVACAO_RECUSADA", janela),
   ]);
   const alertas: string[] = [];
   for (const c of caixas) {

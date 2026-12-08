@@ -2,7 +2,6 @@ import { Router, type Request, type Response } from "express";
 import type { z } from "zod";
 
 import { parseBody } from "../../shared/validate-body.js";
-import { getSessionUser, requestIp } from "../security/security-utils.js";
 import {
   listarCadastros, salvarConfiguracao, salvarMesa, salvarModificador, salvarPontoCaixa, salvarProduto, salvarTabela, salvarTerminal,
 } from "./cadastros.service.js";
@@ -17,6 +16,7 @@ import { catalogo } from "./catalogo.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, transferirItem } from "./itens.service.js";
 import { estornarPagamento, registrarPagamento } from "./pagamento.service.js";
+import { ponte } from "./erp/ponte.js";
 import { ErroDoPdv, type Autor } from "./pdv.erros.js";
 import * as s from "./pdv.schema.js";
 import { pedidoSerializado } from "./pedido.base.js";
@@ -45,8 +45,12 @@ export async function responder(response: Response, status: number, acao: () => 
   }
 }
 
+/** O endereço de quem chamou: cópia de `requestIp` (security/security-utils.ts), a primeira entrada do X-Forwarded-For. */
+const ipDaRequisicao = (request: Request) =>
+  String(request.headers["x-forwarded-for"] ?? request.ip ?? request.socket?.remoteAddress ?? "").split(",")[0].trim();
+
 const autorDe = (userId: string, request: Request): Autor => ({
-  userId, ipAddress: requestIp(request), userAgent: String(request.headers["user-agent"] ?? ""), forma: "LOGIN", contaLogadaId: userId,
+  userId, ipAddress: ipDaRequisicao(request), userAgent: String(request.headers["user-agent"] ?? ""), forma: "LOGIN", contaLogadaId: userId,
 });
 
 const sessaoDoCabecalho = (request: Request) => {
@@ -60,7 +64,7 @@ export type RequisicaoDoAparelho = Request & { autorDoPdv?: Autor };
 async function autorDaSessao(request: Request, response: Response) {
   const doAparelho = (request as RequisicaoDoAparelho).autorDoPdv;
   if (doAparelho) return doAparelho;
-  const user = await getSessionUser(request);
+  const user = await ponte().contaDaSessao(request);
   if (!user) {
     response.status(401).json({ message: "Sessao obrigatoria." });
     return null;

@@ -3,6 +3,7 @@
 // Modo COMPARTILHADO: vale por uma janela curta, renovada a cada ação. A identificação fica no servidor, então
 // "trocar", bloquear a senha ou revogar o aparelho valem na hora.
 import { prisma } from "../../config/database.js";
+import { ponte } from "./erp/ponte.js";
 import type { AparelhoAutenticado } from "./aparelho.service.js";
 import { registrarEvento } from "./evento.service.js";
 import { conflito, ErroDoPdv, violouUnico, type Autor, type SessaoDoAutor } from "./pdv.erros.js";
@@ -52,11 +53,11 @@ export async function sessaoDoAparelho(aparelho: AparelhoAutenticado, origem: Or
 /** A grade "Quem está lançando?": quem está ativo, pode vender e tem senha do PDV ativa. Nunca devolve hash. */
 export async function pessoasDaGrade(agora = new Date()) {
   const senhas = await prisma.pdvSenha.findMany({ where: { ativo: true }, select: { userId: true, bloqueadoAte: true } });
-  const usuarios = await prisma.user.findMany({ where: { id: { in: senhas.map((s) => s.userId) }, isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  const usuarios = await ponte().usuarios(senhas.map((s) => s.userId), { soAtivos: true });
   const lista = await Promise.all(usuarios.map(async (u) => {
     if (!(await temPermissao(u.id, "pdv", "create"))) return null;
     const bloqueadoAte = senhas.find((s) => s.userId === u.id)?.bloqueadoAte;
-    return { id: u.id, nome: u.name, bloqueada: Boolean(bloqueadoAte && bloqueadoAte > agora) };
+    return { id: u.id, nome: u.nome, bloqueada: Boolean(bloqueadoAte && bloqueadoAte > agora) };
   }));
   return lista.filter((p) => p !== null);
 }
@@ -79,10 +80,10 @@ export async function identificacaoAtiva(aparelho: AparelhoAutenticado, sessaoId
     return null;
   }
   const [pessoa, senha] = await Promise.all([
-    prisma.user.findUnique({ where: { id: ativa.operadorId }, select: { name: true, isActive: true } }),
+    ponte().usuario(ativa.operadorId),
     prisma.pdvSenha.findUnique({ where: { userId: ativa.operadorId }, select: { ativo: true, bloqueadoAte: true } }),
   ]);
-  if (!pessoa?.isActive || !senha?.ativo || (senha.bloqueadoAte && senha.bloqueadoAte > agora)) {
+  if (!pessoa?.ativo || !senha?.ativo || (senha.bloqueadoAte && senha.bloqueadoAte > agora)) {
     await encerrarAtiva(sessaoId, "PESSOA_OU_SENHA_INATIVA", agora);
     return null;
   }
@@ -91,15 +92,15 @@ export async function identificacaoAtiva(aparelho: AparelhoAutenticado, sessaoId
     expiraEm = new Date(agora.getTime() + aparelho.terminal.janelaSegundos * 1000);
     await prisma.pdvIdentificacao.update({ where: { id: ativa.id }, data: { expiraEm } });
   }
-  return { operadorId: ativa.operadorId, nome: pessoa.name, expiraEm };
+  return { operadorId: ativa.operadorId, nome: pessoa.nome, expiraEm };
 }
 
 /** Nome e senha. Troca quem estava identificado antes (o rascunho da tela não se perde: ele fica no aparelho). */
 export async function identificar(aparelho: AparelhoAutenticado, sessao: SessaoDoAutor, dados: { operadorId: string; senha: string }, origem: Origem, agora = new Date()) {
   const autor = autorDoAparelho(aparelho, origem, dados.operadorId, sessao);
-  const pessoa = await prisma.user.findUnique({ where: { id: dados.operadorId }, select: { name: true, isActive: true } });
+  const pessoa = await ponte().usuario(dados.operadorId);
   // Mesma resposta para quem não existe e para quem não pode vender: a grade não vaza quem é quem.
-  if (!pessoa?.isActive || !(await temPermissao(dados.operadorId, "pdv", "create"))) throw new ErroDoPdv(403, "Esta pessoa não pode lançar neste PDV.");
+  if (!pessoa?.ativo || !(await temPermissao(dados.operadorId, "pdv", "create"))) throw new ErroDoPdv(403, "Esta pessoa não pode lançar neste PDV.");
   await conferirSenha({ userId: dados.operadorId, senha: dados.senha, autor, agora });
   const expiraEm = aparelho.terminal.modo === "COMPARTILHADO" ? new Date(agora.getTime() + aparelho.terminal.janelaSegundos * 1000) : null;
   await prisma.$transaction(async (tx) => {
@@ -107,7 +108,7 @@ export async function identificar(aparelho: AparelhoAutenticado, sessao: SessaoD
     const nova = await tx.pdvIdentificacao.create({ data: { sessaoId: sessao.id, aparelhoId: aparelho.id, operadorId: dados.operadorId, expiraEm } });
     await registrarEvento(tx, autor, { chave: `identificacao:${nova.id}`, tipo: "IDENTIFICACAO", depois: { modo: aparelho.terminal.modo } });
   });
-  return { operadorId: dados.operadorId, nome: pessoa.name, expiraEm };
+  return { operadorId: dados.operadorId, nome: pessoa.nome, expiraEm };
 }
 
 /** "Sair" (pessoal) ou "trocar" (compartilhado): a identificação acaba na hora. */

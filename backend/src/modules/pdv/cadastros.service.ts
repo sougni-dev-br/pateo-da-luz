@@ -3,11 +3,11 @@ import type { PdvModoCaixa, PdvModoTerminal, PdvProdutoTipo, PdvTerminalTipo } f
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto } from "../../shared/dinheiro.js";
-import { auditLog } from "../security/security-utils.js";
+import { ponte, SEM_CATEGORIA } from "./erp/ponte.js";
 import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
 
 async function registrar(autor: Autor, action: string, entity: string, entityId: string, newValue: unknown) {
-  await auditLog({ userId: autor.userId, action, entity, entityId, newValue, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
+  await ponte().auditarNoErp({ userId: autor.userId, action, entity, entityId, newValue, ipAddress: autor.ipAddress, userAgent: autor.userAgent });
 }
 
 async function unico<T>(acao: () => Promise<T>, mensagem: string) {
@@ -20,28 +20,37 @@ async function unico<T>(acao: () => Promise<T>, mensagem: string) {
 }
 
 // ── Listas ──────────────────────────────────────────────────────────────────
+/** O nome de cada categoria, pela ponte. Categoria que o ERP não tem mais aparece como "Sem categoria". */
+async function nomesDasCategorias(ids: string[]) {
+  const categorias = await ponte().categorias([...new Set(ids)]);
+  const nomes = new Map(categorias.map((c) => [c.id, c.nome]));
+  return (id: string) => nomes.get(id) ?? SEM_CATEGORIA;
+}
+
 export async function listarCadastros() {
   const [produtos, mesas, modificadores, tabelas, terminais, config, categorias, pontosCaixa] = await Promise.all([
-    prisma.pdvProduto.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }], include: { categoria: { select: { name: true } } } }),
+    prisma.pdvProduto.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
     prisma.pdvMesa.findMany({ orderBy: { numero: "asc" } }),
     prisma.pdvModificadorOpcao.findMany({ orderBy: [{ ativo: "desc" }, { descricao: "asc" }] }),
     prisma.pdvTabelaPreco.findMany({ orderBy: { nome: "asc" }, include: { itens: true } }),
     prisma.pdvTerminal.findMany({ orderBy: { nome: "asc" } }),
     prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } }),
-    prisma.dishCategory.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } }),
+    ponte().categoriasAtivas(),
     prisma.pdvPontoCaixa.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }], select: { id: true, nome: true, ativo: true } }),
   ]);
+  const nomeDaCategoria = await nomesDasCategorias(produtos.map((p) => p.categoriaId));
   return {
     pontosCaixa,
     produtos: produtos.map((p) => ({
-      id: p.id, codigo: p.codigo, nome: p.nome, categoriaId: p.categoriaId, categoria: p.categoria.name, tipo: p.tipo,
+      id: p.id, codigo: p.codigo, nome: p.nome, categoriaId: p.categoriaId, categoria: nomeDaCategoria(p.categoriaId), tipo: p.tipo,
       dishId: p.dishId, productId: p.productId, precoBase: comoTexto(p.precoBase), ativo: p.ativo, atalho: p.atalho,
     })),
     mesas,
     modificadores: modificadores.map((m) => ({ ...m, precoAdicional: comoTexto(m.precoAdicional) })),
     tabelas: tabelas.map((t) => ({ ...t, itens: t.itens.map((i) => ({ produtoId: i.produtoId, preco: comoTexto(i.preco) })) })),
     terminais,
-    categorias,
+    // A tela lê `name`: o formato da resposta não muda com a ponte.
+    categorias: categorias.map((c) => ({ id: c.id, name: c.nome })),
     configuracao: config && {
       taxaServicoPercentual: comoTexto(config.taxaServicoPercentual),
       descontoMaximoSemSupervisor: comoTexto(config.descontoMaximoSemSupervisor),
@@ -58,10 +67,10 @@ type ProdutoEntrada = {
 };
 
 async function validarVinculos(dados: ProdutoEntrada) {
-  const categoria = await prisma.dishCategory.findUnique({ where: { id: dados.categoriaId }, select: { id: true } });
-  if (!categoria) throw invalido("Categoria inexistente.");
-  if (dados.dishId && !(await prisma.dish.findUnique({ where: { id: dados.dishId }, select: { id: true } }))) throw invalido("Ficha técnica inexistente.");
-  if (dados.productId && !(await prisma.product.findUnique({ where: { id: dados.productId }, select: { id: true } }))) throw invalido("Insumo inexistente.");
+  const erp = ponte();
+  if (!(await erp.categoriaExiste(dados.categoriaId))) throw invalido("Categoria inexistente.");
+  if (dados.dishId && !(await erp.pratoExiste(dados.dishId))) throw invalido("Ficha técnica inexistente.");
+  if (dados.productId && !(await erp.produtoExiste(dados.productId))) throw invalido("Insumo inexistente.");
 }
 
 const dadosDoProduto = (dados: ProdutoEntrada) => ({
@@ -99,7 +108,7 @@ type ModificadorEntrada = { produtoId?: string | null; categoriaId?: string | nu
 
 export async function salvarModificador(id: string | null, dados: ModificadorEntrada, autor: Autor) {
   if (dados.produtoId && !(await prisma.pdvProduto.findUnique({ where: { id: dados.produtoId }, select: { id: true } }))) throw invalido("Produto inexistente.");
-  if (dados.categoriaId && !(await prisma.dishCategory.findUnique({ where: { id: dados.categoriaId }, select: { id: true } }))) throw invalido("Categoria inexistente.");
+  if (dados.categoriaId && !(await ponte().categoriaExiste(dados.categoriaId))) throw invalido("Categoria inexistente.");
   const data = { produtoId: dados.produtoId ?? null, categoriaId: dados.categoriaId ?? null, descricao: dados.descricao, precoAdicional: arredondar(dados.precoAdicional), ativo: dados.ativo };
   const opcao = id ? await prisma.pdvModificadorOpcao.update({ where: { id }, data }) : await prisma.pdvModificadorOpcao.create({ data });
   await registrar(autor, id ? "PDV_MODIFICADOR_ALTERADO" : "PDV_MODIFICADOR_CRIADO", "PdvModificadorOpcao", opcao.id, dados);
@@ -181,7 +190,7 @@ export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Auto
       atualizadoPorId: autor.userId,
     },
   });
-  await auditLog({
+  await ponte().auditarNoErp({
     userId: autor.userId, action: "PDV_CONFIGURACAO_ALTERADA", entity: "PdvConfiguracao", entityId: "unica",
     previousValue: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva, modoCaixa: antes.modoCaixa },
     newValue: dados, ipAddress: autor.ipAddress, userAgent: autor.userAgent,

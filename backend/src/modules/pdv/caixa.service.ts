@@ -5,7 +5,7 @@ import { Prisma, type PdvFormaPagamento } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto, somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
-import { auditLog } from "../security/security-utils.js";
+import { ponte } from "./erp/ponte.js";
 import { registrarAjuste } from "./auditoria.service.js";
 import { esperadoDoTurno, PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
@@ -339,7 +339,7 @@ export async function fecharTurnoSeConferido(tx: Tx, turno: { id: string; status
   const diferencaTotal = comoTexto(somar(...contagens.map((c) => c.diferenca)));
   await tx.turnoCaixa.update({ where: { id: turno.id }, data: { status: "FECHADO", fechadoPorId: autor.userId, fechadoEm: new Date() } });
   await registrarEvento(tx, autor, { chave: `turno:${turno.id}:fechado`, tipo: "TURNO_FECHADO", turnoId: turno.id, depois: { caixas: caixas.length, diferencaTotal } });
-  await auditLog({
+  await ponte().auditarNoErp({
     userId: autor.userId, action: "PDV_TURNO_FECHADO", entity: "TurnoCaixa", entityId: turno.id,
     newValue: { caixas: caixas.length, diferencaTotal }, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
   }, tx);
@@ -387,7 +387,7 @@ export async function listarCaixas(turnoId: string, autor: Autor) {
   const caixas = await prisma.pdvCaixa.findMany({ where: { turnoId }, orderBy: { abertoEm: "asc" }, include: { pontoCaixa: { select: { nome: true } } } });
   const pode = await temPermissao(autor.userId, "pdv-turno", "approve");
   const ids = [...new Set(caixas.flatMap((c) => [c.responsavelId, c.entreguePorId, c.conferidoPorId]).filter((id): id is string => Boolean(id)))];
-  const pessoas = new Map((await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+  const pessoas = new Map((await ponte().usuarios(ids)).map((p) => [p.id, p.nome]));
   const nome = (id: string | null) => (id ? pessoas.get(id) ?? "Pessoa removida" : null);
   return {
     turno,

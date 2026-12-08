@@ -8,9 +8,7 @@ import type { PdvCanalResumo, PdvEnvioStatus, PdvResumoTipo } from "@prisma/clie
 import { prisma } from "../../config/database.js";
 import { comoTexto, arredondar } from "../../shared/dinheiro.js";
 import { dataDaColuna, diaDaColuna } from "../../shared/fuso-sp.js";
-import { notifyUsers } from "../avisos/notifications.service.js";
-import { sendWhatsAppText } from "../notifications/whatsapp.service.js";
-import { auditLog } from "../security/security-utils.js";
+import { ponte } from "./erp/ponte.js";
 import { registrarEvento } from "./evento.service.js";
 import { conflito, ErroDoPdv, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
 import { dadosDoDia, dadosDoTurno, textoDoDia, textoDoTurno } from "./resumo.texto.js";
@@ -25,22 +23,23 @@ const MAX_TENTATIVAS_POR_ENVIO = 2;
 // O erro do provedor pode trazer o número de quem recebe: não vai para o banco nem para a tela.
 const semNumeros = (texto: string) => texto.replace(/\d{8,}/g, "…").slice(0, 200);
 
+const ENVIO_SEM_ERP: Resultado = { status: "PULADO", erro: "Sem ERP neste servidor: o envio fica para a nuvem." };
+
 const remetentePadrao: Remetente = async (canal, destino, titulo, texto, chave) => {
+  const erp = ponte();
   if (canal === "AVISO") {
+    if (!erp.temErp) return ENVIO_SEM_ERP;
     const dedupeKey = `pdv-resumo:${chave}`;
-    if (await prisma.notification.findUnique({ where: { dedupeKey }, select: { id: true } })) return { status: "ENVIADO" };
-    const criado = await prisma.$transaction((tx) => notifyUsers(tx, {
-      userIds: [destino], type: "ANNOUNCEMENT", priority: "NORMAL", title: titulo, body: texto,
-      link: "/pdv/turno", moduleKey: "pdv-turno", createdById: null, dedupeKey,
-    }));
+    if (await erp.avisoJaEnviado(dedupeKey)) return { status: "ENVIADO" };
+    const criado = await erp.avisar({ usuarioErpId: destino, titulo, texto, link: "/pdv/turno", modulo: "pdv-turno", chave: dedupeKey });
     return criado ? { status: "ENVIADO" } : { status: "FALHOU", erro: "Usuário inativo ou removido." };
   }
   if (canal === "WHATSAPP") {
     // Fora de produção autorizada, nada sai do servidor: o envio fica registrado como simulado.
     if (process.env.PDV_RESUMO_WHATSAPP_REAL !== "1") return { status: "SIMULADO" };
-    const enviado = await sendWhatsAppText(destino, texto);
-    if (enviado.ok) return { status: "ENVIADO" };
-    return { status: "FALHOU", erro: enviado.skipped ? enviado.reason : enviado.error };
+    if (!erp.temErp) return ENVIO_SEM_ERP;
+    const enviado = await erp.enviarWhatsApp(destino, texto);
+    return enviado.ok ? { status: "ENVIADO" } : { status: "FALHOU", erro: enviado.erro };
   }
   return { status: "PULADO", erro: "O envio por e-mail ainda não está configurado." };
 };
@@ -219,8 +218,8 @@ export type DestinatarioEntrada = { nome: string; canal: "AVISO" | "WHATSAPP"; d
 
 async function validarDestino(dados: DestinatarioEntrada) {
   if (dados.canal === "WHATSAPP") return dados.destino; // já normalizado pelo schema
-  const usuario = await prisma.user.findUnique({ where: { id: dados.destino }, select: { isActive: true } });
-  if (!usuario?.isActive) throw invalido("Escolha uma pessoa ativa do ERP para receber o aviso.");
+  const usuario = await ponte().usuario(dados.destino);
+  if (!usuario?.ativo) throw invalido("Escolha uma pessoa ativa do ERP para receber o aviso.");
   return dados.destino;
 }
 
@@ -229,12 +228,12 @@ export async function configuracaoDoResumo(autor: Autor) {
   const [destinatarios, config, pessoas] = await Promise.all([
     prisma.pdvDestinatarioResumo.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
     prisma.pdvConfiguracao.findUnique({ where: { id: "unica" }, select: { limiteAlertaDiferenca: true } }),
-    prisma.user.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    ponte().usuariosAtivos(),
   ]);
   return {
     limiteAlertaDiferenca: comoTexto(config?.limiteAlertaDiferenca ?? 0),
     whatsappReal: process.env.PDV_RESUMO_WHATSAPP_REAL === "1",
-    pessoas: pessoas.map((p) => ({ id: p.id, nome: p.name })),
+    pessoas: pessoas.map((p) => ({ id: p.id, nome: p.nome })),
     destinatarios: destinatarios.map((d) => ({
       id: d.id, nome: d.nome, canal: d.canal, destino: d.destino, recebeTurno: d.recebeTurno, recebeDia: d.recebeDia, ativo: d.ativo,
     })),
@@ -250,7 +249,7 @@ export async function salvarDestinatario(id: string | null, dados: DestinatarioE
       ? await prisma.pdvDestinatarioResumo.update({ where: { id }, data: valores })
       : await prisma.pdvDestinatarioResumo.create({ data: valores });
     // O número não vai para o AuditLog: só canal e nome.
-    await auditLog({
+    await ponte().auditarNoErp({
       userId: autor.userId, action: id ? "PDV_DESTINATARIO_RESUMO_ALTERADO" : "PDV_DESTINATARIO_RESUMO_CRIADO", entity: "PdvDestinatarioResumo", entityId: salvo.id,
       newValue: { nome: salvo.nome, canal: salvo.canal, recebeTurno: salvo.recebeTurno, recebeDia: salvo.recebeDia, ativo: salvo.ativo },
       ipAddress: autor.ipAddress, userAgent: autor.userAgent,
@@ -267,7 +266,7 @@ export async function salvarLimiteDeAlerta(limite: string, autor: Autor) {
   await exigirAdministrador(autor);
   const antes = await prisma.pdvConfiguracao.findUniqueOrThrow({ where: { id: "unica" }, select: { limiteAlertaDiferenca: true } });
   await prisma.pdvConfiguracao.update({ where: { id: "unica" }, data: { limiteAlertaDiferenca: arredondar(limite), atualizadoPorId: autor.userId } });
-  await auditLog({
+  await ponte().auditarNoErp({
     userId: autor.userId, action: "PDV_LIMITE_ALERTA_ALTERADO", entity: "PdvConfiguracao", entityId: "unica",
     previousValue: { limiteAlertaDiferenca: comoTexto(antes.limiteAlertaDiferenca) }, newValue: { limiteAlertaDiferenca: comoTexto(limite) },
     ipAddress: autor.ipAddress, userAgent: autor.userAgent,
@@ -281,7 +280,7 @@ export async function enviarTeste(id: string, autor: Autor) {
   const d = await prisma.pdvDestinatarioResumo.findUnique({ where: { id } });
   if (!d) throw naoEncontrado("Destinatário");
   const resultado = await tentar(d.canal, d.destino, "PDV · teste do resumo", "Teste do resumo do PDV: se você recebeu esta mensagem, o envio está funcionando.", `teste:${id}:${randomUUID()}`);
-  await auditLog({
+  await ponte().auditarNoErp({
     userId: autor.userId, action: "PDV_RESUMO_TESTE", entity: "PdvDestinatarioResumo", entityId: id,
     newValue: { canal: d.canal, status: resultado.status }, ipAddress: autor.ipAddress, userAgent: autor.userAgent,
   });
