@@ -1,10 +1,11 @@
-import { CheckCircle2, Printer, RefreshCw, Undo2 } from "lucide-react";
+import { CheckCircle2, Printer, RefreshCw, Split, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type Forma, type NovoPagamento, type Pedido } from "../../api/pdv";
+import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type Forma, type NotaDaConta, type NovoPagamento, type Pedido } from "../../api/pdv";
 import { BANDEIRAS } from "../../api/pdvFiscal";
 import { Alert, Button, Select, TextField } from "../../design-system";
 import { centavos, dividirIgual, emTexto, ratear, reais, situacaoDoPagamento } from "../../lib/dinheiro";
+import { ContaDividida } from "./ContaDividida";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { tentar, useAcao } from "./useAcao";
@@ -32,11 +33,18 @@ export function previaDoPagamento(restante: number, forma: Forma, valor: number)
   return situacaoDoPagamento(restante, [{ forma, valor: emTexto(valor) }]);
 }
 
-const COM_CARTAO = new Set<Forma>(["CREDITO", "DEBITO"]);
+export const COM_CARTAO = new Set<Forma>(["CREDITO", "DEBITO"]);
+/** A conta dividida tem de 2 a 20 partes (uma NFC-e por parte). */
+export const PARTES_MIN = 2;
+export const PARTES_MAX = 20;
 
 /** O que dizer da nota de uma conta paga que ainda não fechou (a SEFAZ não autorizou ou não respondeu). */
 export function situacaoDaNota(pedido: Pedido): { tom: "warning" | "error"; texto: string; podeReenviar: boolean } {
-  const nota = pedido.nota;
+  return situacaoDaNotaFiscal(pedido.nota);
+}
+
+/** O mesmo, para a nota da conta ou de uma parte da conta dividida. */
+export function situacaoDaNotaFiscal(nota: NotaDaConta | null): { tom: "warning" | "error"; texto: string; podeReenviar: boolean } {
   if (!nota || nota.estado === "ENVIADA") {
     return { tom: "warning", texto: "A nota fiscal foi enviada e a SEFAZ ainda não respondeu. Tente de novo em instantes: o sistema consulta antes de reenviar.", podeReenviar: true };
   }
@@ -69,6 +77,53 @@ export function detalhesDoPagamento(forma: Forma, bandeira: string, credenciador
   return {};
 }
 
+type CamposDaFormaProps = {
+  nome: string; forma: Forma; aoForma: (f: Forma) => void; credenciadoras: CredenciadoraDoCatalogo[];
+  bandeira: string; aoBandeira: (v: string) => void; credenciadoraId: string; aoCredenciadora: (v: string) => void;
+  descricaoOutro: string; aoDescricao: (v: string) => void;
+};
+
+/** Forma de pagamento e o que a nota pede dela (bandeira e maquininha no cartão; descrição na forma "outro"). */
+export function CamposDaForma({ nome, forma, aoForma, credenciadoras, bandeira, aoBandeira, credenciadoraId, aoCredenciadora, descricaoOutro, aoDescricao }: CamposDaFormaProps) {
+  const padrao = credenciadoras.find((c) => c.padrao);
+  return (
+    <>
+      <fieldset className="pdv-formas">
+        <legend>Forma de pagamento</legend>
+        {FORMAS.map((f) => (
+          <label key={f} className={forma === f ? "ativo" : ""}>
+            <input type="radio" name={nome} checked={forma === f} onChange={() => aoForma(f)} /> {ROTULO_FORMA[f]}
+          </label>
+        ))}
+      </fieldset>
+      {COM_CARTAO.has(forma) && (
+        <div className="pdv-linha-campos">
+          <Select label="Bandeira" value={bandeira} onChange={(e) => aoBandeira(e.target.value)}
+            options={[{ value: "", label: "Não informar" }, ...BANDEIRAS.map(([codigo, rotulo]) => ({ value: codigo, label: rotulo }))]} />
+          {credenciadoras.length > 0 && (
+            <Select label="Maquininha (credenciadora)" value={credenciadoraId} onChange={(e) => aoCredenciadora(e.target.value)}
+              options={[{ value: "", label: `Padrão${padrao ? ` (${padrao.nome})` : ""}` }, ...credenciadoras.map((c) => ({ value: c.id, label: c.nome }))]} />
+          )}
+        </div>
+      )}
+      {forma === "OUTRO" && (
+        <TextField label="Qual forma de pagamento?" value={descricaoOutro} maxLength={60} placeholder="Ex.: transferência bancária"
+          onChange={(e) => aoDescricao(e.target.value)} hint="Obrigatório: vai na nota fiscal como a descrição do pagamento." />
+      )}
+    </>
+  );
+}
+
+/** "Sem cupom": a nota é emitida e transmitida do mesmo jeito; só a impressão automática do cupom não acontece. */
+export function SemCupom({ marcado, aoMudar }: { marcado: boolean; aoMudar: (v: boolean) => void }) {
+  return (
+    <label className="pdv-sem-cupom">
+      <input type="checkbox" checked={marcado} onChange={(e) => aoMudar(e.target.checked)} />
+      <span>Sem cupom <small className="pdv-muted">(o cliente não quer o papel; a nota é emitida e fica para imprimir depois)</small></span>
+    </label>
+  );
+}
+
 type Props = {
   pedido: Pedido;
   credenciadoras?: CredenciadoraDoCatalogo[];
@@ -77,7 +132,13 @@ type Props = {
   pedirAutorizacao: (pedido: PedidoDeAutorizacao) => void;
 };
 
-export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar, pedirAutorizacao }: Props) {
+export function Fechamento(props: Props) {
+  // Conta dividida: cada parte tem o seu cartão (pagamento, CPF, fechamento e nota próprios).
+  if (props.pedido.divisao) return <ContaDividida {...props} />;
+  return <FechamentoDaConta {...props} />;
+}
+
+function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar, pedirAutorizacao }: Props) {
   const restante = centavos(pedido.situacao.restante);
   const [modo, setModo] = useState<Modo>("valor");
   const [pessoas, setPessoas] = useState(Math.max(1, pedido.comanda.pessoas));
@@ -91,6 +152,9 @@ export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
   // Um clientId por tentativa: reenviar o mesmo pagamento (rede caiu) não cobra duas vezes.
   const [clientId, setClientId] = useState(novoClientId);
   const [clientIdDoFechamento] = useState(novoClientId);
+  const [clientIdDaDivisao] = useState(novoClientId);
+  const [partesDaDivisao, setPartesDaDivisao] = useState(() => Math.min(PARTES_MAX, Math.max(PARTES_MIN, pedido.comanda.pessoas)));
+  const [semCupom, setSemCupom] = useState(false);
   const { ocupado, erro, setErro, rodar } = useAcao();
   const { imprimir, portal } = useImpressaoDoDanfe();
 
@@ -132,6 +196,12 @@ export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
     if (!fechado) return;
     aoAtualizar(fechado);
     if (fechado.status === "FECHADO" && !fechado.nota) aoFechar();
+    else if (fechado.status === "FECHADO" && fechado.nota?.estado === "AUTORIZADA" && !semCupom) await imprimirCupom(fechado.id);
+  }
+
+  async function dividir() {
+    const dividido = await rodar(() => pdv.dividir(clientIdDaDivisao, pedido.id, partesDaDivisao));
+    if (dividido) aoAtualizar(dividido);
   }
 
   async function reenviar() {
@@ -139,8 +209,8 @@ export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
     if (atualizado) aoAtualizar(atualizado);
   }
 
-  async function imprimirCupom() {
-    const danfe = await rodar(() => pdv.danfe(pedido.id));
+  async function imprimirCupom(pedidoId = pedido.id) {
+    const danfe = await rodar(() => pdv.danfe(pedidoId));
     if (danfe) imprimir(danfe);
   }
 
@@ -178,6 +248,28 @@ export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
             </li>
           ))}
         </ul>
+      )}
+
+      {pedido.status === "ABERTO" && aprovados.length === 0 && ativos.length > 0 && (
+        <div className="pdv-form pdv-dividir-conta">
+          <div className="pdv-campo">
+            <span id="pdv-dividir-conta">Dividir a conta: uma nota fiscal por pessoa</span>
+            <div className="pdv-linha-campos">
+              <div className="pdv-contador" role="group" aria-labelledby="pdv-dividir-conta">
+                <button type="button" aria-label="Menos uma parte" disabled={partesDaDivisao <= PARTES_MIN} onClick={() => setPartesDaDivisao((p) => Math.max(PARTES_MIN, p - 1))}>−</button>
+                <output aria-live="polite">{partesDaDivisao}</output>
+                <button type="button" aria-label="Mais uma parte" disabled={partesDaDivisao >= PARTES_MAX} onClick={() => setPartesDaDivisao((p) => Math.min(PARTES_MAX, p + 1))}>+</button>
+              </div>
+              <Button variant="secondary" onClick={() => void dividir()} disabled={ocupado} leadingIcon={<Split size={16} aria-hidden />}>
+                {ocupado ? "Dividindo…" : `Dividir em ${partesDaDivisao}`}
+              </Button>
+            </div>
+            <small className="pdv-muted">
+              Cerca de {reais(dividirIgual(centavos(pedido.totais.total), partesDaDivisao)[0] ?? 0)} cada, com o serviço. Depois de dividir, a conta não aceita
+              mais itens nem desconto; para mudar, desfaça a divisão (antes de qualquer pagamento).
+            </small>
+          </div>
+        </div>
       )}
 
       {restante > 0 && pedido.status === "ABERTO" && (
@@ -218,32 +310,9 @@ export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
             </fieldset>
           )}
 
-          <fieldset className="pdv-formas">
-            <legend>Forma de pagamento</legend>
-            {FORMAS.map((f) => (
-              <label key={f} className={forma === f ? "ativo" : ""}>
-                <input type="radio" name="pdv-forma" checked={forma === f} onChange={() => setForma(f)} /> {ROTULO_FORMA[f]}
-              </label>
-            ))}
-          </fieldset>
-
-          {COM_CARTAO.has(forma) && (
-            <div className="pdv-linha-campos">
-              <Select label="Bandeira" value={bandeira} onChange={(e) => setBandeira(e.target.value)}
-                options={[{ value: "", label: "Não informar" }, ...BANDEIRAS.map(([codigo, nome]) => ({ value: codigo, label: nome }))]} />
-              {credenciadoras.length > 0 && (
-                <Select label="Maquininha (credenciadora)" value={credenciadoraId} onChange={(e) => setCredenciadoraId(e.target.value)}
-                  options={[
-                    { value: "", label: `Padrão${credenciadoras.find((c) => c.padrao) ? ` (${credenciadoras.find((c) => c.padrao)!.nome})` : ""}` },
-                    ...credenciadoras.map((c) => ({ value: c.id, label: c.nome })),
-                  ]} />
-              )}
-            </div>
-          )}
-          {forma === "OUTRO" && (
-            <TextField label="Qual forma de pagamento?" value={descricaoOutro} maxLength={60} placeholder="Ex.: transferência bancária"
-              onChange={(e) => setDescricaoOutro(e.target.value)} hint="Obrigatório: vai na nota fiscal como a descrição do pagamento." />
-          )}
+          <CamposDaForma nome="pdv-forma" forma={forma} aoForma={setForma} credenciadoras={credenciadoras}
+            bandeira={bandeira} aoBandeira={setBandeira} credenciadoraId={credenciadoraId} aoCredenciadora={setCredenciadoraId}
+            descricaoOutro={descricaoOutro} aoDescricao={setDescricaoOutro} />
 
           <div className="pdv-linha-campos">
             <TextField label="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(sugerido).replace(".", ",")} onChange={(e) => setValorTexto(e.target.value)}
@@ -269,6 +338,7 @@ export function Fechamento({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
       {restante === 0 && pedido.status === "ABERTO" && (
         <div className="pdv-form">
           {erro && <Alert tone="error">{erro}</Alert>}
+          <SemCupom marcado={semCupom} aoMudar={setSemCupom} />
           <Button onClick={() => void fechar()} disabled={ocupado || ativos.length === 0} leadingIcon={<CheckCircle2 size={16} aria-hidden />}>
             {ocupado ? "Fechando…" : "Fechar a conta"}
           </Button>

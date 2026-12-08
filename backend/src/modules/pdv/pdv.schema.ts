@@ -132,6 +132,8 @@ export const pagamentoSchema = z.object({
   autorizacao: texto(30).optional(),
   nsu: texto(30).optional(),
   pagadorRotulo: texto(40).optional(),
+  /** Conta dividida: a parte que este pagamento quita. */
+  parteId: id.optional(),
 }).superRefine((d, ctx) => {
   if (!FORMAS_COM_CARTAO.has(d.forma) && (d.bandeiraCodigo || d.credenciadoraId)) {
     ctx.addIssue({ code: "custom", path: ["bandeiraCodigo"], message: "bandeira e credenciadora só valem para crédito e débito" });
@@ -145,6 +147,15 @@ export const pagamentoSchema = z.object({
 });
 
 export const estornarPagamentoSchema = z.object({ clientId, motivo, autorizacao: autorizacaoSchema });
+
+// ── Conta dividida ──────────────────────────────────────────────────────────
+/** 2 a 20 partes (D-CD-6); o mínimo de R$ 1,00 de produtos por parte é conferido no serviço. */
+const partes = z.number().int().min(2, "divida em pelo menos 2 partes").max(20, "divida em no máximo 20 partes");
+export const dividirSchema = z.object({ clientId, pessoas: partes });
+/** Refazer a divisão do que falta pode deixar uma parte só (os outros já pagaram e foram embora). */
+export const redividirSchema = z.object({ clientId, pessoas: z.number().int().min(1).max(20), motivo, autorizacao: autorizacaoSchema });
+export const desfazerDivisaoSchema = z.object({ clientId });
+export const fecharParteSchema = z.object({ clientId });
 
 // ── Supervisão ──────────────────────────────────────────────────────────────
 const senhaDoPdv = z.string().regex(/^\d{6}$/, "a senha do PDV tem 6 dígitos");

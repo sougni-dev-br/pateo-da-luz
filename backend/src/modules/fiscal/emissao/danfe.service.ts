@@ -64,13 +64,13 @@ export function lerDanfe(xml: string) {
   };
 }
 
-/** Só nota autorizada tem DANFE (contingência entra na Fase 2e). */
-export async function dadosDoDanfe(pedidoId: string) {
-  const nota = await prisma.notaFiscal.findFirst({ where: { pedidoId, estado: "AUTORIZADA" }, orderBy: { createdAt: "desc" } });
+/** Só nota autorizada tem DANFE (contingência entra na Fase 2e). Conta dividida: a nota de cada parte. */
+export async function dadosDoDanfe(pedidoId: string, parteId: string | null = null) {
+  const nota = await prisma.notaFiscal.findFirst({ where: { pedidoId, parteId, estado: "AUTORIZADA" }, orderBy: { createdAt: "desc" } });
   if (!nota) {
     const existe = await prisma.pdvPedido.findUnique({ where: { id: pedidoId }, select: { id: true } });
     if (!existe) throw naoEncontrado("Pedido");
-    throw conflito("Esta conta não tem nota fiscal autorizada.");
+    throw conflito(parteId ? "Esta parte não tem nota fiscal autorizada." : "Esta conta não tem nota fiscal autorizada.");
   }
   if (!nota.xmlAutorizadoGz) throw conflito("A nota autorizada está sem o XML de autorização. Fale com o suporte.");
   const xml = xmlDe(nota.xmlAutorizadoGz);

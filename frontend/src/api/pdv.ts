@@ -22,7 +22,11 @@ export type EstadoPdv = {
   configuracao: { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean };
 };
 
-export type ComandaNoMapa = { id: string; numero: number; status: "ABERTA" | "CONTA_PEDIDA"; pessoas: number; abertaEm: string; pedidoId: string | null; aguardandoNota?: boolean; total: string; itens: number };
+export type ComandaNoMapa = {
+  id: string; numero: number; status: "ABERTA" | "CONTA_PEDIDA"; pessoas: number; abertaEm: string; pedidoId: string | null; aguardandoNota?: boolean; total: string; itens: number;
+  /** Conta dividida: quantas partes já fecharam ("Dividida · 1 de 3"). */
+  divisao?: { partes: number; concluidas: number } | null;
+};
 export type MesaNoMapa = { id: string; numero: number; nome: string | null; capacidade: number | null; status: "LIVRE" | "OCUPADA" | "CONTA_PEDIDA"; comandas: ComandaNoMapa[] };
 export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[] };
 
@@ -36,9 +40,19 @@ export type ItemDoPedido = {
   observacao: string | null; status: "ATIVO" | "CANCELADO" | "PERDA"; enviadoProducaoEm: string | null; lancadoEm: string;
   modificadores: Array<{ descricao: string; precoAdicional: string }>;
 };
-export type PagamentoDoPedido = { id: string; forma: Forma; valor: string; status: "APROVADO" | "CANCELADO"; pagadorRotulo: string | null; bandeira: string | null; lancadoEm: string };
+export type PagamentoDoPedido = { id: string; forma: Forma; valor: string; status: "APROVADO" | "CANCELADO"; pagadorRotulo: string | null; bandeira: string | null; lancadoEm: string; parteId?: string | null };
+
+/** Uma parte da conta dividida: cada pessoa paga a sua e tem a sua NFC-e (com o CPF dela, se quiser). */
+export type ParteDaConta = {
+  id: string; ordem: number; status: "ABERTA" | "AGUARDANDO_NOTA" | "CONCLUIDA"; total: string; taxaServico: string;
+  situacao: { pago: string; restante: string; troco: string }; trocoValor: string;
+  consumidorFinal: string | null; consumidorTipo: "CPF" | "CNPJ" | null; concluidaEm: string | null;
+  itens: Array<{ itemId: string; valorBruto: string; quantidade: string }>;
+  nota: NotaDaConta | null;
+};
+export type DivisaoDaConta = { pessoas: number; concluidas: number; partes: ParteDaConta[] };
 export type Pedido = {
-  id: string; status: "ABERTO" | "AGUARDANDO_NOTA" | "FECHADO" | "CANCELADO";
+  id: string; status: "ABERTO" | "AGUARDANDO_NOTA" | "DIVIDIDA" | "FECHADO" | "CANCELADO";
   comanda: { id: string; numero: number; status: string; pessoas: number; mesa: { id: string; numero: number; nome: string | null } | null };
   turno: { id: string; numero: number };
   itens: ItemDoPedido[]; pagamentos: PagamentoDoPedido[];
@@ -49,6 +63,7 @@ export type Pedido = {
   situacao: { pago: string; restante: string; troco: string };
   trocoValor: string; fechadoEm: string | null;
   nota: NotaDaConta | null;
+  divisao?: DivisaoDaConta | null;
 };
 
 export type EstadoDaNota = "ENVIADA" | "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "DESCARTADA" | "CONTINGENCIA_PENDENTE" | "CANCELADA";
@@ -76,6 +91,8 @@ export type PreConta = Pedido & { divisao: { pessoas: number; porPessoa: string[
 export type NovoPagamento = {
   clientId: string; forma: Forma; valor: string; pagadorRotulo?: string;
   bandeiraCodigo?: string; credenciadoraId?: string; descricaoOutro?: string;
+  /** Conta dividida: a parte que este pagamento quita. */
+  parteId?: string;
 };
 
 export type Autorizacao = { supervisorId: string; pin: string };
@@ -245,7 +262,8 @@ export const pdv = {
     return resultado;
   },
 
-  abrirComanda: (dados: { clientId: string; mesaId?: string; pessoas: number; sessaoId: string }) => post<Pedido>("/pdv/comandas", dados),
+  /** Abre sem perguntar pessoas: a divisão é decidida no fechamento. */
+  abrirComanda: (dados: { clientId: string; mesaId?: string; pessoas?: number; sessaoId: string }) => post<Pedido>("/pdv/comandas", dados),
   // Ações que só registram ou repetem um estado: um clientId por chamada basta (repetir não muda a conta).
   pedirConta: (comandaId: string, clientId = novoClientId()) => post<Pedido>(`/pdv/comandas/${id(comandaId)}/conta`, { clientId }),
   pessoas: (comandaId: string, pessoas: number, clientId = novoClientId()) => post<Pedido>(`/pdv/comandas/${id(comandaId)}/pessoas`, { clientId, pessoas }),
@@ -273,6 +291,17 @@ export const pdv = {
   reenviarNota: (pedidoId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/nota/reenviar`, {}),
   danfe: (pedidoId: string) => chamar<DadosDoDanfe>(`/pdv/pedidos/${id(pedidoId)}/nota/danfe`),
   cancelar: (clientId: string, pedidoId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/cancelar`, { clientId, motivo, autorizacao }),
+
+  // Conta dividida: cada parte recebe, informa o CPF, fecha e tem a sua nota.
+  dividir: (clientId: string, pedidoId: string, pessoas: number) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/dividir`, { clientId, pessoas }),
+  desfazerDivisao: (pedidoId: string, clientId = novoClientId()) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/divisao/desfazer`, { clientId }),
+  redividir: (clientId: string, pedidoId: string, pessoas: number, motivo: string, autorizacao: Autorizacao) =>
+    post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/divisao/redividir`, { clientId, pessoas, motivo, autorizacao }),
+  consumidorDaParte: (pedidoId: string, parteId: string, documento: string | null, clientId = novoClientId()) =>
+    post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/consumidor`, { clientId, documento }),
+  fecharParte: (clientId: string, pedidoId: string, parteId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/fechar`, { clientId }),
+  reenviarNotaDaParte: (pedidoId: string, parteId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/nota/reenviar`, {}),
+  danfeDaParte: (pedidoId: string, parteId: string) => chamar<DadosDoDanfe>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/nota/danfe`),
 
   minhaSenha: () => chamar<{ cadastrada: boolean; ativa: boolean; atualizadaEm: string | null; podeSupervisionar: boolean }>("/pdv/senha"),
   definirSenha: (senha: string) => post("/pdv/senha", { senha }),
