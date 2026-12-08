@@ -3,14 +3,15 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { Link, useSearchParams } from "react-router-dom";
 
 import { pdv, type CadastrosDoPdv as Dados } from "../../api/pdv";
-import { useSession } from "../../context/SessionContext";
 import { Alert, Button, EmptyState, Switch, Tabs, TextField, abaDoPainel, idDoPainel } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
-import { hasPermission } from "../../lib/permissions";
 import "./pdv.css";
-import { Aparelhos, PessoasDoPdv } from "./AparelhosEPessoas";
+import { Aparelhos } from "./AparelhosEPessoas";
+import { AvisoDoEu } from "./AvisoDoEu";
+import { PessoasEPapeis } from "./PessoasEPapeis";
 import { ResumoDoPdv } from "./ResumoDoPdv";
 import { useAcao } from "./useAcao";
+import { useEuNoPdv } from "./useEuNoPdv";
 
 const ABAS = [
   { value: "produtos", label: "Produtos" },
@@ -20,7 +21,7 @@ const ABAS = [
   { value: "pontos", label: "Pontos de caixa" },
   { value: "terminais", label: "Terminais" },
   { value: "aparelhos", label: "Aparelhos" },
-  { value: "pessoas", label: "Pessoas do PDV" },
+  { value: "pessoas", label: "Pessoas e papéis" },
   { value: "resumo", label: "Resumo" },
   { value: "configuracao", label: "Configuração" },
 ] as const;
@@ -37,28 +38,34 @@ export function valorParaEnvio(texto: string): string | null {
 type Props<T> = { dados: Dados; podeEditar: boolean; aoSalvar: () => void; editar?: T };
 
 export function CadastrosDoPdv() {
-  const { user } = useSession();
+  const quem = useEuNoPdv();
   const [parametros, setParametros] = useSearchParams();
-  const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "produtos") as Aba;
   const [dados, setDados] = useState<Dados | null>(null);
   const { erro, rodar } = useAcao();
-  const podeEditar = hasPermission(user, "pdv-cadastros", "edit") || hasPermission(user, "pdv-cadastros", "create");
-  const podeConfigurar = hasPermission(user, "pdv-cadastros", "admin");
+  // O que a pessoa faz aqui vem da pessoa do PDV (GET /pdv/eu), não da permissão do ERP. Carregando: nada liberado.
+  const podeEditar = quem.pode("pdv-cadastros", "edit") || quem.pode("pdv-cadastros", "create");
+  const podeConfigurar = quem.pode("pdv-cadastros", "admin");
+  // "Pessoas e papéis" só existe para quem administra os cadastros do PDV.
+  const abas = ABAS.filter((a) => a.value !== "pessoas" || podeConfigurar);
+  const pedida = parametros.get("aba");
+  const aba = (abas.some((a) => a.value === pedida) ? pedida : "produtos") as Aba;
 
   const carregar = useCallback(() => rodar(async () => setDados(await pdv.cadastros())), [rodar]);
   useEffect(() => { void carregar(); }, [carregar]);
 
   const comum = dados ? { dados, podeEditar, aoSalvar: () => void carregar() } : null;
+  if (quem.erro) return <div className="pdv pdv-cadastros"><AvisoDoEu erro={quem.erro} aoTentarDeNovo={() => void quem.recarregar()} /></div>;
   return (
     <div className="pdv pdv-cadastros">
       <header className="pdv-barra">
         <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>
         <h1>Cadastros do PDV</h1>
       </header>
-      <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-cad" aria-label="Cadastros do PDV" />
+      <Tabs tabs={[...abas]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-cad" aria-label="Cadastros do PDV" />
       <div id={idDoPainel("pdv-cad")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-cad", aba)} className="pdv-cad-painel">
         {erro && <Alert tone="error">{erro}</Alert>}
-        {!dados && !erro && <p className="pdv-muted">Carregando…</p>}
+        {(quem.carregando || (!dados && !erro)) && <p className="pdv-muted">Carregando…</p>}
+        {!quem.carregando && <>
         {comum && aba === "produtos" && <Produtos {...comum} />}
         {comum && aba === "mesas" && <Mesas {...comum} />}
         {comum && aba === "modificadores" && <Modificadores {...comum} />}
@@ -66,9 +73,10 @@ export function CadastrosDoPdv() {
         {comum && aba === "pontos" && <PontosDeCaixa {...comum} />}
         {comum && aba === "terminais" && <Terminais {...comum} />}
         {comum && aba === "aparelhos" && <Aparelhos terminais={comum.dados.terminais} podeGerir={podeConfigurar} />}
-        {aba === "pessoas" && <PessoasDoPdv podeGerir={podeConfigurar} />}
+        {aba === "pessoas" && podeConfigurar && <PessoasEPapeis euId={quem.eu?.pessoa.id ?? null} />}
         {aba === "resumo" && <ResumoDoPdv podeGerir={podeConfigurar} />}
         {comum && aba === "configuracao" && <Configuracao {...comum} podeEditar={podeConfigurar} />}
+        </>}
       </div>
     </div>
   );

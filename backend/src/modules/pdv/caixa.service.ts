@@ -6,6 +6,7 @@ import { Prisma, type PdvFormaPagamento } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto, somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
 import { ponte } from "./erp/ponte.js";
+import { pessoas as pessoasPorId } from "./pessoas.service.js";
 import { registrarAjuste } from "./auditoria.service.js";
 import { esperadoDoTurno, PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
@@ -387,7 +388,7 @@ export async function listarCaixas(turnoId: string, autor: Autor) {
   const caixas = await prisma.pdvCaixa.findMany({ where: { turnoId }, orderBy: { abertoEm: "asc" }, include: { pontoCaixa: { select: { nome: true } } } });
   const pode = await temPermissao(autor.userId, "pdv-turno", "approve");
   const ids = [...new Set(caixas.flatMap((c) => [c.responsavelId, c.entreguePorId, c.conferidoPorId]).filter((id): id is string => Boolean(id)))];
-  const pessoas = new Map((await ponte().usuarios(ids)).map((p) => [p.id, p.nome]));
+  const pessoas = new Map((await pessoasPorId(ids)).map((p) => [p.id, p.nome]));
   const nome = (id: string | null) => (id ? pessoas.get(id) ?? "Pessoa removida" : null);
   return {
     turno,

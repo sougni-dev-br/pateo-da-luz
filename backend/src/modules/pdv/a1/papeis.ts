@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../../../config/database.js";
 import { ponte, type PerfilErp } from "../erp/ponte.js";
+import { permissoesGravadas } from "../pessoas.service.js";
 import {
   acoesDaLinha, CHAVES_PDV, linhaDasAcoes, mesmasAcoes, normalizar, permissoesEfetivas, type Acoes, type ChavePdv,
   type MapaDePermissoes, type PapelParaCalculo,
@@ -146,16 +147,8 @@ export async function aplicar(plano: Plano) {
 
 export type Diferenca = { pessoaId: string; chave: ChavePdv; erp: Acoes; pdv: Acoes };
 
-/** O efetivo do PDV de uma pessoa, lido das tabelas do PDV. */
-export async function efetivoNoPdv(pessoaId: string): Promise<MapaDePermissoes> {
-  const pessoa = await prisma.pdvPessoa.findUniqueOrThrow({
-    where: { id: pessoaId }, select: { papel: { select: { tudo: true, ativo: true, permissoes: true } }, permissoes: true },
-  });
-  const papel = pessoa.papel?.ativo
-    ? { tudo: pessoa.papel.tudo, permissoes: Object.fromEntries(pessoa.papel.permissoes.map((l) => [l.chave, acoesDaLinha(l)])) }
-    : null;
-  return permissoesEfetivas(papel, Object.fromEntries(pessoa.permissoes.map((l) => [l.chave, acoesDaLinha(l)])));
-}
+/** O efetivo do PDV de uma pessoa, lido das tabelas do PDV (o mesmo cálculo que os serviços usam). */
+export const efetivoNoPdv = (pessoaId: string): Promise<MapaDePermissoes> => permissoesGravadas(pessoaId);
 
 /** Pessoa por pessoa e chave por chave, o efetivo do ERP contra o do PDV. Tem que dar lista vazia. */
 export async function conferir(recorte: Recorte = {}): Promise<Diferenca[]> {

@@ -406,7 +406,7 @@ WHERE l."action" LIKE 'PDV\_%' OR l."action" LIKE 'FISCAL\_%'
 ON CONFLICT ("id") DO NOTHING;
 ```
 
-Até o PR (d), o `AuditLog.userId` das linhas do PDV é sempre o id do usuário que agiu. Por isso ele serve para `pessoaId` (com o mesmo id) e para `usuarioErpId`.
+Até o PR (d), o `AuditLog.userId` das linhas do PDV é sempre o id do usuário que agiu. Por isso ele serve para `pessoaId` (com o mesmo id) e para `usuarioErpId`. A partir do (d), a ponte (`auditarNoErp`) continua gravando em `userId` a conta do ERP ligada à pessoa (null para pessoa só do PDV) e põe o id da pessoa em `newValue.pessoaDoPdv` quando ele difere. Então o preenchimento do (e) usa `pessoaId = newValue.pessoaDoPdv ?? userId` e `usuarioErpId = userId`. Exceção conhecida, a corrigir no PR (g): o fiscal (`fiscal/cadastros.service.ts` e `fiscal/emissao/emissao.service.ts`) chama `auditLog` direto e grava o id da pessoa em `userId`; para pessoa vinculada no (d), o (e) precisa resolver essas linhas por `JOIN "PdvPessoa"`.
 
 Todos os `INSERT` usam `ON CONFLICT DO NOTHING`. A migration roda uma vez, mas o script com o mesmo SQL pode rodar quantas vezes for preciso sem duplicar.
 

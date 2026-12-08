@@ -47,3 +47,55 @@ export const acoesDaLinha = (l: LinhaDePermissao): Acoes => ({
 export const linhaDasAcoes = (a: Acoes): LinhaDePermissao => ({
   ver: a.view, criar: a.create, editar: a.edit, excluir: a.delete, aprovar: a.approve, administrar: a.admin,
 });
+
+// ── Regra de rota: qual chave e qual ação cada rota do PDV pede ───────────────────────────────────────────────────
+// Cópia das regras do ERP para `/pdv` (security/menu-permissions.ts, `menuFromRequest` e `actionFromRequest`, com as
+// regras gerais por método). O teste de equivalência confere as duas para toda rota registrada.
+
+export type RegraDaRota = { chave: ChavePdv; acao: AcaoPdv };
+
+/** Caminho como o ERP compara: minúsculo, sem barra repetida nem barra no fim. */
+const normalizarCaminho = (caminho: string) => caminho.toLowerCase().replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
+
+function chaveDoCaminho(caminho: string): ChavePdv | null {
+  if (/^\/pdv\/turno(\/|$)/.test(caminho)) return "pdv-turno";
+  if (/^\/pdv\/cadastros(\/|$)/.test(caminho)) return "pdv-cadastros";
+  if (/^\/pdv\/fiscal(\/|$)/.test(caminho)) return "pdv-fiscal";
+  if (/^\/pdv\/supervisao(\/|$)/.test(caminho)) return "pdv-supervisao";
+  if (/^\/pdv(\/|$)/.test(caminho)) return "pdv";
+  return null;
+}
+
+function acaoDoCaminho(caminho: string, metodo: string, chave: ChavePdv): AcaoPdv {
+  const leitura = metodo === "GET" || metodo === "HEAD";
+  // Cancelar e estornar são iniciados pelo operador; quem autoriza é o supervisor, conferido no serviço.
+  if (chave === "pdv" && metodo === "POST" && /\/(cancelar|estornar)$/.test(caminho)) return "create";
+  if (chave === "pdv-supervisao" && metodo === "POST") return "approve";
+  if (chave === "pdv-turno" && metodo === "POST" && /^\/pdv\/turno\/[^/]+\/encerrar$/.test(caminho)) return "approve";
+  if (chave === "pdv-turno" && metodo === "POST" && /^\/pdv\/turno\/caixas\/[^/]+\/conferir$/.test(caminho)) return "approve";
+  if (chave === "pdv-turno" && metodo === "POST" && /^\/pdv\/turno\/([^/]+\/resumo\/reenviar|dia\/[^/]+\/resumo)$/.test(caminho)) return "approve";
+  if (chave === "pdv-cadastros" && caminho === "/pdv/cadastros/configuracao" && !leitura) return "admin";
+  if (chave === "pdv-cadastros" && /^\/pdv\/cadastros\/resumo(\/|$)/.test(caminho)) return "admin";
+  if (chave === "pdv-fiscal" && !leitura) return /^\/pdv\/fiscal\/produtos(\/|$)/.test(caminho) ? "edit" : "admin";
+  // Regras gerais do ERP que um caminho do PDV pode alcançar.
+  if (caminho.endsWith("/qr") || caminho.endsWith("/logout") || caminho.endsWith("/restart")) return "admin";
+  if (caminho.endsWith("/seed") || caminho.endsWith("/seed-test-menu") || caminho.endsWith("/sync-mock-only")) return "admin";
+  if (caminho.endsWith("/close") || caminho.endsWith("/approve") || caminho.endsWith("/confirm") || caminho.endsWith("/lock")) return "approve";
+  if (caminho.endsWith("/reopen") || caminho.endsWith("/unlock")) return "approve";
+  if (caminho.endsWith("/restore") || caminho.endsWith("/reverse")) return "delete";
+  if (caminho.endsWith("/cancel") || caminho.endsWith("/cancelar") || metodo === "DELETE") return "delete";
+  if (leitura) return "view";
+  if (metodo === "POST") return "create";
+  if (metodo === "PUT" || metodo === "PATCH") return "edit";
+  return "view";
+}
+
+/** A chave e a ação que a rota `/pdv/...` pede, ou null fora do PDV. */
+export function regraDaRota(caminho: string, metodo: string): RegraDaRota | null {
+  const normalizado = normalizarCaminho(caminho);
+  const chave = chaveDoCaminho(normalizado);
+  return chave ? { chave, acao: acaoDoCaminho(normalizado, metodo.toUpperCase(), chave) } : null;
+}
+
+/** A pessoa pode a ação nesta chave? Mesma conta do ERP (`hasModulePermission`) sobre o mapa já normalizado. */
+export const pode = (mapa: MapaDePermissoes, chave: ChavePdv, acao: AcaoPdv) => Boolean(mapa[chave]?.[acao]);

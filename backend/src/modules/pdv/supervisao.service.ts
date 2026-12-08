@@ -2,6 +2,7 @@
 // "pdv-supervisao" (aprovar), nunca do cargo nem da senha. Quem fez a ação nunca autoriza a própria ação.
 import { prisma } from "../../config/database.js";
 import { ponte } from "./erp/ponte.js";
+import { pessoas } from "./pessoas.service.js";
 import { ErroDoPdv, type Autor } from "./pdv.erros.js";
 import { conferirSenha, temPermissao } from "./senha.service.js";
 
@@ -13,7 +14,7 @@ const AUTOAPROVACAO = "Quem autoriza precisa ser outra pessoa, não quem fez a a
 /** Quem pode autorizar agora: tem senha ativa, está ativo, tem a permissão e não é quem está operando. */
 export async function listarSupervisores(quemOpera: string) {
   const comSenha = await prisma.pdvSenha.findMany({ where: { pessoaId: { not: quemOpera }, ativo: true }, select: { pessoaId: true } });
-  const usuarios = await ponte().usuarios(comSenha.map((p) => p.pessoaId), { soAtivos: true });
+  const usuarios = await pessoas(comSenha.map((p) => p.pessoaId), { soAtivas: true });
   const permitidos = await Promise.all(usuarios.map(async (u) => ((await temPermissao(u.id, "pdv-supervisao", "approve")) ? { id: u.id, nome: u.nome } : null)));
   return permitidos.filter((u): u is { id: string; nome: string } => u !== null);
 }
@@ -23,7 +24,7 @@ export async function validarSupervisor(autorizacao: Autorizacao | undefined | n
   if (!autorizacao) throw new ErroDoPdv(403, "Esta ação precisa da autorização de um supervisor.");
   // A recusa vem antes da senha: não gasta tentativa e não revela se a senha digitada estava certa.
   // Vale para quem fez a ação (a pessoa identificada no aparelho) e para a conta logada no ERP.
-  if (autorizacao.supervisorId === autor.userId || autorizacao.supervisorId === autor.contaLogadaId) {
+  if (autorizacao.supervisorId === autor.userId || autorizacao.supervisorId === autor.pessoaDaContaLogadaId) {
     await ponte().auditarNoErp({
       userId: autor.userId, action: "PDV_AUTOAPROVACAO_RECUSADA", entity: "PdvSenha",
       entityId: autorizacao.supervisorId, ipAddress: autor.ipAddress, userAgent: autor.userAgent,

@@ -4,6 +4,7 @@ import type { PdvFormaPagamento } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { ponte } from "./erp/ponte.js";
+import { pessoas as pessoasPorId } from "./pessoas.service.js";
 import { somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
 import { dataDaColuna, diaDaColuna, horaEmSaoPaulo } from "../../shared/fuso-sp.js";
 import { naoEncontrado } from "./pdv.erros.js";
@@ -42,7 +43,7 @@ const total = (valores: Dinheiro[]): Total => ({ qtd: valores.length, valor: som
 
 async function nomes(ids: Array<string | null>) {
   const unicos = [...new Set(ids.filter((id): id is string => Boolean(id)))];
-  const pessoas = await ponte().usuarios(unicos);
+  const pessoas = await pessoasPorId(unicos);
   const mapa = new Map(pessoas.map((p) => [p.id, p.nome]));
   return (id: string | null) => (id ? mapa.get(id) ?? "Pessoa removida" : null);
 }

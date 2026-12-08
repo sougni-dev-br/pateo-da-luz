@@ -39,7 +39,8 @@ export async function registrarEvento(tx: Tx | typeof prisma, autor: Autor, even
       terminalId: evento.terminalId ?? autor.sessao?.terminalId ?? null,
       sessaoId: autor.sessao?.id ?? null,
       aparelhoId: autor.aparelhoId ?? null,
-      usuarioSessaoId: autor.contaLogadaId ?? (autor.forma === "SENHA_PDV" ? null : autor.userId),
+      // Sempre a conta do ERP, nunca a pessoa (A1 §8.2): sem conta logada, fica vazio.
+      usuarioSessaoId: autor.contaLogadaId ?? null,
       // Vazio só em eventos de acesso do próprio aparelho (o banco confere quais).
       operadorId: autor.userId || null,
       forma: autor.forma ?? "LOGIN",

@@ -183,6 +183,9 @@ app.use("/notifications", notificationsPublicRouter);
 // Aparelho pareado do PDV: login próprio (token do aparelho + nome e senha do PDV da pessoa), fora do login do
 // ERP. O próprio roteador confere o token e a permissão da pessoa identificada em cada rota.
 app.use("/pdv-aparelho", pdvAparelhoRouter);
+// PDV pelo login do ERP (fase A1, F1): a sessão do ERP, inclusive a troca obrigatória de senha, é conferida pela ponte;
+// a permissão é a da pessoa do PDV ligada à conta, decidida pelo próprio roteador.
+app.use("/pdv", pdvRouter);
 app.use(requireMenuAccess);
 // Notifications admin (CRUD destinatários, status/QR/restart): autenticado
 // por sessão via menu id "notifications" — configurado abaixo.
@@ -237,7 +240,6 @@ app.use("/buffet-plates", buffetPlatesRouter);
 app.use("/waste", wasteRouter);
 app.use("/events", eventsRouter);
 app.use("/calendario", calendarioRouter);
-app.use("/pdv", pdvRouter);
 app.use("/dre", dreRouter);
 app.use("/tax-payments", taxPaymentRouter);
 app.use("/integrations/agile", agileIntegrationRouter);

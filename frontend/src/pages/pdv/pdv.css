@@ -227,6 +227,10 @@
 .pdv-cad-lista li:last-child { border-bottom: 0; }
 .pdv-cad-lista li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pdv-cad-lista small { color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+/* Pessoas e papéis: ajuste individual por área, "vale o papel" × "ajuste" (zerado bloqueia). */
+.pdv-ajuste { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-3); margin: 0; min-width: 0; }
+.pdv-ajuste legend { font-size: var(--fs-sm); font-weight: var(--fw-semibold); padding: 0 4px; }
+.pdv-cad-lista li > .pdv-acoes { flex-direction: row; flex-shrink: 0; max-width: 50%; }
 .pdv-inativo { opacity: 0.55; }
 
 /* ── Celular: uma coluna por vez, abas Produtos/Conta ───────────────────────────── */

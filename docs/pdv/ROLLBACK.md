@@ -389,60 +389,39 @@ Só código: todo acesso do `pdv/` ao ERP (sessão, usuários, permissões, cate
 avisos e WhatsApp) passa a ir por `backend/src/modules/pdv/erp/`. O comportamento é o mesmo; nenhum banco muda, nenhuma
 variável de ambiente nova. `fiscal/` não foi tocado.
 
-**Reverter:** `git revert` do commit deste PR. Não há SQL a rodar nem backup a restaurar. Reverta este PR antes dos PRs
-(c) em diante da A1, se eles já tiverem entrado.
+**Reverter, nesta ordem:**
 
-## Fase A1 (c) — tabelas novas do PDV, preenchimento e papéis
+1. **Frontend primeiro.** As telas novas dependem de `GET /pdv/eu`. Sem ele (backend antigo), a rota cai no
+   `requireMenuAccess` e os botões do PDV quebram. Reverta o frontend deste PR, gere o build e publique no SiteGround
+   (DEPLOY.md) antes de mexer no backend.
+2. **Depois o backend:** `git revert` do commit deste PR. Não há SQL a rodar.
 
-Duas migrations aditivas: `20261218090000_pdv_a1_enums` (oito valores novos em `PdvEventoTipo`) e
-`20261218090100_pdv_a1_separacao` (tabelas `PdvPessoa`, `PdvPapel`, `PdvPapelPermissao`, `PdvPessoaPermissao`,
-`PdvCategoria`, `PdvAuditoria` e `PdvCodigoSenha`, com travas, e o preenchimento delas). Nenhuma tabela que já existia
-muda; o `@map` de `PdvSenha.pessoaId`, `PdvProduto.pratoErpId` e `PdvProduto.produtoErpId` só renomeia no código. Nenhum
-serviço lê as tabelas novas neste PR. O script `backend/scripts/pdv-a1-papeis.ts --aplicar` grava papéis e ajustes
-só nas tabelas novas.
+Efeitos do revert:
 
-### Reverter
-
-1. Reverter antes o código dos PRs (d) em diante da A1, se já tiverem entrado, e depois o deste PR (`git revert`).
-   **Mas manter no `enum PdvEventoTipo` do `schema.prisma` os oito valores novos** (`PESSOA_CRIADA`, `PESSOA_ALTERADA`,
-   `PESSOA_DESLIGADA`, `PESSOA_RELIGADA`, `PAPEL_ALTERADO`, `CODIGO_SENHA_GERADO`, `CODIGO_SENHA_USADO`,
-   `CODIGO_SENHA_FALHOU`). A partir do (d) o PDV grava eventos com eles; o `PdvEvento` não aceita DELETE, e o Prisma
-   sem esses valores falha ao ler a linha ("Value not found in enum"), derrubando a trilha e a rastreabilidade.
-2. `pg_dump`. Pessoas, papéis, categorias e códigos criados **depois** desta migration se perdem no passo 4.
-3. Antes de apagar, salvar o que não tem cópia em outro lugar:
+- Quem decide a permissão no `/pdv` volta a ser o ERP (perfil e ajustes do ERP). O que foi mudado na aba "Pessoas e
+  papéis" deixa de valer; o que foi mudado nas permissões do ERP enquanto o (d) estava no ar passa a valer.
+- **Pessoa desligada só no PDV** (por exemplo, alguém que saiu com a conta do ERP ainda ativa) **volta a ter acesso**,
+  porque o ERP volta a decidir. Antes de reverter, desligue essas contas no ERP. Para listar:
 
 ```sql
--- Ids de pessoa usados que não existem no ERP (rode a união do scripts/pdv-a1-preencher.sql, passo 2, como SELECT).
--- Auditoria do PDV que ainda não foi para o AuditLog:
-INSERT INTO "AuditLog" ("id", "userId", "action", "entity", "entityId", "ipAddress", "userAgent", "previousValue", "newValue", "createdAt")
-SELECT a."id", a."usuarioErpId", a."acao", a."entidade", a."entidadeId", a."ip", a."navegador", a."antes", a."depois", a."em"
-FROM "PdvAuditoria" a
-WHERE a."origem" = 'PDV' AND a."copiadaParaErpEm" IS NULL
-ON CONFLICT DO NOTHING;
+SELECT p."id", p."nome", u."id" AS "contaDoErp" FROM "PdvPessoa" p
+JOIN "User" u ON u."id" = p."usuarioErpId"
+WHERE p."ativo" = false AND u."isActive" = true;
 ```
 
-4. Numa transação:
+- **Pessoa vinculada durante o (d)** (`origem = 'VINCULO_ERP'`, id diferente da conta) perde o acesso ao PDV pelo
+  código antigo, que procura a senha e o histórico pelo id da conta: a senha dela fica no id da pessoa, e ela precisa
+  definir outra. O que ela lançou fica no histórico com o id da pessoa, que não existe em `User`: o código antigo
+  mostra "Pessoa removida" no lugar do nome. Pessoa **só do PDV** não chega a lançar no (d) (sem senha até o PR (f)).
+  Para listar as duas antes de reverter:
 
 ```sql
-BEGIN;
-DROP TABLE IF EXISTS "PdvCodigoSenha";
-DROP TABLE IF EXISTS "PdvAuditoria";
-DROP TABLE IF EXISTS "PdvPessoaPermissao";
-DROP TABLE IF EXISTS "PdvPapelPermissao";
-DROP TABLE IF EXISTS "PdvPessoa";
-DROP TABLE IF EXISTS "PdvPapel";
-DROP TABLE IF EXISTS "PdvCategoria";
-DROP FUNCTION IF EXISTS "pdv_auditoria_so_marca_copia"();
-DELETE FROM "_prisma_migrations" WHERE "migration_name" IN
-  ('20261218090000_pdv_a1_enums', '20261218090100_pdv_a1_separacao');
-COMMIT;
+SELECT p."id", p."nome", p."origem" FROM "PdvPessoa" p
+LEFT JOIN "User" u ON u."id" = p."id"
+WHERE u."id" IS NULL AND p."origem" IN ('PDV', 'VINCULO_ERP');
 ```
 
-`DROP TABLE` leva as triggers da própria tabela. A função `pdv_bloquear_alteracao()` é das Fases 1B e 2 e **fica**.
-Os oito valores novos de `PdvEventoTipo` ficam no banco (o PostgreSQL não remove valor de enum) e, como dito no passo
-1, ficam também no `schema.prisma`; enquanto nenhuma linha os usar, não atrapalham. Para tirá-los do banco, só
-restaurando o `pg_dump`. O `AuditLog` e as tabelas antigas não foram alterados, então
-não há o que desfazer neles. O script de papéis não precisa de reversão à parte: as linhas dele somem no passo 4.
+- O `AuditLog` do ERP fica correto nos dois sentidos: desde o (d), `userId` é sempre a conta do ERP da pessoa (null
+  para pessoa só do PDV), e o id da pessoa, quando difere, vai em `newValue.pessoaDoPdv`.
 
-**Conferência:** `psql -v depois=0 -f backend/scripts/pdv-a1-conferencia.sql` antes de aplicar e `-v depois=1` depois;
-as linhas C4 das duas saídas têm de ser iguais (as tabelas antigas não mudaram).
+Reverta este PR antes do (c), se os dois forem revertidos.

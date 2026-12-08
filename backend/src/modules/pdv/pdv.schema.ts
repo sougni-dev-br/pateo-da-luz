@@ -258,3 +258,26 @@ export const paginaTrilhaSchema = filtroTrilhaSchema.extend({
   cursor: opcional(id),
   limite: z.coerce.number().int().min(1).max(200).default(100),
 });
+
+// ── Pessoas e papéis (A1, PR d) ──────────────────────────────────────────────
+const acoesSchema = z.object({
+  view: z.boolean(), create: z.boolean(), edit: z.boolean(), delete: z.boolean(), approve: z.boolean(), admin: z.boolean(),
+}).strict();
+const nomeDePessoa = texto(80);
+
+export const novaPessoaSchema = z.object({
+  clientId, nome: nomeDePessoa, papelId: id.nullable().optional(), usuarioErpId: id.nullable().optional(),
+}).strict();
+
+/** `ajustes`: por chave, as ações (ajuste individual; tudo falso bloqueia) ou null (tira o ajuste e vale o papel). */
+export const alterarPessoaSchema = z.object({
+  clientId,
+  nome: nomeDePessoa.refine((v) => v.length > 0, "informe o nome").optional(),
+  papelId: id.nullable().optional(),
+  ajustes: z.object({
+    pdv: acoesSchema.nullable().optional(), "pdv-turno": acoesSchema.nullable().optional(), "pdv-supervisao": acoesSchema.nullable().optional(),
+    "pdv-cadastros": acoesSchema.nullable().optional(), "pdv-fiscal": acoesSchema.nullable().optional(),
+  }).strict().optional(),
+}).strict();
+
+export const desligarPessoaSchema = z.object({ clientId, motivo }).strict();
