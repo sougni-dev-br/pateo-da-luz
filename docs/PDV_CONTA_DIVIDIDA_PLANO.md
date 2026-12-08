@@ -3,8 +3,8 @@
 Data: 07/12/2026 · Branch: `feat/pdv-conta-dividida-plano` (empilhada sobre a Fase 2 (c), PR #395).
 
 Este documento é **só o plano**. Nenhuma migration foi criada, nenhum código mudou. Tudo abaixo depende da sua
-autorização (§10). Exemplos de valores e produtos são fictícios. Revisado por um revisor independente; as correções
-estão incorporadas (§11).
+autorização (§11). Exemplos de valores e produtos são fictícios. Revisado por um revisor independente; as correções
+estão incorporadas (§12).
 
 ## 1. O pedido do Eli
 
@@ -144,14 +144,26 @@ reescrever as migrations dele.
 - **Tela:** abrir a mesa sem perguntar pessoas; dividir; cartões das partes; CPF por parte; impressão por parte.
 - Validação no navegador local, como nos outros PRs, e no iPhone quando você puder.
 
-## 9. Fora deste plano
+## 9. "Sem cupom": nota transmitida, impressão dispensada
+
+Pedido do Eli em 07/12 (versão legítima do que ele queria resolver na operação):
+
+- Ao fechar a conta (ou a parte), o caixa marca **"Sem cupom"** quando o cliente não quer o papel.
+- A NFC-e é **emitida e transmitida na hora, sempre**, como qualquer outra; só a impressão do DANFE não acontece.
+- A nota fica guardada: "Imprimir cupom" continua disponível na conta fechada, se o cliente pedir depois.
+- Padrão: imprimir (o "Sem cupom" é por conta/parte, não uma configuração geral).
+- **Contador (P5):** confirmar que SP aceita dispensar a impressão com a concordância do consumidor antes de usar em
+  produção.
+- Não existe, em nenhuma forma, opção de reter ou deixar de transmitir a nota.
+
+## 10. Fora deste plano
 
 - Dividir **por item** (quem comeu o quê) — opção B, não escolhida.
 - Valores diferentes por pessoa (um paga mais): fica para depois; quem quiser pagar diferente paga sem dividir, como
   já funciona.
 - Cancelamento da nota de uma parte e contingência: PR (e).
 
-## 10. Decisões para o Eli
+## 11. Decisões para o Eli
 
 | # | Decisão | Recomendação |
 |---|---|---|
@@ -164,8 +176,9 @@ reescrever as migrations dele.
 | D-CD-7 | Pergunta P4 ao contador (quantidade fracionada) | **Incluir na lista**; bloqueia só a produção |
 | D-CD-8 | Autorizar a migration aditiva **só no banco local** e o PR empilhado no #395 | Sem deploy, como os anteriores |
 | D-CD-9 | Redividir as partes não pagas depois que outra parte tem nota | **Com senha de supervisor e motivo**, registrado na trilha |
+| D-CD-10 | "Sem cupom" (§9) | **Sim**, por conta/parte; padrão imprimir; P5 ao contador antes da produção |
 
-## 11. Revisão independente (07/12)
+## 12. Revisão independente (07/12)
 
 Corrigido em relação à primeira versão: rateio só do bruto por rodízio contínuo (o guloso "mais longe do alvo" não
 garantia o alvo e podia dar desconto maior que o produto); regra única de quantidade (quantidade ÷ N e unitário com 10
