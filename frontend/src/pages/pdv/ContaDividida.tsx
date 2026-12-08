@@ -9,6 +9,7 @@ import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { CamposDaForma, PARTES_MAX, SemCupom, detalhesDoPagamento, previaDoPagamento, situacaoDaNotaFiscal } from "./Fechamento";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
+import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
 import { tentar, useAcao } from "./useAcao";
 
 type Props = {
@@ -242,6 +243,9 @@ function CartaoDaParte({ pedido, parte, credenciadoras, aoAtualizar, pedirAutori
             onChange={(e) => setValorTexto(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void pagar(); } }}
             hint={forma === "DINHEIRO" ? "Em dinheiro, digite o que a pessoa entregou: o troco aparece abaixo." : `A parte: ${reais(restante)}`} />
+          <TecladoNumerico rotulo="valor do pagamento" comVirgula desabilitado={ocupado}
+            aoTeclar={(t) => setValorTexto((atual) => teclarNoTexto(atual, t, { decimal: true }))}
+            aoApagar={() => setValorTexto((atual) => atual.slice(0, -1))} aoLimpar={() => setValorTexto("")} />
           {previa && !previa.erro && previa.troco > 0 && <p className="pdv-troco-previa" role="status">Troco: <strong>{reais(previa.troco)}</strong></p>}
           {previa?.erro && <Alert tone="warning">{previa.erro}</Alert>}
           <Button onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>

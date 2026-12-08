@@ -129,6 +129,29 @@ describe("conta dividida", () => {
   });
 });
 
+const CAMPO_VALOR = /^Valor \(R\$\)/;
+
+describe("teclado na tela do pagamento", () => {
+  test("conta inteira e parte da conta dividida: as teclas preenchem o valor, sem registrar sozinhas", () => {
+    const { unmount } = render(<Fechamento pedido={conta()} aoAtualizar={vi.fn()} aoFechar={vi.fn()} pedirAutorizacao={vi.fn()} />);
+    const teclado = () => screen.getByRole("group", { name: "Teclado: valor do pagamento" });
+    for (const t of ["7", "0", ",", "5"]) fireEvent.click(within(teclado()).getByRole("button", { name: t }));
+    expect(screen.getByLabelText(CAMPO_VALOR)).toHaveValue("70,5");
+    expect(screen.getByRole("button", { name: /^Registrar .* de R\$\s70,50$/ })).toBeInTheDocument();
+    fireEvent.click(within(teclado()).getByRole("button", { name: "Apagar o último" }));
+    expect(screen.getByLabelText(CAMPO_VALOR)).toHaveValue("70,");
+    fireEvent.click(within(teclado()).getByRole("button", { name: "Limpar" }));
+    expect(screen.getByLabelText(CAMPO_VALOR)).toHaveValue("");
+    expect(pdv.pagar).not.toHaveBeenCalled();
+    unmount();
+    abrir(dividida([parte(1), parte(2)]));
+    const daParte = screen.getAllByRole("group", { name: "Teclado: valor do pagamento" })[0];
+    fireEvent.click(within(daParte).getByRole("button", { name: "9" }));
+    expect(screen.getAllByLabelText(CAMPO_VALOR)[0]).toHaveValue("9");
+    expect(pdv.pagar).not.toHaveBeenCalled();
+  });
+});
+
 describe("abrir mesa", () => {
   test("um toque abre a mesa; depois de uma falha, tocar de novo reenvia o mesmo clientId", async () => {
     vi.mocked(pdv.mapa).mockResolvedValue({ mesas: [{ id: "m2", numero: 2, nome: null, capacidade: null, status: "LIVRE", comandas: [] }], avulsas: [] });
