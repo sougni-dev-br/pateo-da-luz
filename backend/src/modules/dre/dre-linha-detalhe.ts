@@ -5,6 +5,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { cmvPurchasePredicate } from "../cmv-real/cmv-purchase-base.service.js";
+import { competenciaSql, type Competencia } from "./dre-competencia.js";
 
 export type LinhaDre = "receita-canal" | "servico" | "comissao" | "cmv-compras" | "estoque-inicial" | "estoque-final";
 
@@ -18,7 +19,7 @@ export type ItemDetalheLinha = {
   valor: number;
 };
 
-type Periodo = { from: Date; to: Date; competencia: { year: number; month: number } | null };
+type Periodo = { from: Date; to: Date; competencia: Competencia | null };
 
 const arredonda2 = (n: number) => Math.round(n * 100) / 100;
 const num = (v: unknown) => (v == null ? 0 : Number(v));
@@ -51,7 +52,7 @@ async function porCanal(p: Periodo, tipo: "servico" | "comissao"): Promise<ItemD
 // Uma linha por nota de compra com item de CMV (mesma regra de competência/data do calcDRE).
 async function comprasDoCmv(p: Periodo): Promise<ItemDetalheLinha[]> {
   const periodo = p.competencia
-    ? Prisma.sql`p."competenceYear" = ${p.competencia.year} AND p."competenceMonth" = ${p.competencia.month} AND p."status" <> 'CANCELLED'`
+    ? Prisma.sql`${competenciaSql("p", p.competencia)} AND p."status" <> 'CANCELLED'`
     : Prisma.sql`p."status" = 'ACTIVE' AND p."purchaseDate" >= ${p.from} AND p."purchaseDate" <= ${p.to}`;
   const rows = await prisma.$queryRaw<Array<{ id: string; fornecedor: string; nota: string | null; dia: Date; valor: string; itens: number }>>`
     SELECT p.id, s.name AS fornecedor, p."invoiceNumber" AS nota, p."purchaseDate" AS dia,
