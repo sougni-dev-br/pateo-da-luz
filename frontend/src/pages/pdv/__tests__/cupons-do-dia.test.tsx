@@ -286,7 +286,7 @@ describe("Caixa › Cupons: cancelamento (D-F2-6)", () => {
     return dialogo;
   }
 
-  test("prazo: dentro dos 30 min cancela; depois, ou na conta dividida, só a ocorrência", () => {
+  test("prazo: dentro dos 30 min cancela; depois, só a ocorrência", () => {
     const agora = Date.parse("2026-12-08T22:30:00Z");
     expect(cancelavelAgora({ estado: "AUTORIZADA", cancelavelAte: "2026-12-08T22:45:00Z" }, agora)).toBe(true);
     expect(cancelavelAgora({ estado: "AUTORIZADA", cancelavelAte: "2026-12-08T22:30:00Z" }, agora)).toBe(false);
@@ -331,6 +331,18 @@ describe("Caixa › Cupons: cancelamento (D-F2-6)", () => {
     expect(await screen.findByText(/o estorno não foi feito e ficou registrado para a conferência/)).toBeInTheDocument();
     const [primeira, segunda] = vi.mocked(pdv.cancelarCupom).mock.calls;
     expect(segunda[0]).toBe(primeira[0]);
+  });
+
+  test("cupom de uma parte: avisa que só a parte reabre e diz o que aconteceu", async () => {
+    vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([cupom({ id: "a", numero: 12, parte: 2, cancelavelAte: daqui(10) })]));
+    vi.mocked(pdv.cancelarCupom).mockResolvedValue({ situacao: "CANCELADA", estornados: 0, caixaEntregue: false, parteReaberta: 2 });
+    render(<CuponsDoDia podeCancelar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancelar o cupom 12" }));
+    const dialogo = await autorizarCom("CPF informado errado no cupom");
+    expect(within(dialogo).getByText(/volta a ficar aberta, com os pagamentos como estão/)).toBeInTheDocument();
+    expect(within(dialogo).queryByText(/a conta é cancelada/)).not.toBeInTheDocument();
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Autorizar" }));
+    expect(await screen.findByText(/A parte da pessoa 2 voltou a ficar aberta/)).toBeInTheDocument();
   });
 
   test("com a ocorrência já registrada, a linha diz isso e não oferece registrar de novo", async () => {

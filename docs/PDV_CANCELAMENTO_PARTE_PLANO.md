@@ -1,6 +1,10 @@
 # PDV: cancelar o cupom de uma parte da conta dividida (para decisão)
 
-Data: 09/12/2026 · Só o plano: nenhum código, nenhuma migration, nenhum deploy. Exemplos fictícios.
+Data: 09/12/2026 · Exemplos fictícios.
+
+**Decidido pelo Eli em 09/12:** peças A e B (C fica de fora), pagamentos ficam na parte, conta fechada reabre só com o
+turno aberto. Implementado sem migration e sem deploy. A pergunta P-CP ao contador segue pendente.
+Se o turno encerrar entre a SEFAZ registrar o cancelamento e o PDV gravar, a parte não reabre e vira ocorrência.
 
 ## 1. Como é hoje
 

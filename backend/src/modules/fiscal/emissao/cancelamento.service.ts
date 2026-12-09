@@ -3,7 +3,10 @@
 //   2. registrado pela SEFAZ, uma transação: nota CANCELADA (com o procEventoNFe), conta CANCELADA, pagamentos estornados
 //      (só os de caixa ainda aberto; os de caixa entregue viram ocorrência para quem confere) e trilha.
 // Recusado pela SEFAZ ou sem resposta, nada muda no PDV. Depois dos 30 minutos o PDV não cancela: registra a ocorrência
-// para o contador. Conta dividida (uma nota por parte) ainda não cancela por aqui.
+// para o contador.
+// Conta dividida (uma nota por parte): cancela só a nota daquela parte, que volta a aberta com os pagamentos como estão
+// (nenhum dinheiro se move sozinho); a conta fechada reabre e a parte emite outra nota ao fechar de novo. Só com o turno
+// da conta aberto (docs/PDV_CANCELAMENTO_PARTE_PLANO.md).
 // Se a SEFAZ registrou e o PDV não gravou (queda entre os passos 1 e 2), a nota fica com o evento registrado e o
 // cancelamento se conclui pela consulta: na próxima ação sobre a nota, mesmo depois do prazo, e na rotina em segundo plano.
 import { randomUUID } from "node:crypto";
@@ -14,6 +17,7 @@ import { prisma } from "../../../config/database.js";
 import { ajusteJaFeito, registrarAjuste } from "../../pdv/auditoria.service.js";
 import type { Tx } from "../../pdv/pedido.base.js";
 import { conflito, ErroDoPdv, naoEncontrado, type Autor } from "../../pdv/pdv.erros.js";
+import { numeroLivreNoBalcao } from "../../pdv/comanda.service.js";
 import { validarSupervisor, type Autorizacao } from "../../pdv/supervisao.service.js";
 import { copiarTrilhaParaErp, registrarNaTrilha } from "../../pdv/trilha.service.js";
 import { gerarEventoCancelamento, JustificativaInvalida, justificativaFiscal } from "../nfce/evento.js";
@@ -23,7 +27,11 @@ import { transporteDoAmbiente } from "../sefaz-simulada.js";
 import { comprimir, credenciais, emitenteParaEmitir, eventoDaNota, umaPorConta } from "./emissao.service.js";
 
 export type PedidoDeCancelamento = { clientId: string; justificativa: string; autorizacao: Autorizacao };
-export type CancelamentoFeito = { situacao: "CANCELADA"; estornados: number; caixaEntregue: boolean };
+export type CancelamentoFeito = {
+  situacao: "CANCELADA"; estornados: number; caixaEntregue: boolean;
+  /** Só na conta dividida: a pessoa cuja parte reabriu, ou null se o turno já tinha encerrado e ela não reabriu. */
+  parteReaberta?: number | null;
+};
 
 /** O cancelamento que a SEFAZ registrou: o arquivo para o contador, o protocolo e a hora. */
 type Registro = { procEvento: string; protocolo: string; registradoEm: Date; daConsulta?: boolean };
@@ -43,10 +51,28 @@ function conferirPrazo(nota: NotaFiscal, agora: Date) {
   }
 }
 
-/** A nota de uma conta inteira, autorizada e dentro do prazo. A conta dividida (nota por parte) fica para depois. */
+const turnoDaContaAberto = async (pedidoId: string) =>
+  (await prisma.pdvPedido.findUniqueOrThrow({ where: { id: pedidoId }, select: { turno: { select: { status: true } } } })).turno.status === "ABERTO";
+
+/**
+ * A parte só reabre com o turno aberto. E, na contingência, a tentativa anterior se resolve antes (da conta ou da
+ * parte): cancelada esta nota, a rotina deixaria de consultá-la e uma NFC-e autorizada ficaria perdida na SEFAZ.
+ */
+async function conferirDependencias(nota: NotaFiscal) {
+  if (nota.parteId && !(await turnoDaContaAberto(nota.pedidoId))) {
+    throw conflito("O turno desta conta já foi encerrado: a parte não pode reabrir. Registre a ocorrência para o contador.");
+  }
+  if (!nota.substituiNotaId) return;
+  const original = await prisma.notaFiscal.findUniqueOrThrow({ where: { id: nota.substituiNotaId }, select: { estado: true, protocolo: true } });
+  if (original.estado !== "SUBSTITUIDA") return;
+  throw conflito(original.protocolo
+    ? "A tentativa anterior desta venda também foi autorizada: cancele-a por substituição antes de cancelar este cupom."
+    : "A tentativa anterior desta venda ainda não foi conferida na SEFAZ. Aguarde alguns minutos e tente de novo.");
+}
+
+/** A nota (da conta ou de uma parte) autorizada e dentro do prazo. */
 function conferirCancelavel(nota: NotaFiscal, agora: Date) {
   if (nota.estado !== "AUTORIZADA") throw conflito(naoCancelavel(nota));
-  if (nota.parteId) throw conflito("Nota de conta dividida: o cancelamento por parte ainda não é feito pelo PDV. Registre a ocorrência para o contador.");
   if (!nota.protocolo) throw conflito("A nota autorizada está sem o protocolo da SEFAZ. Fale com o suporte.");
   conferirPrazo(nota, agora);
 }
@@ -136,9 +162,45 @@ async function estornarPagamentos(tx: Tx, pedidoId: string) {
 const resumoDoPagamento = (p: { id: string; forma: string; valor: { toFixed: (n: number) => string }; caixaId: string }) =>
   ({ pagamentoId: p.id, forma: p.forma, valor: p.valor.toFixed(2), caixaId: p.caixaId });
 
-/** Grava o cancelamento que a SEFAZ registrou: nota, conta, estornos, ocorrência do caixa entregue e trilha. */
+/**
+ * Conta dividida: a parte da nota cancelada volta a aberta e, se a conta já tinha fechado, ela volta a dividida e
+ * reaparece na mesa. Os pagamentos ficam. Com o turno já encerrado (fechou entre a SEFAZ e a gravação) não se reabre:
+ * a venda fica sem cupom e vira ocorrência para a conferência.
+ */
+async function reabrirParte(tx: Tx, nota: NotaFiscal & { parteId: string }, turnoAberto: boolean, supervisorId: string | null, autor: Autor) {
+  const parte = await tx.pdvParte.findUniqueOrThrow({ where: { id: nota.parteId }, select: { ordem: true, status: true, total: true } });
+  if (!turnoAberto) {
+    await tx.fiscalOcorrencia.create({
+      data: {
+        notaId: nota.id, tipo: "CANCELAMENTO_COM_CAIXA_ENTREGUE", supervisorId, registradaPorId: autor.userId,
+        motivo: "Nota cancelada com o turno já encerrado: a conta não reabriu e a parte ficou sem cupom. Ver com o contador.",
+        detalhe: { parte: parte.ordem },
+      },
+    });
+    return { parte, reaberta: false };
+  }
+  await tx.pdvParte.update({ where: { id: nota.parteId }, data: { status: "ABERTA", concluidaEm: null, trocoValor: 0 } });
+  const pedido = await tx.pdvPedido.findUniqueOrThrow({
+    where: { id: nota.pedidoId }, select: { status: true, comandaId: true, comanda: { select: { mesaId: true, numero: true } } },
+  });
+  if (pedido.status === "FECHADO") {
+    const outrasNotas = await tx.notaFiscal.count({ where: { pedidoId: nota.pedidoId, estado: "AUTORIZADA" } });
+    await tx.pdvPedido.update({
+      where: { id: nota.pedidoId },
+      data: { status: "DIVIDIDA", fechadoEm: null, fechadoPorId: null, trocoValor: 0, ...(outrasNotas === 0 ? { documentoTipo: "NAO_FISCAL" as const } : {}) },
+    });
+    // O número de balcão é reaproveitado depois que a conta fecha: se outra comanda o usa agora, esta leva um novo.
+    const numero = pedido.comanda.mesaId ? undefined : await numeroLivreNoBalcao(tx, pedido.comanda.numero);
+    await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { status: "ABERTA", numero } });
+  }
+  return { parte, reaberta: true };
+}
+
+/** Grava o cancelamento que a SEFAZ registrou: nota, conta (ou parte), estornos, ocorrência do caixa entregue e trilha. */
 async function gravarCancelamento(nota: NotaFiscal, registro: Registro, dados: DadosDaGravacao, autor: Autor): Promise<CancelamentoFeito> {
   return prisma.$transaction(async (tx) => {
+    // Turno antes do pedido, como no atendimento: o encerramento das vendas espera esta transação.
+    const turnos = await tx.$queryRaw<Array<{ status: string }>>`SELECT "status"::text FROM "TurnoCaixa" WHERE "id" = (SELECT "turnoId" FROM "PdvPedido" WHERE "id" = ${nota.pedidoId}) FOR SHARE`;
     await tx.$queryRaw`SELECT "id" FROM "PdvPedido" WHERE "id" = ${nota.pedidoId} FOR UPDATE`;
     await tx.$queryRaw`SELECT "id" FROM "NotaFiscal" WHERE "id" = ${nota.id} FOR UPDATE`;
     const atual = await tx.notaFiscal.findUniqueOrThrow({ where: { id: nota.id }, select: { estado: true } });
@@ -151,6 +213,19 @@ async function gravarCancelamento(nota: NotaFiscal, registro: Registro, dados: D
       },
     });
     const pedido = await tx.pdvPedido.findUniqueOrThrow({ where: { id: nota.pedidoId }, select: { turnoId: true, total: true, status: true } });
+    if (nota.parteId) {
+      const { parte, reaberta } = await reabrirParte(tx, { ...nota, parteId: nota.parteId }, turnos[0]?.status === "ABERTO", dados.supervisorId, autor);
+      await registrarAjuste(tx, {
+        clientId: dados.clientId, tipo: "CANCELAMENTO_NOTA", pedidoId: nota.pedidoId, turnoId: pedido.turnoId, motivo: dados.justificativa,
+        // O dinheiro não muda: a parte continua valendo o mesmo.
+        supervisorId: dados.supervisorId, valorAntes: parte.total, valorDepois: parte.total,
+        detalhe: {
+          notaId: nota.id, serie: nota.serie, numero: nota.numero, chave: nota.chave, protocoloCancelamento: registro.protocolo,
+          parte: parte.ordem, parteReaberta: reaberta, contaAntes: pedido.status, reconciliado: dados.reconciliado,
+        },
+      }, autor);
+      return { situacao: "CANCELADA" as const, estornados: 0, caixaEntregue: false, parteReaberta: reaberta ? parte.ordem : null };
+    }
     const { estornados, deCaixaEntregue } = await estornarPagamentos(tx, nota.pedidoId);
     await tx.pdvPedido.update({ where: { id: nota.pedidoId }, data: { status: "CANCELADO" } });
     const detalhe = {
@@ -213,9 +288,12 @@ async function concluirPendente(nota: NotaFiscal, dados: Omit<DadosDaGravacao, "
 async function cancelamentoJaFeito(clientId: string, notaId: string): Promise<CancelamentoFeito | null> {
   const feito = await ajusteJaFeito(prisma, clientId);
   if (!feito) return null;
-  const d = (feito.detalhe ?? {}) as { notaId?: string; estornados?: unknown[]; naoEstornados?: unknown[] };
+  const d = (feito.detalhe ?? {}) as { notaId?: string; estornados?: unknown[]; naoEstornados?: unknown[]; parte?: number; parteReaberta?: boolean };
   if (feito.tipo !== "CANCELAMENTO_NOTA" || d.notaId !== notaId) throw conflito("Este pedido (clientId) já foi usado em outra ação. Recarregue a tela.");
-  return { situacao: "CANCELADA", estornados: d.estornados?.length ?? 0, caixaEntregue: (d.naoEstornados?.length ?? 0) > 0 };
+  return {
+    situacao: "CANCELADA", estornados: d.estornados?.length ?? 0, caixaEntregue: (d.naoEstornados?.length ?? 0) > 0,
+    ...(d.parte !== undefined ? { parteReaberta: d.parteReaberta ? d.parte : null } : {}),
+  };
 }
 
 /** Cancela a NFC-e da conta em até 30 minutos, com supervisor. Repetir o mesmo clientId devolve o que já foi feito. */
@@ -232,10 +310,13 @@ export async function cancelarNota(notaId: string, dados: PedidoDeCancelamento, 
   const inicial = await buscarNota(notaId);
   if (inicial.estado !== "AUTORIZADA") throw conflito(naoCancelavel(inicial));
   // O prazo não barra quem só vai concluir o que a SEFAZ já registrou.
-  if (!(await cancelamentoSemGravar(inicial))) conferirCancelavel(inicial, agora);
+  if (!(await cancelamentoSemGravar(inicial))) {
+    conferirCancelavel(inicial, agora);
+    await conferirDependencias(inicial);
+  }
   const supervisorId = await validarSupervisor(dados.autorizacao, autor, agora);
-  // Uma ação fiscal por conta de cada vez (a mesma fila da emissão e do reenvio).
-  return umaPorConta(inicial.pedidoId, async () => {
+  // Uma ação fiscal por conta (ou parte) de cada vez: a mesma fila da emissão e do reenvio.
+  return umaPorConta(inicial.parteId ?? inicial.pedidoId, async () => {
     const repetido = await cancelamentoJaFeito(dados.clientId, notaId);
     if (repetido) return repetido;
     const nota = await buscarNota(notaId);
@@ -243,6 +324,7 @@ export async function cancelarNota(notaId: string, dados: PedidoDeCancelamento, 
     const concluido = await concluirPendente(nota, { clientId: dados.clientId, justificativa, supervisorId }, autor);
     if (concluido) return concluido;
     conferirCancelavel(nota, new Date());
+    await conferirDependencias(nota);
     const registro = await registrarNaSefaz(nota, justificativa, autor);
     // Pela duplicidade (573), vale a justificativa que a SEFAZ registrou na tentativa anterior.
     return gravarNaRequisicao(nota, registro, {
@@ -255,7 +337,8 @@ export async function cancelarNota(notaId: string, dados: PedidoDeCancelamento, 
 export type PedidoDeOcorrencia = { clientId: string; motivo: string; autorizacao: Autorizacao };
 
 async function dentroDoPrazo(nota: NotaFiscal, agora: Date) {
-  if (nota.parteId || !nota.prazoCancelamentoAte || nota.prazoCancelamentoAte.getTime() <= agora.getTime()) return false;
+  if (!nota.prazoCancelamentoAte || nota.prazoCancelamentoAte.getTime() <= agora.getTime()) return false;
+  if (nota.parteId && !(await turnoDaContaAberto(nota.pedidoId))) return false;
   return !(await temEventoComCodigo(nota.id, [RECUSADO_POR_PRAZO]));
 }
 
@@ -273,7 +356,7 @@ export async function registrarOcorrencia(notaId: string, dados: PedidoDeOcorren
   if (inicial.estado !== "AUTORIZADA") throw conflito(naoCancelavel(inicial));
   if (await dentroDoPrazo(inicial, agora)) throw conflito("A nota ainda está no prazo de 30 minutos: cancele a nota em vez de registrar a ocorrência.");
   const supervisorId = await validarSupervisor(dados.autorizacao, autor, agora);
-  return umaPorConta(inicial.pedidoId, async () => {
+  return umaPorConta(inicial.parteId ?? inicial.pedidoId, async () => {
     const nota = await buscarNota(notaId);
     if (nota.estado !== "AUTORIZADA") throw conflito(naoCancelavel(nota));
     // A SEFAZ respondeu que tem o cancelamento (tentativa anterior que o PDV não gravou): não há "não cancelada" a registrar.
@@ -384,7 +467,7 @@ export async function reconciliarCancelamentos(agora = Date.now()): Promise<numb
     try {
       const pedido = [...eventos].reverse().find((e) => e.tipo === "CANCELAMENTO" && e.cStat !== null && SEFAZ_TEM_O_CANCELAMENTO.includes(e.cStat));
       const autor: Autor = { userId: pedido?.autorId ?? nota.emitidaPorId, ipAddress: null, userAgent: "reconciliacao-cancelamento-nfce" };
-      await umaPorConta(nota.pedidoId, async () => {
+      await umaPorConta(nota.parteId ?? nota.pedidoId, async () => {
         const atual = await buscarNota(nota.id);
         if (atual.estado !== "AUTORIZADA" || atual.canceladaEm) return;
         const registro = await cancelamentoNaSefaz(atual, autor);

@@ -22,7 +22,7 @@ function consumidor(documento: string | null, tipo: "CPF" | "CNPJ" | null) {
 }
 
 type Linha = Awaited<ReturnType<typeof buscar>>[number];
-type Escolha = Pick<Linha, "pedidoId" | "parteId" | "estado" | "canceladaEm">;
+type Escolha = Pick<Linha, "pedidoId" | "parteId" | "estado" | "canceladaEm"> & { numero?: number };
 
 function buscar(dia: string) {
   return prisma.notaFiscal.findMany({
@@ -39,7 +39,7 @@ function buscar(dia: string) {
         select: {
           consumidorDocumento: true,
           consumidorTipo: true,
-          turno: { select: { numero: true } },
+          turno: { select: { numero: true, status: true } },
           comanda: { select: { numero: true, mesa: { select: { numero: true } } } },
         },
       },
@@ -53,12 +53,14 @@ function buscar(dia: string) {
  * sem nenhuma, a mais recente (as notas chegam da mais nova para a mais velha).
  * A cancelada por fora (a SEFAZ diz que foi cancelada, sem cancelamento no PDV) não vale: a conta segue com outra
  * nota, que é a que o caixa precisa ver, ainda que pendente ou recusada.
+ * Parte de conta dividida: o cupom cancelado pelo PDV aparece junto com o novo (a parte reabre e emite outra nota).
  */
 const pesoNaEscolha = (n: Escolha) => (n.estado === "AUTORIZADA" || n.estado === "CONTINGENCIA_PENDENTE" ? 2 : n.estado === "CANCELADA" && n.canceladaEm ? 1 : 0);
 export function cupomPorConta<T extends Escolha>(notas: T[]): T[] {
   const escolhida = new Map<string, T>();
   for (const n of notas) {
-    const chave = `${n.pedidoId}:${n.parteId ?? ""}`;
+    const daConta = `${n.pedidoId}:${n.parteId ?? ""}`;
+    const chave = n.parteId && n.estado === "CANCELADA" && n.canceladaEm ? `${daConta}:${n.numero}` : daConta;
     const atual = escolhida.get(chave);
     if (!atual || pesoNaEscolha(n) > pesoNaEscolha(atual)) escolhida.set(chave, n);
   }
@@ -90,8 +92,8 @@ export async function cuponsDoDia(dia: string) {
       emitidaEm: n.dhEmi,
       autorizadaEm: n.autorizadaEm,
       motivo: n.estado === "AUTORIZADA" ? null : n.estado === "CANCELADA" && n.canceladaEm ? n.xJust : n.xMotivo,
-      // Até quando o PDV cancela esta nota (D-F2-6); conta dividida ainda não se cancela por aqui.
-      cancelavelAte: n.estado === "AUTORIZADA" && !n.parteId && !recusadasPorPrazo.has(n.id) ? n.prazoCancelamentoAte : null,
+      // Até quando o PDV cancela esta nota (D-F2-6); a de uma parte, só com o turno da conta aberto.
+      cancelavelAte: n.estado === "AUTORIZADA" && !(n.parteId && n.pedido.turno.status !== "ABERTO") && !recusadasPorPrazo.has(n.id) ? n.prazoCancelamentoAte : null,
       ocorrenciaRegistrada: comOcorrencia.has(n.id),
       // Em contingência: até quando a nota tem de chegar à SEFAZ (a rotina transmite sozinha assim que ela responde).
       transmitirAte: n.estado === "CONTINGENCIA_PENDENTE" ? n.prazoTransmissaoAte : null,

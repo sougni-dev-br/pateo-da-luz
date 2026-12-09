@@ -21,9 +21,11 @@ export async function concluirDivisaoSeCompleta(tx: Tx, pedidoId: string, autor:
     data: { status: "FECHADO", fechadoEm: new Date(), fechadoPorId: autor.userId, trocoValor: troco, ...(comNota > 0 ? { documentoTipo: "NFCE" as const } : {}) },
   });
   await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { status: "FECHADA" } });
+  const fechamentos = await tx.pdvEvento.count({ where: { pedidoId, tipo: "CONTA_FECHADA" } });
   const depois = { total: comoTexto(pedido.total), troco: comoTexto(troco), partes: partes.length, notas: comNota };
   await registrarEvento(tx, autor, {
-    chave: `divisao:${pedidoId}:fechada`, tipo: "CONTA_FECHADA", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId, depois,
+    // Cupom de parte cancelado reabre a conta: o segundo fechamento é outro evento.
+    chave: `divisao:${pedidoId}:fechada${fechamentos > 0 ? `:${fechamentos + 1}` : ""}`, tipo: "CONTA_FECHADA", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId, depois,
   });
   await registrarNaTrilha(tx, autor, { acao: "PDV_CONTA_FECHADA", entidade: "PdvPedido", entidadeId: pedidoId, depois: { ...depois, dividida: true } });
   return true;

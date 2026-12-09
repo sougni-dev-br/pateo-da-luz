@@ -144,7 +144,7 @@ function CartaoDaParte({ pedido, parte, credenciadoras, aoAtualizar, pedirAutori
   const [semCupom, setSemCupom] = useState(false);
   // Um clientId por tentativa: reenviar o mesmo pagamento (rede caiu) não cobra duas vezes.
   const [clientId, setClientId] = useState(novoClientId);
-  const [clientIdDoFechamento] = useState(novoClientId);
+  const [clientIdDoFechamento, setClientIdDoFechamento] = useState(novoClientId);
   const { ocupado, erro, setErro, rodar } = useAcao();
 
   const pagamentos = pedido.pagamentos.filter((p) => p.status === "APROVADO" && p.parteId === parte.id);
@@ -176,6 +176,8 @@ function CartaoDaParte({ pedido, parte, credenciadoras, aoAtualizar, pedirAutori
   async function fechar() {
     const atualizado = await rodar(() => pdv.fecharParte(clientIdDoFechamento, pedido.id, parte.id));
     if (!atualizado) return;
+    // O cupom pode ser cancelado e a parte reabrir: o próximo fechamento é outra ação.
+    setClientIdDoFechamento(novoClientId());
     aoAtualizar(atualizado);
     const fechada = atualizado.divisao?.partes.find((p) => p.id === parte.id);
     if (fechada?.status === "CONCLUIDA" && temCupom(fechada.nota) && !semCupom) await imprimirCupom(parte.id);

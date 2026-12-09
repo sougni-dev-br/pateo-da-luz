@@ -13,6 +13,7 @@ import { numerosSemExplicacao } from "../cupons.service.js";
 import { lerZip } from "../../fiscal/__tests__/zip.leitor.js";
 import { casosDeCancelamento } from "./cancelamento.casos.js";
 import { casosDeContingencia } from "./contingencia.casos.js";
+import { casosDeCancelamentoDeParte } from "./cancelamento-parte.casos.js";
 
 type Cliente = { get: (rota: string) => Test; post: (rota: string, corpo?: object) => Test; put: (rota: string, corpo: object) => Test };
 type Como = (quem: "gerente" | "caixa" | "leitor" | "estoque" | null) => Cliente;
@@ -40,12 +41,16 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
   });
 
   /** Conta nova com um prato (R$ 25,00 + 10% de serviço fora da nota), paga em dinheiro com troco. */
-  async function contaPaga() {
+  async function contaAberta() {
     const c = como("caixa");
     const sessao = (await c.post("/pdv/sessoes", { terminalId: ids.terminal }).expect(201)).body.id;
     const pedido = (await c.post("/pdv/comandas", { clientId: uid(), pessoas: 1, sessaoId: sessao }).expect(201)).body.id as string;
     await c.post(`/pdv/pedidos/${pedido}/itens`, { itens: [{ clientId: uid(), produtoId: ids.prato, quantidade: 1 }] }).expect(201);
-    await c.post(`/pdv/pedidos/${pedido}/pagamentos`, { clientId: uid(), forma: "DINHEIRO", valor: "30.00" }).expect(201);
+    return pedido;
+  }
+  async function contaPaga() {
+    const pedido = await contaAberta();
+    await como("caixa").post(`/pdv/pedidos/${pedido}/pagamentos`, { clientId: uid(), forma: "DINHEIRO", valor: "30.00" }).expect(201);
     return pedido;
   }
   const fechar = (pedido: string) => como("caixa").post(`/pdv/pedidos/${pedido}/fechar`, { clientId: uid() });
@@ -332,6 +337,7 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
 
   casosDeCancelamento({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, supervisor, sefaz });
   casosDeContingencia({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, sefaz, supervisor });
+  casosDeCancelamentoDeParte({ como, contaAberta, modo: (m) => { modo = m; }, supervisor, sefaz });
 
   test("nfce (e): zip do mês para o contador, com XML autorizados, planilhas e trilha", async () => {
     const mes = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 7);
@@ -387,8 +393,8 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
     expect(lacunas).toContain(";Uso denegado;");
     expect(notas).toContain(";Cancelada;");
     const ocorrencias = entradas.find((e) => e.nome === `ocorrencias-${mes}.csv`)!.dados.toString("utf8");
-    expect(ocorrencias).toContain("Cancelada com o caixa já entregue");
-    expect(ocorrencias).toContain("Pedido de cancelamento depois dos 30 minutos");
+    expect(ocorrencias).toContain("Cancelada com o caixa ou o turno já encerrado");
+    expect(ocorrencias).toContain("Pedido de cancelamento que o PDV não atendeu");
 
     const trilha = await prisma.pdvAuditoria.findMany({ where: { acao: "PDV_NOTAS_EXPORTADAS" }, orderBy: { em: "desc" }, take: 1 });
     expect(await prisma.pdvAuditoria.count({ where: { acao: "PDV_NOTAS_EXPORTADAS" } })).toBe(antes + 1);

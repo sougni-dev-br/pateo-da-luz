@@ -50,7 +50,9 @@ export function prazoDaContingencia(c: Pick<CupomDoDia, "estado" | "transmitirAt
 export const cancelavelAgora = (c: Pick<CupomDoDia, "estado" | "cancelavelAte">, agora = Date.now()) =>
   c.estado === "AUTORIZADA" && c.cancelavelAte !== null && Date.parse(c.cancelavelAte) > agora;
 
-function resultadoDoCancelamento(r: { estornados: number; caixaEntregue: boolean }) {
+function resultadoDoCancelamento(r: { estornados: number; caixaEntregue: boolean; parteReaberta?: number | null }) {
+  if (r.parteReaberta === null) return "Cupom cancelado, mas o turno já estava encerrado: a parte não reabriu e ficou registrada para a conferência.";
+  if (r.parteReaberta !== undefined) return `Cupom cancelado. A parte da pessoa ${r.parteReaberta} voltou a ficar aberta, com os pagamentos como estavam: corrija e feche de novo.`;
   if (r.caixaEntregue) return "Cupom e conta cancelados. O caixa do pagamento já tinha sido entregue: o estorno não foi feito e ficou registrado para a conferência.";
   if (r.estornados === 0) return "Cupom e conta cancelados.";
   return `Cupom e conta cancelados; ${r.estornados === 1 ? "o pagamento foi estornado" : `${r.estornados} pagamentos foram estornados`}.`;
@@ -152,7 +154,9 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
     const clientId = novoClientId();
     setAutorizacao({
       titulo: `Cancelar o cupom ${c.numero}`,
-      resumo: `${ondeFoi(c)} · ${reais(c.valor)}. A nota é cancelada na SEFAZ, a conta é cancelada e os pagamentos são estornados. Não se desfaz.`,
+      resumo: c.parte !== null
+        ? `${ondeFoi(c)} · ${reais(c.valor)}. Só a nota desta pessoa é cancelada na SEFAZ, e a parte volta a ficar aberta, com os pagamentos como estão. Corrija e feche de novo para emitir outra nota.`
+        : `${ondeFoi(c)} · ${reais(c.valor)}. A nota é cancelada na SEFAZ, a conta é cancelada e os pagamentos são estornados. Não se desfaz.`,
       pedeMotivo: true, motivoMinimo: 15, motivoMaximo: 255,
       rotuloDoMotivo: "Justificativa (vai para a SEFAZ)", exemploDoMotivo: "Ex.: cliente desistiu da compra",
       executar: async (aut, justificativa) => {
@@ -199,7 +203,7 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
     setAutorizacao({
       titulo: `Ocorrência do cupom ${c.numero}`,
       resumo: c.parte !== null
-        ? "Cupom de conta dividida: o PDV ainda não cancela por parte. Registre o pedido para o contador decidir; nada muda na nota nem na conta."
+        ? "Passaram os 30 minutos ou o turno desta conta já foi encerrado: o PDV não cancela mais. Registre o pedido para o contador decidir; nada muda na nota nem na conta."
         : "Passaram os 30 minutos: o PDV não cancela mais. Registre o pedido para o contador decidir; nada muda na nota nem na conta.",
       pedeMotivo: true, motivoMaximo: 500, exemploDoMotivo: "Ex.: cliente pediu o cancelamento no dia seguinte",
       executar: async (aut, motivo) => {
