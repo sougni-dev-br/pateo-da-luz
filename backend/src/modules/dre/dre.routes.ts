@@ -499,7 +499,7 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
       WHERE pit."deletedAt" IS NULL
         AND pit.status NOT IN ('CANCELED')
         AND pit.type IN ('SALARIO', 'RESCISAO')
-        AND (pit.details->>'gorjeta' IS NOT NULL OR pit.details->>'gorjetaIntegral' IS NOT NULL)
+        AND (pit.details->>'gorjeta' IS NOT NULL OR pit.details->>'gorjetaIntegral' IS NOT NULL OR pit.details->>'gorjetaLiquida' IS NOT NULL)
         AND MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) >= DATE_TRUNC('month', ${from}::timestamp)
         AND MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) <= ${to}
     `,

@@ -124,6 +124,14 @@ describe("a consulta dos itens usa o mesmo filtro da soma da folha", () => {
     }
   });
 
+  test("a consulta dos itens busca as três chaves de gorjeta que a função lê (item só com gorjetaLiquida entra)", async () => {
+    montaBanco([{ id: "a", dreCategoryId: "cat-folha", type: "SALARIO", amount: "1591", details: { semRegistro: true, gorjetaLiquida: 599.26 } }]);
+    const r = await consultar();
+    const itens = db.$queryRaw.mock.calls.map(sqlDe).find((q: string) => q.includes('FROM "PayrollItem" pit') && !q.includes("SUM(pit.amount)")) as string;
+    for (const chave of ["gorjeta", "gorjetaIntegral", "gorjetaLiquida"]) expect(itens).toContain(`pit.details->>'${chave}' IS NOT NULL`);
+    expect(pessoal(r)).toBe(1591 - 599.26);
+  });
+
   test("categorias diferentes são abatidas cada uma na sua linha; sem categoria também", async () => {
     db.$queryRaw.mockImplementation(async (...c: unknown[]) => {
       const sql = sqlDe(c);
