@@ -331,7 +331,7 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
   });
 
   casosDeCancelamento({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, supervisor, sefaz });
-  casosDeContingencia({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, sefaz });
+  casosDeContingencia({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, sefaz, supervisor });
 
   test("nfce (e): zip do mês para o contador, com XML autorizados, planilhas e trilha", async () => {
     const mes = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 7);
@@ -365,7 +365,8 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
       expect(nomes).toContain(`homologacao-sem-valor-fiscal/NFCe-${chave}.xml`);
       const evento = entradas.find((e) => e.nome === `homologacao-sem-valor-fiscal/NFCe-${chave}-cancelamento.xml`)!.dados.toString("utf8");
       expect(evento).toMatch(/^<\?xml[^>]*\?><procEventoNFe/);
-      expect(evento).toContain("<tpEvento>110111</tpEvento>");
+      // 110111: cancelamento comum; 110112: a original duplicada cancelada por substituição.
+      expect(evento).toMatch(/<tpEvento>11011[12]<\/tpEvento>/);
     }
     // A original autorizada e substituída pela contingência (o contador cancela por substituição) também vai, com o XML dela.
     const substituidas = await prisma.notaFiscal.findMany({ where: { estado: "SUBSTITUIDA", protocolo: { not: null } }, select: { chave: true } });

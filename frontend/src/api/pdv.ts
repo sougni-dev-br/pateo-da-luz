@@ -50,8 +50,8 @@ export type PendenciasFiscais = {
   semExplicacao: Array<{ serie: number; numero: number; homologacao: boolean }>;
   /** Notas em contingência ainda sem autorização, de qualquer dia: prazo e, se a SEFAZ recusou, o motivo. */
   contingencias: Array<{ id: string; serie: number; numero: number; homologacao: boolean; dia: string; transmitirAte: string | null; recusa: string | null }>;
-  /** Original autorizada além da contingência: o contador cancela a original por substituição (110112) até o prazo. */
-  substituicoes: Array<{ serie: number; numero: number; homologacao: boolean; numeroDaContingencia: number | null; cancelarAte: string | null }>;
+  /** Original autorizada além da contingência: cancelada por substituição (110112) pelo Caixa (ou pelo contador) até o prazo. */
+  substituicoes: Array<{ notaId: string; serie: number; numero: number; homologacao: boolean; numeroDaContingencia: number | null; cancelarAte: string | null }>;
   limiteAtingido: boolean;
 };
 
@@ -437,6 +437,9 @@ export const pdv = {
   /** Cancelamento em até 30 min (evento na SEFAZ, conta cancelada, pagamentos estornados) e, depois, a ocorrência. Só pelo login do ERP. */
   cancelarCupom: (clientId: string, notaId: string, justificativa: string, autorizacao: Autorizacao) =>
     post<{ situacao: "CANCELADA"; estornados: number; caixaEntregue: boolean }>(`/pdv/fiscal/notas/${id(notaId)}/cancelar`, { clientId, justificativa, autorizacao }),
+  /** Cancela por substituição (110112) a original que a SEFAZ autorizou além da contingência. Com supervisor; a conta não muda. */
+  cancelarPorSubstituicao: (notaId: string, autorizacao: Autorizacao) =>
+    post<{ situacao: "CANCELADA"; protocolo: string; numeroDaContingencia: number }>(`/pdv/fiscal/notas/${id(notaId)}/cancelar-substituicao`, { autorizacao }),
   ocorrenciaDoCupom: (clientId: string, notaId: string, motivo: string, autorizacao: Autorizacao) =>
     post<{ id: string; tipo: string }>(`/pdv/fiscal/notas/${id(notaId)}/ocorrencia`, { clientId, motivo, autorizacao }),
   /** Só pelo login do ERP: no aparelho o fiscal não existe. */

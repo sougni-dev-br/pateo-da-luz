@@ -15,6 +15,7 @@ import { ligarEmissao, reenviarNotaDaConta } from "../fiscal/emissao/emissao.ser
 import { dadosDoDanfe } from "../fiscal/emissao/danfe.service.js";
 import { exportarMes } from "../fiscal/emissao/exportacao.service.js";
 import { cancelarNota, registrarOcorrencia } from "../fiscal/emissao/cancelamento.service.js";
+import { cancelarPorSubstituicao } from "../fiscal/emissao/substituicao.service.js";
 import { catalogo } from "./catalogo.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, transferirItem } from "./itens.service.js";
@@ -407,6 +408,8 @@ pdvRouter.get("/fiscal/exportacao", async (request, response) => {
 });
 // Cancelar a nota (até 30 min, com supervisor) e, depois do prazo, a ocorrência para o contador: pdv-fiscal aprovar.
 pdvRouter.post("/fiscal/notas/:id/cancelar", escrita(fs.cancelarNotaSchema, (d, a, r) => cancelarNota(p(r), d, a)));
+// Original duplicada pela contingência: cancela por substituição (110112) referenciando a contingência. Só pelo Caixa, nunca pela rotina.
+pdvRouter.post("/fiscal/notas/:id/cancelar-substituicao", escrita(fs.substituicaoSchema, (d, a, r) => cancelarPorSubstituicao(p(r), a, d.autorizacao)));
 pdvRouter.post("/fiscal/notas/:id/ocorrencia", escrita(fs.ocorrenciaFiscalSchema, (d, a, r) => registrarOcorrencia(p(r), d, a), 201));
 pdvRouter.post("/fiscal/tributos", escrita(fs.tributosSchema, (d, a) => importarTributos(d, a)));
 pdvRouter.put("/fiscal/emissao", escrita(fs.emissaoSchema, (d, a) => ligarEmissao(d.emitirNfce, a)));

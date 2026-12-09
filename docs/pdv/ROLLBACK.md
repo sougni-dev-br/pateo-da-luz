@@ -941,3 +941,9 @@ Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_jun
    ```
 
    Antes, faça o `pg_dump` (obrigatório em produção). Itens já marcados como `PERDA` continuam perda: o cancelamento aconteceu depois de a comanda sair.
+
+## Cancelamento por substituição (110112)
+- **O que é:** `POST /pdv/fiscal/notas/:id/cancelar-substituicao` (pdv-fiscal, aprovar) cancela a nota original que a SEFAZ autorizou sem resposta quando a venda também saiu em contingência. Exige o PIN de um supervisor (outra pessoa). Na tela: Caixa › Cupons, nas pendências, botão "Cancelar a nº N por substituição". Só o Caixa chama; a rotina em segundo plano nunca envia o evento.
+- **Migration** `20261226090000_pdv_fiscal_substituicao_cancelamento`: só substitui a função do gatilho `nota_fiscal_cancelamento_fixo` para aceitar a nota SUBSTITUIDA autorizada (com protocolo). Sem tabela nem coluna nova.
+- **Desfazer a migration:** recriar a função com a condição antiga (`OLD."estado" <> 'AUTORIZADA'`), do arquivo `20261223090000_pdv_fiscal_cancelamento`. Nota já cancelada por substituição continua cancelada (o evento está na SEFAZ).
+- **Desligar sem desfazer:** remover a rota (o botão passa a dar erro) ou não dar "pdv-fiscal aprovar" a ninguém; nada mais envia o evento.

@@ -18,7 +18,11 @@ const numeroDaNota = (l: { serie: number; numero: number; homologacao: boolean }
  * O que o dia escolhido não mostra: contas de outros dias esperando nota (com atalho para o dia) e as
  * lacunas na numeração. Sem nada pendente, não ocupa a tela.
  */
-export function PendenciasFiscais({ dados, diaAberto, aoAbrirDia }: { dados: Dados; diaAberto: string; aoAbrirDia: (dia: string) => void }) {
+export function PendenciasFiscais({ dados, diaAberto, aoAbrirDia, aoCancelarSubstituicao, ocupado = false }: {
+  dados: Dados; diaAberto: string; aoAbrirDia: (dia: string) => void;
+  /** Com o fiscal (aprovar): oferece o cancelamento por substituição de cada original duplicada. */
+  aoCancelarSubstituicao?: (s: Dados["substituicoes"][number]) => void; ocupado?: boolean;
+}) {
   const outrosDias = dados.pendentes.filter((p) => p.dia !== diaAberto);
   const temLacuna = dados.lacunas.length > 0 || dados.semExplicacao.length > 0;
   const recusadas = dados.contingencias.filter((c) => c.recusa);
@@ -42,12 +46,20 @@ export function PendenciasFiscais({ dados, diaAberto, aoAbrirDia }: { dados: Dad
       )}
       {dados.substituicoes.length > 0 && (
         <Alert tone="error">
-          <span>Venda com duas notas autorizadas (a original passou sem a resposta chegar): o contador cancela a original por substituição.</span>
+          <span>
+            Venda com duas notas autorizadas (a original passou sem a resposta chegar): a original precisa ser cancelada por substituição.
+            {aoCancelarSubstituicao ? " A nota que vale é a da contingência; a conta e os pagamentos não mudam." : " Quem tem o fiscal (aprovar) faz isso aqui; senão, o contador."}
+          </span>
           <ul>
             {dados.substituicoes.map((s) => (
               <li key={`${s.homologacao}-${s.serie}-${s.numero}`}>
                 {numeroDaNota(s)}{s.numeroDaContingencia !== null && `, substituída pela nº ${s.numeroDaContingencia}`}
                 {s.cancelarAte && ` · cancelar até ${dataHoraBr(s.cancelarAte)}`}
+                {aoCancelarSubstituicao && (
+                  <Button size="sm" variant="secondary" disabled={ocupado} onClick={() => aoCancelarSubstituicao(s)}>
+                    Cancelar a nº {s.numero} por substituição
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

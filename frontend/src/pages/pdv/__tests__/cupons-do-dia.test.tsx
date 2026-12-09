@@ -8,7 +8,7 @@ vi.mock("../../../api/pdv", async (original) => ({
   ...(await original<typeof import("../../../api/pdv")>()),
   pdv: {
     cuponsDoDia: vi.fn(), danfeDoCupom: vi.fn(), pendenciasFiscais: vi.fn(), reenviarCupom: vi.fn(), baixarXmlDoCupom: vi.fn(),
-    cancelarCupom: vi.fn(), ocorrenciaDoCupom: vi.fn(), supervisores: vi.fn(),
+    cancelarCupom: vi.fn(), cancelarPorSubstituicao: vi.fn(), ocorrenciaDoCupom: vi.fn(), supervisores: vi.fn(),
   },
 }));
 
@@ -193,7 +193,7 @@ describe("Caixa › Cupons: reenviar, XML e pendências", () => {
         { id: "c2", serie: 1, numero: 21, homologacao: false, dia: "2026-12-08", transmitirAte: "2026-12-10T02:59:59.999Z", recusa: null },
         { id: "c3", serie: 1, numero: 22, homologacao: false, dia: "2026-12-07", transmitirAte: null, recusa: "778 NCM inexistente" },
       ],
-      substituicoes: [{ serie: 1, numero: 19, homologacao: false, numeroDaContingencia: 20, cancelarAte: "2026-12-14T15:00:00Z" }],
+      substituicoes: [{ notaId: "n19", serie: 1, numero: 19, homologacao: false, numeroDaContingencia: 20, cancelarAte: "2026-12-14T15:00:00Z" }],
     });
     render(<CuponsDoDia diaDoTurno="2026-12-08" />);
     expect(await screen.findByText(/nº 19 · série 1, substituída pela nº 20 · cancelar até 14\/12/)).toBeInTheDocument();
@@ -202,6 +202,53 @@ describe("Caixa › Cupons: reenviar, XML e pendências", () => {
     expect(screen.queryByRole("button", { name: /nº 21/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /nº 20 · 06\/12\/2026/ }));
     await waitFor(() => expect(pdv.cuponsDoDia).toHaveBeenLastCalledWith("2026-12-06"));
+  });
+
+  describe("cancelar por substituição (110112)", () => {
+    beforeEach(() => { vi.mocked(pdv.supervisores).mockResolvedValue([{ id: "g1", nome: "Gerente" }]); });
+    const duplicada = { ...semPendencias, substituicoes: [{ notaId: "n19", serie: 1, numero: 19, homologacao: false, numeroDaContingencia: 20, cancelarAte: "2026-12-14T15:00:00Z" }] };
+
+    test("sem o fiscal (aprovar) não há botão; com ele, há, por nota", async () => {
+      vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([]));
+      vi.mocked(pdv.pendenciasFiscais).mockResolvedValue(duplicada);
+      const { unmount } = render(<CuponsDoDia />);
+      await screen.findByText(/nº 19 · série 1, substituída pela nº 20/);
+      expect(screen.queryByRole("button", { name: /por substituição/ })).not.toBeInTheDocument();
+      unmount();
+      render(<CuponsDoDia podeCancelar />);
+      expect(await screen.findByRole("button", { name: "Cancelar a nº 19 por substituição" })).toBeInTheDocument();
+    });
+
+    test("pede o supervisor, cancela, avisa que a nota 20 segue valendo e atualiza as pendências", async () => {
+      vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([]));
+      vi.mocked(pdv.pendenciasFiscais).mockResolvedValueOnce(duplicada).mockResolvedValue(semPendencias);
+      vi.mocked(pdv.cancelarPorSubstituicao).mockResolvedValue({ situacao: "CANCELADA", protocolo: "135260000000099", numeroDaContingencia: 20 });
+      render(<CuponsDoDia podeCancelar />);
+      fireEvent.click(await screen.findByRole("button", { name: "Cancelar a nº 19 por substituição" }));
+      const dialogo = await screen.findByRole("dialog");
+      expect(within(dialogo).getByText(/a conta e os pagamentos não mudam/)).toBeInTheDocument();
+      await within(dialogo).findByText("Gerente", { exact: false });
+      for (const d of "482915") fireEvent.click(within(dialogo).getByRole("button", { name: d }));
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Autorizar" }));
+      await waitFor(() => expect(pdv.cancelarPorSubstituicao).toHaveBeenCalledWith("n19", { supervisorId: "g1", pin: "482915" }));
+      expect(await screen.findByText(/Nota 19 cancelada por substituição \(protocolo 135260000000099\)\. A nota 20 segue valendo\./)).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText(/substituída pela nº 20/)).not.toBeInTheDocument());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    test("recusa da SEFAZ aparece no diálogo e nada é dado como feito", async () => {
+      vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([]));
+      vi.mocked(pdv.pendenciasFiscais).mockResolvedValue(duplicada);
+      vi.mocked(pdv.cancelarPorSubstituicao).mockRejectedValue(new Error("A SEFAZ recusou o cancelamento por substituição (501: prazo). Nada mudou."));
+      render(<CuponsDoDia podeCancelar />);
+      fireEvent.click(await screen.findByRole("button", { name: "Cancelar a nº 19 por substituição" }));
+      const dialogo = await screen.findByRole("dialog");
+      await within(dialogo).findByText("Gerente", { exact: false });
+      for (const d of "482915") fireEvent.click(within(dialogo).getByRole("button", { name: d }));
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Autorizar" }));
+      expect(await within(dialogo).findByText(/A SEFAZ recusou o cancelamento por substituição/)).toBeInTheDocument();
+      expect(screen.getByText(/nº 19 · série 1, substituída pela nº 20/)).toBeInTheDocument();
+    });
   });
 
   test("falha nas pendências não esconde a lista do dia", async () => {

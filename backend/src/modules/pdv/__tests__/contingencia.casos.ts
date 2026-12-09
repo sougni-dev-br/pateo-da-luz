@@ -16,13 +16,14 @@ type Contexto = {
   fechar: (pedido: string) => Test;
   modo: (m: ModoSimulado) => void;
   sefaz: ReturnType<typeof criarSefazSimulada>;
+  supervisor: () => { supervisorId: string; pin: string };
 };
 
 const NS = "http://www.portalfiscal.inf.br/nfe";
 const soap = (corpo: string) => `<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeResultMsg>${corpo}</nfeResultMsg></soap:Body></soap:Envelope>`;
 
 export function casosDeContingencia(ctx: Contexto) {
-  const { como, contaPaga, fechar, modo, sefaz } = ctx;
+  const { como, contaPaga, fechar, modo, sefaz, supervisor } = ctx;
   let relogio = Date.now();
   /** Uma rodada da rotina "mais tarde": nenhuma espera entre tentativas segura a nota. */
   const rodada = () => {
@@ -144,6 +145,54 @@ export function casosDeContingencia(ctx: Contexto) {
     await rodada();
     expect(await prisma.fiscalOcorrencia.count({ where: { notaId: tentativa.id } })).toBe(1);
     expect(await prisma.notaFiscalEvento.count({ where: { notaId: tentativa.id, tipo: "CONSULTA" } })).toBe(consultas);
+  });
+
+  test("contingência (e): a original duplicada é cancelada por substituição (110112) pelo Caixa; a conta não muda", async () => {
+    await sefazVoltou();
+    modo("autorizar-sem-resposta");
+    const pedido = await contaPaga();
+    await fechar(pedido).expect(200);
+    const [tentativa, contingencia] = await notasDa(pedido);
+    modo("autorizar");
+    await rodada();
+    await rodada();
+    const contaAntes = await prisma.pdvPedido.findUniqueOrThrow({ where: { id: pedido }, select: { status: true, total: true } });
+    const pendencias = (await como("caixa").get("/pdv/turno/cupons/pendencias").expect(200)).body;
+    expect(pendencias.substituicoes).toContainEqual(expect.objectContaining({ notaId: tentativa.id, numero: tentativa.numero }));
+
+    const feito = await como("caixa").post(`/pdv/fiscal/notas/${tentativa.id}/cancelar-substituicao`, { autorizacao: supervisor() }).expect(200);
+    expect(feito.body).toMatchObject({ situacao: "CANCELADA", numeroDaContingencia: contingencia.numero });
+    const original = await prisma.notaFiscal.findUniqueOrThrow({ where: { id: tentativa.id } });
+    expect(original).toMatchObject({ estado: "CANCELADA" });
+    expect(original.protocoloCancelamento).toMatch(/^\d{15}$/);
+    const proc = xmlDe(original.xmlCancelamentoGz!);
+    expect(campoDaResposta(proc, "tpEvento")).toBe("110112");
+    expect(campoDaResposta(proc, "chNFeRef")).toBe(contingencia.chave);
+    expect(sefaz.canceladas.has(tentativa.chave)).toBe(true);
+    // A nota da conta é a contingência: continua autorizada, e a conta e os pagamentos não mudam.
+    expect((await prisma.notaFiscal.findUniqueOrThrow({ where: { id: contingencia.id } })).estado).toBe("AUTORIZADA");
+    expect(await prisma.pdvPedido.findUniqueOrThrow({ where: { id: pedido }, select: { status: true, total: true } })).toEqual(contaAntes);
+    // Some das pendências e não se cancela duas vezes.
+    const depois = (await como("caixa").get("/pdv/turno/cupons/pendencias").expect(200)).body;
+    expect(depois.substituicoes).not.toContainEqual(expect.objectContaining({ notaId: tentativa.id }));
+    await como("caixa").post(`/pdv/fiscal/notas/${tentativa.id}/cancelar-substituicao`, { autorizacao: supervisor() }).expect(409);
+    // A rotina em segundo plano não mexe mais nela.
+    await rodada();
+    expect((await prisma.notaFiscal.findUniqueOrThrow({ where: { id: tentativa.id } })).estado).toBe("CANCELADA");
+  });
+
+  test("contingência (e): sem duplicidade, o cancelamento por substituição é recusado e quem só lê não pode", async () => {
+    await sefazVoltou();
+    modo("autorizar");
+    const pedido = await contaPaga();
+    await fechar(pedido).expect(200);
+    const [normal] = await notasDa(pedido);
+    const corpo = { autorizacao: supervisor() };
+    await como("caixa").post(`/pdv/fiscal/notas/${normal.id}/cancelar-substituicao`, corpo).expect(409);
+    await como("leitor").post(`/pdv/fiscal/notas/${normal.id}/cancelar-substituicao`, corpo).expect(403);
+    await como("caixa").post("/pdv/fiscal/notas/inexistente/cancelar-substituicao", corpo).expect(404);
+    // Sem supervisor, ou com PIN errado, nada é enviado.
+    await como("caixa").post(`/pdv/fiscal/notas/${normal.id}/cancelar-substituicao`, {}).expect(400);
   });
 
   test("contingência (e): a tentativa tinha passado e a contingência foi recusada → a original vale e o número da contingência vira lacuna", async () => {

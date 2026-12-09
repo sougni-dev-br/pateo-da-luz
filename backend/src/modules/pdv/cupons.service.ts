@@ -226,13 +226,13 @@ async function substituicoesPendentes() {
   // Só enquanto o cancelamento por substituição ainda cabe (168 h) e mais dois dias: depois, o PDV não sabe se o contador
   // cancelou; o aviso eterno deixaria de ser lido. A ocorrência continua no zip do mês.
   const ocorrencias = await prisma.fiscalOcorrencia.findMany({
-    where: { tipo: "ORIGINAL_AUTORIZADA_NA_CONTINGENCIA", em: { gte: new Date(Date.now() - PRAZO_DA_SUBSTITUICAO_MS - 2 * DIA_MS) } }, orderBy: { em: "desc" }, take: LIMITE_DA_LISTA + 1,
-    select: { detalhe: true, nota: { select: { serie: true, numero: true, ambiente: true } } },
+    where: { tipo: "ORIGINAL_AUTORIZADA_NA_CONTINGENCIA", nota: { estado: "SUBSTITUIDA" }, em: { gte: new Date(Date.now() - PRAZO_DA_SUBSTITUICAO_MS - 2 * DIA_MS) } }, orderBy: { em: "desc" }, take: LIMITE_DA_LISTA + 1,
+    select: { notaId: true, detalhe: true, nota: { select: { serie: true, numero: true, ambiente: true } } },
   });
   return ocorrencias.map((o) => {
     const d = (o.detalhe ?? {}) as { numeroDaContingencia?: number; cancelarAte?: string };
     return {
-      serie: o.nota.serie, numero: o.nota.numero, homologacao: o.nota.ambiente !== "PRODUCAO",
+      notaId: o.notaId, serie: o.nota.serie, numero: o.nota.numero, homologacao: o.nota.ambiente !== "PRODUCAO",
       numeroDaContingencia: d.numeroDaContingencia ?? null, cancelarAte: d.cancelarAte ?? null,
     };
   });

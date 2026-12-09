@@ -1,0 +1,2 @@
+# Esquemas oficiais: guardar byte a byte (CRLF original), para os SHA-256 do ORIGEM.md valerem.
+*.xsd -text

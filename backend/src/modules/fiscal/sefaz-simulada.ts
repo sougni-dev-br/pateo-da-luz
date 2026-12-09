@@ -21,10 +21,10 @@ function protNFe(chave: string, cStat: number, xMotivo: string, protocolo: strin
 
 const soap = (corpo: string) => `<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeResultMsg>${corpo}</nfeResultMsg></soap:Body></soap:Envelope>`;
 
-function retEvento(chave: string, cStat: number, xMotivo: string, protocolo: string | null, agora: Date) {
+function retEvento(chave: string, cStat: number, xMotivo: string, protocolo: string | null, agora: Date, tpEvento = "110111") {
   const nProt = protocolo ? `<nProt>${protocolo}</nProt>` : "";
   return `<retEvento versao="1.00"><infEvento><tpAmb>2</tpAmb><verAplic>SIMULADA</verAplic><cOrgao>35</cOrgao><cStat>${cStat}</cStat>`
-    + `<xMotivo>${xMotivo}</xMotivo><chNFe>${chave}</chNFe><tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento>`
+    + `<xMotivo>${xMotivo}</xMotivo><chNFe>${chave}</chNFe><tpEvento>${tpEvento}</tpEvento><nSeqEvento>1</nSeqEvento>`
     + `<dhRegEvento>${dataHoraFiscal(agora)}</dhRegEvento>${nProt}</infEvento></retEvento>`;
 }
 
@@ -54,12 +54,13 @@ export function criarSefazSimulada(modo: () => ModoSimulado): Transporte & { aut
       const m = modo();
       if (m === "sem-resposta") throw new FalhaDeComunicacao("A SEFAZ (simulada) não respondeu.");
       const chave = campoDaResposta(envelope, "chNFe") ?? "";
+      const tpEvento = campoDaResposta(envelope, "tpEvento") ?? "110111";
       const lote = (corpo: string) => soap(`<retEnvEvento xmlns="${NS}" versao="1.00"><idLote>1</idLote><tpAmb>2</tpAmb><verAplic>SIMULADA</verAplic><cOrgao>35</cOrgao><cStat>128</cStat><xMotivo>Lote de Evento Processado</xMotivo>${corpo}</retEnvEvento>`);
       if (m === "rejeitar") return lote(retEvento(chave, 501, "Rejeição: Prazo de cancelamento superior ao previsto na Legislação (simulada)", null, agora));
       if (canceladas.has(chave)) return lote(retEvento(chave, 573, "Rejeição: Duplicidade de evento", null, agora));
       if (!autorizadas.has(chave)) return lote(retEvento(chave, 217, "Rejeição: NF-e não consta na base de dados da SEFAZ", null, agora));
       sequencia += 1;
-      const registro = retEvento(chave, 135, "Evento registrado e vinculado a NF-e", `1352600${String(sequencia).padStart(8, "0")}`, agora);
+      const registro = retEvento(chave, 135, "Evento registrado e vinculado a NF-e", `1352600${String(sequencia).padStart(8, "0")}`, agora, tpEvento);
       const evento = envelope.match(/<evento[\s>][\s\S]*<\/evento>/)?.[0] ?? "";
       canceladas.set(chave, `<procEventoNFe versao="1.00">${evento}${registro}</procEventoNFe>`);
       return lote(registro);
