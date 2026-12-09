@@ -73,3 +73,29 @@ describe("evento de cancelamento por substituição (110112)", () => {
     expect((await validarEnvioDoCancelamento(gerado.envio)).valido).toBe(false);
   }, 30_000);
 });
+
+describe("envio e retorno do 110112 pelo mesmo cliente dos eventos", () => {
+  const soap = (corpo: string) => `<?xml version="1.0"?><soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeResultMsg>${corpo}</nfeResultMsg></soap:Body></soap:Envelope>`;
+  const retorno = (cStat: number) => soap(
+    `<retEnvEvento xmlns="${NS}" versao="1.00"><idLote>1</idLote><tpAmb>2</tpAmb><verAplic>SP</verAplic><cOrgao>35</cOrgao><cStat>128</cStat><xMotivo>lote</xMotivo>`
+    + `<retEvento versao="1.00"><infEvento><tpAmb>2</tpAmb><verAplic>SP</verAplic><cOrgao>35</cOrgao><cStat>${cStat}</cStat><xMotivo>evento ${cStat}</xMotivo>`
+    + `<chNFe>${CHAVE}</chNFe><tpEvento>110112</tpEvento><nSeqEvento>1</nSeqEvento><dhRegEvento>2026-12-09T12:11:00-03:00</dhRegEvento><nProt>135260000000077</nProt></infEvento></retEvento></retEnvEvento>`,
+  );
+
+  test("o evento gerado segue pelo enviarEvento; 135 é registro e vira procEventoNFe com o 110112", async () => {
+    const { enviarEvento, montarProcEvento } = await import("../sefaz.js");
+    const credencial = credencialDeTeste();
+    const gerado = await gerarEventoSubstituicao(pedido(), 1, credencial);
+    const r = await enviarEvento(gerado.envio, "HOMOLOGACAO", credencial, async () => retorno(135));
+    expect(r).toMatchObject({ situacao: "REGISTRADO", cStat: 135, protocolo: "135260000000077" });
+    if (r.situacao !== "REGISTRADO") return;
+    const proc = montarProcEvento(gerado.evento, r.retEvento);
+    expect(proc).toContain("<tpEvento>110112</tpEvento>");
+    expect(proc).toContain(`<chNFeRef>${SUBSTITUTA}</chNFeRef>`);
+  }, 30_000);
+
+  test("um código de rejeição vira recusa", async () => {
+    const { lerRetornoDoEvento } = await import("../sefaz.js");
+    expect(lerRetornoDoEvento(retorno(501))).toMatchObject({ situacao: "RECUSADO", cStat: 501 });
+  });
+});
