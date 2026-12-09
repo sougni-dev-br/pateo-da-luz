@@ -27,7 +27,7 @@ export const ROTULO_DO_EVENTO: Record<PdvEventoTipo, string> = {
   SENHA_FALHOU: "errou a senha do PDV", SENHA_BLOQUEADA: "teve a senha bloqueada", SENHA_LIBERADA: "teve a senha liberada",
   SENHA_ZERADA: "teve a senha zerada", CAIXA_ABERTO: "abriu o caixa", CAIXA_ENTREGUE: "entregou o caixa", CAIXA_CONFERIDO: "conferiu o caixa",
   VENDAS_ENCERRADAS: "encerrou as vendas", DIA_ANTERIOR_LIBERADO: "abriu com o dia anterior liberado", RESUMO_ENVIADO: "resumo enviado",
-  CONTA_AGUARDANDO_NOTA: "fechou a conta (aguardando a nota)", NOTA_AUTORIZADA: "nota fiscal autorizada", NOTA_REJEITADA: "nota fiscal recusada", NOTA_CANCELADA: "nota fiscal cancelada (conta cancelada)",
+  CONTA_AGUARDANDO_NOTA: "fechou a conta (aguardando a nota)", NOTA_AUTORIZADA: "nota fiscal autorizada", NOTA_REJEITADA: "nota fiscal recusada", NOTA_CANCELADA: "nota fiscal cancelada (conta cancelada)", NOTA_CONTINGENCIA: "nota fiscal emitida em contingência (a transmitir)",
   PESSOA_CRIADA: "cadastrou pessoa", PESSOA_ALTERADA: "alterou pessoa", PESSOA_DESLIGADA: "desligou pessoa", PESSOA_RELIGADA: "religou pessoa",
   PAPEL_ALTERADO: "alterou papel", CODIGO_SENHA_GERADO: "gerou código de senha", CODIGO_SENHA_USADO: "cadastrou a senha com código",
   CODIGO_SENHA_FALHOU: "código de senha errado",

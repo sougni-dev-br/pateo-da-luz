@@ -12,7 +12,7 @@ function partes(data: Date) {
 }
 
 /** Diferença do fuso em minutos naquele instante (−180 em São Paulo hoje). */
-function deslocamentoEmMinutos(data: Date): number {
+export function deslocamentoEmMinutos(data: Date): number {
   const p = partes(data);
   const comoUtc = Date.UTC(Number(p.ano), Number(p.mes) - 1, Number(p.dia), Number(p.hora), Number(p.minuto), Number(p.segundo));
   return Math.round((comoUtc - Math.floor(data.getTime() / 1000) * 1000) / 60_000);

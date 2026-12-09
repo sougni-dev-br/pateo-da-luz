@@ -9,6 +9,8 @@ const MOTIVO_DA_LACUNA: Record<Dados["lacunas"][number]["motivo"], string> = {
 };
 
 const diaBr = (dia: string) => dia.split("-").reverse().join("/");
+const dataHoraBr = (iso: string) =>
+  new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const numeroDaNota = (l: { serie: number; numero: number; homologacao: boolean }) =>
   `nº ${l.numero} · série ${l.serie}${l.homologacao ? " (homologação)" : ""}`;
 
@@ -19,7 +21,11 @@ const numeroDaNota = (l: { serie: number; numero: number; homologacao: boolean }
 export function PendenciasFiscais({ dados, diaAberto, aoAbrirDia }: { dados: Dados; diaAberto: string; aoAbrirDia: (dia: string) => void }) {
   const outrosDias = dados.pendentes.filter((p) => p.dia !== diaAberto);
   const temLacuna = dados.lacunas.length > 0 || dados.semExplicacao.length > 0;
-  if (outrosDias.length === 0 && !temLacuna) return null;
+  const recusadas = dados.contingencias.filter((c) => c.recusa);
+  // Em contingência de outro dia (as do dia aberto já estão na lista de cupons, com o prazo).
+  const aTransmitir = dados.contingencias.filter((c) => !c.recusa && c.dia !== diaAberto);
+  const temContingencia = recusadas.length > 0 || aTransmitir.length > 0 || dados.substituicoes.length > 0;
+  if (outrosDias.length === 0 && !temLacuna && !temContingencia) return null;
   return (
     <section className="pdv-pendencias" aria-label="Pendências fiscais">
       {outrosDias.length > 0 && (
@@ -29,6 +35,41 @@ export function PendenciasFiscais({ dados, diaAberto, aoAbrirDia }: { dados: Dad
             {outrosDias.map((p) => (
               <Button key={p.dia} size="sm" variant="secondary" onClick={() => aoAbrirDia(p.dia)}>
                 {diaBr(p.dia)} ({p.quantidade})
+              </Button>
+            ))}
+          </span>
+        </Alert>
+      )}
+      {dados.substituicoes.length > 0 && (
+        <Alert tone="error">
+          <span>Venda com duas notas autorizadas (a original passou sem a resposta chegar): o contador cancela a original por substituição.</span>
+          <ul>
+            {dados.substituicoes.map((s) => (
+              <li key={`${s.homologacao}-${s.serie}-${s.numero}`}>
+                {numeroDaNota(s)}{s.numeroDaContingencia !== null && `, substituída pela nº ${s.numeroDaContingencia}`}
+                {s.cancelarAte && ` · cancelar até ${dataHoraBr(s.cancelarAte)}`}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+      {recusadas.length > 0 && (
+        <Alert tone="error">
+          <span>Notas em contingência recusadas pela SEFAZ (a venda está sem nota válida; já estão nas ocorrências do contador):</span>
+          <ul>
+            {recusadas.map((c) => (
+              <li key={c.id}>{numeroDaNota(c)} de {diaBr(c.dia)}: {c.recusa}</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+      {aTransmitir.length > 0 && (
+        <Alert tone="warning">
+          <span>Notas em contingência de outros dias ainda sem autorização (o PDV transmite sozinho quando a SEFAZ responde):</span>
+          <span className="pdv-pendencias-dias">
+            {aTransmitir.map((c) => (
+              <Button key={c.id} size="sm" variant="secondary" onClick={() => aoAbrirDia(c.dia)}>
+                nº {c.numero} · {diaBr(c.dia)}{c.transmitirAte && ` · até ${dataHoraBr(c.transmitirAte)}`}
               </Button>
             ))}
           </span>

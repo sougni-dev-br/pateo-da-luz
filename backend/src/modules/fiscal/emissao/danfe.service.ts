@@ -64,17 +64,27 @@ export function lerDanfe(xml: string) {
   };
 }
 
-/** Só nota autorizada tem DANFE (contingência entra na Fase 2e). Conta dividida: a nota de cada parte. */
+/** Mensagem obrigatória do DANFE da NFC-e em contingência, em destaque, enquanto pendente (MOC, DANFE NFC-e, 2.1.8). */
+export const AVISO_DE_CONTINGENCIA = ["EMITIDA EM CONTINGÊNCIA", "Pendente de autorização"] as const;
+
+/**
+ * DANFE da nota autorizada ou da emitida em contingência (com o aviso). Conta dividida: a nota de cada parte.
+ * Em contingência o XML é o assinado (sem protocolo); depois de transmitida, o autorizado.
+ */
 export async function dadosDoDanfe(pedidoId: string, parteId: string | null = null) {
-  const nota = await prisma.notaFiscal.findFirst({ where: { pedidoId, parteId, estado: "AUTORIZADA" }, orderBy: { createdAt: "desc" } });
+  const nota = await prisma.notaFiscal.findFirst({ where: { pedidoId, parteId, estado: { in: ["AUTORIZADA", "CONTINGENCIA_PENDENTE"] } }, orderBy: { createdAt: "desc" } });
   if (!nota) {
     const existe = await prisma.pdvPedido.findUnique({ where: { id: pedidoId }, select: { id: true } });
     if (!existe) throw naoEncontrado("Pedido");
     throw conflito(parteId ? "Esta parte não tem nota fiscal autorizada." : "Esta conta não tem nota fiscal autorizada.");
   }
-  if (!nota.xmlAutorizadoGz) throw conflito("A nota autorizada está sem o XML de autorização. Fale com o suporte.");
-  const xml = xmlDe(nota.xmlAutorizadoGz);
+  const pendente = nota.estado === "CONTINGENCIA_PENDENTE";
+  if (!pendente && !nota.xmlAutorizadoGz) throw conflito("A nota autorizada está sem o XML de autorização. Fale com o suporte.");
+  const xml = xmlDe(pendente ? nota.xmlAssinadoGz : nota.xmlAutorizadoGz!);
   // O texto do QR Code vem da própria nota gravada (no XML ele está com & escapado).
   const qrCodeSvg = nota.urlQrCode ? await qrcode.toString(nota.urlQrCode, { type: "svg", errorCorrectionLevel: "M", margin: 0 }) : null;
-  return { ...lerDanfe(xml), qrCode: nota.urlQrCode, qrCodeSvg, chave: nota.chave, chaveEmGrupos: chaveEmGrupos(nota.chave) };
+  return {
+    ...lerDanfe(xml), qrCode: nota.urlQrCode, qrCodeSvg, chave: nota.chave, chaveEmGrupos: chaveEmGrupos(nota.chave),
+    avisoContingencia: pendente ? [...AVISO_DE_CONTINGENCIA] : null,
+  };
 }

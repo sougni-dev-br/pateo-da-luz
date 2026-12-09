@@ -2,7 +2,8 @@
 //   1. transação curta: conta em AGUARDANDO_NOTA, número reservado, nota montada, assinada, validada e gravada (ENVIADA);
 //   2. fora de transação: envio síncrono;
 //   3. transação curta: grava o resultado (autorizada fecha a conta; rejeitada e denegada deixam a conta esperando).
-// Sem resposta, consulta pela chave antes de qualquer outra coisa. Contingência offline é o PR (e).
+// Sem resposta, consulta pela chave antes de qualquer outra coisa. Se nem a consulta responde, a conta fecha em
+// contingência offline com o PRÓXIMO número (D-F2-11): contingencia.service.ts transmite depois e resolve a tentativa.
 import { randomUUID } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 
@@ -22,8 +23,10 @@ import { gerarNfce, XmlForaDoSchema } from "../nfce/nota.js";
 import { PagamentosNaoFecham } from "../nfce/pagamentos.js";
 import { protegerSegredo } from "../nfce/segredo.js";
 import { CertificadoInvalido } from "../certificado.js";
-import { autorizarNfce, consultarNfce, FalhaDeComunicacao, montarProcNfe, type Protocolo, type RetornoDaAutorizacao } from "../sefaz.js";
+import type { Contingencia } from "../nfce/tipos.js";
+import { autorizarNfce, consultarNfce, FalhaDeComunicacao, montarProcNfe, RECUSA_PASSAGEIRA, type Protocolo, type RetornoDaAutorizacao } from "../sefaz.js";
 import { transporteDoAmbiente } from "../sefaz-simulada.js";
+import { JANELA_DA_CONTINGENCIA_MS, JUSTIFICATIVA_DA_CONTINGENCIA, prazoDeTransmissao } from "./contingencia.prazo.js";
 import { montarPedidoFiscal, type ContaParaNota } from "./pedido-fiscal.js";
 
 const MODELO = 65;
@@ -36,11 +39,11 @@ const DUPLICIDADE = 204;
 /** Mesmo número já autorizado com OUTRA chave: uma nota anterior da conta (descartada cedo demais) pode ter passado. */
 const DUPLICIDADE_OUTRA_CHAVE = 539;
 /** "Não consta" precisa se repetir em consultas separadas antes de descartar a nota (a SEFAZ pode demorar a refletir). */
-const CONSULTAS_ANTES_DE_DESCARTAR = 2;
+export const CONSULTAS_ANTES_DE_DESCARTAR = 2;
 /** Espera máxima entre duas tentativas da rotina de recuperação para a mesma nota. */
 const ESPERA_MAXIMA_RECUPERACAO_MS = 30 * 60_000;
 
-export type SituacaoDaNota = "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE";
+export type SituacaoDaNota = "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE" | "CONTINGENCIA";
 
 // ── Uma emissão por conta (ou por parte da conta dividida) de cada vez (o servidor da loja é um processo só: plano de arquitetura §6) ───
 const emAndamento = new Map<string, Promise<unknown>>();
@@ -144,12 +147,17 @@ async function contaDaParte(tx: Tx, pedidoId: string, parteId: string): Promise<
   };
 }
 
+/** Emissão em contingência: `reusarNumero` só quando a nota anterior nunca foi transmitida (MOC, Contingência NFC-e, seção 4). */
+export type EmissaoEmContingencia = Contingencia & { reusarNumero: boolean };
+
 /**
  * Monta, assina, valida e grava a nota como ENVIADA. `reaproveitar` mantém o número (nota anterior rejeitada ou descartada).
  * Com `parteId`, a nota é da parte da conta dividida (cada pessoa com a sua nota).
+ * Com `contingencia`, sai com tpEmis 9 como CONTINGENCIA_PENDENTE, a transmitir até o fim do dia útil seguinte.
  */
 export async function prepararNota(
   tx: Tx, pedidoId: string, autor: Autor, anterior?: Pick<NotaFiscal, "id" | "numero" | "serie" | "ambiente" | "modelo">, parteId: string | null = null,
+  contingencia: EmissaoEmContingencia | null = null,
 ): Promise<string> {
   const emitente = await emitenteParaEmitir(tx);
   const { credencial, csc } = await credenciais(tx, emitente, true);
@@ -161,22 +169,29 @@ export async function prepararNota(
     orderBy: { importadoEm: "desc" }, distinct: ["ncm"],
   });
   // O número da nota recusada só se reaproveita na mesma série e ambiente; se o cadastro mudou, ele vira lacuna.
-  const reaproveitar = anterior && anterior.serie === emitente.serieNfce && anterior.ambiente === emitente.ambiente ? anterior : undefined;
-  if (anterior && !reaproveitar) await lacunaDoNumeroAbandonado(tx, anterior, autor);
+  const podeReusar = !contingencia || contingencia.reusarNumero;
+  const reaproveitar = podeReusar && anterior && anterior.serie === emitente.serieNfce && anterior.ambiente === emitente.ambiente ? anterior : undefined;
+  // Na contingência com número novo, o número da tentativa não vira lacuna: ela fica SUBSTITUIDA até a SEFAZ dizer o que houve.
+  if (anterior && !reaproveitar && podeReusar) await lacunaDoNumeroAbandonado(tx, anterior, autor);
   const serie = reaproveitar?.serie ?? emitente.serieNfce;
   const numero = reaproveitar?.numero ?? await reservarNumero(tx, serie, emitente.ambiente);
   const emissao = new Date();
   let gerada;
   try {
-    const pedidoFiscal = montarPedidoFiscal(conta, emitente, { serie, numero, emissao }, tributos);
+    const pedidoFiscal = {
+      ...montarPedidoFiscal(conta, emitente, { serie, numero, emissao }, tributos),
+      contingencia: contingencia ? { inicio: contingencia.inicio, justificativa: contingencia.justificativa } : null,
+    };
     gerada = await gerarNfce(pedidoFiscal, credencial, csc!);
   } catch (erro) {
     erroDoMotor(erro);
   }
   const nota = await tx.notaFiscal.create({
     data: {
-      pedidoId, parteId, modelo: MODELO, serie, numero, ambiente: emitente.ambiente, tipoEmissao: "NORMAL", chave: gerada.chave,
-      codigoNumerico: gerada.codigoNumerico, estado: "ENVIADA", substituiNotaId: anterior?.id ?? null, valor: gerada.valorNota,
+      pedidoId, parteId, modelo: MODELO, serie, numero, ambiente: emitente.ambiente, tipoEmissao: contingencia ? "CONTINGENCIA_OFFLINE" : "NORMAL",
+      chave: gerada.chave, codigoNumerico: gerada.codigoNumerico, estado: contingencia ? "CONTINGENCIA_PENDENTE" : "ENVIADA",
+      substituiNotaId: anterior?.id ?? null, valor: gerada.valorNota,
+      ...(contingencia ? { dhCont: contingencia.inicio, xJust: contingencia.justificativa, prazoTransmissaoAte: prazoDeTransmissao(emissao) } : {}),
       xmlAssinadoGz: gzipSync(gerada.xml), urlQrCode: gerada.qrCode, dhEmi: emissao, emitidaPorId: autor.userId,
     },
     select: { id: true },
@@ -203,7 +218,7 @@ export async function eventoDaNota(db: Tx | typeof prisma, notaId: string, tipo:
   });
 }
 
-async function gravarAutorizacao(nota: NotaFiscal, retorno: Protocolo & { cStat: number; xMotivo: string }, autor: Autor, antes?: (tx: Tx) => Promise<void>) {
+export async function gravarAutorizacao(nota: NotaFiscal, retorno: Protocolo & { cStat: number; xMotivo: string }, autor: Autor, antes?: (tx: Tx) => Promise<void>) {
   await prisma.$transaction(async (tx) => {
     if (antes) await antes(tx);
     const proc = montarProcNfe(xmlDe(nota.xmlAssinadoGz), retorno.protNFe);
@@ -220,38 +235,42 @@ async function gravarAutorizacao(nota: NotaFiscal, retorno: Protocolo & { cStat:
 
 type NotaParaConcluir = Pick<NotaFiscal, "id" | "pedidoId" | "parteId" | "numero" | "serie" | "chave">;
 
+const eventoDaConclusao = (notaId: string, emContingencia: boolean) => (emContingencia
+  ? { chave: `nota:${notaId}:contingencia`, tipo: "NOTA_CONTINGENCIA" as const }
+  : { chave: `nota:${notaId}:autorizada`, tipo: "NOTA_AUTORIZADA" as const });
+
 /** Parte paga só conclui quando a nota dela é autorizada; a última parte fecha a conta. Idempotente. */
-async function concluirParte(tx: Tx, nota: NotaParaConcluir & { parteId: string }, autor: Autor) {
+async function concluirParte(tx: Tx, nota: NotaParaConcluir & { parteId: string }, autor: Autor, emContingencia: boolean) {
   const parte = await tx.pdvParte.findUnique({ where: { id: nota.parteId }, select: { status: true, ordem: true, total: true } });
   if (!parte || parte.status !== "AGUARDANDO_NOTA") return;
   const pedido = await tx.pdvPedido.findUniqueOrThrow({ where: { id: nota.pedidoId }, select: { comandaId: true, turnoId: true } });
   await tx.pdvParte.update({ where: { id: nota.parteId }, data: { status: "CONCLUIDA", concluidaEm: new Date() } });
   await registrarEvento(tx, autor, {
-    chave: `nota:${nota.id}:autorizada`, tipo: "NOTA_AUTORIZADA", turnoId: pedido.turnoId, pedidoId: nota.pedidoId, comandaId: pedido.comandaId,
-    depois: { parte: parte.ordem, serie: nota.serie, numero: nota.numero, chave: nota.chave, total: parte.total.toFixed(2) },
+    ...eventoDaConclusao(nota.id, emContingencia), turnoId: pedido.turnoId, pedidoId: nota.pedidoId, comandaId: pedido.comandaId,
+    depois: { parte: parte.ordem, serie: nota.serie, numero: nota.numero, chave: nota.chave, total: parte.total.toFixed(2), contingencia: emContingencia },
   });
   await concluirDivisaoSeCompleta(tx, nota.pedidoId, autor);
 }
 
-/** A conta paga só fecha quando a nota é autorizada. Idempotente: conta já fechada fica como está. */
-async function concluirConta(tx: Tx, nota: NotaParaConcluir, autor: Autor) {
+/** A conta paga só fecha quando a nota é autorizada ou emitida em contingência. Idempotente: conta já fechada fica como está. */
+async function concluirConta(tx: Tx, nota: NotaParaConcluir, autor: Autor, emContingencia = false) {
   await tx.$queryRaw`SELECT "id" FROM "PdvPedido" WHERE "id" = ${nota.pedidoId} FOR UPDATE`;
-  if (nota.parteId) return concluirParte(tx, { ...nota, parteId: nota.parteId }, autor);
+  if (nota.parteId) return concluirParte(tx, { ...nota, parteId: nota.parteId }, autor, emContingencia);
   const pedido = await tx.pdvPedido.findUnique({ where: { id: nota.pedidoId }, select: { status: true, comandaId: true, turnoId: true, total: true } });
   if (!pedido || pedido.status !== "AGUARDANDO_NOTA") return;
   await tx.pdvPedido.update({ where: { id: nota.pedidoId }, data: { status: "FECHADO", documentoTipo: "NFCE", fechadoEm: new Date(), fechadoPorId: autor.userId } });
   await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { status: "FECHADA" } });
   await registrarEvento(tx, autor, {
-    chave: `nota:${nota.id}:autorizada`, tipo: "NOTA_AUTORIZADA", turnoId: pedido.turnoId, pedidoId: nota.pedidoId, comandaId: pedido.comandaId,
-    depois: { serie: nota.serie, numero: nota.numero, chave: nota.chave, total: pedido.total.toFixed(2) },
+    ...eventoDaConclusao(nota.id, emContingencia), turnoId: pedido.turnoId, pedidoId: nota.pedidoId, comandaId: pedido.comandaId,
+    depois: { serie: nota.serie, numero: nota.numero, chave: nota.chave, total: pedido.total.toFixed(2), contingencia: emContingencia },
   });
   await registrarNaTrilha(tx, autor, {
     acao: "PDV_CONTA_FECHADA", entidade: "PdvPedido", entidadeId: nota.pedidoId,
-    depois: { nfce: { serie: nota.serie, numero: nota.numero, chave: nota.chave }, total: pedido.total.toFixed(2) },
+    depois: { nfce: { serie: nota.serie, numero: nota.numero, chave: nota.chave, contingencia: emContingencia }, total: pedido.total.toFixed(2) },
   });
 }
 
-async function gravarRecusa(nota: NotaFiscal, retorno: { cStat: number; xMotivo: string; resposta: string }, denegada: Protocolo | null, autor: Autor) {
+export async function gravarRecusa(nota: NotaFiscal, retorno: { cStat: number; xMotivo: string; resposta: string }, denegada: Protocolo | null, autor: Autor) {
   await prisma.$transaction(async (tx) => {
     await tx.notaFiscal.update({
       where: { id: nota.id },
@@ -282,10 +301,13 @@ async function aplicarAutorizacao(nota: NotaFiscal, r: RetornoDaAutorizacao, aut
 }
 
 /** Marca a nota como tocada agora: a rotina de recuperação mede a espera a partir daqui. */
-const adiar = (notaId: string) => prisma.notaFiscal.update({ where: { id: notaId }, data: { updatedAt: new Date() } });
+export const adiar = (notaId: string) => prisma.notaFiscal.update({ where: { id: notaId }, data: { updatedAt: new Date() } });
 
-/** Consulta pela chave e decide: autorizada/denegada gravam; "não consta" reenvia (se recente) ou descarta. */
-async function verificar(nota: NotaFiscal, autor: Autor, podeReenviar: boolean): Promise<SituacaoDaNota> {
+/**
+ * Consulta pela chave e decide: autorizada/denegada gravam; "não consta" reenvia (se recente) ou descarta.
+ * Sem resposta nem da consulta: com `podeContingencia` (alguém espera no caixa), a conta fecha em contingência.
+ */
+async function verificar(nota: NotaFiscal, autor: Autor, podeReenviar: boolean, podeContingencia = false): Promise<SituacaoDaNota> {
   const emitente = await emitenteParaEmitir(prisma);
   const { credencial } = await credenciais(prisma, emitente, false);
   let r;
@@ -294,6 +316,7 @@ async function verificar(nota: NotaFiscal, autor: Autor, podeReenviar: boolean):
   } catch (erro) {
     if (!(erro instanceof FalhaDeComunicacao)) throw erro;
     await eventoDaNota(prisma, nota.id, "ERRO_COMUNICACAO", { xMotivo: `consulta: ${erro.message}`, autorId: autor.userId });
+    if (podeContingencia) return entrarEmContingencia(nota, autor);
     await adiar(nota.id);
     return "PENDENTE";
   }
@@ -375,7 +398,7 @@ async function resolverOutraChave(nota: NotaFiscal, r: { cStat: number; xMotivo:
   return "AUTORIZADA";
 }
 
-async function transmitir(nota: NotaFiscal, autor: Autor, consultarSeFalhar = true): Promise<SituacaoDaNota> {
+async function transmitir(nota: NotaFiscal, autor: Autor, consultarSeFalhar = true, podeContingencia = false): Promise<SituacaoDaNota> {
   const emitente = await emitenteParaEmitir(prisma);
   const { credencial } = await credenciais(prisma, emitente, false);
   const enviada = await prisma.notaFiscal.update({ where: { id: nota.id }, data: { tentativas: { increment: 1 } } });
@@ -386,7 +409,7 @@ async function transmitir(nota: NotaFiscal, autor: Autor, consultarSeFalhar = tr
   } catch (erro) {
     if (!(erro instanceof FalhaDeComunicacao)) throw erro;
     await eventoDaNota(prisma, nota.id, "ERRO_COMUNICACAO", { xMotivo: erro.message, autorId: autor.userId });
-    return consultarSeFalhar ? verificar(enviada, autor, false) : "PENDENTE";
+    return consultarSeFalhar ? verificar(enviada, autor, false, podeContingencia) : "PENDENTE";
   }
   if (r.situacao === "REJEITADA" && r.cStat === DUPLICIDADE) {
     await eventoDaNota(prisma, nota.id, "RETORNO", { cStat: r.cStat, xMotivo: r.xMotivo, xml: r.resposta, autorId: autor.userId });
@@ -402,7 +425,7 @@ const notaViva = (db: Tx | typeof prisma, pedidoId: string, parteId: string | nu
   db.notaFiscal.findFirst({ where: { pedidoId, parteId, estado: { in: ["ENVIADA", "AUTORIZADA", "CONTINGENCIA_PENDENTE"] } } });
 
 /** Depois do fechamento (da conta ou da parte): envia a nota preparada. Erro de comunicação não vira erro da tela: fica aguardando. */
-export async function enviarNotaDaConta(pedidoId: string, autor: Autor, parteId: string | null = null): Promise<SituacaoDaNota> {
+export async function enviarNotaDaConta(pedidoId: string, autor: Autor, parteId: string | null = null, podeContingencia = true): Promise<SituacaoDaNota> {
   return umaPorConta(parteId ?? pedidoId, async () => {
     const viva = await notaViva(prisma, pedidoId, parteId);
     if (!viva) return "PENDENTE";
@@ -410,18 +433,64 @@ export async function enviarNotaDaConta(pedidoId: string, autor: Autor, parteId:
       await prisma.$transaction((tx) => concluirConta(tx, viva, autor));
       return "AUTORIZADA";
     }
+    if (viva.estado === "CONTINGENCIA_PENDENTE") return "CONTINGENCIA";
     if (viva.estado !== "ENVIADA") return "PENDENTE";
-    return viva.tentativas === 0 ? transmitir(viva, autor) : verificar(viva, autor, true);
+    // SEFAZ fora há pouco: nem tenta (cada tentativa espera o timeout); a nota nunca transmitida sai em contingência com o mesmo número.
+    if (podeContingencia && viva.tentativas === 0 && await contingenciaAtiva()) return entrarEmContingencia(viva, autor);
+    return viva.tentativas === 0 ? transmitir(viva, autor, true, podeContingencia) : verificar(viva, autor, true, podeContingencia);
   });
+}
+
+/** A contingência em curso: a última entrada há menos de 10 min, sem a SEFAZ ter respondido nada depois dela. */
+export async function contingenciaAtiva(agora = Date.now()): Promise<Contingencia | null> {
+  const ultima = await prisma.notaFiscal.findFirst({
+    where: { tipoEmissao: "CONTINGENCIA_OFFLINE", createdAt: { gte: new Date(agora - JANELA_DA_CONTINGENCIA_MS) } },
+    orderBy: { createdAt: "desc" }, select: { createdAt: true, dhCont: true, xJust: true },
+  });
+  if (!ultima?.dhCont) return null;
+  // Uma resposta de verdade da SEFAZ (autorização, recusa ou consulta) encerra a contingência: a próxima conta tenta o normal.
+  // Recusa passageira (656, 999) não conta: a SEFAZ ainda não está atendendo.
+  const voltou = await prisma.notaFiscalEvento.count({
+    where: { em: { gte: ultima.createdAt }, tipo: { in: ["RETORNO", "CONSULTA"] }, cStat: { not: null, notIn: [...RECUSA_PASSAGEIRA] } },
+  });
+  return voltou > 0 ? null : { inicio: ultima.dhCont, justificativa: ultima.xJust ?? JUSTIFICATIVA_DA_CONTINGENCIA };
+}
+
+/**
+ * A SEFAZ não responde nem à consulta: a conta fecha com uma nota em contingência offline (tpEmis 9), impressa com o aviso.
+ * Nunca transmitida, a tentativa sai de cena com o mesmo número (DESCARTADA); transmitida, fica SUBSTITUIDA e a
+ * contingência leva o PRÓXIMO número (Ajuste SINIEF 19/16, cl. 11ª, §2º). Chamada dentro de `umaPorConta`.
+ */
+async function entrarEmContingencia(tentativa: NotaFiscal, autor: Autor): Promise<SituacaoDaNota> {
+  const emCurso = await contingenciaAtiva();
+  const inicio = emCurso?.inicio ?? new Date();
+  const justificativa = emCurso?.justificativa ?? JUSTIFICATIVA_DA_CONTINGENCIA;
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "PdvPedido" WHERE "id" = ${tentativa.pedidoId} FOR UPDATE`;
+    const atual = await tx.notaFiscal.findUniqueOrThrow({ where: { id: tentativa.id } });
+    if (atual.estado !== "ENVIADA") return;
+    const transmitida = atual.tentativas > 0;
+    await tx.notaFiscal.update({
+      where: { id: atual.id },
+      data: transmitida
+        ? { estado: "SUBSTITUIDA", xMotivo: "Sem resposta da SEFAZ; a venda saiu em contingência com outro número." }
+        : { estado: "DESCARTADA", xMotivo: "Não transmitida: SEFAZ fora; refeita em contingência com o mesmo número." },
+    });
+    const novaId = await prepararNota(tx, atual.pedidoId, autor, atual, atual.parteId, { inicio, justificativa, reusarNumero: !transmitida });
+    const nova = await tx.notaFiscal.findUniqueOrThrow({ where: { id: novaId } });
+    await eventoDaNota(tx, nova.id, "ENTRADA_CONTINGENCIA", { xMotivo: `substitui a nota ${atual.numero} (${transmitida ? "transmitida sem resposta" : "não transmitida"})`, autorId: autor.userId });
+    await concluirConta(tx, nova, autor, true);
+  }, { timeout: 20_000 });
+  return "CONTINGENCIA";
 }
 
 /**
  * "Reenviar" da conta que espera nota: primeiro resolve a nota viva (consulta); sem nota viva, gera outra
  * (mesmo número se a anterior foi rejeitada ou descartada) com o cadastro fiscal atual e envia.
  */
-export async function reenviarNotaDaConta(pedidoId: string, autor: Autor, parteId: string | null = null): Promise<SituacaoDaNota> {
-  const primeira = await enviarNotaDaConta(pedidoId, autor, parteId);
-  if (primeira === "AUTORIZADA") return primeira;
+export async function reenviarNotaDaConta(pedidoId: string, autor: Autor, parteId: string | null = null, podeContingencia = true): Promise<SituacaoDaNota> {
+  const primeira = await enviarNotaDaConta(pedidoId, autor, parteId, podeContingencia);
+  if (primeira === "AUTORIZADA" || primeira === "CONTINGENCIA") return primeira;
   return umaPorConta(parteId ?? pedidoId, async () => {
     const situacao = await situacaoParaReenviar(pedidoId, parteId);
     if (situacao) return situacao;
@@ -436,7 +505,7 @@ export async function reenviarNotaDaConta(pedidoId: string, autor: Autor, parteI
     });
     if (!notaId) return "PENDENTE";
     const nova = await prisma.notaFiscal.findUniqueOrThrow({ where: { id: notaId } });
-    return transmitir(nova, autor);
+    return transmitir(nova, autor, true, podeContingencia);
   });
 }
 
@@ -473,7 +542,8 @@ async function recuperarUma(nota: NotaFiscal) {
     // Descartada ou cancelada fora: a conta foi paga, então a nota sai de novo.
     if (situacao !== "PENDENTE") return;
     const depois = await prisma.notaFiscal.findUnique({ where: { id: nota.id }, select: { estado: true } });
-    if (depois?.estado === "DESCARTADA" || depois?.estado === "CANCELADA") await reenviarNotaDaConta(nota.pedidoId, autor, nota.parteId);
+    // Sem contingência aqui: em segundo plano ninguém imprime o cupom com o aviso (plano §7.3); a nota espera a SEFAZ.
+    if (depois?.estado === "DESCARTADA" || depois?.estado === "CANCELADA") await reenviarNotaDaConta(nota.pedidoId, autor, nota.parteId, false);
   } finally {
     // Fora de requisição não há o middleware que copia a trilha para o AuditLog do ERP.
     void copiarTrilhaParaErp();
@@ -507,6 +577,10 @@ export function iniciarRecuperacaoDeNotas(intervaloMs = 60_000) {
     import("./cancelamento.service.js")
       .then((m) => m.reconciliarCancelamentos())
       .catch((erro) => console.error("[nfce] reconciliação de cancelamentos falhou:", erro instanceof Error ? erro.message : erro));
+    // Contingências a transmitir e tentativas substituídas a resolver (mesmo motivo do import dinâmico).
+    import("./contingencia.service.js")
+      .then((m) => m.cuidarDasContingencias())
+      .catch((erro) => console.error("[nfce] transmissão das contingências falhou:", erro instanceof Error ? erro.message : erro));
   }, intervaloMs);
   relogio.unref();
 }

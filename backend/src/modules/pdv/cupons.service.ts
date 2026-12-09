@@ -4,6 +4,7 @@ import type { FiscalAmbiente, NotaEstado, Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { comoTexto, somar } from "../../shared/dinheiro.js";
 import { dadosDoDanfe } from "../fiscal/emissao/danfe.service.js";
+import { PRAZO_DA_SUBSTITUICAO_MS, transmitirContingenciaAgora } from "../fiscal/emissao/contingencia.service.js";
 import { reenviarNotaDaConta, xmlDe } from "../fiscal/emissao/emissao.service.js";
 import { conflito, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { registrarNaTrilha } from "./trilha.service.js";
@@ -32,7 +33,7 @@ function buscar(dia: string) {
     take: LIMITE_DO_DIA + 1,
     select: {
       id: true, chave: true, numero: true, serie: true, ambiente: true, estado: true, valor: true, dhEmi: true, autorizadaEm: true, cStat: true, xMotivo: true,
-      pedidoId: true, parteId: true, createdAt: true, canceladaEm: true, xJust: true, prazoCancelamentoAte: true,
+      pedidoId: true, parteId: true, createdAt: true, canceladaEm: true, xJust: true, prazoCancelamentoAte: true, prazoTransmissaoAte: true,
       parte: { select: { ordem: true, consumidorDocumento: true, consumidorTipo: true } },
       pedido: {
         select: {
@@ -53,7 +54,7 @@ function buscar(dia: string) {
  * A cancelada por fora (a SEFAZ diz que foi cancelada, sem cancelamento no PDV) não vale: a conta segue com outra
  * nota, que é a que o caixa precisa ver, ainda que pendente ou recusada.
  */
-const pesoNaEscolha = (n: Escolha) => (n.estado === "AUTORIZADA" ? 2 : n.estado === "CANCELADA" && n.canceladaEm ? 1 : 0);
+const pesoNaEscolha = (n: Escolha) => (n.estado === "AUTORIZADA" || n.estado === "CONTINGENCIA_PENDENTE" ? 2 : n.estado === "CANCELADA" && n.canceladaEm ? 1 : 0);
 export function cupomPorConta<T extends Escolha>(notas: T[]): T[] {
   const escolhida = new Map<string, T>();
   for (const n of notas) {
@@ -73,7 +74,7 @@ export async function cuponsDoDia(dia: string) {
   const [recusas, ocorrencias] = await Promise.all([
     prisma.notaFiscalEvento.findMany({ where: { notaId: { in: ids }, tipo: "CANCELAMENTO", cStat: 501 }, select: { notaId: true } }),
     // Pedido de cancelamento já entregue ao contador: a tela marca a linha e não oferece registrar de novo.
-    prisma.fiscalOcorrencia.findMany({ where: { notaId: { in: ids }, tipo: { in: ["CANCELAMENTO_FORA_DO_PRAZO", "CANCELAMENTO_NAO_CONFIRMADO"] } }, select: { notaId: true } }),
+    prisma.fiscalOcorrencia.findMany({ where: { notaId: { in: ids }, tipo: { in: ["CANCELAMENTO_FORA_DO_PRAZO", "CANCELAMENTO_NAO_CONFIRMADO", "CONTINGENCIA_RECUSADA"] } }, select: { notaId: true } }),
   ]);
   const recusadasPorPrazo = new Set(recusas.map((e) => e.notaId));
   const comOcorrencia = new Set(ocorrencias.map((o) => o.notaId));
@@ -92,6 +93,8 @@ export async function cuponsDoDia(dia: string) {
       // Até quando o PDV cancela esta nota (D-F2-6); conta dividida ainda não se cancela por aqui.
       cancelavelAte: n.estado === "AUTORIZADA" && !n.parteId && !recusadasPorPrazo.has(n.id) ? n.prazoCancelamentoAte : null,
       ocorrenciaRegistrada: comOcorrencia.has(n.id),
+      // Em contingência: até quando a nota tem de chegar à SEFAZ (a rotina transmite sozinha assim que ela responde).
+      transmitirAte: n.estado === "CONTINGENCIA_PENDENTE" ? n.prazoTransmissaoAte : null,
       turno: n.pedido.turno.numero,
       mesa: n.pedido.comanda.mesa?.numero ?? null,
       comanda: n.pedido.comanda.numero,
@@ -118,19 +121,21 @@ export async function cuponsDoDia(dia: string) {
   };
 }
 
-/** Reimpressão a partir do Caixa: só nota autorizada. */
+/** Reimpressão a partir do Caixa: nota autorizada ou em contingência (sai com o aviso). */
 export async function danfeDoCupom(notaId: string) {
   const nota = await prisma.notaFiscal.findUnique({ where: { id: notaId }, select: { pedidoId: true, parteId: true, estado: true } });
   if (!nota) throw naoEncontrado("Cupom");
-  if (nota.estado !== "AUTORIZADA") throw conflito("Só cupom autorizado pode ser reimpresso.");
+  if (nota.estado !== "AUTORIZADA" && nota.estado !== "CONTINGENCIA_PENDENTE") throw conflito("Só cupom autorizado ou em contingência pode ser reimpresso.");
   return dadosDoDanfe(nota.pedidoId, nota.parteId);
 }
 
 // ── Fase 2 (d): XML para o contador, reenviar pendente e lacunas da numeração ──
 
-const REENVIAVEIS: NotaEstado[] = ["ENVIADA", "REJEITADA"];
+const REENVIAVEIS: NotaEstado[] = ["ENVIADA", "REJEITADA", "CONTINGENCIA_PENDENTE"];
 /** Teto das listas de lacunas e pendências: o normal é zero; muitas é sinal de problema, não de lista para ler inteira. */
 const LIMITE_DA_LISTA = 200;
+const DIA_MS = 86_400_000;
+const JANELA_DAS_PENDENCIAS_MS = 31 * DIA_MS;
 
 /**
  * XML autorizado (nfeProc) para o contador: só nota que a SEFAZ autorizou. A cancelada (por fora, na consulta) nunca teve
@@ -156,6 +161,7 @@ export async function reenviarCupom(notaId: string, autor: Autor) {
   const nota = await prisma.notaFiscal.findUnique({ where: { id: notaId }, select: { pedidoId: true, parteId: true, estado: true } });
   if (!nota) throw naoEncontrado("Cupom");
   if (!REENVIAVEIS.includes(nota.estado)) throw conflito("Só cupom aguardando a SEFAZ ou recusado pode ser reenviado.");
+  if (nota.estado === "CONTINGENCIA_PENDENTE") return { situacao: await transmitirContingenciaAgora(notaId, autor) };
   const situacao = await reenviarNotaDaConta(nota.pedidoId, autor, nota.parteId);
   return { situacao };
 }
@@ -196,8 +202,44 @@ function contasEsperandoNota() {
 }
 
 /** O que o Caixa precisa resolver fora do dia escolhido: contas esperando nota em outros dias e lacunas na numeração. */
+/** Notas em contingência de qualquer dia (a conta já fechou, então não estão entre as que esperam nota): prazo e recusa. */
+async function contingenciasEmAberto() {
+  const notas = await prisma.notaFiscal.findMany({
+    where: {
+      OR: [
+        { estado: "CONTINGENCIA_PENDENTE" },
+        // Denegada depois de a conta fechar: a venda ficou sem nota válida (aparece por um mês; depois, só no zip).
+        { estado: "DENEGADA", tipoEmissao: "CONTINGENCIA_OFFLINE", createdAt: { gte: new Date(Date.now() - JANELA_DAS_PENDENCIAS_MS) } },
+      ],
+    },
+    orderBy: { createdAt: "asc" }, take: LIMITE_DA_LISTA + 1,
+    select: { id: true, serie: true, numero: true, ambiente: true, prazoTransmissaoAte: true, cStat: true, xMotivo: true, pedido: { select: { dataOperacional: true } } },
+  });
+  return notas.map((n) => ({
+    id: n.id, serie: n.serie, numero: n.numero, homologacao: n.ambiente !== "PRODUCAO", dia: n.pedido.dataOperacional.toISOString().slice(0, 10),
+    transmitirAte: n.prazoTransmissaoAte, recusa: n.cStat === null ? null : `${n.cStat} ${n.xMotivo ?? ""}`.trim(),
+  }));
+}
+
+/** Original autorizada junto com a contingência: duas notas válidas para a mesma venda até o contador cancelar a original. */
+async function substituicoesPendentes() {
+  // Só enquanto o cancelamento por substituição ainda cabe (168 h) e mais dois dias: depois, o PDV não sabe se o contador
+  // cancelou; o aviso eterno deixaria de ser lido. A ocorrência continua no zip do mês.
+  const ocorrencias = await prisma.fiscalOcorrencia.findMany({
+    where: { tipo: "ORIGINAL_AUTORIZADA_NA_CONTINGENCIA", em: { gte: new Date(Date.now() - PRAZO_DA_SUBSTITUICAO_MS - 2 * DIA_MS) } }, orderBy: { em: "desc" }, take: LIMITE_DA_LISTA + 1,
+    select: { detalhe: true, nota: { select: { serie: true, numero: true, ambiente: true } } },
+  });
+  return ocorrencias.map((o) => {
+    const d = (o.detalhe ?? {}) as { numeroDaContingencia?: number; cancelarAte?: string };
+    return {
+      serie: o.nota.serie, numero: o.nota.numero, homologacao: o.nota.ambiente !== "PRODUCAO",
+      numeroDaContingencia: d.numeroDaContingencia ?? null, cancelarAte: d.cancelarAte ?? null,
+    };
+  });
+}
+
 export async function pendenciasFiscais() {
-  const [pendentes, registradas, semNota] = await Promise.all([
+  const [pendentes, registradas, semNota, contingencias, substituicoes] = await Promise.all([
     contasEsperandoNota(),
     prisma.fiscalLacuna.findMany({
       // Produção primeiro e as mais novas no topo: com o teto, as velhas de homologação é que ficam de fora.
@@ -206,6 +248,8 @@ export async function pendenciasFiscais() {
       select: { serie: true, ambiente: true, numero: true, motivo: true, observacao: true, registradaEm: true },
     }),
     numerosSemExplicacao(),
+    contingenciasEmAberto(),
+    substituicoesPendentes(),
   ]);
   const comoLacuna = (l: { serie: number; ambiente: FiscalAmbiente; numero: number }) => ({
     serie: l.serie, numero: l.numero, homologacao: l.ambiente !== "PRODUCAO",
@@ -214,6 +258,8 @@ export async function pendenciasFiscais() {
     pendentes,
     lacunas: registradas.slice(0, LIMITE_DA_LISTA).map((l) => ({ ...comoLacuna(l), motivo: l.motivo, observacao: l.observacao, registradaEm: l.registradaEm })),
     semExplicacao: semNota.slice(0, LIMITE_DA_LISTA).map(comoLacuna),
-    limiteAtingido: registradas.length > LIMITE_DA_LISTA || semNota.length > LIMITE_DA_LISTA,
+    contingencias: contingencias.slice(0, LIMITE_DA_LISTA),
+    substituicoes: substituicoes.slice(0, LIMITE_DA_LISTA),
+    limiteAtingido: [registradas, semNota, contingencias, substituicoes].some((l) => l.length > LIMITE_DA_LISTA),
   };
 }

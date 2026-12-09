@@ -5667,6 +5667,7 @@ enum PdvEventoTipo {
   NOTA_AUTORIZADA
   NOTA_REJEITADA
   NOTA_CANCELADA
+  NOTA_CONTINGENCIA
   DIA_ANTERIOR_LIBERADO
   RESUMO_ENVIADO
   PESSOA_CRIADA
@@ -5986,6 +5987,9 @@ enum NotaEstado {
   DESCARTADA
   CONTINGENCIA_PENDENTE
   CANCELADA
+  /// Transmitida sem resposta, e a venda saiu em contingência com o PRÓXIMO número (D-F2-11). Resolve-se quando a SEFAZ volta:
+  /// não consta → DESCARTADA com lacuna; autorizada → cancelamento por substituição (110112), por enquanto ocorrência para o contador.
+  SUBSTITUIDA
 }
 
 enum NotaTipoEmissao {
@@ -6072,6 +6076,7 @@ model NotaFiscal {
   @@index([pedidoId])
   @@index([parteId])
   @@index([estado])
+  @@index([substituiNotaId])
   @@index([serie, numero, ambiente])
 }
 
@@ -6099,6 +6104,10 @@ enum FiscalOcorrenciaTipo {
   CANCELAMENTO_COM_CAIXA_ENTREGUE
   /// A SEFAZ respondeu que registrou o cancelamento, mas a consulta nunca o confirmou: a reconciliação desistiu; o contador confere.
   CANCELAMENTO_NAO_CONFIRMADO
+  /// A tentativa sem resposta tinha sido autorizada e a venda também saiu em contingência: falta cancelar a original por substituição (110112).
+  ORIGINAL_AUTORIZADA_NA_CONTINGENCIA
+  /// A SEFAZ recusou a nota emitida em contingência: o XML assinado não se refaz no PDV; o contador decide.
+  CONTINGENCIA_RECUSADA
 }
 
 /// Só inclusão: o que o PDV não resolve sozinho e vai para o contador ou para quem confere o caixa.

@@ -395,6 +395,7 @@
 }
 .danfe h1 { font-size: 8pt; font-weight: 700; }
 .danfe-aviso { margin: 2mm 0 !important; padding: 1mm; border: 1px solid #000; text-align: center; font-weight: 700; font-size: 8pt; }
+.danfe-aviso span { display: block; }
 .danfe-consulta, .danfe-centro { margin-top: 2mm !important; text-align: center; font-size: 8pt; word-break: break-all; }
 .danfe-chave { font-weight: 700; letter-spacing: 0.02em; }
 .danfe-qr { display: block; width: 30mm; height: 30mm; margin: 2mm auto; }

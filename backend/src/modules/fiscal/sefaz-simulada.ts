@@ -1,11 +1,15 @@
 // SEFAZ falsa, para testes e para validar as telas sem certificado nem CSC de verdade.
-// Só existe em homologação e fora de produção: FISCAL_SEFAZ_SIMULADA=autorizar | rejeitar | sem-resposta.
+// Só existe em homologação e fora de produção: FISCAL_SEFAZ_SIMULADA=autorizar | rejeitar | sem-resposta | fora-do-ar | autorizar-sem-resposta.
+//   sem-resposta: a autorização e o evento não respondem; a consulta responde.
+//   fora-do-ar: nada responde, nem a consulta (leva à contingência offline).
+//   autorizar-sem-resposta: autoriza, mas a resposta se perde; a consulta também não responde (a original "passou").
 import { FalhaDeComunicacao, campoDaResposta, transporteHttps, type ChamadaSoap, type Transporte } from "./sefaz.js";
 import { dataHoraFiscal } from "./nfce/datas.js";
 import type { Ambiente } from "./nfce/tipos.js";
 
-export type ModoSimulado = "autorizar" | "rejeitar" | "sem-resposta";
-const MODOS: ModoSimulado[] = ["autorizar", "rejeitar", "sem-resposta"];
+export type ModoSimulado = "autorizar" | "rejeitar" | "sem-resposta" | "fora-do-ar" | "autorizar-sem-resposta";
+const MODOS: ModoSimulado[] = ["autorizar", "rejeitar", "sem-resposta", "fora-do-ar", "autorizar-sem-resposta"];
+const SEM_CONSULTA: ModoSimulado[] = ["fora-do-ar", "autorizar-sem-resposta"];
 
 const NS = "http://www.portalfiscal.inf.br/nfe";
 
@@ -32,7 +36,10 @@ export function criarSefazSimulada(modo: () => ModoSimulado): Transporte & { aut
   let sequencia = 0;
   const transporte = async ({ acao, envelope }: ChamadaSoap): Promise<string> => {
     const agora = new Date();
+    const atual = modo();
+    if (atual === "fora-do-ar") throw new FalhaDeComunicacao("A SEFAZ (simulada) está fora do ar.");
     if (acao.endsWith("nfeConsultaNF")) {
+      if (SEM_CONSULTA.includes(atual)) throw new FalhaDeComunicacao("A SEFAZ (simulada) não respondeu à consulta.");
       const chave = campoDaResposta(envelope, "chNFe") ?? "";
       const prot = autorizadas.get(chave);
       const cancelada = canceladas.get(chave);
@@ -64,9 +71,17 @@ export function criarSefazSimulada(modo: () => ModoSimulado): Transporte & { aut
       const prot = protNFe(chave, 778, "Rejeição: Informado NCM inexistente (simulada)", null, agora);
       return soap(`<retEnviNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>104</cStat><xMotivo>Lote processado</xMotivo>${prot}</retEnviNFe>`);
     }
+    // Mesmo número com outra chave já autorizado: 539 (é o que a SEFAZ faz com a tentativa que passou sem resposta).
+    const numero = envelope.match(/<nNF>(\d+)<\/nNF>/)?.[1];
+    const outra = [...autorizadas.keys()].find((k) => k !== chave && numero !== undefined && Number(k.slice(25, 34)) === Number(numero) && k.slice(22, 25) === chave.slice(22, 25));
+    if (outra) {
+      const prot = protNFe(chave, 539, `Rejeição: Duplicidade de NF-e com diferença na Chave de Acesso [chNFe: ${outra}]`, null, agora);
+      return soap(`<retEnviNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>104</cStat><xMotivo>Lote processado</xMotivo>${prot}</retEnviNFe>`);
+    }
     sequencia += 1;
     const prot = protNFe(chave, 100, "Autorizado o uso da NF-e", `1352600${String(sequencia).padStart(8, "0")}`, agora);
     autorizadas.set(chave, prot);
+    if (m === "autorizar-sem-resposta") throw new FalhaDeComunicacao("A SEFAZ (simulada) autorizou, mas a resposta não chegou.");
     return soap(`<retEnviNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>104</cStat><xMotivo>Lote processado</xMotivo>${prot}</retEnviNFe>`);
   };
   return Object.assign(transporte, { autorizadas, canceladas });

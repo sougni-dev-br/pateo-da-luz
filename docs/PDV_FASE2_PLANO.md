@@ -70,7 +70,7 @@ A Fase 2 faz a conta fechada virar uma **NFC-e (modelo 65)** autorizada pela SEF
 | D-F2-8 | Versão do QR Code | v2 com CSC; v3 | **v2 + CSC**, como na auditoria. A v3 entra quando houver fonte oficial de SP |
 | D-F2-9 | Onde fica o XML | (a) texto no Postgres; (b) comprimido no Postgres; (c) R2/S3 | **(b)** gzip em `bytea`, com exportação mensal em zip para o contador. Ver R-F2-4 |
 | D-F2-10 | Sem internet no restaurante, até a Fase 3 | (a) não fecha conta: anota na comanda de papel e lança quando a conexão voltar, emitindo a nota nesse momento; (b) esperar a Fase 3 para ir a produção | **Decidir com o contador.** (a) emite a nota depois da venda, o que pode não ser aceito; (b) adia a produção. É a decisão de maior risco desta fase |
-| D-F2-11 | Contingência quando a primeira nota pode ter chegado | (a) contingência com o **mesmo número** (prática citada por emissores e pela SEFAZ-PE); (b) com **número novo** | **(a)**, porque garante no máximo uma nota autorizada por venda. Se a nota original tiver sido autorizada sem resposta, a contingência é recusada por duplicidade ao ser transmitida: o PDV mantém a original, marca a contingência como "substituída pela original" e avisa. Com (b), a venda poderia ficar com duas notas autorizadas e, passados 30 minutos, sem como cancelar uma. **Conferir no Manual de Orientação antes do PR (e)** |
+| D-F2-11 | Contingência quando a primeira nota pode ter chegado | (a) contingência com o **mesmo número**; (b) com **número novo** | **(b), revisada em 09/12 por decisão do Eli.** O Ajuste SINIEF 19/16 (cl. 11ª, §2º) e o Manual de Orientação (Contingência NFC-e, seção 4) **proíbem** reusar em contingência o número de uma NFC-e já transmitida em emissão normal: a contingência sai com o próximo número. Quando a SEFAZ volta, o PDV consulta a original: **autorizada → cancelamento por substituição (evento 110112)**, que aponta a chave da contingência (até 168 h, mesmo valor e itens); **não autorizada → o número vira lacuna interna** (em SP não há inutilização desde 01/11/2026; o contador informa pela lacuna). A venda fica com uma nota só, como queria a opção (a), pelo caminho que a lei manda. Nesta entrega o 110112 ainda não é emitido pelo PDV: a original autorizada vira ocorrência para o contador com o prazo de 168 h; o evento automático fica para o PR seguinte (depende do XSD oficial) |
 
 ## 5. Pré-requisitos seus (bloqueiam etapas, não o desenvolvimento)
 
@@ -188,7 +188,7 @@ Motor próprio em TypeScript (decisão D1 da auditoria). Não depende do PDV: re
       ├─ rejeitada → nota REJEITADA, conta continua AGUARDANDO_NOTA; corrigir e reenviar
       ├─ denegada → nota DENEGADA, número vai para FiscalLacuna, conta continua AGUARDANDO_NOTA
       └─ sem resposta → consulta pela chave; se a SEFAZ não responder:
-           linha nova com tpEmis=9, mesmo número e série (D-F2-11), dhCont e xJust,
+           linha nova com tpEmis=9, PRÓXIMO número, mesma série (D-F2-11), dhCont e xJust,
            substituiNotaId = a original → CONTINGENCIA_PENDENTE, conta FECHADA,
            DANFE com a mensagem de contingência; transmissão automática depois
 ```
@@ -197,7 +197,7 @@ Motor próprio em TypeScript (decisão D1 da auditoria). Não depende do PDV: re
 - **Fechar de novo é idempotente:** se a conta já tem nota viva, o fechamento devolve a nota existente em vez de emitir outra.
 - **Antes de cair em contingência, consulta pela chave.** Se a primeira nota foi autorizada, não se emite a segunda.
 - **Reenvio depois da rejeição:** a nota é regerada com `dhEmi` novo, porque a NFC-e normal recusa emissão atrasada (**a confirmar no Manual de Orientação**). Se o mês virou, a chave muda (ela leva ano e mês), então vira linha nova com `substituiNotaId`. Se a correção mexe em item ou valor, o rateio é refeito.
-- **Contingência rejeitada na transmissão:** regenerada com o mesmo número e série, sem mudar valores, partes nem datas (regra da auditoria §4.2). Recusada por duplicidade (a original tinha sido autorizada): D-F2-11.
+- **Contingência rejeitada na transmissão:** o XML assinado é imutável no banco, então o PDV não a regenera: vira ocorrência para o contador (CONTINGENCIA_RECUSADA). Exceção: recusa por duplicidade (539) com a original autorizada → a original vale e o número da contingência vira lacuna. A original sem resposta é resolvida quando a SEFAZ volta: autorizada → evento 110112 (cancelamento por substituição; nesta entrega, ocorrência para o contador com prazo de 168 h); não autorizada → lacuna interna (D-F2-11).
 - **Prazo da contingência:** 1º dia útil seguinte (Ajuste SINIEF 19/16, cl. 11ª; Portaria SRE 40/2024, art. 6º). Conta conservadora: **sábado conta como dia útil** e só domingos e feriados de `payroll/holidays.ts` são pulados, até confirmar a regra da SEFAZ. A transmissão tenta assim que a SEFAZ responde, sem esperar o prazo. Alerta no PDV e no resumo do turno.
 - **Cancelamento:** evento 110111, só para nota AUTORIZADA, em até 30 minutos, com motivo (mínimo de 15 caracteres do leiaute) e supervisor. Fora do prazo, D-F2-6.
 

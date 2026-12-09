@@ -12,6 +12,7 @@ import { recuperarNotasPendentes } from "../../fiscal/emissao/emissao.service.js
 import { numerosSemExplicacao } from "../cupons.service.js";
 import { lerZip } from "../../fiscal/__tests__/zip.leitor.js";
 import { casosDeCancelamento } from "./cancelamento.casos.js";
+import { casosDeContingencia } from "./contingencia.casos.js";
 
 type Cliente = { get: (rota: string) => Test; post: (rota: string, corpo?: object) => Test; put: (rota: string, corpo: object) => Test };
 type Como = (quem: "gerente" | "caixa" | "leitor" | "estoque" | null) => Cliente;
@@ -172,7 +173,11 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
 
   test("nfce: nota velha que a SEFAZ não tem só é descartada na 2ª consulta; a recuperação reemite com o mesmo número", async () => {
     modo = "autorizar";
-    usarTransporte(async () => { throw new FalhaDeComunicacao("sem rede"); });
+    // A autorização não chega e a consulta responde "não consta" (se nem a consulta responder, é contingência: ver contingencia.casos).
+    usarTransporte(async (chamada) => {
+      if (chamada.acao.endsWith("nfeConsultaNF")) return sefaz(chamada);
+      throw new FalhaDeComunicacao("sem rede");
+    });
     let pedido = "";
     try {
       pedido = await contaPaga();
@@ -183,11 +188,11 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
     const primeira = await prisma.notaFiscal.findFirstOrThrow({ where: { pedidoId: pedido } });
     await envelhecer(primeira.id);
 
-    // 1ª consulta "não consta": ainda não descarta.
+    // A 1ª consulta "não consta" foi a do próprio fechamento: a nota continuou enviada.
+    expect(primeira.estado).toBe("ENVIADA");
+    expect(await prisma.notaFiscalEvento.count({ where: { notaId: primeira.id, tipo: "CONSULTA", cStat: 217 } })).toBe(1);
+    // 2ª consulta, na rodada da recuperação: descarta e a conta sai com outra nota, mesmo número.
     await rodadaDaRecuperacao(1);
-    expect((await prisma.notaFiscal.findUniqueOrThrow({ where: { id: primeira.id } })).estado).toBe("ENVIADA");
-    // 2ª consulta, em outra rodada: descarta e a conta sai com outra nota, mesmo número.
-    await rodadaDaRecuperacao(2);
     const notas = await prisma.notaFiscal.findMany({ where: { pedidoId: pedido }, orderBy: { createdAt: "asc" } });
     expect(notas.map((n) => [n.estado, n.numero])).toEqual([["DESCARTADA", primeira.numero], ["AUTORIZADA", primeira.numero]]);
     expect(notas[1].chave).not.toBe(primeira.chave);
@@ -326,6 +331,7 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
   });
 
   casosDeCancelamento({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, supervisor, sefaz });
+  casosDeContingencia({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, sefaz });
 
   test("nfce (e): zip do mês para o contador, com XML autorizados, planilhas e trilha", async () => {
     const mes = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 7);
@@ -361,7 +367,10 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
       expect(evento).toMatch(/^<\?xml[^>]*\?><procEventoNFe/);
       expect(evento).toContain("<tpEvento>110111</tpEvento>");
     }
-    expect(nomes.filter((n) => n.endsWith(".xml"))).toHaveLength(autorizadas.length + 2 * canceladas.length);
+    // A original autorizada e substituída pela contingência (o contador cancela por substituição) também vai, com o XML dela.
+    const substituidas = await prisma.notaFiscal.findMany({ where: { estado: "SUBSTITUIDA", protocolo: { not: null } }, select: { chave: true } });
+    for (const { chave } of substituidas) expect(nomes).toContain(`homologacao-sem-valor-fiscal/NFCe-${chave}.xml`);
+    expect(nomes.filter((n) => n.endsWith(".xml"))).toHaveLength(autorizadas.length + 2 * canceladas.length + substituidas.length);
     const umXml = entradas.find((e) => e.nome.endsWith(".xml"))!.dados.toString("utf8");
     expect(umXml).toMatch(/<nfeProc/);
 

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { pdv, type CupomDoDia, type CuponsDoDia as Dados, type PendenciasFiscais } from "../../../api/pdv";
-import { cancelavelAgora, CuponsDoDia, ondeFoi } from "../CuponsDoDia";
+import { cancelavelAgora, CuponsDoDia, ondeFoi, prazoDaContingencia } from "../CuponsDoDia";
 
 vi.mock("../../../api/pdv", async (original) => ({
   ...(await original<typeof import("../../../api/pdv")>()),
@@ -12,12 +12,12 @@ vi.mock("../../../api/pdv", async (original) => ({
   },
 }));
 
-const semPendencias: PendenciasFiscais = { pendentes: [], lacunas: [], semExplicacao: [], limiteAtingido: false };
+const semPendencias: PendenciasFiscais = { pendentes: [], lacunas: [], semExplicacao: [], contingencias: [], substituicoes: [], limiteAtingido: false };
 beforeEach(() => { vi.mocked(pdv.pendenciasFiscais).mockResolvedValue(semPendencias); });
 
 const cupom = (p: Partial<CupomDoDia>): CupomDoDia => ({
   id: "n1", chave: "35261200000000000000650010000000101000000107", numero: 10, serie: 1, homologacao: false, estado: "AUTORIZADA", valor: "31.84", emitidaEm: "2026-12-08T22:15:00Z", autorizadaEm: "2026-12-08T22:15:02Z",
-  motivo: null, turno: 2, mesa: 12, comanda: 40, parte: null, consumidor: null, cancelavelAte: null, ocorrenciaRegistrada: false, ...p,
+  motivo: null, turno: 2, mesa: 12, comanda: 40, parte: null, consumidor: null, cancelavelAte: null, ocorrenciaRegistrada: false, transmitirAte: null, ...p,
 });
 const dados = (cupons: CupomDoDia[], totais: Partial<Dados["totais"]> = {}): Dados => ({
   dia: "2026-12-08", cupons, limiteAtingido: false,
@@ -124,6 +124,31 @@ describe("Caixa › Cupons: reenviar, XML e pendências", () => {
     await waitFor(() => expect(pdv.cuponsDoDia).toHaveBeenCalledTimes(2));
   });
 
+  test("contingência: mostra o prazo, reimprime e oferece Transmitir; com a ocorrência registrada, não", async () => {
+    vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([
+      cupom({ id: "c", numero: 14, estado: "CONTINGENCIA_PENDENTE", autorizadaEm: null, transmitirAte: "2099-12-10T02:59:59.999Z" }),
+      cupom({ id: "x", numero: 15, estado: "CONTINGENCIA_PENDENTE", autorizadaEm: null, transmitirAte: "2099-12-10T02:59:59.999Z", ocorrenciaRegistrada: true }),
+    ]));
+    vi.mocked(pdv.reenviarCupom).mockResolvedValue({ situacao: "CONTINGENCIA" });
+    render(<CuponsDoDia podeReenviar />);
+    const transmitir = await screen.findByRole("button", { name: "Transmitir o cupom 14 à SEFAZ" });
+    expect(screen.getByRole("button", { name: "Reimprimir o cupom 14" })).toBeInTheDocument();
+    expect(screen.getAllByText(/transmitir até 09\/12/)).toHaveLength(1);
+    expect(screen.getByText(/recusada pela SEFAZ · com o contador/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transmitir o cupom 15 à SEFAZ" })).not.toBeInTheDocument();
+    fireEvent.click(transmitir);
+    expect(await screen.findByText(/segue em contingência/)).toBeInTheDocument();
+    expect(pdv.reenviarCupom).toHaveBeenCalledWith("c");
+  });
+
+  test("prazo da contingência: vencido pede o contador; fora da contingência não há prazo", () => {
+    const agora = Date.parse("2026-12-10T12:00:00Z");
+    expect(prazoDaContingencia({ estado: "CONTINGENCIA_PENDENTE", transmitirAte: "2026-12-10T02:59:59.999Z", ocorrenciaRegistrada: false }, agora)).toMatch(/^prazo de transmissão vencido em 09\/12.*contador$/);
+    expect(prazoDaContingencia({ estado: "AUTORIZADA", transmitirAte: "2026-12-10T02:59:59.999Z", ocorrenciaRegistrada: false }, agora)).toBeNull();
+    // Recusada: sem prazo a cumprir; diz que está com o contador.
+    expect(prazoDaContingencia({ estado: "CONTINGENCIA_PENDENTE", transmitirAte: "2026-12-10T02:59:59.999Z", ocorrenciaRegistrada: true }, agora)).toBe("recusada pela SEFAZ · com o contador");
+  });
+
   test("XML só da nota autorizada, com o nome pela chave de acesso", async () => {
     vi.mocked(pdv.cuponsDoDia).mockResolvedValue(doDia());
     vi.mocked(pdv.baixarXmlDoCupom).mockResolvedValue(undefined);
@@ -139,6 +164,7 @@ describe("Caixa › Cupons: reenviar, XML e pendências", () => {
       pendentes: [{ dia: "2026-12-05", quantidade: 2 }, { dia: "2026-12-08", quantidade: 1 }],
       lacunas: [{ serie: 1, numero: 7, homologacao: false, motivo: "DENEGADA", observacao: "302 Uso Denegado", registradaEm: "2026-12-05T20:00:00Z" }],
       semExplicacao: [{ serie: 1, numero: 8, homologacao: false }],
+      contingencias: [], substituicoes: [],
       limiteAtingido: false,
     });
     render(<CuponsDoDia diaDoTurno="2026-12-08" />);
@@ -156,6 +182,26 @@ describe("Caixa › Cupons: reenviar, XML e pendências", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("Dia"));
     // Trocar de dia não relê as pendências (não dependem do dia).
     expect(pdv.pendenciasFiscais).toHaveBeenCalledTimes(1);
+  });
+
+  test("pendências da contingência: duas notas autorizadas, recusada e a transmitir de outro dia", async () => {
+    vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([]));
+    vi.mocked(pdv.pendenciasFiscais).mockResolvedValue({
+      ...semPendencias,
+      contingencias: [
+        { id: "c1", serie: 1, numero: 20, homologacao: false, dia: "2026-12-06", transmitirAte: "2026-12-08T02:59:59.999Z", recusa: null },
+        { id: "c2", serie: 1, numero: 21, homologacao: false, dia: "2026-12-08", transmitirAte: "2026-12-10T02:59:59.999Z", recusa: null },
+        { id: "c3", serie: 1, numero: 22, homologacao: false, dia: "2026-12-07", transmitirAte: null, recusa: "778 NCM inexistente" },
+      ],
+      substituicoes: [{ serie: 1, numero: 19, homologacao: false, numeroDaContingencia: 20, cancelarAte: "2026-12-14T15:00:00Z" }],
+    });
+    render(<CuponsDoDia diaDoTurno="2026-12-08" />);
+    expect(await screen.findByText(/nº 19 · série 1, substituída pela nº 20 · cancelar até 14\/12/)).toBeInTheDocument();
+    expect(screen.getByText(/nº 22 · série 1 de 07\/12\/2026: 778 NCM inexistente/)).toBeInTheDocument();
+    // A do dia aberto já está na lista de cupons: não se repete.
+    expect(screen.queryByRole("button", { name: /nº 21/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /nº 20 · 06\/12\/2026/ }));
+    await waitFor(() => expect(pdv.cuponsDoDia).toHaveBeenLastCalledWith("2026-12-06"));
   });
 
   test("falha nas pendências não esconde a lista do dia", async () => {
