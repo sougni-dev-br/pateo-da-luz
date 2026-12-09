@@ -24,12 +24,15 @@ const ABAS = [
 ] as const;
 type Aba = (typeof ABAS)[number]["value"];
 
-/** PDV › Fiscal: o que a NFC-e precisa e a chave que liga a emissão no fechamento da conta. */
-export function FiscalDoPdv() {
+/**
+ * PDV › Fiscal: o que a NFC-e precisa e a chave que liga a emissão no fechamento da conta. `noAparelho`: na gestão do
+ * aparelho, sem o atalho de volta ao PDV do ERP.
+ */
+export function FiscalDoPdv({ noAparelho = false }: { noAparelho?: boolean } = {}) {
   const quem = useEuNoPdv();
   const [parametros, setParametros] = useSearchParams();
   // Baixar o XML traz o CPF/CNPJ inteiro: a aba de exportação só aparece para quem aprova no fiscal (plano §8.3).
-  const podeExportar = quem.pode("pdv-fiscal", "approve");
+  const podeExportar = !noAparelho && quem.pode("pdv-fiscal", "approve");
   const abas = ABAS.filter((a) => a.value !== "exportacao" || podeExportar);
   const aba = (abas.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "emitente") as Aba;
   const [dados, setDados] = useState<CadastrosFiscais | null>(null);
@@ -45,7 +48,7 @@ export function FiscalDoPdv() {
   return (
     <div className="pdv pdv-fiscal">
       <header className="pdv-barra">
-        <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>
+        {!noAparelho && <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>}
         <h1>Fiscal do PDV</h1>
       </header>
       <p className="pdv-muted pdv-fiscal-intro">

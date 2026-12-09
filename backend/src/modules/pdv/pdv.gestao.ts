@@ -2,7 +2,8 @@
 // A CADA AÇÃO, como já acontece em abrir turno e conferir caixa. Não há sessão de gestão: a tela guarda nome e senha
 // só em memória, e o servidor confere de novo em toda requisição (senha, ativo efetivo, "pdv-cadastros"
 // administrar e a regra da rota). Os erros de senha contam no mesmo teto da pessoa e do aparelho.
-// Fica de fora o fiscal (muda no PR (g)); as sessões de terminal do ERP também, porque o aparelho tem a própria.
+// O fiscal entra (A1 (h)), com a mesma regra de rota do /pdv; ficam de fora as sessões de terminal do ERP, porque o
+// aparelho tem a própria.
 import { Router, type Request, type Response } from "express";
 
 import { listarSupervisores } from "./supervisao.service.js";
