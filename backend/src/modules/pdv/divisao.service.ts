@@ -91,9 +91,12 @@ export async function dividirPedido(pedidoId: string, dados: { clientId: string;
   return pedidoSerializado(pedidoId);
 }
 
-const temNota = (tx: Tx, pedidoId: string) => tx.notaFiscal.count({ where: { pedidoId, parteId: { not: null } } });
+/** Nota de parte que ainda vale ou espera a SEFAZ. A cancelada, a recusada e a descartada não seguram a divisão. */
+const temNota = (tx: Tx, pedidoId: string) => tx.notaFiscal.count({
+  where: { pedidoId, parteId: { not: null }, estado: { in: ["ENVIADA", "AUTORIZADA", "CONTINGENCIA_PENDENTE", "SUBSTITUIDA"] } },
+});
 
-/** Desfaz a divisão enquanto nenhuma parte tem pagamento nem nota: a conta volta a aberta, inteira. */
+/** Desfaz a divisão enquanto nenhuma parte tem pagamento nem nota válida: a conta volta a aberta, inteira. */
 export async function desfazerDivisao(pedidoId: string, dados: { clientId: string }, autor: Autor) {
   if (await eventoJaRegistrado(dados.clientId)) return pedidoSerializado(pedidoId);
   await gravarUmaVez(chaveDoEvento(dados.clientId), () => prisma.$transaction(async (tx) => {

@@ -27,8 +27,8 @@ const SITUACAO: Record<NotaEstado, string> = {
 };
 
 const TIPO_DA_OCORRENCIA = {
-  CANCELAMENTO_FORA_DO_PRAZO: "Pedido de cancelamento depois dos 30 minutos (não cancelada)",
-  CANCELAMENTO_COM_CAIXA_ENTREGUE: "Cancelada com o caixa já entregue (estorno não feito)",
+  CANCELAMENTO_FORA_DO_PRAZO: "Pedido de cancelamento que o PDV não atendeu: prazo de 30 minutos ou turno encerrado (não cancelada)",
+  CANCELAMENTO_COM_CAIXA_ENTREGUE: "Cancelada com o caixa ou o turno já encerrado (conferir o motivo)",
   CANCELAMENTO_NAO_CONFIRMADO: "SEFAZ respondeu que cancelou, mas a consulta não confirmou (conferir no portal)",
   ORIGINAL_AUTORIZADA_NA_CONTINGENCIA: "Tentativa autorizada e venda também em contingência (cancelar por substituição, 110112)",
   CONTINGENCIA_RECUSADA: "Nota em contingência recusada pela SEFAZ",

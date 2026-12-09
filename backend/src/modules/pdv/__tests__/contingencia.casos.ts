@@ -1,5 +1,7 @@
 // Casos da Fase 2 (e), contingência offline da NFC-e (D-F2-11 revisada: número novo quando a tentativa foi transmitida).
 // Rodam dentro de casosDeEmissao (mesma SEFAZ simulada, emissão ligada).
+import { randomUUID } from "node:crypto";
+
 import { expect, test } from "vitest";
 import type { Test } from "supertest";
 
@@ -147,6 +149,25 @@ export function casosDeContingencia(ctx: Contexto) {
     await rodada();
     expect(await prisma.fiscalOcorrencia.count({ where: { notaId: tentativa.id } })).toBe(1);
     expect(await prisma.notaFiscalEvento.count({ where: { notaId: tentativa.id, tipo: "CONSULTA" } })).toBe(consultas);
+  });
+
+  test("contingência (e): o cupom em contingência só se cancela depois de resolvida a tentativa anterior", async () => {
+    await sefazVoltou();
+    modo("autorizar-sem-resposta");
+    const pedido = await contaPaga();
+    await fechar(pedido).expect(200);
+    const [tentativa, contingencia] = await notasDa(pedido);
+    modo("autorizar");
+    // Só a transmissão: a contingência fica autorizada e a tentativa ainda sem consulta.
+    await transmitirContingencias(Date.now() + ESPERA_ENTRE_TENTATIVAS_MS + 1_000);
+    const cancelar = () => como("caixa").post(`/pdv/fiscal/notas/${contingencia.id}/cancelar`, { clientId: randomUUID(), justificativa: "Cliente desistiu da compra", autorizacao: supervisor() });
+    // Cancelar agora deixaria a tentativa autorizada na SEFAZ sem ninguém consultar.
+    expect((await cancelar().expect(409)).body.message).toMatch(/ainda não foi conferida/);
+    await rodada();
+    await rodada();
+    expect((await cancelar().expect(409)).body.message).toMatch(/substituição/);
+    await como("caixa").post(`/pdv/fiscal/notas/${tentativa.id}/cancelar-substituicao`, { autorizacao: supervisor() }).expect(200);
+    await cancelar().expect(200);
   });
 
   test("contingência (e): a original duplicada é cancelada por substituição (110112) pelo Caixa; a conta não muda", async () => {

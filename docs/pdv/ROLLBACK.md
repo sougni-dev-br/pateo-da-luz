@@ -947,3 +947,7 @@ Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_jun
 - **Migration** `20261226090000_pdv_fiscal_substituicao_cancelamento`: só substitui a função do gatilho `nota_fiscal_cancelamento_fixo` para aceitar a nota SUBSTITUIDA autorizada (com protocolo). Sem tabela nem coluna nova.
 - **Desfazer a migration:** recriar a função com a condição antiga (`OLD."estado" <> 'AUTORIZADA'`), do arquivo `20261223090000_pdv_fiscal_cancelamento`. Nota já cancelada por substituição continua cancelada (o evento está na SEFAZ).
 - **Desligar sem desfazer:** remover a rota (o botão passa a dar erro) ou não dar "pdv-fiscal aprovar" a ninguém; nada mais envia o evento.
+
+## Cancelamento do cupom de uma parte (conta dividida)
+- **O que é:** o mesmo `POST /pdv/fiscal/notas/:id/cancelar` passa a aceitar a nota de uma parte: cancela só ela, a parte volta a aberta com os pagamentos como estão e a conta fechada reabre (só com o turno aberto). Plano: `docs/PDV_CANCELAMENTO_PARTE_PLANO.md`.
+- **Sem migration.** Reverter o código basta. Conta que estiver reaberta na hora da reversão continua "dividida" e fecha normalmente pela parte; antes de reverter, feche as partes reabertas (o código antigo não aceita o segundo fechamento da conta).

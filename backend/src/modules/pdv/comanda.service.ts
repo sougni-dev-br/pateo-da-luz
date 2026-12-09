@@ -43,6 +43,13 @@ export async function mapa() {
   };
 }
 
+/** Reabrindo uma conta de balcão: o número dela, ou o próximo livre se outra comanda aberta já o usa. */
+export async function numeroLivreNoBalcao(tx: Tx, numero: number) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pdv-comanda-balcao'))`;
+  const emUso = await tx.pdvComanda.count({ where: { mesaId: null, numero, status: { in: [...ABERTAS] } } });
+  return emUso > 0 ? proximoNumeroAvulso(tx) : numero;
+}
+
 async function proximoNumeroAvulso(tx: Tx) {
   const ultima = await tx.pdvComanda.aggregate({ where: { mesaId: null, status: { in: [...ABERTAS] } }, _max: { numero: true } });
   return (ultima._max.numero ?? 0) + 1;

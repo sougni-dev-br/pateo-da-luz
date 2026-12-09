@@ -434,9 +434,9 @@ export const pdv = {
   danfeDoCupom: (notaId: string) => chamar<DadosDoDanfe>(`/pdv/turno/cupons/${id(notaId)}/danfe`),
   pendenciasFiscais: () => chamar<PendenciasFiscais>("/pdv/turno/cupons/pendencias"),
   reenviarCupom: (notaId: string) => post<{ situacao: "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE" | "CONTINGENCIA" }>(`/pdv/turno/cupons/${id(notaId)}/reenviar`, {}),
-  /** Cancelamento em até 30 min (evento na SEFAZ, conta cancelada, pagamentos estornados) e, depois, a ocorrência. Só pelo login do ERP. */
+  /** Cancelamento em até 30 min (evento na SEFAZ; conta cancelada e pagamentos estornados, ou só a parte reaberta) e, depois, a ocorrência. Só pelo login do ERP. */
   cancelarCupom: (clientId: string, notaId: string, justificativa: string, autorizacao: Autorizacao) =>
-    post<{ situacao: "CANCELADA"; estornados: number; caixaEntregue: boolean }>(`/pdv/fiscal/notas/${id(notaId)}/cancelar`, { clientId, justificativa, autorizacao }),
+    post<{ situacao: "CANCELADA"; estornados: number; caixaEntregue: boolean; parteReaberta?: number | null }>(`/pdv/fiscal/notas/${id(notaId)}/cancelar`, { clientId, justificativa, autorizacao }),
   /** Cancela por substituição (110112) a original que a SEFAZ autorizou além da contingência. Com supervisor; a conta não muda. */
   cancelarPorSubstituicao: (notaId: string, autorizacao: Autorizacao) =>
     post<{ situacao: "CANCELADA"; protocolo: string; numeroDaContingencia: number }>(`/pdv/fiscal/notas/${id(notaId)}/cancelar-substituicao`, { autorizacao }),
