@@ -171,6 +171,8 @@ export function casosDaTrilha(como: Como, gerenteId: string) {
     expect(restricoes).toEqual([
       { nome: "PdvIdentificacao_operadorId_fkey", alvo: '"PdvPessoa"' },
       { nome: "PdvModificadorOpcao_categoriaId_fkey", alvo: '"PdvCategoria"' },
+      // Ambiente de produção é do próprio PDV.
+      { nome: "PdvProduto_ambienteProducaoId_fkey", alvo: '"PdvAmbienteProducao"' },
       { nome: "PdvProduto_categoriaId_fkey", alvo: '"PdvCategoria"' },
       { nome: "PdvSenha_userId_fkey", alvo: '"PdvPessoa"' },
     ]);

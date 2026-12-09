@@ -492,3 +492,6 @@
 .pdv-digitador .pdv-teclado-acoes button { font-size: 16px; }
 .pdv-digitador-atalhos { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); width: min(420px, 100%); }
 .pdv-digitador-atalhos > * { flex: 1; min-height: 52px; }
+/* Comanda de produção que não saiu: uma linha por ambiente, com "Reimprimir" ao lado. */
+.pdv-aviso-producao { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pdv-aviso-producao li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

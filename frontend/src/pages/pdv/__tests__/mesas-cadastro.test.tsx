@@ -19,7 +19,7 @@ vi.mock("../../../api/pdv", async (original) => ({
 }));
 const mesa = (numero: number) => ({ id: `m${numero}`, numero, nome: null, capacidade: null, ativa: true });
 const dados = (numeros: number[]) => ({
-  produtos: [], mesas: numeros.map(mesa), modificadores: [], tabelas: [], terminais: [], categorias: [], pontosCaixa: [], configuracao: {},
+  produtos: [], mesas: numeros.map(mesa), modificadores: [], tabelas: [], terminais: [], categorias: [], pontosCaixa: [], ambientes: [], configuracao: {},
 }) as unknown as Dados;
 
 function abrirMesas(numeros: number[]) {

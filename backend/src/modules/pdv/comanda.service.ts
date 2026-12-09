@@ -5,6 +5,7 @@ import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { chaveDoEvento, eventoJaRegistrado, gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { conflito, idempotente, invalido, naoEncontrado, sessaoEhDoAutor, type Autor } from "./pdv.erros.js";
 import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, travarTurnoAberto, type Tx } from "./pedido.base.js";
+import { avisarMudancaDeMesa, imprimirEmSegundoPlano } from "./producao/producao.service.js";
 import { configuracao, turnoAberto } from "./turno.service.js";
 
 const ABERTAS = ["ABERTA", "CONTA_PEDIDA"] as const;
@@ -144,18 +145,24 @@ export async function alterarPessoas(comandaId: string, dados: { clientId: strin
 export async function transferirMesa(comandaId: string, dados: { clientId: string; mesaId: string; motivo: string }, autor: Autor) {
   const feito = await ajusteJaFeito(prisma, dados.clientId);
   if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
+  let aImprimir: string[] = [];
   const pedidoId = await prisma.$transaction(async (tx) => {
     const pedido = await pedidoAbertoDaComanda(tx, comandaId);
     const mesa = await tx.pdvMesa.findUnique({ where: { id: dados.mesaId } });
     if (!mesa?.ativa) throw naoEncontrado("Mesa");
     if (pedido.comanda.mesaId === mesa.id) throw invalido("A comanda já está nesta mesa.");
     await tx.pdvComanda.update({ where: { id: comandaId }, data: { mesaId: mesa.id, numero: mesa.numero } });
+    const naNovaMesa = { ...pedido, comanda: { ...pedido.comanda, numero: mesa.numero, mesa } };
+    aImprimir = await avisarMudancaDeMesa(tx, {
+      chave: dados.clientId, de: pedido, para: naNovaMesa, itens: pedido.itens.filter((i) => i.status === "ATIVO"), autor, motivo: dados.motivo,
+    });
     await registrarAjuste(tx, {
       clientId: dados.clientId, tipo: "TRANSFERENCIA_MESA", pedidoId: pedido.id, turnoId: pedido.turnoId, motivo: dados.motivo,
       detalhe: { deMesa: pedido.comanda.mesa?.numero ?? null, paraMesa: mesa.numero },
     }, autor);
     return pedido.id;
   });
+  imprimirEmSegundoPlano(aImprimir);
   return pedidoSerializado(pedidoId);
 }
 
@@ -164,6 +171,7 @@ export async function juntarComandas(destinoId: string, dados: { clientId: strin
   const feito = await ajusteJaFeito(prisma, dados.clientId);
   if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
   if (destinoId === dados.origemId) throw invalido("Escolha outra comanda para juntar.");
+  let aImprimir: string[] = [];
   const pedidoId = await prisma.$transaction(async (tx) => {
     const ids = await tx.pdvPedido.findMany({ where: { comandaId: { in: [destinoId, dados.origemId] }, status: "ABERTO" }, select: { id: true, comandaId: true } });
     const destinoPedido = ids.find((p) => p.comandaId === destinoId);
@@ -180,6 +188,9 @@ export async function juntarComandas(destinoId: string, dados: { clientId: strin
       throw conflito("A comanda de origem tem desconto, acréscimo ou serviço diferente desta. Desfaça esses ajustes antes de juntar.");
     }
     await tx.pdvItemPedido.updateMany({ where: { pedidoId: origem.id }, data: { pedidoId: destino.id } });
+    aImprimir = await avisarMudancaDeMesa(tx, {
+      chave: dados.clientId, de: origem, para: destino, itens: origem.itens.filter((i) => i.status === "ATIVO"), autor, motivo: dados.motivo,
+    });
     await recalcular(tx, origem.id);
     await recalcular(tx, destino.id);
     await tx.pdvPedido.update({ where: { id: origem.id }, data: { status: "CANCELADO", fechadoEm: new Date(), fechadoPorId: autor.userId } });
@@ -191,5 +202,6 @@ export async function juntarComandas(destinoId: string, dados: { clientId: strin
     }, autor);
     return destino.id;
   });
+  imprimirEmSegundoPlano(aImprimir);
   return pedidoSerializado(pedidoId);
 }

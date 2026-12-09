@@ -32,6 +32,7 @@ import { conferirSenha, MAX_ERROS_POR_APARELHO, MAX_TENTATIVAS } from "../senha.
 import { pdvRouter } from "../pdv.routes.js";
 import { casosFiscais } from "./fiscal.casos.js";
 import { casosDeEmissao } from "./emissao.casos.js";
+import { casosDaProducao } from "./producao.casos.js";
 import { casosDePessoas, type Conta } from "./pessoas.casos.js";
 import { casosDaTrilha } from "./trilha.casos.js";
 import { casosDaGestaoNoAparelho } from "./gestao.casos.js";
@@ -87,9 +88,9 @@ function como(quem: Quem | null) {
 }
 
 const TABELAS_PDV = [
-  "PdvEvento", "PdvAjusteAuditoria", "PdvPagamento", "PdvItemModificador", "PdvItemPedido", "PdvPedido", "PdvComanda", "PdvSessao",
+  "PdvImpressao", "PdvEvento", "PdvAjusteAuditoria", "PdvPagamento", "PdvItemModificador", "PdvItemPedido", "PdvPedido", "PdvComanda", "PdvSessao",
   "TurnoCaixaContagem", "TurnoCaixaMovimento", "TurnoCaixa", "PdvTabelaPrecoItem", "PdvTabelaPreco", "PdvModificadorOpcao",
-  "PdvProduto", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvCodigoSenha", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
+  "PdvProduto", "PdvAmbienteProducao", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvCodigoSenha", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
   "PdvEnvioResumo", "PdvDestinatarioResumo", "PdvPreferencias",
   "FiscalProduto", "FiscalTributoAproximado", "PdvCredenciadora", "FiscalCertificado", "FiscalEmitente",
   "PdvParteItem", "PdvParte", "PdvDivisao", "NotaFiscalEvento", "NotaFiscal", "FiscalLacuna", "FiscalNumeracao",
@@ -673,6 +674,8 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   // Fase 2 (c): NFC-e no fechamento, com o turno 2 aberto e os cadastros fiscais da Fase 2 (a).
   casosDeEmissao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
   casosDaDivisao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
+  // Comandas de produção por ambiente (Cozinha, Bar…), com a impressora de teste.
+  casosDaProducao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
 
   // Fase A1 (d): pessoas e papéis do próprio PDV.
   casosDePessoas(como, comoConta, USUARIOS.gerente.id, USUARIOS.caixa.id);

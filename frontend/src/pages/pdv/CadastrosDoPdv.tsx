@@ -16,6 +16,7 @@ import { useEuNoPdv } from "./useEuNoPdv";
 
 const ABAS = [
   { value: "produtos", label: "Produtos" },
+  { value: "ambientes", label: "Ambientes de produção" },
   { value: "categorias", label: "Grupos" },
   { value: "mesas", label: "Mesas" },
   { value: "modificadores", label: "Modificadores" },
@@ -73,6 +74,7 @@ export function CadastrosDoPdv({ noAparelho = false }: { noAparelho?: boolean } 
         {(quem.carregando || (!dados && !erro)) && <p className="pdv-muted">Carregando…</p>}
         {!quem.carregando && <>
         {comum && aba === "produtos" && <Produtos {...comum} />}
+        {comum && aba === "ambientes" && <Ambientes {...comum} />}
         {comum && aba === "categorias" && <Categorias {...comum} />}
         {comum && aba === "mesas" && <Mesas {...comum} />}
         {comum && aba === "modificadores" && <Modificadores {...comum} />}
@@ -143,22 +145,29 @@ function Produtos({ dados, podeEditar, aoSalvar }: Props<Produto>) {
       formulario={editando && <FormProduto key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} dados={dados} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
       {dados.produtos.map((p) => (
         <Linha key={p.id} titulo={p.nome} ativo={p.ativo} podeEditar={podeEditar} aoEditar={() => editar(p)}
-          detalhe={`código ${p.codigo}${p.atalho ? ` · atalho ${p.atalho}` : ""} · ${p.categoria} · ${TIPOS_PRODUTO[p.tipo as keyof typeof TIPOS_PRODUTO] ?? p.tipo} · ${reais(p.precoBase)}`} />
+          detalhe={`código ${p.codigo}${p.atalho ? ` · atalho ${p.atalho}` : ""} · ${p.categoria} · ${TIPOS_PRODUTO[p.tipo as keyof typeof TIPOS_PRODUTO] ?? p.tipo} · ${reais(p.precoBase)}${p.producaoAtiva ? ` · produção: ${dados.ambientes.find((a) => a.id === p.ambienteProducaoId)?.nome ?? "?"}` : ""}`} />
       ))}
     </Lista>
   );
 }
 
 function FormProduto({ registro, dados, aoFechar, aoSalvar }: { registro: Produto | null; dados: Dados; aoFechar: () => void; aoSalvar: () => void }) {
-  const [f, setF] = useState({ nome: registro?.nome ?? "", categoriaId: registro?.categoriaId ?? "", tipo: registro?.tipo ?? "UNITARIO", preco: registro ? registro.precoBase.replace(".", ",") : "", atalho: registro?.atalho ?? "", ativo: registro?.ativo ?? true });
+  const [f, setF] = useState({
+    nome: registro?.nome ?? "", categoriaId: registro?.categoriaId ?? "", tipo: registro?.tipo ?? "UNITARIO", preco: registro ? registro.precoBase.replace(".", ",") : "",
+    atalho: registro?.atalho ?? "", ativo: registro?.ativo ?? true, producaoAtiva: registro?.producaoAtiva ?? false, ambienteProducaoId: registro?.ambienteProducaoId ?? "",
+  });
+  // Ambiente desativado continua na lista só para o produto que já o usa.
+  const ambientes = dados.ambientes.filter((a) => a.ativo || a.id === registro?.ambienteProducaoId);
   const { ocupado, erro, setErro, rodar } = useAcao();
   const salvar = async () => {
     const precoBase = valorParaEnvio(f.preco);
     if (!precoBase) return setErro("Informe o preço, por exemplo 39,90.");
     if (!f.categoriaId) return setErro("Escolha o grupo.");
+    if (f.producaoAtiva && !f.ambienteProducaoId) return setErro("Escolha o ambiente de produção (ex.: Cozinha).");
     const ok = await rodar(() => pdv.salvar("produtos", registro?.id ?? null, {
       nome: f.nome.trim(), categoriaId: f.categoriaId, tipo: f.tipo, precoBase, ativo: f.ativo,
       atalho: f.atalho.trim() || null, dishId: registro?.dishId ?? null, productId: registro?.productId ?? null,
+      producaoAtiva: f.producaoAtiva, ambienteProducaoId: f.ambienteProducaoId || null,
     }));
     if (ok !== null) aoSalvar();
   };
@@ -186,6 +195,75 @@ function FormProduto({ registro, dados, aoFechar, aoSalvar }: { registro: Produt
         <TextField label={f.tipo === "PESO" ? "Preço por kg (R$)" : "Preço (R$)"} inputMode="decimal" value={f.preco} onChange={(e) => setF({ ...f, preco: e.target.value })} />
       </div>
       {dados.categorias.length === 0 && <Alert tone="warning">Não há grupo ativo. Cadastre um na aba Grupos antes de criar produtos.</Alert>}
+      <div className="pdv-linha-campos">
+        <label className="pdv-campo pdv-campo-linha">
+          <Switch checked={f.producaoAtiva} onChange={(producaoAtiva) => setF({ ...f, producaoAtiva })} label="Produção" /> <span>Produção</span>
+        </label>
+        {f.producaoAtiva && (
+          <label className="pdv-campo">
+            <span>Ambiente de produção</span>
+            <select value={f.ambienteProducaoId} onChange={(e) => setF({ ...f, ambienteProducaoId: e.target.value })}>
+              <option value="" disabled>{ambientes.length ? "Escolha" : "Nenhum ambiente cadastrado"}</option>
+              {ambientes.map((a) => <option key={a.id} value={a.id}>{a.nome}{a.impressoraHost ? "" : " (sem impressora)"}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      {f.producaoAtiva && <p className="pdv-muted">Ao lançar, o item sai na comanda de produção do ambiente; se for cancelado depois, sai a comanda de cancelamento.</p>}
+      <CampoAtivo ativo={f.ativo} aoMudar={(ativo) => setF({ ...f, ativo })} />
+    </Formulario>
+  );
+}
+
+type Ambiente = Dados["ambientes"][number];
+function Ambientes({ dados, podeEditar, aoSalvar }: Props<Ambiente>) {
+  const { editando, novo, editar, fechar } = useEdicao<Ambiente>();
+  const [teste, setTeste] = useState<{ id: string; texto: string; ok: boolean } | null>(null);
+  const { rodar } = useAcao();
+  const usam = (id: string) => dados.produtos.filter((p) => p.producaoAtiva && p.ambienteProducaoId === id).length;
+  const testar = async (a: Ambiente) => {
+    const r = await rodar(() => pdv.testarAmbiente(a.id));
+    if (r) setTeste({ id: a.id, ok: r.ok, texto: r.ok ? `Teste enviado à impressora do ${a.nome}.` : `A impressora do ${a.nome} não imprimiu: ${r.erro}.` });
+  };
+  return (
+    <Lista titulo="Ambientes de produção" vazio={dados.ambientes.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormAmbiente key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+      {dados.ambientes.map((a) => (
+        <li key={a.id} className={a.ativo ? "" : "pdv-inativo"}>
+          <div>
+            <strong>{a.nome}</strong>
+            <small>{a.impressoraHost ? `impressora ${a.impressoraHost}:${a.impressoraPorta}` : "sem impressora"} · {produtosDoGrupo(usam(a.id))}{a.ativo ? "" : " · inativo"}</small>
+            {teste?.id === a.id && <Alert tone={teste.ok ? "success" : "error"}>{teste.texto}</Alert>}
+          </div>
+          {podeEditar && a.impressoraHost && <Button size="sm" variant="secondary" onClick={() => void testar(a)}>Testar impressão</Button>}
+          {podeEditar && <button type="button" className="pdv-icone" aria-label={`Editar ${a.nome}`} onClick={() => editar(a)}><Pencil size={15} aria-hidden /></button>}
+        </li>
+      ))}
+    </Lista>
+  );
+}
+
+/** 192.168.x.x, 10.x.x.x ou 172.16–31.x.x: a térmica fica na rede do restaurante. */
+const IP_DA_REDE = /^(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}$/;
+function FormAmbiente({ registro, aoFechar, aoSalvar }: { registro: Ambiente | null; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ nome: registro?.nome ?? "", host: registro?.impressoraHost ?? "", porta: String(registro?.impressoraPorta ?? 9100), ativo: registro?.ativo ?? true });
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  const salvar = async () => {
+    if (f.nome.trim().length < 2) return setErro("Informe o nome do ambiente (ex.: Cozinha).");
+    const host = f.host.trim();
+    if (host && !IP_DA_REDE.test(host)) return setErro("Informe o IP da impressora na rede do restaurante, por exemplo 192.168.0.50.");
+    const porta = Number(f.porta);
+    if (!Number.isInteger(porta) || porta < 9100 || porta > 9109) return setErro("Porta das térmicas: 9100 a 9109.");
+    const ok = await rodar(() => pdv.salvar("ambientes", registro?.id ?? null, { nome: f.nome.trim(), impressoraHost: host || null, impressoraPorta: porta, ativo: f.ativo }));
+    if (ok !== null) aoSalvar();
+  };
+  return (
+    <Formulario titulo={registro ? `Editar ${registro.nome}` : "Novo ambiente de produção"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+      <TextField label="Nome" value={f.nome} maxLength={40} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: Cozinha" autoFocus />
+      <div className="pdv-linha-campos">
+        <TextField label="IP da impressora" value={f.host} maxLength={15} inputMode="decimal" onChange={(e) => setF({ ...f, host: e.target.value })} placeholder="192.168.0.50" hint="Vazio: a comanda espera e sai quando cadastrar" />
+        <TextField label="Porta" value={f.porta} maxLength={4} inputMode="numeric" onChange={(e) => setF({ ...f, porta: e.target.value })} hint="9100 a 9109 (quase sempre 9100)" />
+      </div>
       <CampoAtivo ativo={f.ativo} aoMudar={(ativo) => setF({ ...f, ativo })} />
     </Formulario>
   );
