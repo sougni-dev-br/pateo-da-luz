@@ -1,5 +1,5 @@
 // Chamadas do PDV nativo. Valores em dinheiro chegam como texto ("12.50"); a tela converte com lib/dinheiro.
-import { API_BASE_URL, ApiError, downloadPdvRastreabilidadeCsv, downloadPdvXmlDaNota, request } from "./client";
+import { abrirFluxo, API_BASE_URL, ApiError, downloadPdvRastreabilidadeCsv, downloadPdvXmlDaNota, request } from "./client";
 
 export const FORMAS = ["DINHEIRO", "CREDITO", "DEBITO", "PIX_ESTATICO", "VALE_REFEICAO", "VALE_ALIMENTACAO", "OUTRO"] as const;
 export type Forma = (typeof FORMAS)[number];
@@ -101,6 +101,7 @@ export type Pedido = {
   trocoValor: string; fechadoEm: string | null;
   nota: NotaDaConta | null;
   divisao?: DivisaoDaConta | null;
+  impressoesPendentes?: ImpressaoPendente[];
 };
 
 export type EstadoDaNota = "ENVIADA" | "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "DESCARTADA" | "CONTINGENCIA_PENDENTE" | "CANCELADA" | "SUBSTITUIDA";
@@ -169,8 +170,20 @@ export type AbrirTurno = {
   liberacao?: { supervisorId: string; pin: string; motivo: string };
 };
 
+export type AmbienteDeProducao = { id: string; nome: string; impressoraHost: string | null; impressoraPorta: number; ativo: boolean };
+/** Comanda de produção que não saiu (falhou, sem impressora ou ainda na fila). */
+export type ImpressaoPendente = {
+  id: string; tipo: "PRODUCAO" | "CANCELAMENTO" | "TRANSFERENCIA"; status: "PENDENTE" | "IMPRIMINDO" | "FALHOU" | "SEM_IMPRESSORA";
+  ultimoErro: string | null; tentativas: number; criadaEm: string; ambiente: string;
+};
+
 export type CadastrosDoPdv = {
-  produtos: Array<{ id: string; codigo: string; nome: string; categoriaId: string; categoria: string; tipo: string; precoBase: string; ativo: boolean; atalho: string | null; dishId: string | null; productId: string | null }>;
+  produtos: Array<{
+    id: string; codigo: string; nome: string; categoriaId: string; categoria: string; tipo: string; precoBase: string; ativo: boolean; atalho: string | null;
+    dishId: string | null; productId: string | null; producaoAtiva: boolean; ambienteProducaoId: string | null;
+  }>;
+  /** Ambientes de produção (Cozinha, Bar…) com a térmica de rede de cada um. */
+  ambientes: AmbienteDeProducao[];
   mesas: Array<{ id: string; numero: number; nome: string | null; capacidade: number | null; ativa: boolean }>;
   modificadores: Array<{ id: string; produtoId: string | null; categoriaId: string | null; descricao: string; precoAdicional: string; ativo: boolean }>;
   tabelas: Array<{ id: string; nome: string; diasSemana: number[]; horaInicio: string; horaFim: string; ativa: boolean; itens: Array<{ produtoId: string; preco: string }> }>;
@@ -279,6 +292,60 @@ async function chamarAparelho<T>(rota: string, init: RequestInit = {}, { gestao 
   throw new ApiError(typeof corpo?.message === "string" ? corpo.message : `Erro HTTP ${resposta.status}`, resposta.status, corpo ?? undefined);
 }
 
+/** Espera antes de reconectar o aviso ao vivo que caiu (rede, servidor reiniciando): dobra a cada falha, até 1 minuto. */
+const RECONECTAR_MS = 2_000;
+const RECONECTAR_MAXIMO_MS = 60_000;
+
+/**
+ * Aviso ao vivo do servidor: chama `aoMudar` a cada gravação de qualquer pessoa no PDV (o aviso não traz dado; a tela
+ * relê o que mostra). Reconecta sozinho. Devolve a função que para de ouvir.
+ */
+export function ouvirMudancas(aoMudar: () => void): () => void {
+  const parar = new AbortController();
+  const abrir = () => {
+    if (!modoAparelho) return abrirFluxo("/pdv/ao-vivo", parar.signal, comSessao());
+    const token = tokenDoAparelho();
+    return fetch(`${API_BASE_URL}/pdv-aparelho/ao-vivo`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: parar.signal, cache: "no-store" });
+  };
+  const ouvir = async () => {
+    let espera = RECONECTAR_MS;
+    let jaConectou = false;
+    while (!parar.signal.aborted) {
+      try {
+        const resposta = await abrir();
+        // Sessão vencida: não adianta insistir; a próxima tela que a pessoa abrir leva ao login.
+        if (resposta.status === 401) return;
+        if (!resposta.ok || !resposta.body) throw new Error(`HTTP ${resposta.status}`);
+        espera = RECONECTAR_MS;
+        // O aviso da primeira conexão repete a carga inicial da tela; o de uma reconexão relê o que mudou no intervalo.
+        let ignorar = !jaConectou;
+        jaConectou = true;
+        const leitor = resposta.body.pipeThrough(new TextDecoderStream()).getReader();
+        let resto = "";
+        for (;;) {
+          const { value, done } = await leitor.read();
+          if (done) break;
+          resto += value;
+          const blocos = resto.split("\n\n");
+          resto = blocos.pop() ?? "";
+          for (const bloco of blocos) {
+            if (!bloco.startsWith("event: mudou")) continue;
+            if (ignorar) { ignorar = false; continue; }
+            aoMudar();
+          }
+        }
+      } catch {
+        // Cai para a espera e tenta de novo; parar() encerra o laço.
+      }
+      if (parar.signal.aborted) return;
+      await new Promise((r) => setTimeout(r, espera));
+      espera = Math.min(espera * 2, RECONECTAR_MAXIMO_MS);
+    }
+  };
+  void ouvir();
+  return () => parar.abort();
+}
+
 const chamar = <T>(rota: string, init?: RequestInit) => (modoAparelho ? chamarAparelho<T>(rota, init) : request<T>(rota, init));
 
 const json = (method: string, corpo?: unknown): RequestInit => ({
@@ -380,7 +447,10 @@ export const pdv = {
   definirSenha: (senha: string) => post("/pdv/senha", { senha }),
 
   cadastros: () => chamar<CadastrosDoPdv>("/pdv/cadastros"),
-  salvar: (tipo: "produtos" | "categorias" | "mesas" | "modificadores" | "tabelas" | "terminais" | "pontos-caixa", registroId: string | null, dados: unknown) =>
+  testarAmbiente: (ambienteId: string) => post<{ ok: true } | { ok: false; erro: string }>(`/pdv/cadastros/ambientes/${id(ambienteId)}/teste`),
+  reimprimirComanda: (impressaoId: string) =>
+    post<{ resultado: "IMPRESSA" | "FALHOU" | "IGNORADA"; status: string; ultimoErro: string | null }>(`/pdv/impressoes/${id(impressaoId)}/reimprimir`),
+  salvar: (tipo: "produtos" | "categorias" | "mesas" | "modificadores" | "tabelas" | "terminais" | "pontos-caixa" | "ambientes", registroId: string | null, dados: unknown) =>
     chamar(`/pdv/cadastros/${tipo}${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
   mesasEmLote: (dados: { de: number; ate: number; capacidade: number | null }) => post<{ criadas: number; jaExistiam: number }>("/pdv/cadastros/mesas/lote", dados),
   salvarConfiguracao: (dados: EstadoPdv["configuracao"] & { modoCaixa?: ModoCaixa }) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),

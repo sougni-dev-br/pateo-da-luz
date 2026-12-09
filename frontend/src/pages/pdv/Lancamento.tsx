@@ -12,6 +12,8 @@ import { useImpressaoDaPreConta } from "./ImpressaoPreConta";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { Rascunho, type LinhaDoRascunho } from "./Rascunho";
 import { tentar, useAcao } from "./useAcao";
+import { useAoVivo } from "./useAoVivo";
+import { AvisoDaProducao } from "./AvisoDaProducao";
 
 type Props = {
   pedidoId: string;
@@ -80,6 +82,21 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
 
   const carregar = useCallback(() => rodar(async () => setPedido(await pdv.pedido(pedidoId))), [pedidoId, rodar]);
   useEffect(() => { setPedido(null); setRascunho([]); setPainel("conta"); void carregar(); }, [carregar]);
+  // Ao vivo: outra pessoa mexeu nesta conta (lançou, pagou, transferiu). Relê calado; durante uma ação daqui, quem
+  // atualiza é a resposta dela. O rascunho não é tocado.
+  // Só vale a resposta da conta que está na tela e se nada foi gravado daqui enquanto ela vinha: uma leitura atrasada
+  // nunca põe por cima o resultado de um lançamento (o que levaria a lançar de novo) nem a conta de antes de uma troca.
+  const contaNaTela = useRef(pedidoId);
+  contaNaTela.current = pedidoId;
+  const gravacoes = useRef(0);
+  useAoVivo(() => {
+    if (ocupado) return;
+    const conta = pedidoId;
+    const desde = gravacoes.current;
+    void pdv.pedido(conta).then((p) => {
+      if (p.id === contaNaTela.current && gravacoes.current === desde) setPedido(p);
+    }).catch(() => undefined);
+  });
   // Conta paga esperando a nota (Reenviar) ou dividida (receber por parte): o que resta fazer está no painel de pagamento.
   const esperandoNota = pedido?.status === "AGUARDANDO_NOTA" || pedido?.status === "DIVIDIDA";
   useEffect(() => { if (esperandoNota) setPainel("pagar"); }, [esperandoNota]);
@@ -91,6 +108,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
 
   // A comanda foi juntada em outra: o pedido daqui foi cancelado, segue para o destino.
   const atualizar = useCallback((proximo: Pedido) => {
+    gravacoes.current += 1;
     if (proximo.id !== pedidoId) aoTrocarDeConta(proximo.id);
     else setPedido(proximo);
   }, [pedidoId, aoTrocarDeConta]);
@@ -220,6 +238,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
       </nav>
 
       {erro && <div ref={avisoRef}><Alert tone="error">{erro}</Alert></div>}
+      <AvisoDaProducao pedido={pedido} aoAtualizar={atualizar} />
 
       <div className="pdv-lancamento-corpo">
         {/* Conta à esquerda e produtos à direita, como no caixa que a equipe já usa. */}

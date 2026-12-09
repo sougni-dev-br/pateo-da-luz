@@ -18,6 +18,7 @@ import { cancelarNota, registrarOcorrencia } from "../fiscal/emissao/cancelament
 import { catalogo } from "./catalogo.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, transferirItem } from "./itens.service.js";
+import { reimprimir, salvarAmbiente, testarAmbiente } from "./producao/producao.service.js";
 import { estornarPagamento, registrarPagamento } from "./pagamento.service.js";
 import { ponte } from "./erp/ponte.js";
 import { desfazerDivisao, dividirPedido, fecharParte, informarConsumidorDaParte, redividir } from "./divisao.service.js";
@@ -41,6 +42,7 @@ import {
 } from "./resumo.service.js";
 import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 import { copiarTrilhaAoTerminar } from "./trilha.service.js";
+import { avisarAoTerminar, fluxoDeMudancas } from "./aovivo.js";
 
 // No /pdv pelo login do ERP, o middleware abaixo confere a sessão do ERP (pela ponte, com a troca obrigatória de senha),
 // acha a pessoa do PDV ligada à conta e aplica a regra de rota do PDV (permissoes.ts) à permissão DELA. No
@@ -48,6 +50,7 @@ import { copiarTrilhaAoTerminar } from "./trilha.service.js";
 // autoriza é conferida dentro do serviço.
 export const pdvRouter = Router();
 pdvRouter.use(copiarTrilhaAoTerminar);
+pdvRouter.use(avisarAoTerminar);
 
 /** Só a própria pessoa e o que ela pode: vale para qualquer pessoa ativa ligada à conta, mesmo sem permissão nenhuma. */
 const ROTA_EU = "/eu";
@@ -190,6 +193,11 @@ export function registrarAtendimento(router: Router) {
     ? estado({ aparelhoId: autor.aparelhoId }, autor.sessao?.id ?? null)
     : estado({ userId: autor.userId }, sessaoDoCabecalho(r)))));
   router.get("/mapa", leitura(() => mapa()));
+  // Aviso ao vivo (Server-Sent Events): a tela de mesas e a conta releem na hora em que alguém grava algo.
+  router.get("/ao-vivo", async (request, response) => {
+    if (!(await autorDaSessao(request, response))) return;
+    fluxoDeMudancas(request, response);
+  });
   router.get("/catalogo", leitura(() => catalogo()));
   router.get("/supervisores", leitura((autor) => listarSupervisores(autor.userId)));
   // Preferências de tela de quem está operando (a pessoa identificada no aparelho, ou a da conta do ERP).
@@ -212,6 +220,8 @@ export function registrarAtendimento(router: Router) {
   router.post("/pedidos/:id/itens", atendimento(s.lancarItensSchema, (d, a, r) => lancarItens(p(r), d.itens, a), 201));
   router.post("/pedidos/:id/enviar", atendimento(s.enviarSchema, (d, a, r) => enviarParaProducao(p(r), d, a)));
   router.post("/itens/:id/cancelar", atendimento(s.cancelarItemSchema, (d, a, r) => cancelarItem(p(r), d, a)));
+  // Comanda de produção que não saiu (ou 2ª via): imprime agora.
+  router.post("/impressoes/:id/reimprimir", atendimento(s.vazioSchema, (_d, a, r) => reimprimir(p(r), a)));
   router.post("/itens/:id/transferir", atendimento(s.transferirItemSchema, (d, a, r) => transferirItem(p(r), d, a)));
   router.patch("/itens/:id/observacao", atendimento(s.observacaoSchema, (d, a, r) => editarObservacao(p(r), d, a)));
   router.post("/pedidos/:id/desconto", atendimento(s.descontoSchema, (d, a, r) => aplicarDesconto(p(r), d, a)));
@@ -305,6 +315,9 @@ export function registrarGestao(router: Router) {
   router.get("/cadastros", leitura(() => listarCadastros()));
   router.post("/cadastros/produtos", escrita(s.produtoSchema, (d, a) => salvarProduto(null, d, a), 201));
   router.put("/cadastros/produtos/:id", escrita(s.produtoSchema, (d, a, r) => salvarProduto(p(r), d, a)));
+  router.post("/cadastros/ambientes", escrita(s.ambienteSchema, (d, a) => salvarAmbiente(null, d, a), 201));
+  router.put("/cadastros/ambientes/:id", escrita(s.ambienteSchema, (d, a, r) => salvarAmbiente(p(r), d, a)));
+  router.post("/cadastros/ambientes/:id/teste", escrita(s.vazioSchema, (_d, a, r) => testarAmbiente(p(r), a)));
   router.post("/cadastros/categorias", escrita(s.categoriaSchema, (d, a) => salvarCategoria(null, d, a), 201));
   router.put("/cadastros/categorias/:id", escrita(s.categoriaSchema, (d, a, r) => salvarCategoria(p(r), d, a)));
   router.post("/cadastros/mesas", escrita(s.mesaSchema, (d, a) => salvarMesa(null, d, a), 201));

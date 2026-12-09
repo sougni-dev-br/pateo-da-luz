@@ -39,6 +39,7 @@ describe("mapa de mesas: preferência das mesas livres", () => {
     vi.mocked(pdv.mapa).mockResolvedValue(salaoGrande());
     vi.mocked(pdv.preferencias).mockResolvedValue({ mostrarMesasLivres: true });
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
     expect(await screen.findByText("348 livres de 350")).toBeInTheDocument();
     expect(botoesDeMesa()).toHaveLength(350);
     expect(screen.getByRole("button", { name: "Mesa 350: Livre" })).toBeInTheDocument();
@@ -50,20 +51,24 @@ describe("mapa de mesas: preferência das mesas livres", () => {
     vi.mocked(pdv.abrirComanda).mockResolvedValue({ id: "novo" } as never);
     const aoAbrirConta = vi.fn();
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={aoAbrirConta} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
     expect(await screen.findByText("348 livres de 350 · livres escondidas")).toBeInTheDocument();
     expect(botoesDeMesa().map((b) => /^Mesa \d+: \w+/.exec(b.getAttribute("aria-label") ?? "")?.[0])).toEqual(["Mesa 12: Ocupada", "Mesa 310: Ocupada"]);
+    fireEvent.click(screen.getByRole("button", { name: "Teclado" }));
     const teclado = screen.getByRole("group", { name: "Teclado: número da mesa" });
     for (const t of ["3", "4", "0", "OK"]) fireEvent.click(within(teclado).getByRole("button", { name: t === "OK" ? /OK/ : t }));
     await waitFor(() => expect(pdv.abrirComanda).toHaveBeenCalledWith(expect.objectContaining({ mesaId: "m340", sessaoId: "s1" })));
     expect(aoAbrirConta).toHaveBeenCalledWith("novo");
   });
 
-  test("tudo livre e escondido: aviso no lugar da grade, com o campo do número", async () => {
+  test("tudo livre e escondido: aviso no lugar da grade, com a volta ao teclado", async () => {
     vi.mocked(pdv.mapa).mockResolvedValue(todasLivres());
     vi.mocked(pdv.preferencias).mockResolvedValue({ mostrarMesasLivres: false });
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
     expect(await screen.findByText(/Nenhuma mesa ocupada agora/)).toBeInTheDocument();
     expect(botoesDeMesa()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Teclado" }));
     expect(screen.getByLabelText("Mesa nº")).toBeInTheDocument();
   });
 
@@ -72,6 +77,7 @@ describe("mapa de mesas: preferência das mesas livres", () => {
     vi.mocked(pdv.preferencias).mockResolvedValue({ mostrarMesasLivres: true });
     vi.mocked(pdv.salvarPreferencias).mockResolvedValue({ mostrarMesasLivres: false });
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
     await screen.findByText("348 livres de 350");
     fireEvent.click(screen.getByRole("button", { name: "Preferências" }));
     const chave = await screen.findByRole("switch", { name: "Mostrar as mesas livres no mapa" });
@@ -87,6 +93,7 @@ describe("mapa de mesas: preferência das mesas livres", () => {
     vi.mocked(pdv.preferencias).mockResolvedValue({ mostrarMesasLivres: true });
     vi.mocked(pdv.salvarPreferencias).mockRejectedValue(new ApiError("Sem conexão com o servidor.", 0));
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
     await screen.findByText("348 livres de 350");
     fireEvent.click(screen.getByRole("button", { name: "Preferências" }));
     const chave = await screen.findByRole("switch", { name: "Mostrar as mesas livres no mapa" });
@@ -100,6 +107,7 @@ describe("mapa de mesas: preferência das mesas livres", () => {
     vi.mocked(pdv.mapa).mockResolvedValue(salaoGrande());
     vi.mocked(pdv.preferencias).mockRejectedValue(new Error("falhou"));
     render(<MapaDeMesas sessaoId="s1" podeVender={false} aoAbrirConta={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
     expect(await screen.findByText("348 livres de 350")).toBeInTheDocument();
     expect(botoesDeMesa()).toHaveLength(350);
     expect(screen.queryByRole("button", { name: "Preferências" })).not.toBeInTheDocument();
@@ -110,6 +118,7 @@ describe("mapa de mesas: preferência das mesas livres", () => {
     vi.mocked(pdv.preferencias).mockResolvedValue({ mostrarMesasLivres: true });
     vi.mocked(pdv.salvarPreferencias).mockImplementation(() => new Promise<Preferencias>((ok) => { responder = ok; }));
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
     await screen.findByText("348 livres de 350");
     fireEvent.click(screen.getByRole("button", { name: "Preferências" }));
     const chave = await screen.findByRole("switch", { name: "Mostrar as mesas livres no mapa" });
@@ -128,9 +137,10 @@ describe("mapa de mesas: preferência das mesas livres", () => {
       .mockImplementationOnce(() => new Promise<Preferencias>((ok) => { leituraVelha = ok; }));
     vi.mocked(pdv.salvarPreferencias).mockResolvedValue({ mostrarMesasLivres: false });
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
     await screen.findByText("348 livres de 350");
-    // A atualização do mapa relê as preferências; a resposta fica presa na rede.
-    fireEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+    // Voltar à janela relê o mapa e as preferências; a resposta fica presa na rede.
+    fireEvent(window, new Event("focus"));
     await waitFor(() => expect(pdv.preferencias).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole("button", { name: "Preferências" }));
     fireEvent.click(await screen.findByRole("switch", { name: "Mostrar as mesas livres no mapa" }));
@@ -147,8 +157,9 @@ describe("mapa de mesas: preferência das mesas livres", () => {
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
     await waitFor(() => expect(pdv.mapa).toHaveBeenCalled());
     expect(screen.getByText("Carregando mesas…")).toBeInTheDocument();
-    expect(botoesDeMesa()).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /^Ver mesas/ })).not.toBeInTheDocument();
     await act(async () => responder({ mostrarMesasLivres: false }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
     expect(await screen.findByText("348 livres de 350 · livres escondidas")).toBeInTheDocument();
     expect(botoesDeMesa()).toHaveLength(2);
   });

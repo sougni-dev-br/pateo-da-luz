@@ -13,6 +13,11 @@ const incluirPedido = {
   pagamentos: { orderBy: { lancadoEm: "asc" } },
   comanda: { include: { mesa: true } },
   turno: { select: { id: true, status: true, numero: true } },
+  // Comandas de produção que não saíram (a tela avisa e oferece "Reimprimir").
+  impressoes: {
+    where: { status: { notIn: ["IMPRESSA", "DESCARTADA"] } }, orderBy: { createdAt: "asc" },
+    select: { id: true, tipo: true, status: true, ultimoErro: true, tentativas: true, createdAt: true, ambiente: { select: { nome: true } } },
+  },
   // A nota mais recente: a viva, ou a última recusada (a tela mostra o motivo e oferece "Reenviar").
   notas: {
     where: { parteId: null }, orderBy: { createdAt: "desc" }, take: 1,
@@ -173,6 +178,9 @@ export function serializarPedido(pedido: PedidoCompleto) {
     fechadoEm: pedido.fechadoEm,
     nota: pedido.notas[0] ?? null,
     divisao: serializarPartes(pedido),
+    impressoesPendentes: pedido.impressoes.map((i) => ({
+      id: i.id, tipo: i.tipo, status: i.status, ultimoErro: i.ultimoErro, tentativas: i.tentativas, criadaEm: i.createdAt, ambiente: i.ambiente.nome,
+    })),
   };
 }
 

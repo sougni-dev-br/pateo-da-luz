@@ -12,7 +12,7 @@ vi.mock("../../../api/pdv", async (original) => ({
 }));
 
 // Dados fictícios.
-const estado = (p: Partial<EstadoPdv>) => ({ hoje: "2026-12-08", turno: null, turnosEmConferencia: [], modoCaixa: "POR_PESSOA", pontosCaixa: [], sessao: null, terminais: [], configuracao: {}, ...p }) as unknown as EstadoPdv;
+const estado = (p: Partial<EstadoPdv>) => ({ hoje: "2026-12-08", turno: null, turnosEmConferencia: [], modoCaixa: "POR_PESSOA", pontosCaixa: [], ambientes: [], sessao: null, terminais: [], configuracao: {}, ...p }) as unknown as EstadoPdv;
 const turno = { id: "t1", numero: 2, dataOperacional: "2026-12-08", modoCaixa: "POR_PESSOA", abertoEm: "2026-12-08T18:00:00Z" } as EstadoPdv["turno"];
 
 const NADA: Acoes = { view: false, create: false, edit: false, delete: false, approve: false, admin: false };

@@ -158,6 +158,7 @@ describe("abrir mesa", () => {
     vi.mocked(pdv.abrirComanda).mockRejectedValueOnce(new Error("Sem conexão com o servidor.")).mockResolvedValueOnce(conta({ id: "p9" }));
     const aoAbrirConta = vi.fn();
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={aoAbrirConta} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Mesa 2: Livre" }));
     await screen.findByText("Sem conexão com o servidor.");
     fireEvent.click(screen.getByRole("button", { name: "Mesa 2: Livre" }));
