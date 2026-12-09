@@ -18,11 +18,13 @@ import {
   downloadDrePdf,
   getDRECategories,
   getDREDrill,
+  getDRELineDrill,
   getDREPending,
   getDRESummary,
   saveDRECategory as saveDRECategoryApi,
   seedDRECategories,
   type DRECategory,
+  type DRELinhaDetalhe,
   type DREExpenseGroup,
   type DREPendingRow,
   type DRESummary,
@@ -55,8 +57,19 @@ type DrillRow = {
   status: string;
   dreCategoryId: string | null;
   dreCategoryName: string;
-  // "EXTRA" = diária de extra (não é parcela de compra: sem troca de categoria).
-  origem?: "EXTRA";
+  // "EXTRA" = diária de extra; "FOLHA" = item da folha (não são parcela de compra: sem troca de categoria).
+  origem?: "EXTRA" | "FOLHA" | "GUIA" | "ITEM";
+  produto?: string;
+  tipoGuia?: string;
+  tipoFolha?: string;
+  periodoFolha?: string;
+  // Gorjeta repassada que está dentro do valor lançado e já saiu de Pessoal (ver dre-gorjeta.ts).
+  gorjetaAbatida?: number;
+};
+
+const TIPO_FOLHA_LABEL: Record<string, string> = {
+  SALARIO: "Salário", RESCISAO: "Rescisão", ADIANTAMENTO: "Adiantamento",
+  VALE_TRANSPORTE: "Vale-transporte", FERIAS: "Férias", DECIMO_TERCEIRO: "13º salário",
 };
 
 type FilterMode = "month" | "range";
@@ -94,7 +107,7 @@ function colorClass(v: number) {
 function statusLabel(s: string) {
   const map: Record<string, string> = {
     OPEN: "Aberto", PAID: "Pago", PAID_LATE: "Pago c/ atraso",
-    OVERDUE: "Vencido", CANCELLED: "Cancelado",
+    OVERDUE: "Vencido", CANCELLED: "Cancelado", COMPRA: "Compra",
   };
   return map[s] ?? s;
 }
@@ -139,6 +152,9 @@ export function DRE() {
   const [expandedExpense, setExpandedExpense] = useState<string | null>(null);
   const [drillRows, setDrillRows] = useState<DrillRow[]>([]);
   const [drillLoading, setDrillLoading] = useState(false);
+  const [linhaAberta, setLinhaAberta] = useState<string | null>(null);
+  const [linhaDetalhe, setLinhaDetalhe] = useState<DRELinhaDetalhe | null>(null);
+  const [linhaLoading, setLinhaLoading] = useState(false);
   const { notice, setNotice } = useNotice();
 
   // AbortError = timeout interno do fetchWithTimeout ou cancelamento do browser.
@@ -210,7 +226,7 @@ export function DRE() {
       const params =
         filterMode === "month"
           ? { year, month, dreCategoryId: dreCategoryId ?? undefined }
-          : { year: new Date(fromDate).getFullYear(), month: new Date(fromDate).getMonth() + 1, dreCategoryId: dreCategoryId ?? undefined };
+          : { from: fromDate, to: toDate, dreCategoryId: dreCategoryId ?? undefined };
       const rows = await getDREDrill(params);
       setDrillRows(rows);
     } catch {
@@ -219,6 +235,32 @@ export function DRE() {
       setDrillLoading(false);
     }
   }
+
+  // Abre/fecha o detalhe de uma linha de receita ou CMV (a chave inclui o canal, para cada canal abrir o seu).
+  async function toggleLinha(linha: string, canal?: string) {
+    const chave = `${linha}:${canal ?? ""}`;
+    if (linhaAberta === chave) { setLinhaAberta(null); return; }
+    setLinhaAberta(chave);
+    setLinhaDetalhe(null);
+    setLinhaLoading(true);
+    try {
+      const periodo = filterMode === "month" ? { year, month } : { from: fromDate, to: toDate };
+      setLinhaDetalhe(await getDRELineDrill({ linha, canal, ...periodo }));
+    } catch {
+      setNotice({ tone: "error", message: "Erro ao carregar detalhes." });
+      setLinhaAberta(null);
+    } finally {
+      setLinhaLoading(false);
+    }
+  }
+
+  // Props do DRERow para a linha ficar clicável.
+  const detalheDe = (linha: string, canal?: string) => ({
+    aberto: linhaAberta === `${linha}:${canal ?? ""}`,
+    onToggle: () => toggleLinha(linha, canal),
+    loading: linhaLoading,
+    dados: linhaDetalhe,
+  });
 
   async function handleExportPdf() {
     if (!data || loading) return;
@@ -257,7 +299,7 @@ export function DRE() {
     : `${fromDate} → ${toDate}`;
 
   return (
-    <div className="stack">
+    <div className="stack dre-page">
       <Notice notice={notice} />
 
       <Tabs
@@ -502,6 +544,7 @@ export function DRE() {
                           pm={pm?.revenue.byChannel[ch]}
                           py={py?.revenue.byChannel[ch]}
                           hasPm={!!pm} hasPy={!!py}
+                          detalhe={detalheDe("receita-canal", ch)}
                         />
                       ))}
 
@@ -514,6 +557,7 @@ export function DRE() {
                       pm={pm ? -pm.revenue.serviceAmount : undefined}
                       py={py ? -py.revenue.serviceAmount : undefined}
                       hasPm={!!pm} hasPy={!!py}
+                      detalhe={detalheDe("servico")}
                       negative
                     />
 
@@ -524,6 +568,7 @@ export function DRE() {
                       pm={pm ? -pm.revenue.platformCommission : undefined}
                       py={py ? -py.revenue.platformCommission : undefined}
                       hasPm={!!pm} hasPy={!!py}
+                      detalhe={detalheDe("comissao")}
                       negative
                     />
 
@@ -542,16 +587,16 @@ export function DRE() {
                     <DRERow label="  Estoque inicial"
                       cur={cur.cmv.estoqueInicial} base={cur.revenue.grossAmount}
                       pm={pm?.cmv.estoqueInicial} py={py?.cmv.estoqueInicial}
-                      hasPm={!!pm} hasPy={!!py} />
+                      hasPm={!!pm} hasPy={!!py} detalhe={detalheDe("estoque-inicial")} />
                     <DRERow label="(+) Compras no período"
                       cur={cur.cmv.compras} base={cur.revenue.grossAmount}
                       pm={pm?.cmv.compras} py={py?.cmv.compras}
-                      hasPm={!!pm} hasPy={!!py} />
+                      hasPm={!!pm} hasPy={!!py} detalhe={detalheDe("cmv-compras")} />
                     <DRERow label="(−) Estoque final"
                       cur={-cur.cmv.estoqueFinal} base={cur.revenue.grossAmount}
                       pm={pm ? -pm.cmv.estoqueFinal : undefined}
                       py={py ? -py.cmv.estoqueFinal : undefined}
-                      hasPm={!!pm} hasPy={!!py} negative />
+                      hasPm={!!pm} hasPy={!!py} detalhe={detalheDe("estoque-final")} negative />
 
                     <DRETotal
                       label={cur.cmv.hasInventoryData ? "(=) CMV REAL" : "(=) CMV (ESTIMADO — sem inventário)"}
@@ -590,10 +635,9 @@ export function DRE() {
                       const grpPct = safePct(grp.total, cur.revenue.grossAmount);
 
                       return (
-                        <>
+                        <Fragment key={grp.key}>
                           {/* Group header row */}
                           <tr
-                            key={grp.key}
                             className={`dre-expense-group ${isGroupOpen ? "dre-expanded" : ""}`}
                             onClick={() => {
                               setExpandedGroup(isGroupOpen ? null : grp.key);
@@ -658,7 +702,7 @@ export function DRE() {
                               </Fragment>
                             );
                           })}
-                        </>
+                        </Fragment>
                       );
                     })}
 
@@ -778,26 +822,91 @@ function DREGroup({ label }: { label: string }) {
   );
 }
 
+type DetalheLinha = {
+  aberto: boolean;
+  onToggle: () => void;
+  loading: boolean;
+  dados: DRELinhaDetalhe | null;
+};
+
 function DRERow({
-  label, cur, base, pm, py, hasPm, hasPy, negative, currentLabel = "Atual", prevMonthLabel = "Anterior", prevYearLabel = "Ano ant.",
+  label, cur, base, pm, py, hasPm, hasPy, negative, detalhe, currentLabel = "Atual", prevMonthLabel = "Anterior", prevYearLabel = "Ano ant.",
 }: {
   label: string; cur: number; base: number;
   pm?: number; py?: number;
   hasPm: boolean; hasPy: boolean;
   negative?: boolean;
+  detalhe?: DetalheLinha;
   currentLabel?: string;
   prevMonthLabel?: string;
   prevYearLabel?: string;
 }) {
   const pctVal = safePct(Math.abs(cur), base);
+  const colunas = 3 + (hasPm ? 1 : 0) + (hasPy ? 1 : 0);
   return (
-    <tr className="dre-row">
-      <td data-cell-label="Linha">{label}</td>
-      <td data-cell-label={currentLabel} className={`text-right${negative && cur < 0 ? " text-danger" : ""}`}><Money value={Math.abs(cur)} /></td>
-      <td className="text-right dre-pct-col text-muted">{pct(pctVal)}</td>
-      {hasPm && <td data-cell-label={prevMonthLabel} className="text-right text-muted"><Money value={pm != null ? Math.abs(pm) : null} /></td>}
-      {hasPy && <td data-cell-label={prevYearLabel} className="text-right text-muted"><Money value={py != null ? Math.abs(py) : null} /></td>}
-    </tr>
+    <>
+      <tr
+        className={`dre-row${detalhe ? " dre-expense-row" : ""}${detalhe?.aberto ? " dre-expanded" : ""}`}
+        onClick={detalhe?.onToggle}
+        style={detalhe ? { cursor: "pointer" } : undefined}
+      >
+        <td data-cell-label="Linha">
+          {detalhe && (
+            <span className="dre-chevron">{detalhe.aberto ? <ChevronDown size={11} /> : <ChevronRight size={11} />}</span>
+          )}
+          {label.trimStart()}
+        </td>
+        <td data-cell-label={currentLabel} className={`text-right${negative && cur < 0 ? " text-danger" : ""}`}><Money value={Math.abs(cur)} /></td>
+        <td className="text-right dre-pct-col text-muted">{pct(pctVal)}</td>
+        {hasPm && <td data-cell-label={prevMonthLabel} className="text-right text-muted"><Money value={pm != null ? Math.abs(pm) : null} /></td>}
+        {hasPy && <td data-cell-label={prevYearLabel} className="text-right text-muted"><Money value={py != null ? Math.abs(py) : null} /></td>}
+      </tr>
+      {detalhe?.aberto && (
+        <tr className="dre-drill-row">
+          <td colSpan={colunas}><LinhaDetalhePanel loading={detalhe.loading} dados={detalhe.dados} /></td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function LinhaDetalhePanel({ loading, dados }: { loading: boolean; dados: DRELinhaDetalhe | null }) {
+  if (loading || !dados) return <p className="text-muted dre-drill-state">Carregando...</p>;
+  if (dados.itens.length === 0) return <p className="text-muted" style={{ padding: "10px 0" }}>Nenhum lançamento encontrado.</p>;
+  return (
+    <div className="dre-drill-panel">
+      <div className="dre-drill-panel__header">
+        <span className="dre-drill-panel__title">O que compõe esta linha</span>
+        <span className="dre-drill-panel__count">{dados.itens.length} lançamento(s)</span>
+      </div>
+      <table className="data-table dre-drill-table" style={{ margin: "4px 0" }}>
+        <thead>
+          <tr>
+            <th>Descrição</th>
+            <th className="text-center">Data</th>
+            <th className="text-right">Valor</th>
+          </tr>
+        </thead>
+        <tbody>
+          {dados.itens.map((i) => (
+            <tr key={i.id}>
+              <td data-label="Descrição">
+                <div>{i.titulo}</div>
+                {i.subtitulo && <div className="text-muted" style={{ fontSize: "0.8em" }}>{i.subtitulo}</div>}
+              </td>
+              <td className="text-center">{i.data ? formatDate(i.data) : "—"}</td>
+              <td className="text-right"><Money value={i.valor} /></td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colSpan={2}><strong>Total</strong></td>
+            <td className="text-right"><strong><Money value={dados.total} /></strong></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }
 
@@ -864,8 +973,8 @@ function DrillPanel({
       <table className="data-table dre-drill-table" style={{ margin: "4px 0" }}>
       <thead>
         <tr>
-          <th>Fornecedor</th>
-          <th>NF</th>
+          <th>Fornecedor / Pessoa</th>
+          <th>NF / Tipo</th>
           <th className="text-center">Vencimento</th>
           <th className="text-center">Pagamento</th>
           <th className="text-right">Valor</th>
@@ -880,17 +989,28 @@ function DrillPanel({
               <div>{r.supplierName}</div>
               {r.purchaseNumber && <div className="text-muted" style={{ fontSize: "0.8em" }}>{r.origem === "EXTRA" ? "Pagamento" : "Pedido"}: {r.purchaseNumber}</div>}
             </td>
-            <td>{r.origem === "EXTRA" ? <span className="text-muted">Diária extra</span> : <>{r.invoiceNumber ?? "—"}{r.installment != null ? <span className="text-muted"> ({r.installment}ª parc.)</span> : null}</>}</td>
+            <td>{r.origem === "ITEM" ? <><span className="text-muted">{r.produto}</span>{r.invoiceNumber ? <span className="text-muted"> · NF {r.invoiceNumber}</span> : null}</> : r.origem === "GUIA" ? <span className="text-muted">{r.tipoGuia}</span> : r.origem === "FOLHA" ? <span className="text-muted">{TIPO_FOLHA_LABEL[r.tipoFolha ?? ""] ?? r.tipoFolha}{r.periodoFolha ? ` · ${r.periodoFolha}` : ""}</span> : r.origem === "EXTRA" ? <span className="text-muted">Diária extra</span> : <>{r.invoiceNumber ?? "—"}{r.installment != null ? <span className="text-muted"> ({r.installment}ª parc.)</span> : null}</>}</td>
             <td className="text-center">{r.dueDate ? formatDate(r.dueDate) : "—"}</td>
             <td className="text-center">{r.paidDate ? formatDate(r.paidDate) : "—"}</td>
-            <td className="text-right"><Money value={r.effectiveAmount} /></td>
+            <td className="text-right">
+              <Money value={r.effectiveAmount} />
+              {r.origem === "FOLHA" && (r.gorjetaAbatida ?? 0) > 0 && (
+                <div className="text-muted" style={{ fontSize: "0.78em", lineHeight: 1.35 }}>
+                  <div>lançado <Money value={r.amount} /></div>
+                  <div>− gorjeta <Money value={r.gorjetaAbatida} /></div>
+                </div>
+              )}
+            </td>
             <td>
               <span className={`badge ${r.status === "PAID" || r.status === "PAID_LATE" ? "badge-success" : r.status === "OVERDUE" ? "badge-error" : "badge-neutral"}`}>
                 {statusLabel(r.status)}
               </span>
             </td>
             {canEdit && r.origem === "EXTRA" && <td className="text-muted">Extras / Diárias</td>}
-            {canEdit && r.origem !== "EXTRA" && (
+            {canEdit && r.origem === "FOLHA" && <td className="text-muted">Folha</td>}
+            {canEdit && r.origem === "GUIA" && <td className="text-muted">Guia de imposto</td>}
+            {canEdit && r.origem === "ITEM" && <td className="text-muted">Pelo produto</td>}
+            {canEdit && !r.origem && (
               <td>
                 <select
                   value={r.dreCategoryId ?? ""}

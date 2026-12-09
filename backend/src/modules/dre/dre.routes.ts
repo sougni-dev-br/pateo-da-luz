@@ -6,6 +6,8 @@ import { auditLog, requireRole } from "../security/security-utils.js";
 import { FERIAS_CATEGORY, FOLHA_CATEGORY, RESCISAO_CATEGORY, VT_CATEGORY } from "../payroll/payroll.service.js";
 import { custoExtrasSql } from "../payroll/extras-custo.js";
 import { descontarGorjetaDaFolha } from "./dre-gorjeta.js";
+import { montarDetalheFolha } from "./dre-folha-detalhe.js";
+import { detalharLinhaDre, LINHAS_DRE, type LinhaDre } from "./dre-linha-detalhe.js";
 import { createDrePdf, type DreSummary } from "./dre-pdf.js";
 import { suggestCategory } from "./sugestao-categoria.js";
 import { intervaloAnoAnterior, intervaloMesAnterior } from "./dre-periodo.js";
@@ -695,6 +697,18 @@ dreRouter.get("/summary", async (request, response) => {
   response.json({ current, prevMonth: prevM, prevYear: prevY });
 });
 
+// Detalhe das linhas de receita e CMV (as de despesa abrem por /expense-drill).
+dreRouter.get("/line-drill", async (request, response) => {
+  const range = parseRange(request.query as Record<string, unknown>);
+  const linha = String(request.query.linha ?? "") as LinhaDre;
+  if (!range || !LINHAS_DRE.includes(linha)) {
+    response.status(400).json({ message: "Informe year+month ou from+to e uma linha válida." });
+    return;
+  }
+  const canal = request.query.canal ? String(request.query.canal) : null;
+  response.json(await detalharLinhaDre(linha, range, canal));
+});
+
 dreRouter.get("/expense-drill", async (request, response) => {
   const range = parseRange(request.query as Record<string, unknown>);
   if (!range) {
@@ -751,10 +765,8 @@ dreRouter.get("/expense-drill", async (request, response) => {
         AND ${semTituloDeAgregador}
         AND ${semParcelamentoForaDoDre}
         AND pi."dreCategory" = ${dreCategoryId}
-        AND (
-          (pi."paidDate" IS NOT NULL AND pi."paidDate" >= ${range.from} AND pi."paidDate" <= ${range.to})
-          OR (pi."paidDate" IS NULL AND pi."dueDate" IS NOT NULL AND pi."dueDate" >= ${range.from} AND pi."dueDate" <= ${range.to})
-        )
+        AND NOT EXISTS (SELECT 1 FROM "PurchaseItem" px WHERE px."purchaseId" = p.id)
+        AND ${filtroDespesaSemItens(range.competencia, range.from, range.to)}
       ORDER BY COALESCE(pi."paidDate", pi."dueDate") ASC
       LIMIT 200
     `;
@@ -784,10 +796,8 @@ dreRouter.get("/expense-drill", async (request, response) => {
         AND ${semTituloDeAgregador}
         AND ${semParcelamentoForaDoDre}
         AND pi."dreCategory" IS NULL
-        AND (
-          (pi."paidDate" IS NOT NULL AND pi."paidDate" >= ${range.from} AND pi."paidDate" <= ${range.to})
-          OR (pi."paidDate" IS NULL AND pi."dueDate" IS NOT NULL AND pi."dueDate" >= ${range.from} AND pi."dueDate" <= ${range.to})
-        )
+        AND NOT EXISTS (SELECT 1 FROM "PurchaseItem" px WHERE px."purchaseId" = p.id)
+        AND ${filtroDespesaSemItens(range.competencia, range.from, range.to)}
       ORDER BY COALESCE(pi."paidDate", pi."dueDate") ASC
       LIMIT 200
     `;
@@ -825,7 +835,123 @@ dreRouter.get("/expense-drill", async (request, response) => {
       `
     : [];
 
-  response.json([...extras.map((x) => ({
+  // Itens da folha da categoria (mesmo filtro de competência do calcDRE). Cada item sai já sem a gorjeta
+  // repassada que o DRE tirou de Pessoal, então a soma do detalhe fecha com o valor da linha.
+  const itensFolha = dreCategoryId
+    ? await prisma.$queryRaw<Array<{ id: string; nome: string; type: string; periodLabel: string; amount: string; details: unknown; status: string; dueDate: Date | null; paymentDate: Date | null }>>`
+        SELECT pit.id, CONCAT(e."firstName", ' ', e."lastName") AS nome, pit.type::text AS type, pit."periodLabel",
+               pit.amount::text AS amount, pit.details, pit.status::text AS status, pit."dueDate", pit."paymentDate"
+        FROM "PayrollItem" pit
+        JOIN "Employee" e ON e.id = pit."employeeId"
+        WHERE pit."deletedAt" IS NULL
+          AND pit.status NOT IN ('CANCELED')
+          AND pit."dreCategoryId" = ${dreCategoryId}
+          AND MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) >= DATE_TRUNC('month', ${range.from}::timestamp)
+          AND MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) <= ${range.to}
+        LIMIT 1000
+      `
+    : [];
+  const folha = montarDetalheFolha(itensFolha.map((i) => ({
+    id: i.id, nome: i.nome, type: i.type, periodLabel: i.periodLabel, amount: Number(i.amount),
+    details: i.details, status: i.status, dueDate: i.dueDate, paymentDate: i.paymentDate,
+  })));
+
+  // Parte B do calcDRE: itens de produto fora de CMV cuja categoria vem do produto. Uma linha por item.
+  const itensCompra = dreCategoryId
+    ? await prisma.$queryRaw<Array<{ id: string; purchaseDate: Date; supplierName: string; invoiceNumber: string | null; produto: string; valor: string }>>`
+        SELECT pitem.id, p."purchaseDate", s.name AS "supplierName", p."invoiceNumber", prod.name AS produto, pitem."totalPrice"::text AS valor
+        FROM "PurchaseItem" pitem
+        JOIN "Purchase" p ON p.id = pitem."purchaseId"
+        JOIN "Supplier" s ON s.id = p."supplierId"
+        JOIN "Product" prod ON prod.id = pitem."productId"
+        LEFT JOIN "DRECategory" dc ON dc.id = prod."dreCategoryId"
+        WHERE p.status = 'ACTIVE'
+          AND prod."dreCategoryId" = ${dreCategoryId}
+          AND ${expensePredicateByMode("accounting")}
+          AND ${filtroDespesaComItens(range.competencia, range.from, range.to)}
+        ORDER BY p."purchaseDate" ASC
+        LIMIT 500
+      `
+    : [];
+
+  // Guias de imposto da categoria (mesmo filtro e mesma divisão do DARF do calcDRE).
+  const guias = dreCategoryId
+    ? await prisma.$queryRaw<Array<{ id: string; documentType: string; description: string | null; dueDate: Date; paymentDate: Date | null; valor: string }>>`
+        SELECT tp."taxPaymentId" AS id, t."documentType", t.description, t."dueDate", t."paymentDate", SUM(tp.amount)::text AS valor
+        FROM (${taxPaymentDreLinhasSql}) tp
+        JOIN "TaxPayment" t ON t.id = tp."taxPaymentId"
+        WHERE tp."deletedAt" IS NULL
+          AND tp.status NOT IN ('CANCELED')
+          AND tp."competenceDate" IS NOT NULL
+          AND tp."competenceDate" >= ${range.from}
+          AND tp."competenceDate" <= ${range.to}
+          AND tp."dreCategoryId" = ${dreCategoryId}
+        GROUP BY tp."taxPaymentId", t."documentType", t.description, t."dueDate", t."paymentDate"
+        ORDER BY t."dueDate" ASC
+        LIMIT 500
+      `
+    : [];
+
+  response.json([...folha.map((x) => ({
+    installmentId: `folha-${x.id}`,
+    purchaseId: null,
+    purchaseDate: x.dueDate,
+    supplierName: x.nome,
+    invoiceNumber: null,
+    purchaseNumber: null,
+    expenseType: x.tipo,
+    installment: null,
+    dueDate: x.dueDate,
+    paidDate: x.paymentDate,
+    amount: x.valorLancado,
+    paidAmount: null,
+    effectiveAmount: x.valorNoDre,
+    status: x.status,
+    dreCategoryId,
+    dreCategoryName: "Folha",
+    origem: "FOLHA",
+    tipoFolha: x.tipo,
+    periodoFolha: x.periodo,
+    gorjetaAbatida: x.gorjetaAbatida,
+  })), ...itensCompra.map((x) => ({
+    installmentId: `item-${x.id}`,
+    purchaseId: null,
+    purchaseDate: x.purchaseDate,
+    supplierName: x.supplierName,
+    invoiceNumber: x.invoiceNumber,
+    purchaseNumber: null,
+    expenseType: "Item de compra",
+    installment: null,
+    dueDate: x.purchaseDate,
+    paidDate: null,
+    amount: Number(x.valor),
+    paidAmount: null,
+    effectiveAmount: Number(x.valor),
+    status: "COMPRA",
+    dreCategoryId,
+    dreCategoryName: "Item de compra",
+    origem: "ITEM",
+    produto: x.produto,
+  })), ...guias.map((x) => ({
+    installmentId: `guia-${x.id}`,
+    purchaseId: null,
+    purchaseDate: x.dueDate,
+    supplierName: x.description?.trim() || x.documentType,
+    invoiceNumber: null,
+    purchaseNumber: null,
+    expenseType: x.documentType,
+    installment: null,
+    dueDate: x.dueDate,
+    paidDate: x.paymentDate,
+    amount: Number(x.valor),
+    paidAmount: null,
+    effectiveAmount: Number(x.valor),
+    status: x.paymentDate ? "PAID" : "OPEN",
+    dreCategoryId,
+    dreCategoryName: "Guia de imposto",
+    origem: "GUIA",
+    tipoGuia: x.documentType,
+  })), ...extras.map((x) => ({
     installmentId: x.id,
     purchaseId: null,
     purchaseDate: x.date,
