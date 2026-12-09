@@ -17,19 +17,45 @@ function protNFe(chave: string, cStat: number, xMotivo: string, protocolo: strin
 
 const soap = (corpo: string) => `<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeResultMsg>${corpo}</nfeResultMsg></soap:Body></soap:Envelope>`;
 
-/** Guarda o que "autorizou" para a consulta responder igual à SEFAZ de verdade. */
-export function criarSefazSimulada(modo: () => ModoSimulado): Transporte & { autorizadas: Map<string, string> } {
+function retEvento(chave: string, cStat: number, xMotivo: string, protocolo: string | null, agora: Date) {
+  const nProt = protocolo ? `<nProt>${protocolo}</nProt>` : "";
+  return `<retEvento versao="1.00"><infEvento><tpAmb>2</tpAmb><verAplic>SIMULADA</verAplic><cOrgao>35</cOrgao><cStat>${cStat}</cStat>`
+    + `<xMotivo>${xMotivo}</xMotivo><chNFe>${chave}</chNFe><tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento>`
+    + `<dhRegEvento>${dataHoraFiscal(agora)}</dhRegEvento>${nProt}</infEvento></retEvento>`;
+}
+
+/** Guarda o que "autorizou" e o que "cancelou" para a consulta responder igual à SEFAZ de verdade. */
+export function criarSefazSimulada(modo: () => ModoSimulado): Transporte & { autorizadas: Map<string, string>; canceladas: Map<string, string> } {
   const autorizadas = new Map<string, string>();
+  /** chave → procEventoNFe do cancelamento. */
+  const canceladas = new Map<string, string>();
   let sequencia = 0;
   const transporte = async ({ acao, envelope }: ChamadaSoap): Promise<string> => {
     const agora = new Date();
     if (acao.endsWith("nfeConsultaNF")) {
       const chave = campoDaResposta(envelope, "chNFe") ?? "";
       const prot = autorizadas.get(chave);
-      const corpo = prot
-        ? `<retConsSitNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo>${prot}</retConsSitNFe>`
-        : `<retConsSitNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>217</cStat><xMotivo>Rejeição: NF-e não consta na base de dados da SEFAZ</xMotivo></retConsSitNFe>`;
+      const cancelada = canceladas.get(chave);
+      const corpo = prot && cancelada
+        ? `<retConsSitNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>101</cStat><xMotivo>Cancelamento de NF-e homologado</xMotivo>${prot}${cancelada}</retConsSitNFe>`
+        : prot
+          ? `<retConsSitNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo>${prot}</retConsSitNFe>`
+          : `<retConsSitNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>217</cStat><xMotivo>Rejeição: NF-e não consta na base de dados da SEFAZ</xMotivo></retConsSitNFe>`;
       return soap(corpo);
+    }
+    if (acao.endsWith("nfeRecepcaoEvento")) {
+      const m = modo();
+      if (m === "sem-resposta") throw new FalhaDeComunicacao("A SEFAZ (simulada) não respondeu.");
+      const chave = campoDaResposta(envelope, "chNFe") ?? "";
+      const lote = (corpo: string) => soap(`<retEnvEvento xmlns="${NS}" versao="1.00"><idLote>1</idLote><tpAmb>2</tpAmb><verAplic>SIMULADA</verAplic><cOrgao>35</cOrgao><cStat>128</cStat><xMotivo>Lote de Evento Processado</xMotivo>${corpo}</retEnvEvento>`);
+      if (m === "rejeitar") return lote(retEvento(chave, 501, "Rejeição: Prazo de cancelamento superior ao previsto na Legislação (simulada)", null, agora));
+      if (canceladas.has(chave)) return lote(retEvento(chave, 573, "Rejeição: Duplicidade de evento", null, agora));
+      if (!autorizadas.has(chave)) return lote(retEvento(chave, 217, "Rejeição: NF-e não consta na base de dados da SEFAZ", null, agora));
+      sequencia += 1;
+      const registro = retEvento(chave, 135, "Evento registrado e vinculado a NF-e", `1352600${String(sequencia).padStart(8, "0")}`, agora);
+      const evento = envelope.match(/<evento[\s>][\s\S]*<\/evento>/)?.[0] ?? "";
+      canceladas.set(chave, `<procEventoNFe versao="1.00">${evento}${registro}</procEventoNFe>`);
+      return lote(registro);
     }
     const m = modo();
     if (m === "sem-resposta") throw new FalhaDeComunicacao("A SEFAZ (simulada) não respondeu.");
@@ -43,7 +69,7 @@ export function criarSefazSimulada(modo: () => ModoSimulado): Transporte & { aut
     autorizadas.set(chave, prot);
     return soap(`<retEnviNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>104</cStat><xMotivo>Lote processado</xMotivo>${prot}</retEnviNFe>`);
   };
-  return Object.assign(transporte, { autorizadas });
+  return Object.assign(transporte, { autorizadas, canceladas });
 }
 
 function modoDoAmbiente(): ModoSimulado | null {

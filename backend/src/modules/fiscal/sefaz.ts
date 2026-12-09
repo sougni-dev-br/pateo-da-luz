@@ -1,4 +1,4 @@
-// Cliente dos webservices da NFC-e de SP: autorização síncrona (indSinc=1) e consulta pela chave.
+// Cliente dos webservices da NFC-e de SP: autorização síncrona (indSinc=1), consulta pela chave e evento de cancelamento.
 // SOAP 1.2 com o certificado A1 na conexão (mTLS). Nada aqui grava no banco: quem chama decide o que fazer.
 // Endereços e ações SOAP: portal da SEFAZ-SP (auditoria §6.1). Conferir no primeiro envio à homologação.
 import { readFileSync } from "node:fs";
@@ -10,11 +10,13 @@ import type { Ambiente, CredencialDeAssinatura } from "./nfce/tipos.js";
 const NS_NFE = "http://www.portalfiscal.inf.br/nfe";
 const NS_WSDL = "http://www.portalfiscal.inf.br/nfe/wsdl";
 
-type Servico = "AUTORIZACAO" | "CONSULTA";
+type Servico = "AUTORIZACAO" | "CONSULTA" | "EVENTO";
 
 const SERVICOS: Record<Servico, { caminho: string; wsdl: string; operacao: string }> = {
   AUTORIZACAO: { caminho: "/ws/NFeAutorizacao4.asmx", wsdl: "NFeAutorizacao4", operacao: "nfeAutorizacaoLote" },
   CONSULTA: { caminho: "/ws/NFeConsultaProtocolo4.asmx", wsdl: "NFeConsultaProtocolo4", operacao: "nfeConsultaNF" },
+  // Mesmo host da autorização; conferido na tabela de webservices da sped-nfe (wsnfe_4.00_mod65.xml, SP). Conferir no 1º envio.
+  EVENTO: { caminho: "/ws/NFeRecepcaoEvento4.asmx", wsdl: "NFeRecepcaoEvento4", operacao: "nfeRecepcaoEvento" },
 };
 
 const HOSTS: Record<Ambiente, string> = {
@@ -121,6 +123,58 @@ export function lerRetornoDaConsulta(resposta: string): RetornoDaConsulta {
   return { situacao: "OUTRA", ...s, resposta };
 }
 
+// ── Evento de cancelamento ──────────────────────────────────────────────────
+const LOTE_DE_EVENTO_PROCESSADO = 128;
+/** 135: evento registrado e vinculado à nota; 155: cancelamento homologado fora de prazo (a SEFAZ aceitou mesmo assim). */
+const EVENTO_REGISTRADO = new Set([135, 155]);
+/** Duplicidade de evento: o mesmo cancelamento já foi registrado (uma tentativa anterior passou sem a resposta chegar). */
+const EVENTO_DUPLICADO = 573;
+
+export type RetornoDoEvento =
+  | { situacao: "REGISTRADO"; cStat: number; xMotivo: string; protocolo: string; registradoEm: Date; retEvento: string; resposta: string }
+  | { situacao: "DUPLICADO" | "RECUSADO"; cStat: number; xMotivo: string; resposta: string };
+
+function registroDoEvento(retEvento: string): { protocolo: string; registradoEm: Date } {
+  const protocolo = campoDaResposta(retEvento, "nProt");
+  const quando = campoDaResposta(retEvento, "dhRegEvento");
+  if (!protocolo) throw new FalhaDeComunicacao("A SEFAZ registrou o evento sem número de protocolo na resposta.");
+  return { protocolo, registradoEm: quando ? new Date(quando) : new Date() };
+}
+
+export function lerRetornoDoEvento(resposta: string): RetornoDoEvento {
+  const ret = blocoDaResposta(resposta, "retEnvEvento");
+  if (!ret) throw new FalhaDeComunicacao("Resposta da SEFAZ sem retEnvEvento.");
+  const lote = statusDe(ret, "lote de evento");
+  if (PARALISADO.has(lote.cStat)) throw new FalhaDeComunicacao(`SEFAZ com o serviço paralisado (${lote.cStat}).`);
+  if (lote.cStat !== LOTE_DE_EVENTO_PROCESSADO) return { situacao: "RECUSADO", ...lote, resposta };
+  const retEvento = blocoDaResposta(ret, "retEvento");
+  if (!retEvento) throw new FalhaDeComunicacao("Lote de evento processado sem retEvento na resposta.");
+  const evento = statusDe(retEvento, "evento");
+  if (EVENTO_REGISTRADO.has(evento.cStat)) return { situacao: "REGISTRADO", ...evento, ...registroDoEvento(retEvento), retEvento, resposta };
+  if (evento.cStat === EVENTO_DUPLICADO) return { situacao: "DUPLICADO", ...evento, resposta };
+  return { situacao: "RECUSADO", ...evento, resposta };
+}
+
+/**
+ * O cancelamento que a consulta pela chave mostra (procEventoNFe do 110111 registrado), para quando o envio respondeu
+ * duplicidade: a nota já estava cancelada por uma tentativa anterior. Sem ele, null.
+ */
+export function cancelamentoNaConsulta(resposta: string): { procEvento: string; protocolo: string; registradoEm: Date } | null {
+  for (const m of resposta.matchAll(/<(?:\w+:)?procEventoNFe[\s>][\s\S]*?<\/(?:\w+:)?procEventoNFe>/g)) {
+    const bloco = m[0];
+    const retEvento = blocoDaResposta(bloco, "retEvento");
+    if (!retEvento || campoDaResposta(bloco, "tpEvento") !== "110111") continue;
+    if (!EVENTO_REGISTRADO.has(Number(campoDaResposta(retEvento, "cStat")))) continue;
+    return { procEvento: bloco, ...registroDoEvento(retEvento) };
+  }
+  return null;
+}
+
+/** procEventoNFe: o evento assinado com o retorno da SEFAZ, o arquivo do cancelamento que vai ao contador. */
+export function montarProcEvento(eventoAssinado: string, retEvento: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?><procEventoNFe xmlns="${NS_NFE}" versao="1.00">${semDeclaracao(eventoAssinado)}${retEvento}</procEventoNFe>`;
+}
+
 // ── Chamadas ────────────────────────────────────────────────────────────────
 const semDeclaracao = (xml: string) => xml.replace(/^<\?xml[^>]*\?>/, "");
 
@@ -138,6 +192,11 @@ export async function consultarNfce(chave: string, ambiente: Ambiente, credencia
   if (!/^\d{44}$/.test(chave)) throw new Error("Chave de acesso inválida.");
   const conteudo = `<consSitNFe xmlns="${NS_NFE}" versao="4.00"><tpAmb>${codigoAmbiente(ambiente)}</tpAmb><xServ>CONSULTAR</xServ><chNFe>${chave}</chNFe></consSitNFe>`;
   return lerRetornoDaConsulta(await transporte(chamada("CONSULTA", ambiente, conteudo, credencial)));
+}
+
+/** Envia o lote do evento de cancelamento (já assinado e validado: nfce/evento.ts). */
+export async function enviarEvento(envio: string, ambiente: Ambiente, credencial: CredencialDeAssinatura, transporte: Transporte): Promise<RetornoDoEvento> {
+  return lerRetornoDoEvento(await transporte(chamada("EVENTO", ambiente, envio, credencial)));
 }
 
 /** nfeProc: a nota assinada com o protocolo da SEFAZ, o arquivo que se guarda e se entrega ao contador. */

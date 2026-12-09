@@ -17,6 +17,7 @@ const EVENTO_DO_AJUSTE: Record<PdvAjusteTipo, PdvEventoTipo | null> = {
   SANGRIA: "SANGRIA",
   SUPRIMENTO: "SUPRIMENTO",
   REABERTURA: null,
+  CANCELAMENTO_NOTA: "NOTA_CANCELADA",
 };
 
 export type Ajuste = {

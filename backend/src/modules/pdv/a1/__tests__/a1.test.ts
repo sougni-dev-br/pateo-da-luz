@@ -49,7 +49,9 @@ describe("A1: script de preenchimento", () => {
 
 // Tabelas novas da A1 (e as de depois, como PdvPreferencias): guardam a pessoa do próprio PDV, com chave estrangeira,
 // não um id que precise virar pessoa.
-const TABELAS_DA_A1 = new Set(["PdvPessoa", "PdvPapel", "PdvPapelPermissao", "PdvPessoaPermissao", "PdvCategoria", "PdvAuditoria", "PdvCodigoSenha", "PdvPreferencias"]);
+const TABELAS_DA_A1 = new Set(["PdvPessoa", "PdvPapel", "PdvPapelPermissao", "PdvPessoaPermissao", "PdvCategoria", "PdvAuditoria", "PdvCodigoSenha", "PdvPreferencias", "FiscalOcorrencia"]);
+/** Colunas de pessoa criadas depois da contração (PR (g)): o preenchimento não roda mais, então não precisam estar nele. */
+const DEPOIS_DA_CONTRACAO = new Set(["NotaFiscal.canceladaPorId", "NotaFiscal.cancelamentoSupervisorId"]);
 const DO_PDV = /^(Pdv|Fiscal|NotaFiscal|TurnoCaixa)/;
 const DE_PESSOA = /(Por|^usuario|^operador|^supervisor|^responsavel|^autor|^user|^pessoa)Id$/;
 
@@ -63,7 +65,7 @@ function colunasDePessoa(schema: string) {
       const campo = /^\s+(\w+)\s+String\??(\s|$)/.exec(linha);
       if (!campo || !DE_PESSOA.test(campo[1])) continue;
       const coluna = /@map\("([^"]+)"\)/.exec(linha)?.[1] ?? campo[1];
-      colunas.push(`${tabela}.${coluna}`);
+      if (!DEPOIS_DA_CONTRACAO.has(`${tabela}.${coluna}`)) colunas.push(`${tabela}.${coluna}`);
     }
   }
   return colunas.sort();

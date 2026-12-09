@@ -37,8 +37,11 @@ export function credencialDoPfx(pfx: Buffer, senha: string): CredencialDeAssinat
 
 const corpoDoPem = (pem: string) => pem.replace(/-----(BEGIN|END) CERTIFICATE-----/g, "").replace(/\s+/g, "");
 
-/** Assina o infNFe e põe a Signature como último filho de NFe. Devolve o XML e o DigestValue. */
-export function assinarNfce(xml: string, credencial: CredencialDeAssinatura): { xml: string; digestValue: string } {
+/**
+ * Assina o elemento `alvo` (com atributo Id) e põe a Signature como último filho de `pai`. Devolve o XML e o DigestValue.
+ * Serve à nota (infNFe em NFe) e aos eventos (infEvento em evento): o mesmo padrão do leiaute.
+ */
+export function assinarElemento(xml: string, credencial: CredencialDeAssinatura, alvo: string, pai: string): { xml: string; digestValue: string } {
   const sig = new SignedXml({
     privateKey: credencial.chavePrivadaPem,
     publicCert: credencial.certificadoPem,
@@ -46,10 +49,13 @@ export function assinarNfce(xml: string, credencial: CredencialDeAssinatura): { 
     canonicalizationAlgorithm: C14N,
     getKeyInfoContent: () => `<X509Data><X509Certificate>${corpoDoPem(credencial.certificadoPem)}</X509Certificate></X509Data>`,
   });
-  sig.addReference({ xpath: "//*[local-name(.)='infNFe']", transforms: [ENVELOPED, C14N], digestAlgorithm: SHA1 });
-  sig.computeSignature(xml, { location: { reference: "//*[local-name(.)='NFe']", action: "append" } });
+  sig.addReference({ xpath: `//*[local-name(.)='${alvo}']`, transforms: [ENVELOPED, C14N], digestAlgorithm: SHA1 });
+  sig.computeSignature(xml, { location: { reference: `//*[local-name(.)='${pai}']`, action: "append" } });
   const assinado = sig.getSignedXml();
   const digestValue = assinado.match(/<DigestValue>([^<]+)<\/DigestValue>/)?.[1];
   if (!digestValue) throw new Error("Assinatura sem DigestValue.");
   return { xml: assinado, digestValue };
 }
+
+/** Assina o infNFe e põe a Signature como último filho de NFe. */
+export const assinarNfce = (xml: string, credencial: CredencialDeAssinatura) => assinarElemento(xml, credencial, "infNFe", "NFe");

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { cnpjValido } from "../pdv/documento.js";
-import { id, texto } from "../pdv/pdv.schema.js";
+import { autorizacaoSchema, clientId, id, texto } from "../pdv/pdv.schema.js";
 
 const digitos = (n: number | [number, number], rotulo: string) => {
   const [min, max] = Array.isArray(n) ? n : [n, n];
@@ -106,3 +106,17 @@ export const emissaoSchema = z.object({ emitirNfce: z.boolean() });
 
 /** Exportação para o contador: o mês, em Brasília. */
 export const exportacaoSchema = z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "mês inválido (use AAAA-MM)") });
+
+/** Cancelamento da NFC-e em até 30 min (D-F2-6): justificativa do leiaute (15 a 255) e supervisor. */
+export const cancelarNotaSchema = z.object({
+  clientId,
+  justificativa: z.string().trim().min(15, "a justificativa precisa de pelo menos 15 caracteres").max(255, "a justificativa vai até 255 caracteres"),
+  autorizacao: autorizacaoSchema,
+});
+
+/** Ocorrência depois dos 30 min: o PDV não cancela; o contador decide. */
+export const ocorrenciaFiscalSchema = z.object({
+  clientId,
+  motivo: z.string().trim().min(3, "informe o motivo").max(500, "o motivo vai até 500 caracteres"),
+  autorizacao: autorizacaoSchema,
+});
