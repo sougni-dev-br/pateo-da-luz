@@ -9057,12 +9057,23 @@ details[open] .modal-section-summary::before {
   font-weight: 700;
 }
 
+/* O cartão é o container: a fonte do valor acompanha a largura REAL do cartão, então
+   "R$ 1.234.567,89" cabe inteiro em qualquer tela, sem reticências. */
+.dre-card {
+  container-type: inline-size;
+}
+
 .dre-card-value {
-  font-size: 20px;
+  font-size: clamp(14px, 11cqw, 22px);
   font-weight: 700;
   color: var(--text);
   line-height: 1.08;
   white-space: nowrap;
+}
+
+.dre-card-value .ds-money.ds-money {
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .dre-card-sub {
@@ -9390,6 +9401,22 @@ tr.dre-row-selected td {
 }
 
 /* ── Mobile responsive ── */
+/* Com o menu lateral aberto a área útil é bem menor que a janela: 6 cartões lado a lado
+   não cabem abaixo de ~1240px de conteúdo. A decisão é pela largura da página, não da janela. */
+.dre-page {
+  container-type: inline-size;
+}
+
+@container (max-width: 1240px) {
+  .dre-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dre-cards-secondary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1100px) {
   .dre-cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -9478,7 +9505,7 @@ tr.dre-row-selected td {
   }
 
   .dre-card-value {
-    font-size: 16px;
+    font-size: clamp(13px, 10.5cqw, 18px);
     line-height: 1.15;
   }
 
@@ -9631,6 +9658,10 @@ tr.dre-row-selected td {
   }
 
   .dre-drill-row td {
+    display: block;
+    width: 100%;
+    max-width: none;
+    box-sizing: border-box;
     padding: 4px 0 14px;
     border: 0;
     background: transparent;
@@ -9741,7 +9772,7 @@ tr.dre-row-selected td {
   }
 
   .dre-card-value {
-    font-size: 15px;
+    font-size: clamp(13px, 10cqw, 16px);
   }
 
   .dre-filter-period-month {

@@ -5592,8 +5592,10 @@ export function saveDRECategory(payload: Partial<DRECategory> & { name: string }
   );
 }
 
-export function getDREDrill(params: { year: number; month: number; dreCategoryId?: string | null }) {
-  const qs: Record<string, string> = { year: String(params.year), month: String(params.month) };
+export function getDREDrill(params: { year: number; month: number; dreCategoryId?: string | null } | { from: string; to: string; dreCategoryId?: string | null }) {
+  const qs: Record<string, string> = "year" in params
+    ? { year: String(params.year), month: String(params.month) }
+    : { from: params.from, to: params.to };
   if (params.dreCategoryId) qs.dreCategoryId = params.dreCategoryId;
   return request<Array<{
     installmentId: string; purchaseId: string; purchaseDate: string;
@@ -5602,7 +5604,22 @@ export function getDREDrill(params: { year: number; month: number; dreCategoryId
     dueDate: string | null; paidDate: string | null;
     amount: number; paidAmount: number | null; effectiveAmount: number;
     status: string; dreCategoryId: string | null; dreCategoryName: string;
+    origem?: "EXTRA" | "FOLHA" | "GUIA" | "ITEM"; produto?: string; tipoGuia?: string; tipoFolha?: string; periodoFolha?: string; gorjetaAbatida?: number;
   }>>(`/dre/expense-drill${toQueryString(qs)}`);
+}
+
+export type DRELinhaDetalhe = {
+  linha: string;
+  total: number;
+  itens: Array<{ id: string; titulo: string; subtitulo: string | null; data: string | null; valor: number }>;
+};
+
+export function getDRELineDrill(params: { linha: string; canal?: string; year: number; month: number } | { linha: string; canal?: string; from: string; to: string }) {
+  const qs: Record<string, string> = { linha: params.linha };
+  if (params.canal) qs.canal = params.canal;
+  if ("year" in params) { qs.year = String(params.year); qs.month = String(params.month); }
+  else { qs.from = params.from; qs.to = params.to; }
+  return request<DRELinhaDetalhe>(`/dre/line-drill${toQueryString(qs)}`);
 }
 
 export function assignDRECategory(installmentId: string, dreCategoryId: string | null) {
