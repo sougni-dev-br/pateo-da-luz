@@ -18,6 +18,7 @@ import { cancelarNota, registrarOcorrencia } from "../fiscal/emissao/cancelament
 import { catalogo } from "./catalogo.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, transferirItem } from "./itens.service.js";
+import { reimprimir, salvarAmbiente, testarAmbiente } from "./producao/producao.service.js";
 import { estornarPagamento, registrarPagamento } from "./pagamento.service.js";
 import { ponte } from "./erp/ponte.js";
 import { desfazerDivisao, dividirPedido, fecharParte, informarConsumidorDaParte, redividir } from "./divisao.service.js";
@@ -212,6 +213,8 @@ export function registrarAtendimento(router: Router) {
   router.post("/pedidos/:id/itens", atendimento(s.lancarItensSchema, (d, a, r) => lancarItens(p(r), d.itens, a), 201));
   router.post("/pedidos/:id/enviar", atendimento(s.enviarSchema, (d, a, r) => enviarParaProducao(p(r), d, a)));
   router.post("/itens/:id/cancelar", atendimento(s.cancelarItemSchema, (d, a, r) => cancelarItem(p(r), d, a)));
+  // Comanda de produção que não saiu (ou 2ª via): imprime agora.
+  router.post("/impressoes/:id/reimprimir", atendimento(s.vazioSchema, (_d, a, r) => reimprimir(p(r), a)));
   router.post("/itens/:id/transferir", atendimento(s.transferirItemSchema, (d, a, r) => transferirItem(p(r), d, a)));
   router.patch("/itens/:id/observacao", atendimento(s.observacaoSchema, (d, a, r) => editarObservacao(p(r), d, a)));
   router.post("/pedidos/:id/desconto", atendimento(s.descontoSchema, (d, a, r) => aplicarDesconto(p(r), d, a)));
@@ -305,6 +308,9 @@ export function registrarGestao(router: Router) {
   router.get("/cadastros", leitura(() => listarCadastros()));
   router.post("/cadastros/produtos", escrita(s.produtoSchema, (d, a) => salvarProduto(null, d, a), 201));
   router.put("/cadastros/produtos/:id", escrita(s.produtoSchema, (d, a, r) => salvarProduto(p(r), d, a)));
+  router.post("/cadastros/ambientes", escrita(s.ambienteSchema, (d, a) => salvarAmbiente(null, d, a), 201));
+  router.put("/cadastros/ambientes/:id", escrita(s.ambienteSchema, (d, a, r) => salvarAmbiente(p(r), d, a)));
+  router.post("/cadastros/ambientes/:id/teste", escrita(s.vazioSchema, (_d, a, r) => testarAmbiente(p(r), a)));
   router.post("/cadastros/categorias", escrita(s.categoriaSchema, (d, a) => salvarCategoria(null, d, a), 201));
   router.put("/cadastros/categorias/:id", escrita(s.categoriaSchema, (d, a, r) => salvarCategoria(p(r), d, a)));
   router.post("/cadastros/mesas", escrita(s.mesaSchema, (d, a) => salvarMesa(null, d, a), 201));

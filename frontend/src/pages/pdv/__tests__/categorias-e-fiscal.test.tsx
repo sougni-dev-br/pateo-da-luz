@@ -27,7 +27,7 @@ const contaDoErpComTudo = {
 vi.mock("../../../context/SessionContext", () => ({ useSession: () => ({ user: contaDoErpComTudo, setUser: () => undefined }) }));
 
 const cadastros: Dados = {
-  produtos: [], mesas: [], modificadores: [], tabelas: [], terminais: [], pontosCaixa: [], configuracao: null,
+  produtos: [], mesas: [], modificadores: [], tabelas: [], terminais: [], pontosCaixa: [], ambientes: [], configuracao: null,
   categorias: [{ id: "cat-1", name: "Bebidas" }],
   categoriasDoPdv: [
     { id: "cat-1", codigo: 1, nome: "Bebidas", caminho: "Bebidas", paiId: null, nivel: 0, ordem: 1, cor: "#1F7A8C", ativa: true, veioDoErp: true, produtos: 3 },

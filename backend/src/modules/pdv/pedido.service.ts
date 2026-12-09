@@ -14,6 +14,7 @@ import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
 import { configuracao } from "./turno.service.js";
 import { emissaoLigada, enviarNotaDaConta, prepararNota } from "../fiscal/emissao/emissao.service.js";
 import { registrarNaTrilha } from "./trilha.service.js";
+import { enfileirar, imprimirEmSegundoPlano, retirarDaComandaQueNaoSaiu } from "./producao/producao.service.js";
 
 type ComPedido = { pedidoId: string | null } | null;
 
@@ -201,12 +202,19 @@ export async function cancelarPedido(pedidoId: string, dados: { clientId: string
   const repetido = await jaAplicado(dados.clientId);
   if (repetido) return repetido;
   const supervisorId = await validarSupervisor(dados.autorizacao, autor);
-  await prisma.$transaction(async (tx) => {
+  const aImprimir = await prisma.$transaction(async (tx) => {
     const pedido = await travarPedidoAberto(tx, pedidoId);
     if (pagamentosAprovados(pedido.pagamentos).length > 0) throw conflito("A conta tem pagamento. Estorne os pagamentos antes de cancelar.");
+    // O que já foi para a produção: cada ambiente recebe a comanda de cancelamento.
+    // Comanda que ainda não saiu perde os itens (não são perda); o que já saiu recebe a de cancelamento.
+    const marcados = itensAtivos(pedido.itens).filter((i) => i.enviadoProducaoEm);
+    const retirados = await retirarDaComandaQueNaoSaiu(tx, marcados.map((i) => i.id));
+    const enviados = marcados.filter((i) => !retirados.has(i.id));
+    const fila = await enfileirar(tx, { tipo: "CANCELAMENTO", chave: dados.clientId, pedido, itens: enviados, autor, motivo: dados.motivo });
     const antes = totaisDoPedido(pedido).total;
+    const perdidos = new Set(enviados.map((i) => i.id));
     for (const item of itensAtivos(pedido.itens)) {
-      await tx.pdvItemPedido.update({ where: { id: item.id }, data: { status: item.enviadoProducaoEm ? "PERDA" : "CANCELADO" } });
+      await tx.pdvItemPedido.update({ where: { id: item.id }, data: { status: perdidos.has(item.id) ? "PERDA" : "CANCELADO" } });
     }
     await recalcular(tx, pedidoId);
     await tx.pdvPedido.update({ where: { id: pedidoId }, data: { status: "CANCELADO", fechadoEm: new Date(), fechadoPorId: autor.userId } });
@@ -215,6 +223,8 @@ export async function cancelarPedido(pedidoId: string, dados: { clientId: string
       clientId: dados.clientId, tipo: "CANCELAMENTO_PEDIDO", pedidoId, turnoId: pedido.turnoId, motivo: dados.motivo, supervisorId,
       valorAntes: antes, valorDepois: 0, detalhe: { itens: itensAtivos(pedido.itens).length },
     }, autor);
+    return fila.aImprimir;
   });
+  imprimirEmSegundoPlano(aImprimir);
   return pedidoSerializado(pedidoId);
 }

@@ -5492,6 +5492,7 @@ model PdvPedido {
   notas                 NotaFiscal[]
   divisoes              PdvDivisao[]
   partes                PdvParte[]
+  impressoes            PdvImpressao[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
@@ -5742,29 +5743,89 @@ model PdvSenha {
 }
 
 model PdvProduto {
-  id            String                @id @default(cuid())
+  id                 String                @id @default(cuid())
   /// Automático (1, 2, 3…), pela sequência do banco; nunca reaproveitado. Texto porque o item vendido guarda o código da venda.
-  codigo        String                @unique @default(dbgenerated("(nextval('\"PdvProduto_codigo_seq\"'::regclass))::text"))
-  nome          String
-  categoriaId   String
-  categoria     PdvCategoria          @relation(fields: [categoriaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  tipo          PdvProdutoTipo        @default(UNITARIO)
+  codigo             String                @unique @default(dbgenerated("(nextval('\"PdvProduto_codigo_seq\"'::regclass))::text"))
+  nome               String
+  categoriaId        String
+  categoria          PdvCategoria          @relation(fields: [categoriaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tipo               PdvProdutoTipo        @default(UNITARIO)
   /// Vínculo externo com a ficha técnica do ERP, sem FK desde a contração. A coluna continua "dishId" (D-A1-11).
-  pratoErpId    String?               @map("dishId")
+  pratoErpId         String?               @map("dishId")
   /// Vínculo externo com o insumo do ERP, sem FK desde a contração. A coluna continua "productId".
-  produtoErpId  String?               @map("productId")
-  precoBase     Decimal               @db.Decimal(14, 4)
-  ativo         Boolean               @default(true)
-  atalho        String?               @unique
-  itens         PdvItemPedido[]
-  modificadores PdvModificadorOpcao[]
-  precos        PdvTabelaPrecoItem[]
-  fiscal        FiscalProduto?
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
+  produtoErpId       String?               @map("productId")
+  precoBase          Decimal               @db.Decimal(14, 4)
+  ativo              Boolean               @default(true)
+  atalho             String?               @unique
+  /// Produção ligada: ao lançar, o item sai na comanda de produção do ambiente (e o cancelamento depois, na de cancelamento).
+  producaoAtiva      Boolean               @default(false)
+  ambienteProducaoId String?
+  ambienteProducao   PdvAmbienteProducao?  @relation(fields: [ambienteProducaoId], references: [id], onDelete: Restrict)
+  itens              PdvItemPedido[]
+  modificadores      PdvModificadorOpcao[]
+  precos             PdvTabelaPrecoItem[]
+  fiscal             FiscalProduto?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
 
   @@index([categoriaId])
   @@index([ativo])
+  @@index([ambienteProducaoId])
+}
+
+/// Ambiente de produção (Cozinha, Bar, Pizzaria…): para onde sai a comanda dos itens. Impressora térmica na rede local
+/// (ESC/POS, normalmente porta 9100). Sem impressora, a comanda fica na fila como "sem impressora".
+model PdvAmbienteProducao {
+  id              String         @id @default(cuid())
+  nome            String         @unique
+  impressoraHost  String?
+  impressoraPorta Int            @default(9100)
+  ativo           Boolean        @default(true)
+  produtos        PdvProduto[]
+  impressoes      PdvImpressao[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+enum PdvImpressaoTipo {
+  PRODUCAO
+  CANCELAMENTO
+}
+
+enum PdvImpressaoStatus {
+  PENDENTE
+  IMPRESSA
+  FALHOU
+  SEM_IMPRESSORA
+  /// Saindo agora: ninguém mais pega a comanda até terminar (evita a mesma comanda duas vezes na cozinha).
+  IMPRIMINDO
+  /// Nunca saiu e todos os itens foram cancelados antes: não vai mais para a cozinha.
+  DESCARTADA
+}
+
+/// Fila das comandas de produção. O texto fica congelado no momento do lançamento/cancelamento: reimprimir sai igual.
+model PdvImpressao {
+  id         String              @id @default(cuid())
+  /// Idempotência: a mesma ação repetida (clientId) não gera segunda comanda no mesmo ambiente.
+  chave      String              @unique
+  tipo       PdvImpressaoTipo
+  ambienteId String
+  ambiente   PdvAmbienteProducao @relation(fields: [ambienteId], references: [id], onDelete: Restrict)
+  pedidoId   String
+  pedido     PdvPedido           @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  texto      String
+  /// Itens da comanda: cancelar um item que ainda não saiu tira o item da comanda (não vira perda).
+  itemIds    String[]            @default([])
+  status     PdvImpressaoStatus  @default(PENDENTE)
+  tentativas Int                 @default(0)
+  ultimoErro String?
+  impressaEm DateTime?
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  @@index([status])
+  @@index([pedidoId])
+  @@index([ambienteId])
 }
 
 model PdvTabelaPreco {

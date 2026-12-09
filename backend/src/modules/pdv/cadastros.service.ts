@@ -7,6 +7,7 @@ import { categoriaExiste, categoriasAtivas, nomesDasCategorias, todasAsCategoria
 import { ponte } from "./erp/ponte.js";
 import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
 import { auditar } from "./trilha.service.js";
+import { listarAmbientes } from "./producao/producao.service.js";
 
 async function registrar(autor: Autor, action: string, entity: string, entityId: string, newValue: unknown) {
   await auditar(autor, { acao: action, entidade: entity, entidadeId: entityId, depois: newValue });
@@ -23,7 +24,7 @@ async function unico<T>(acao: () => Promise<T>, mensagem: string) {
 
 // ── Listas ──────────────────────────────────────────────────────────────────
 export async function listarCadastros() {
-  const [produtos, mesas, modificadores, tabelas, terminais, config, categorias, pontosCaixa, todas] = await Promise.all([
+  const [produtos, mesas, modificadores, tabelas, terminais, config, categorias, pontosCaixa, todas, ambientes] = await Promise.all([
     prisma.pdvProduto.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
     prisma.pdvMesa.findMany({ orderBy: { numero: "asc" } }),
     prisma.pdvModificadorOpcao.findMany({ orderBy: [{ ativo: "desc" }, { descricao: "asc" }] }),
@@ -33,6 +34,7 @@ export async function listarCadastros() {
     categoriasAtivas(),
     prisma.pdvPontoCaixa.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }], select: { id: true, nome: true, ativo: true } }),
     todasAsCategorias(),
+    listarAmbientes(),
   ]);
   const nomeDaCategoria = await nomesDasCategorias(produtos.map((p) => p.categoriaId));
   return {
@@ -40,7 +42,10 @@ export async function listarCadastros() {
     produtos: produtos.map((p) => ({
       id: p.id, codigo: p.codigo, nome: p.nome, categoriaId: p.categoriaId, categoria: nomeDaCategoria(p.categoriaId), tipo: p.tipo,
       dishId: p.pratoErpId, productId: p.produtoErpId, precoBase: comoTexto(p.precoBase), ativo: p.ativo, atalho: p.atalho,
+      producaoAtiva: p.producaoAtiva, ambienteProducaoId: p.ambienteProducaoId,
     })),
+    // Ambientes de produção (Cozinha, Bar…) e a impressora de cada um.
+    ambientes,
     mesas,
     modificadores: modificadores.map((m) => ({ ...m, precoAdicional: comoTexto(m.precoAdicional) })),
     tabelas: tabelas.map((t) => ({ ...t, itens: t.itens.map((i) => ({ produtoId: i.produtoId, preco: comoTexto(i.preco) })) })),
@@ -62,6 +67,7 @@ export async function listarCadastros() {
 type ProdutoEntrada = {
   nome: string; categoriaId: string; tipo: PdvProdutoTipo; dishId?: string | null; productId?: string | null;
   precoBase: string; ativo: boolean; atalho?: string | null;
+  producaoAtiva?: boolean; ambienteProducaoId?: string | null;
 };
 
 async function validarVinculos(dados: ProdutoEntrada) {
@@ -69,12 +75,18 @@ async function validarVinculos(dados: ProdutoEntrada) {
   if (!(await categoriaExiste(dados.categoriaId))) throw invalido("Grupo inexistente.");
   if (dados.dishId && !(await erp.pratoExiste(dados.dishId))) throw invalido("Ficha técnica inexistente.");
   if (dados.productId && !(await erp.produtoExiste(dados.productId))) throw invalido("Insumo inexistente.");
+  if (dados.ambienteProducaoId) {
+    const ambiente = await prisma.pdvAmbienteProducao.findUnique({ where: { id: dados.ambienteProducaoId }, select: { ativo: true } });
+    if (!ambiente) throw invalido("Ambiente de produção inexistente.");
+    if (!ambiente.ativo && dados.producaoAtiva) throw invalido("Ambiente de produção desativado.");
+  }
 }
 
 const dadosDoProduto = (dados: ProdutoEntrada) => ({
   nome: dados.nome, categoriaId: dados.categoriaId, tipo: dados.tipo,
   pratoErpId: dados.dishId ?? null, produtoErpId: dados.productId ?? null, precoBase: arredondar(dados.precoBase),
   ativo: dados.ativo, atalho: dados.atalho || null,
+  producaoAtiva: dados.producaoAtiva ?? false, ambienteProducaoId: dados.ambienteProducaoId ?? null,
 });
 
 export async function salvarProduto(id: string | null, dados: ProdutoEntrada, autor: Autor) {

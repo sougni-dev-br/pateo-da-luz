@@ -889,3 +889,42 @@ Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_jun
    Os valores de enum (`SUBSTITUIDA`, `NOTA_CONTINGENCIA`, `ORIGINAL_AUTORIZADA_NA_CONTINGENCIA`, `CONTINGENCIA_RECUSADA`) ficam: o Postgres não remove valor de enum sem recriar o tipo, e sem uso eles não atrapalham. A migration usa `ADD VALUE IF NOT EXISTS` e pode ser reaplicada.
 
 3. `git revert` dos commits deste PR. Sem a contingência, a falta de resposta da SEFAZ volta a deixar a conta "aguardando nota", como antes.
+
+## Comandas de produção e de cancelamento por ambiente
+
+**O que muda:**
+- Cadastros do PDV ganham a aba "Ambientes de produção" (Cozinha, Bar…), cada um com a térmica da rede local (IPv4 privado, porta 9100–9109). O botão "Testar impressão" vai direto à impressora.
+- Cada produto pode ter "Produção" ligada e um ambiente.
+- Lançar o item é enviar: a comanda entra na fila (`PdvImpressao`) na mesma transação e sai logo depois do commit. Uma rotina de 15 s tenta de novo o que falhou.
+- Cancelar item já impresso na cozinha é perda e sai a comanda de cancelamento. Se a comanda ainda não tinha saído (térmica fora, sem impressora), o item é retirado dela e fica só cancelado. Uma comanda sem itens fica `DESCARTADA`.
+- A conta mostra a comanda que não saiu, com "Reimprimir". Uma comanda já impressa sai como 2ª via.
+- O envio pela rede só liga com `PDV_IMPRESSAO_REDE=1`, que só deve ser definido no servidor da loja. Em desenvolvimento, `PDV_IMPRESSORA_SIMULADA=<pasta>` grava cada comanda como .txt. Sem nenhuma das duas, a rotina nem roda e o envio falha com aviso na conta.
+
+**Migrations (só criam, nada existente muda de valor):**
+- `20261225090000_pdv_producao_impressao`: tabelas `PdvAmbienteProducao` e `PdvImpressao`; colunas `producaoAtiva` e `ambienteProducaoId` em `PdvProduto`.
+- `20261225090100_pdv_producao_imprimindo`: valores `IMPRIMINDO` e `DESCARTADA` no enum e coluna `itemIds`.
+
+**Reverter:**
+
+1. Desligar sem reverter código: tirar `PDV_IMPRESSAO_REDE` do servidor da loja e reiniciar. Nada sai na térmica e a conta avisa "não saiu". Para parar também o aviso, desligar "Produção" nos produtos:
+
+   ```sql
+   UPDATE "PdvProduto" SET "producaoAtiva" = false WHERE "producaoAtiva";
+   ```
+
+2. Reverter de vez: `git revert` dos commits deste PR. Depois, para remover o que as migrations criaram (a fila só tem comandas, nada fiscal nem financeiro):
+
+   ```sql
+   BEGIN;
+   DROP TABLE "PdvImpressao";
+   ALTER TABLE "PdvProduto" DROP CONSTRAINT "PdvProduto_ambienteProducaoId_fkey";
+   DROP INDEX "PdvProduto_ambienteProducaoId_idx";
+   ALTER TABLE "PdvProduto" DROP COLUMN "ambienteProducaoId", DROP COLUMN "producaoAtiva";
+   DROP TABLE "PdvAmbienteProducao";
+   DROP TYPE "PdvImpressaoStatus";
+   DROP TYPE "PdvImpressaoTipo";
+   DELETE FROM "_prisma_migrations" WHERE "migration_name" IN ('20261225090000_pdv_producao_impressao', '20261225090100_pdv_producao_imprimindo');
+   COMMIT;
+   ```
+
+   Antes, faça o `pg_dump` (obrigatório em produção). Itens já marcados como `PERDA` continuam perda: o cancelamento aconteceu depois de a comanda sair.

@@ -180,7 +180,18 @@ export const produtoSchema = z.object({
   ativo: z.boolean().default(true),
   // Só número é o código do produto (automático): o atalho precisa ter letra, para a busca não confundir os dois.
   atalho: texto(10).refine((v) => v === "" || /[^0-9]/.test(v), "o atalho precisa ter letra: só número é o código do produto").nullable().optional(),
-}).refine((p) => !(p.dishId && p.productId), { message: "aponte para uma ficha OU um insumo, não os dois", path: ["productId"] });
+  producaoAtiva: z.boolean().default(false),
+  ambienteProducaoId: id.nullable().optional(),
+}).refine((p) => !(p.dishId && p.productId), { message: "aponte para uma ficha OU um insumo, não os dois", path: ["productId"] })
+  .refine((p) => !p.producaoAtiva || p.ambienteProducaoId, { message: "escolha o ambiente de produção", path: ["ambienteProducaoId"] });
+
+/** Ambiente de produção (Cozinha, Bar…) e a térmica de rede dele. */
+export const ambienteSchema = z.object({
+  nome: texto(40).refine((v) => v.length >= 2, "informe o nome"),
+  impressoraHost: texto(15).nullable().optional(),
+  impressoraPorta: z.number().int().min(9100, "Porta das térmicas: 9100 a 9109.").max(9109, "Porta das térmicas: 9100 a 9109.").default(9100),
+  ativo: z.boolean().default(true),
+});
 
 /** Mesas numeradas de 1 a 999 (três dígitos): cabe salão grande, e o garçom acha a mesa pelo número. */
 export const MESA_MAXIMA = 999;

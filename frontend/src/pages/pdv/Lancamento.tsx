@@ -12,6 +12,7 @@ import { useImpressaoDaPreConta } from "./ImpressaoPreConta";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { Rascunho, type LinhaDoRascunho } from "./Rascunho";
 import { tentar, useAcao } from "./useAcao";
+import { AvisoDaProducao } from "./AvisoDaProducao";
 
 type Props = {
   pedidoId: string;
@@ -220,6 +221,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
       </nav>
 
       {erro && <div ref={avisoRef}><Alert tone="error">{erro}</Alert></div>}
+      <AvisoDaProducao pedido={pedido} aoAtualizar={atualizar} />
 
       <div className="pdv-lancamento-corpo">
         {/* Conta à esquerda e produtos à direita, como no caixa que a equipe já usa. */}

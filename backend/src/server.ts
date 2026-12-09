@@ -6,6 +6,7 @@ import { startNoventaNoveCronScheduler } from "./modules/integrations/delivery/n
 import { iniciarExpurgoFichas } from "./modules/payroll/ficha-cadastral-expurgo.js";
 import { iniciarExpurgoFotosDeDesperdicio } from "./modules/waste/waste-photo-expurgo.js";
 import { iniciarRecuperacaoDeNotas } from "./modules/fiscal/emissao/emissao.service.js";
+import { iniciarImpressaoDaProducao } from "./modules/pdv/producao/producao.service.js";
 
 app.listen(env.port, () => {
   console.log(`CMV Loja backend running on http://localhost:${env.port}`);
@@ -48,4 +49,5 @@ app.listen(env.port, () => {
 
   // NFC-e enviada sem resposta (queda do servidor ou da rede): consulta a SEFAZ a cada minuto.
   iniciarRecuperacaoDeNotas();
+  iniciarImpressaoDaProducao();
 });

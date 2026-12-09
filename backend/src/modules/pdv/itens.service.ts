@@ -9,6 +9,7 @@ import { chaveDoEvento, eventoJaRegistrado, gravarUmaVez, registrarEvento } from
 import { conflito, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, type Tx } from "./pedido.base.js";
 import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
+import { enfileirar, imprimirEmSegundoPlano, retirarDaComandaQueNaoSaiu, type ItemParaComanda } from "./producao/producao.service.js";
 import { configuracao } from "./turno.service.js";
 
 const UNIDADE: Record<PdvProdutoTipo, PdvUnidade> = { UNITARIO: "UN", FAIXA_HORARIO: "UN", POR_PESSOA: "PESSOA", PESO: "KG" };
@@ -17,12 +18,13 @@ export type NovoItem = { clientId: string; produtoId: string; quantidade: string
 
 export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Autor) {
   if (new Set(itens.map((i) => i.clientId)).size !== itens.length) throw invalido("clientId repetido no mesmo envio.");
-  await prisma.$transaction(async (tx) => {
+  const aImprimir = await prisma.$transaction(async (tx): Promise<string[]> => {
     const pedido = await travarPedidoAberto(tx, pedidoId);
     const jaGravados = await tx.pdvItemPedido.findMany({ where: { clientId: { in: itens.map((i) => i.clientId) } }, select: { clientId: true, pedidoId: true } });
     if (jaGravados.some((g) => g.pedidoId !== pedidoId)) throw conflito("Este lançamento já foi gravado em outra conta.");
     const novos = itens.filter((i) => !jaGravados.some((g) => g.clientId === i.clientId));
-    if (novos.length === 0) return;
+    if (novos.length === 0) return [];
+    const criados: ItemParaComanda[] = [];
 
     const config = await configuracao(tx);
     const produtos = await tx.pdvProduto.findMany({ where: { id: { in: novos.map((i) => i.produtoId) } } });
@@ -50,7 +52,9 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
           observacao: item.observacao || null, lancadoPorId: autor.userId, operadorId: autor.userId,
           modificadores: { create: mods.map((m) => ({ descricao: m.descricao, precoAdicional: m.precoAdicional })) },
         },
+        include: { modificadores: { select: { descricao: true } } },
       });
+      criados.push(criado);
       await registrarEvento(tx, autor, {
         chave: chaveDoEvento(item.clientId), tipo: "ITEM_LANCADO", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId, itemId: criado.id,
         depois: {
@@ -61,7 +65,14 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
     }
     if (pedido.comanda.status === "CONTA_PEDIDA") await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { status: "ABERTA" } });
     await recalcular(tx, pedidoId);
+    // Produção ligada: lançar é enviar. A comanda entra na fila agora e sai depois do commit.
+    const fila = await enfileirar(tx, { tipo: "PRODUCAO", chave: novos[0].clientId, pedido, itens: criados, autor });
+    if (fila.itensComProducao.length > 0) {
+      await tx.pdvItemPedido.updateMany({ where: { id: { in: fila.itensComProducao } }, data: { enviadoProducaoEm: new Date() } });
+    }
+    return fila.aImprimir;
   });
+  imprimirEmSegundoPlano(aImprimir);
   return pedidoSerializado(pedidoId);
 }
 
@@ -78,10 +89,17 @@ export async function cancelarItem(itemId: string, dados: { clientId: string; mo
   const feito = await ajusteJaFeito(prisma, dados.clientId);
   if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
   const supervisorId = await validarSupervisor(dados.autorizacao, autor);
+  let aImprimir: string[] = [];
   const pedidoId = await prisma.$transaction(async (tx) => {
     const { pedido, item } = await itemDoPedido(tx, itemId);
     if (item.status !== "ATIVO") throw conflito("Este item já foi cancelado.");
-    const status = item.enviadoProducaoEm ? "PERDA" : "CANCELADO";
+    // Comanda que ainda não saiu: o item sai dela e não é perda. Já saiu: o ambiente recebe a de cancelamento.
+    const retirado = item.enviadoProducaoEm ? (await retirarDaComandaQueNaoSaiu(tx, [item.id])).has(item.id) : false;
+    const foiParaProducao = Boolean(item.enviadoProducaoEm) && !retirado;
+    if (foiParaProducao) {
+      aImprimir = (await enfileirar(tx, { tipo: "CANCELAMENTO", chave: dados.clientId, pedido, itens: [item], autor, motivo: dados.motivo })).aImprimir;
+    }
+    const status = foiParaProducao ? "PERDA" : "CANCELADO";
     await tx.pdvItemPedido.update({ where: { id: itemId }, data: { status } });
     const depois = await recalcular(tx, pedido.id);
     await registrarAjuste(tx, {
@@ -91,6 +109,7 @@ export async function cancelarItem(itemId: string, dados: { clientId: string; mo
     }, autor);
     return pedido.id;
   });
+  imprimirEmSegundoPlano(aImprimir);
   return pedidoSerializado(pedidoId);
 }
 
@@ -141,18 +160,24 @@ export async function editarObservacao(itemId: string, dados: { clientId: string
   return pedidoSerializado(daConta);
 }
 
-/** Fase 1 ainda não tem praça (KDS): "enviar" só marca a hora. Item enviado e cancelado vira perda. */
+/**
+ * "Enviar" marca a hora. Item com produção ligada já sai ao lançar; aqui imprime só o que ficou sem sair (produto que
+ * ganhou produção depois do lançamento). Item enviado e cancelado vira perda.
+ */
 export async function enviarParaProducao(pedidoId: string, dados: { clientId: string; itemIds: string[] }, autor: Autor) {
   if (await eventoJaRegistrado(dados.clientId)) return pedidoSerializado(pedidoId);
+  let aImprimir: string[] = [];
   await gravarUmaVez(chaveDoEvento(dados.clientId), () => prisma.$transaction(async (tx) => {
     const pedido = await travarPedidoAberto(tx, pedidoId);
     const pendentes = pedido.itens.filter((i) => dados.itemIds.includes(i.id) && i.status === "ATIVO" && !i.enviadoProducaoEm);
     await tx.pdvItemPedido.updateMany({ where: { id: { in: pendentes.map((i) => i.id) } }, data: { enviadoProducaoEm: new Date() } });
+    aImprimir = (await enfileirar(tx, { tipo: "PRODUCAO", chave: dados.clientId, pedido, itens: pendentes, autor })).aImprimir;
     await registrarEvento(tx, autor, {
       chave: chaveDoEvento(dados.clientId), tipo: "ENVIO_PRODUCAO", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId,
       depois: { itens: pendentes.map((i) => ({ id: i.id, descricao: i.descricaoVendida, quantidade: i.quantidade.toString() })) },
     });
   }));
+  imprimirEmSegundoPlano(aImprimir);
   return pedidoSerializado(pedidoId);
 }
 

@@ -467,3 +467,7 @@
 .pdv-pendencias-dias { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); margin-left: var(--space-2); }
 .pdv-pendencias-lacunas summary { cursor: pointer; font-weight: var(--fw-semibold); }
 .pdv-pendencias-lacunas ul { margin: var(--space-2) 0 0; padding-left: var(--space-5); }
+
+/* Comanda de produção que não saiu: uma linha por ambiente, com "Reimprimir" ao lado. */
+.pdv-aviso-producao { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pdv-aviso-producao li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
