@@ -170,6 +170,29 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
     });
   }
 
+  // Original que a SEFAZ autorizou além da contingência: cancelada por substituição, sempre com supervisor.
+  function pedirSubstituicao(s: Pendencias["substituicoes"][number]) {
+    setAviso(null);
+    setAutorizacao({
+      titulo: `Cancelar a nota ${s.numero} por substituição`,
+      resumo: `A SEFAZ autorizou a nota ${s.numero} sem a resposta chegar, e a venda também saiu na nota ${s.numeroDaContingencia ?? "de contingência"}, que é a que vale. `
+        + "A nota repetida é cancelada na SEFAZ; a conta e os pagamentos não mudam. Não se desfaz.",
+      executar: async (aut) => {
+        try {
+          const r = await pdv.cancelarPorSubstituicao(s.notaId, aut);
+          setAviso(`Nota ${s.numero} cancelada por substituição (protocolo ${r.protocolo}). A nota ${r.numeroDaContingencia} segue valendo.`);
+          await carregarPendencias();
+          carregar();
+          return null;
+        } catch (e) {
+          // A SEFAZ pode ter respondido ou a nota mudado: a lista atualiza por trás do diálogo.
+          await carregarPendencias();
+          return mensagemDe(e);
+        }
+      },
+    });
+  }
+
   function pedirOcorrencia(c: CupomDoDia) {
     setAviso(null);
     const clientId = novoClientId();
@@ -206,7 +229,7 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
       {erro && <Alert tone="error">{erro}</Alert>}
       {aviso && <Alert tone="info">{aviso}</Alert>}
       {erroDasPendencias && <Alert tone="warning">Não foi possível ler as pendências fiscais: {erroDasPendencias}</Alert>}
-      {pendencias && diaValido && <PendenciasFiscais dados={pendencias} diaAberto={dia} aoAbrirDia={abrirDia} />}
+      {pendencias && diaValido && <PendenciasFiscais dados={pendencias} diaAberto={dia} aoAbrirDia={abrirDia} aoCancelarSubstituicao={podeCancelar ? pedirSubstituicao : undefined} ocupado={ocupado} />}
       {!diaValido && <Alert tone="info">Escolha o dia.</Alert>}
       {t && (
         <p className="pdv-cupons-totais" role="status">

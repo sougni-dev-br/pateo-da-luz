@@ -8,6 +8,7 @@ import type { NotaFiscal } from "@prisma/client";
 
 import { prisma } from "../../../config/database.js";
 import { conflito, ErroDoPdv, naoEncontrado, type Autor } from "../../pdv/pdv.erros.js";
+import { validarSupervisor, type Autorizacao } from "../../pdv/supervisao.service.js";
 import { copiarTrilhaParaErp, registrarNaTrilha } from "../../pdv/trilha.service.js";
 import { gerarEventoSubstituicao, SubstituicaoInviavel } from "../nfce/evento-substituicao.js";
 import { JustificativaInvalida } from "../nfce/evento.js";
@@ -76,8 +77,10 @@ async function enviar(original: NotaFiscal, contingencia: NotaFiscal, autor: Aut
 }
 
 /** Cancela por substituição a nota original que a SEFAZ autorizou sem resposta. Uma por vez por conta. */
-export async function cancelarPorSubstituicao(notaId: string, autor: Autor): Promise<SubstituicaoFeita> {
+export async function cancelarPorSubstituicao(notaId: string, autor: Autor, autorizacao: Autorizacao): Promise<SubstituicaoFeita> {
   const antes = await carregar(notaId);
+  // Ato fiscal que não se desfaz: sempre com um supervisor (outra pessoa, com PIN), como o cancelamento comum.
+  const supervisorId = await validarSupervisor(autorizacao, autor);
   return umaPorConta(antes.original.parteId ?? antes.original.pedidoId, async () => {
     const { original, contingencia } = await carregar(notaId);
     const registro = await enviar(original, contingencia, autor);
@@ -90,12 +93,12 @@ export async function cancelarPorSubstituicao(notaId: string, autor: Autor): Pro
           where: { id: original.id },
           data: {
             estado: "CANCELADA", xJust: registro.justificativa, canceladaEm: registro.registradoEm, protocoloCancelamento: registro.protocolo,
-            xmlCancelamentoGz: comprimir(registro.procEvento), canceladaPorId: autor.userId,
+            xmlCancelamentoGz: comprimir(registro.procEvento), canceladaPorId: autor.userId, cancelamentoSupervisorId: supervisorId,
           },
         });
         await registrarNaTrilha(tx, autor, {
           acao: "PDV_CANCELAMENTO_POR_SUBSTITUICAO", entidade: "NotaFiscal", entidadeId: original.id,
-          depois: { serie: original.serie, numero: original.numero, chaveSubstituta: contingencia.chave, numeroDaContingencia: contingencia.numero, protocolo: registro.protocolo },
+          depois: { supervisorId, serie: original.serie, numero: original.numero, chaveSubstituta: contingencia.chave, numeroDaContingencia: contingencia.numero, protocolo: registro.protocolo },
         });
       });
     } catch (erro) {
