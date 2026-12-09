@@ -21,7 +21,7 @@ function consumidor(documento: string | null, tipo: "CPF" | "CNPJ" | null) {
 }
 
 type Linha = Awaited<ReturnType<typeof buscar>>[number];
-type Escolha = Pick<Linha, "pedidoId" | "parteId" | "estado">;
+type Escolha = Pick<Linha, "pedidoId" | "parteId" | "estado" | "canceladaEm">;
 
 function buscar(dia: string) {
   return prisma.notaFiscal.findMany({
@@ -32,7 +32,7 @@ function buscar(dia: string) {
     take: LIMITE_DO_DIA + 1,
     select: {
       id: true, chave: true, numero: true, serie: true, ambiente: true, estado: true, valor: true, dhEmi: true, autorizadaEm: true, cStat: true, xMotivo: true,
-      pedidoId: true, parteId: true, createdAt: true,
+      pedidoId: true, parteId: true, createdAt: true, canceladaEm: true, xJust: true, prazoCancelamentoAte: true,
       parte: { select: { ordem: true, consumidorDocumento: true, consumidorTipo: true } },
       pedido: {
         select: {
@@ -48,16 +48,18 @@ function buscar(dia: string) {
 
 /**
  * Um cupom por conta (ou parte): a conta pode ter tido nota recusada e refeita, ou uma tentativa recusada
- * depois da autorizada. Vale a autorizada; sem nenhuma, a mais recente (as notas chegam da mais nova para a mais velha).
- * Cancelada não vale: no PDV ela só aparece quando a SEFAZ diz que a nota foi cancelada por fora, e a conta
- * segue com outra nota — que é a que o caixa precisa ver, ainda que pendente ou recusada.
+ * depois da autorizada. Vale a autorizada; depois, a cancelada pelo próprio PDV (a conta foi cancelada junto);
+ * sem nenhuma, a mais recente (as notas chegam da mais nova para a mais velha).
+ * A cancelada por fora (a SEFAZ diz que foi cancelada, sem cancelamento no PDV) não vale: a conta segue com outra
+ * nota, que é a que o caixa precisa ver, ainda que pendente ou recusada.
  */
+const pesoNaEscolha = (n: Escolha) => (n.estado === "AUTORIZADA" ? 2 : n.estado === "CANCELADA" && n.canceladaEm ? 1 : 0);
 export function cupomPorConta<T extends Escolha>(notas: T[]): T[] {
   const escolhida = new Map<string, T>();
   for (const n of notas) {
     const chave = `${n.pedidoId}:${n.parteId ?? ""}`;
     const atual = escolhida.get(chave);
-    if (!atual || (atual.estado !== "AUTORIZADA" && n.estado === "AUTORIZADA")) escolhida.set(chave, n);
+    if (!atual || pesoNaEscolha(n) > pesoNaEscolha(atual)) escolhida.set(chave, n);
   }
   return [...escolhida.values()];
 }
@@ -66,6 +68,15 @@ export async function cuponsDoDia(dia: string) {
   const todas = await buscar(dia);
   const limiteAtingido = todas.length > LIMITE_DO_DIA;
   const notas = cupomPorConta(todas.slice(0, LIMITE_DO_DIA));
+  // A SEFAZ recusou o cancelamento por prazo (501): o relógio dela venceu antes do nosso; a tela já oferece a ocorrência.
+  const ids = notas.map((n) => n.id);
+  const [recusas, ocorrencias] = await Promise.all([
+    prisma.notaFiscalEvento.findMany({ where: { notaId: { in: ids }, tipo: "CANCELAMENTO", cStat: 501 }, select: { notaId: true } }),
+    // Pedido de cancelamento já entregue ao contador: a tela marca a linha e não oferece registrar de novo.
+    prisma.fiscalOcorrencia.findMany({ where: { notaId: { in: ids }, tipo: { in: ["CANCELAMENTO_FORA_DO_PRAZO", "CANCELAMENTO_NAO_CONFIRMADO"] } }, select: { notaId: true } }),
+  ]);
+  const recusadasPorPrazo = new Set(recusas.map((e) => e.notaId));
+  const comOcorrencia = new Set(ocorrencias.map((o) => o.notaId));
   const cupons = notas
     .map((n) => ({
       id: n.id,
@@ -77,7 +88,10 @@ export async function cuponsDoDia(dia: string) {
       valor: comoTexto(n.valor),
       emitidaEm: n.dhEmi,
       autorizadaEm: n.autorizadaEm,
-      motivo: n.estado === "AUTORIZADA" ? null : n.xMotivo,
+      motivo: n.estado === "AUTORIZADA" ? null : n.estado === "CANCELADA" && n.canceladaEm ? n.xJust : n.xMotivo,
+      // Até quando o PDV cancela esta nota (D-F2-6); conta dividida ainda não se cancela por aqui.
+      cancelavelAte: n.estado === "AUTORIZADA" && !n.parteId && !recusadasPorPrazo.has(n.id) ? n.prazoCancelamentoAte : null,
+      ocorrenciaRegistrada: comOcorrencia.has(n.id),
       turno: n.pedido.turno.numero,
       mesa: n.pedido.comanda.mesa?.numero ?? null,
       comanda: n.pedido.comanda.numero,

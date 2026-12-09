@@ -44,7 +44,7 @@ export type SituacaoDaNota = "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE
 
 // ── Uma emissão por conta (ou por parte da conta dividida) de cada vez (o servidor da loja é um processo só: plano de arquitetura §6) ───
 const emAndamento = new Map<string, Promise<unknown>>();
-async function umaPorConta<T>(chave: string, acao: () => Promise<T>): Promise<T> {
+export async function umaPorConta<T>(chave: string, acao: () => Promise<T>): Promise<T> {
   const anterior = emAndamento.get(chave) ?? Promise.resolve();
   const atual = anterior.catch(() => undefined).then(acao);
   emAndamento.set(chave, atual);
@@ -61,7 +61,7 @@ export async function emissaoLigada(db: Tx | typeof prisma = prisma): Promise<bo
 }
 
 // ── Segredos ────────────────────────────────────────────────────────────────
-async function credenciais(db: Tx | typeof prisma, emitente: FiscalEmitente, comCsc: boolean) {
+export async function credenciais(db: Tx | typeof prisma, emitente: FiscalEmitente, comCsc: boolean) {
   const cert = await db.fiscalCertificado.findFirst({ where: { ativo: true } });
   if (!cert) throw conflito("Envie o certificado digital do emitente antes de emitir NFC-e.");
   if (cert.validoAte <= new Date()) throw conflito("O certificado digital do emitente venceu. Envie o novo.");
@@ -83,7 +83,7 @@ async function credenciais(db: Tx | typeof prisma, emitente: FiscalEmitente, com
   }
 }
 
-async function emitenteParaEmitir(db: Tx | typeof prisma): Promise<FiscalEmitente> {
+export async function emitenteParaEmitir(db: Tx | typeof prisma): Promise<FiscalEmitente> {
   const emitente = await db.fiscalEmitente.findUnique({ where: { id: "unico" } });
   if (!emitente) throw conflito("Cadastre o emitente da NFC-e antes de emitir.");
   if (emitente.ambiente === "PRODUCAO" && !producaoLiberada()) throw conflito("A emissão em produção não está liberada neste servidor.");
@@ -194,10 +194,10 @@ async function lacunaDoNumeroAbandonado(tx: Tx, nota: Pick<NotaFiscal, "numero" 
 }
 
 // ── Passos 2 e 3: enviar e gravar o resultado ───────────────────────────────
-const comprimir = (texto: string) => gzipSync(Buffer.from(texto, "utf8"));
+export const comprimir = (texto: string) => gzipSync(Buffer.from(texto, "utf8"));
 export const xmlDe = (gz: Uint8Array) => gunzipSync(gz).toString("utf8");
 
-async function eventoDaNota(db: Tx | typeof prisma, notaId: string, tipo: NotaEventoTipo, dados: { cStat?: number; xMotivo?: string; protocolo?: string; xml?: string; autorId?: string | null }) {
+export async function eventoDaNota(db: Tx | typeof prisma, notaId: string, tipo: NotaEventoTipo, dados: { cStat?: number; xMotivo?: string; protocolo?: string; xml?: string; autorId?: string | null }) {
   await db.notaFiscalEvento.create({
     data: { notaId, tipo, cStat: dados.cStat ?? null, xMotivo: dados.xMotivo ?? null, protocolo: dados.protocolo ?? null, xmlGz: dados.xml ? comprimir(dados.xml) : null, autorId: dados.autorId ?? null },
   });
@@ -503,6 +503,10 @@ export function iniciarRecuperacaoDeNotas(intervaloMs = 60_000) {
   if (relogio) return;
   relogio = setInterval(() => {
     recuperarNotasPendentes().catch((erro) => console.error("[nfce] recuperação de notas pendentes falhou:", erro instanceof Error ? erro.message : erro));
+    // Cancelamento registrado na SEFAZ e não gravado (queda no meio): import dinâmico porque o cancelamento usa este módulo.
+    import("./cancelamento.service.js")
+      .then((m) => m.reconciliarCancelamentos())
+      .catch((erro) => console.error("[nfce] reconciliação de cancelamentos falhou:", erro instanceof Error ? erro.message : erro));
   }, intervaloMs);
   relogio.unref();
 }

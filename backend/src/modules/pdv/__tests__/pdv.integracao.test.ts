@@ -671,7 +671,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   }, 30_000);
 
   // Fase 2 (c): NFC-e no fechamento, com o turno 2 aberto e os cadastros fiscais da Fase 2 (a).
-  casosDeEmissao(como, ids);
+  casosDeEmissao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
   casosDaDivisao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
 
   // Fase A1 (d): pessoas e papéis do próprio PDV.

@@ -5209,6 +5209,8 @@ enum PdvAjusteTipo {
   SANGRIA
   SUPRIMENTO
   REABERTURA
+  /// Cancelamento da NFC-e (evento 110111) com a conta e o estorno dos pagamentos (D-F2-6).
+  CANCELAMENTO_NOTA
 }
 
 /// Turno do Caixa Operacional Diário (1º/2º) visto pelo PDV. Tabela própria: não grava no RevenueEntry.
@@ -5664,6 +5666,7 @@ enum PdvEventoTipo {
   CONTA_AGUARDANDO_NOTA
   NOTA_AUTORIZADA
   NOTA_REJEITADA
+  NOTA_CANCELADA
   DIA_ANTERIOR_LIBERADO
   RESUMO_ENVIADO
   PESSOA_CRIADA
@@ -6022,41 +6025,49 @@ model FiscalNumeracao {
 /// Uma linha por chave de acesso: a chave nunca é reescrita. Reenvio com chave nova é linha nova (substituiNotaId).
 /// No máximo uma nota viva (ENVIADA, AUTORIZADA, CONTINGENCIA_PENDENTE) por conta: índice único parcial na migration.
 model NotaFiscal {
-  id                   String             @id @default(cuid())
-  pedidoId             String
-  pedido               PdvPedido          @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  modelo               Int                @default(65)
-  serie                Int
-  numero               Int
-  ambiente             FiscalAmbiente
-  tipoEmissao          NotaTipoEmissao    @default(NORMAL)
-  chave                String             @unique
-  codigoNumerico       String
-  estado               NotaEstado
-  substituiNotaId      String?
-  valor                Decimal            @db.Decimal(14, 2)
+  id                       String             @id @default(cuid())
+  pedidoId                 String
+  pedido                   PdvPedido          @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  modelo                   Int                @default(65)
+  serie                    Int
+  numero                   Int
+  ambiente                 FiscalAmbiente
+  tipoEmissao              NotaTipoEmissao    @default(NORMAL)
+  chave                    String             @unique
+  codigoNumerico           String
+  estado                   NotaEstado
+  substituiNotaId          String?
+  valor                    Decimal            @db.Decimal(14, 2)
   /// XML assinado com infNFeSupl, em gzip.
-  xmlAssinadoGz        Bytes
+  xmlAssinadoGz            Bytes
   /// nfeProc (NFe + protNFe), em gzip, quando autorizada.
-  xmlAutorizadoGz      Bytes?
-  urlQrCode            String
-  protocolo            String?
-  cStat                Int?
-  xMotivo              String?
-  dhEmi                DateTime
-  dhCont               DateTime?
-  xJust                String?
-  autorizadaEm         DateTime?
-  prazoTransmissaoAte  DateTime?
-  prazoCancelamentoAte DateTime?
-  tentativas           Int                @default(0)
-  emitidaPorId         String
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
-  eventos              NotaFiscalEvento[]
+  xmlAutorizadoGz          Bytes?
+  urlQrCode                String
+  protocolo                String?
+  cStat                    Int?
+  xMotivo                  String?
+  dhEmi                    DateTime
+  dhCont                   DateTime?
+  xJust                    String?
+  autorizadaEm             DateTime?
+  prazoTransmissaoAte      DateTime?
+  prazoCancelamentoAte     DateTime?
+  tentativas               Int                @default(0)
+  emitidaPorId             String
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+  eventos                  NotaFiscalEvento[]
   /// Parte da conta dividida (nulo: nota da conta inteira).
-  parteId              String?
-  parte                PdvParte?          @relation(fields: [parteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parteId                  String?
+  parte                    PdvParte?          @relation(fields: [parteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Cancelamento (evento 110111) registrado pela SEFAZ.
+  canceladaEm              DateTime?
+  protocoloCancelamento    String?
+  /// procEventoNFe (evento assinado + retorno da SEFAZ), em gzip: vai para o contador.
+  xmlCancelamentoGz        Bytes?
+  canceladaPorId           String?
+  cancelamentoSupervisorId String?
+  ocorrencias              FiscalOcorrencia[]
 
   @@index([pedidoId])
   @@index([parteId])
@@ -6079,6 +6090,33 @@ model NotaFiscalEvento {
   em        DateTime       @default(now())
 
   @@index([notaId])
+}
+
+enum FiscalOcorrenciaTipo {
+  /// Pedido de cancelamento depois dos 30 minutos: o PDV não cancela; o contador decide (D-F2-6).
+  CANCELAMENTO_FORA_DO_PRAZO
+  /// Nota cancelada com o caixa do pagamento já entregue: o estorno não foi feito; quem confere ajusta (plano §7.4).
+  CANCELAMENTO_COM_CAIXA_ENTREGUE
+  /// A SEFAZ respondeu que registrou o cancelamento, mas a consulta nunca o confirmou: a reconciliação desistiu; o contador confere.
+  CANCELAMENTO_NAO_CONFIRMADO
+}
+
+/// Só inclusão: o que o PDV não resolve sozinho e vai para o contador ou para quem confere o caixa.
+model FiscalOcorrencia {
+  id              String               @id @default(cuid())
+  /// Idempotência do pedido vindo da tela (nulo quando o próprio sistema registra).
+  clientId        String?              @unique
+  notaId          String
+  nota            NotaFiscal           @relation(fields: [notaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tipo            FiscalOcorrenciaTipo
+  motivo          String
+  supervisorId    String?
+  registradaPorId String
+  detalhe         Json?
+  em              DateTime             @default(now())
+
+  @@index([notaId])
+  @@index([em])
 }
 
 /// Número reservado que nunca virou nota autorizada (em SP não existe inutilização).

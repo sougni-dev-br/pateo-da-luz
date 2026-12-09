@@ -1,11 +1,12 @@
-import { FileCode2, Printer, RotateCw } from "lucide-react";
+import { Ban, FileCode2, FileWarning, Printer, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { pdv, type CupomDoDia, type CuponsDoDia as Dados, type PendenciasFiscais as Pendencias } from "../../api/pdv";
+import { novoClientId, pdv, type CupomDoDia, type CuponsDoDia as Dados, type PendenciasFiscais as Pendencias } from "../../api/pdv";
 import { Alert, Button, EmptyState, TextField } from "../../design-system";
 import { reais } from "../../lib/dinheiro";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import { PendenciasFiscais } from "./PendenciasFiscais";
+import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { hojeEmSaoPaulo } from "./ResumosEnviados";
 import { mensagemDe, useAcao } from "./useAcao";
 
@@ -30,6 +31,16 @@ const RESULTADO_DO_REENVIO = {
   DENEGADA: "A SEFAZ denegou o uso desta nota: fale com o contador.",
 } as const;
 
+/** Dentro dos 30 minutos o PDV cancela; depois, só registra a ocorrência para o contador (D-F2-6). O servidor confere de novo. */
+export const cancelavelAgora = (c: Pick<CupomDoDia, "estado" | "cancelavelAte">, agora = Date.now()) =>
+  c.estado === "AUTORIZADA" && c.cancelavelAte !== null && Date.parse(c.cancelavelAte) > agora;
+
+function resultadoDoCancelamento(r: { estornados: number; caixaEntregue: boolean }) {
+  if (r.caixaEntregue) return "Cupom e conta cancelados. O caixa do pagamento já tinha sido entregue: o estorno não foi feito e ficou registrado para a conferência.";
+  if (r.estornados === 0) return "Cupom e conta cancelados.";
+  return `Cupom e conta cancelados; ${r.estornados === 1 ? "o pagamento foi estornado" : `${r.estornados} pagamentos foram estornados`}.`;
+}
+
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
 
 /** "Mesa 12 · pessoa 2" ou "Balcão (comanda 7)". */
@@ -41,15 +52,19 @@ export function ondeFoi(c: Pick<CupomDoDia, "mesa" | "comanda" | "parte">): stri
 /**
  * Caixa › Cupons: as NFC-e do dia, com os totais e a reimpressão do cupom autorizado.
  * Abre no dia operacional do turno aberto: depois da meia-noite o turno ainda é do dia anterior.
+ * Com o fiscal (aprovar), cancela o cupom em até 30 minutos ou, depois, registra a ocorrência; sempre com supervisor.
  */
-export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = false }: {
-  diaDoTurno?: string | null; podeReenviar?: boolean; podeBaixarXml?: boolean;
+export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = false, podeCancelar = false }: {
+  diaDoTurno?: string | null; podeReenviar?: boolean; podeBaixarXml?: boolean; podeCancelar?: boolean;
 }) {
   const [dia, setDia] = useState(() => diaDoTurno ?? hojeEmSaoPaulo());
   const [dados, setDados] = useState<Dados | null>(null);
   const [pendencias, setPendencias] = useState<Pendencias | null>(null);
   const [erroDasPendencias, setErroDasPendencias] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [autorizacao, setAutorizacao] = useState<PedidoDeAutorizacao | null>(null);
+  // Vence o prazo de um cupom na tela: redesenha, e o "Cancelar" vira "Ocorrência" sem precisar recarregar.
+  const [relogio, setRelogio] = useState(0);
   const campoDoDia = useRef<HTMLDivElement>(null);
   const { erro, ocupado, rodar } = useAcao();
   const { imprimir, portal } = useImpressaoDoDanfe();
@@ -66,6 +81,14 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
     });
   }, [dia, diaValido, rodar]);
   useEffect(() => { setDados(null); setAviso(null); carregar(); }, [carregar]);
+  useEffect(() => {
+    const agora = Date.now();
+    const faltam = (dados?.cupons ?? []).map((c) => (cancelavelAgora(c, agora) ? Date.parse(c.cancelavelAte!) - agora : Infinity));
+    const proximo = Math.min(Infinity, ...faltam);
+    if (!Number.isFinite(proximo)) return;
+    const espera = setTimeout(() => setRelogio((n) => n + 1), proximo + 250);
+    return () => clearTimeout(espera);
+  }, [dados, relogio]);
 
   // Pendências não dependem do dia: lidas ao abrir, no Atualizar e depois de um reenvio. A falha delas não esconde a lista.
   const carregarPendencias = useCallback(async () => {
@@ -108,6 +131,53 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
 
   const baixarXml = (cupom: CupomDoDia) => void rodar(() => pdv.baixarXmlDoCupom(cupom));
 
+  // Um clientId por diálogo: tentar de novo (PIN errado, SEFAZ sem resposta) não cancela duas vezes.
+  function pedirCancelamento(c: CupomDoDia) {
+    setAviso(null);
+    const clientId = novoClientId();
+    setAutorizacao({
+      titulo: `Cancelar o cupom ${c.numero}`,
+      resumo: `${ondeFoi(c)} · ${reais(c.valor)}. A nota é cancelada na SEFAZ, a conta é cancelada e os pagamentos são estornados. Não se desfaz.`,
+      pedeMotivo: true, motivoMinimo: 15, motivoMaximo: 255,
+      rotuloDoMotivo: "Justificativa (vai para a SEFAZ)", exemploDoMotivo: "Ex.: cliente desistiu da compra",
+      executar: async (aut, justificativa) => {
+        try {
+          const r = await pdv.cancelarCupom(clientId, c.id, justificativa, aut);
+          setAviso(resultadoDoCancelamento(r));
+          carregar();
+          return null;
+        } catch (e) {
+          // O servidor pode ter visto o prazo vencer ou a nota mudar: a lista atualiza por trás do diálogo.
+          carregar();
+          return mensagemDe(e);
+        }
+      },
+    });
+  }
+
+  function pedirOcorrencia(c: CupomDoDia) {
+    setAviso(null);
+    const clientId = novoClientId();
+    setAutorizacao({
+      titulo: `Ocorrência do cupom ${c.numero}`,
+      resumo: c.parte !== null
+        ? "Cupom de conta dividida: o PDV ainda não cancela por parte. Registre o pedido para o contador decidir; nada muda na nota nem na conta."
+        : "Passaram os 30 minutos: o PDV não cancela mais. Registre o pedido para o contador decidir; nada muda na nota nem na conta.",
+      pedeMotivo: true, motivoMaximo: 500, exemploDoMotivo: "Ex.: cliente pediu o cancelamento no dia seguinte",
+      executar: async (aut, motivo) => {
+        try {
+          await pdv.ocorrenciaDoCupom(clientId, c.id, motivo, aut);
+          setAviso("Ocorrência registrada para o contador. A nota continua autorizada.");
+          return null;
+        } catch (e) {
+          // A recusa pode ter mudado a nota (a SEFAZ já tinha o cancelamento e o PDV o concluiu): a lista atualiza.
+          carregar();
+          return mensagemDe(e);
+        }
+      },
+    });
+  }
+
   const t = dados?.totais;
   const homologacao = dados?.cupons.some((c) => c.homologacao);
   return (
@@ -149,7 +219,10 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
                   <td>{ondeFoi(c)}</td>
                   <td>{c.consumidor ? `${c.consumidor.tipo} final ${c.consumidor.final}` : <span className="pdv-muted">—</span>}</td>
                   <td>{reais(c.valor)}</td>
-                  <td>{ESTADO_DO_CUPOM[c.estado]}{c.motivo && <small> · {c.motivo}</small>}</td>
+                  <td>
+                    {ESTADO_DO_CUPOM[c.estado]}{c.motivo && <small> · {c.motivo}</small>}
+                    {c.ocorrenciaRegistrada && c.estado === "AUTORIZADA" && <small className="pdv-cupom-ocorrencia"> · ocorrência registrada para o contador</small>}
+                  </td>
                   <td className="pdv-cupom-acoes">
                     {c.estado === "AUTORIZADA" && (
                       <Button size="sm" variant="secondary" leadingIcon={<Printer size={14} aria-hidden />} disabled={ocupado}
@@ -163,6 +236,13 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
                       <Button size="sm" variant="secondary" leadingIcon={<FileCode2 size={14} aria-hidden />} disabled={ocupado}
                         aria-label={`Baixar o XML do cupom ${c.numero}`} onClick={() => baixarXml(c)}>XML</Button>
                     )}
+                    {podeCancelar && c.estado === "AUTORIZADA" && (cancelavelAgora(c) ? (
+                      <Button size="sm" variant="secondary" leadingIcon={<Ban size={14} aria-hidden />} disabled={ocupado}
+                        aria-label={`Cancelar o cupom ${c.numero}`} onClick={() => pedirCancelamento(c)}>Cancelar</Button>
+                    ) : !c.ocorrenciaRegistrada && (
+                      <Button size="sm" variant="secondary" leadingIcon={<FileWarning size={14} aria-hidden />} disabled={ocupado}
+                        aria-label={`Registrar ocorrência do cupom ${c.numero}`} onClick={() => pedirOcorrencia(c)}>Ocorrência</Button>
+                    ))}
                   </td>
                 </tr>
               ))}
@@ -171,6 +251,7 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
         </div>
       )}
       {portal}
+      <PinDeSupervisor pedido={autorizacao} aoFechar={() => setAutorizacao(null)} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
-// Exportação mensal para o contador (Fase 2 (e), plano §9 e D-F2-9): um zip com o XML de cada NFC-e autorizada no mês,
-// a planilha de todas as notas do mês e a das lacunas registradas. O XML traz o CPF/CNPJ inteiro: a rota exige
+// Exportação mensal para o contador (Fase 2 (e), plano §9 e D-F2-9): um zip com o XML de cada NFC-e autorizada no mês
+// (a cancelada leva também o XML do cancelamento), a planilha de todas as notas do mês, a das lacunas e a das ocorrências. O XML traz o CPF/CNPJ inteiro: a rota exige
 // pdv-fiscal aprovar e cada exportação fica na trilha.
 import { gunzipSync } from "node:zlib";
 
@@ -24,6 +24,12 @@ const SITUACAO: Record<NotaEstado, string> = {
   CONTINGENCIA_PENDENTE: "Em contingência (a transmitir)",
   CANCELADA: "Cancelada",
 };
+
+const TIPO_DA_OCORRENCIA = {
+  CANCELAMENTO_FORA_DO_PRAZO: "Pedido de cancelamento depois dos 30 minutos (não cancelada)",
+  CANCELAMENTO_COM_CAIXA_ENTREGUE: "Cancelada com o caixa já entregue (estorno não feito)",
+  CANCELAMENTO_NAO_CONFIRMADO: "SEFAZ respondeu que cancelou, mas a consulta não confirmou (conferir no portal)",
+} as const;
 
 const MOTIVO_DA_LACUNA = {
   DENEGADA: "Uso denegado",
@@ -66,17 +72,26 @@ export function celula(valor: string | number | Digitos): string {
 const planilha = (linhas: Array<Array<string | number | Digitos>>) => Buffer.from(`﻿${linhas.map((l) => l.map(celula).join(";")).join("\r\n")}\r\n`, "utf8");
 
 export const pastaDoAmbiente = (ambiente: string) => (ambiente === "PRODUCAO" ? "producao" : "homologacao-sem-valor-fiscal");
+const nomeDoAmbiente = (ambiente: string) => (ambiente === "PRODUCAO" ? "Produção" : "Homologação (sem valor fiscal)");
+
+/** Arquivo do zip a partir do gzip do banco: o deflate entra como está; gzip de outro formato é descomprimido. */
+function doGzip(nome: string, gz: Buffer | Uint8Array, data: Date): ArquivoDoZip {
+  const buffer = Buffer.from(gz);
+  const comprimido = deflateDoGzip(buffer);
+  return comprimido ? { nome, comprimido, data } : { nome, dados: gunzipSync(buffer), data };
+}
 
 export async function exportarMes(mes: string, autor: Autor): Promise<{ nome: string; zip: Buffer; autorizadas: number }> {
   const { inicio, fim } = intervaloDoMes(mes);
   const agora = new Date();
-  const [notas, lacunas] = await Promise.all([
+  const [notas, lacunas, ocorrencias] = await Promise.all([
     prisma.notaFiscal.findMany({
       where: { dhEmi: { gte: inicio, lt: fim } },
       orderBy: [{ ambiente: "desc" }, { serie: "asc" }, { numero: "asc" }, { createdAt: "asc" }],
       select: {
         id: true, serie: true, numero: true, ambiente: true, chave: true, estado: true, valor: true,
         dhEmi: true, autorizadaEm: true, protocolo: true, cStat: true, xMotivo: true,
+        canceladaEm: true, protocoloCancelamento: true, xJust: true,
       },
     }),
     prisma.fiscalLacuna.findMany({
@@ -84,35 +99,49 @@ export async function exportarMes(mes: string, autor: Autor): Promise<{ nome: st
       orderBy: [{ ambiente: "desc" }, { serie: "asc" }, { numero: "asc" }],
       select: { serie: true, numero: true, ambiente: true, motivo: true, observacao: true, registradaEm: true },
     }),
+    prisma.fiscalOcorrencia.findMany({
+      where: { em: { gte: inicio, lt: fim } },
+      orderBy: { em: "asc" },
+      select: { tipo: true, motivo: true, em: true, nota: { select: { serie: true, numero: true, ambiente: true, chave: true } } },
+    }),
   ]);
 
   const arquivos: ArquivoDoZip[] = [];
-  // Só a autorizada tem o XML que vale para o contador (nfeProc: a nota mais o protocolo da SEFAZ).
+  // Só a autorizada (ou a autorizada que o PDV cancelou) tem o XML que vale para o contador (nfeProc: a nota mais
+  // o protocolo da SEFAZ); a cancelada leva também o procEventoNFe do cancelamento. A "cancelada por fora" (a consulta
+  // disse que foi cancelada, sem autorização no PDV) não tem XML: fica só na planilha.
   const autorizadas = notas.filter((n) => n.estado === "AUTORIZADA");
-  for (let i = 0; i < autorizadas.length; i += LOTE_DE_XML) {
-    const lote = autorizadas.slice(i, i + LOTE_DE_XML);
-    const xmls = await prisma.notaFiscal.findMany({ where: { id: { in: lote.map((n) => n.id) } }, select: { id: true, xmlAutorizadoGz: true } });
-    const porId = new Map(xmls.map((x) => [x.id, x.xmlAutorizadoGz]));
+  const canceladas = notas.filter((n) => n.estado === "CANCELADA" && n.canceladaEm !== null);
+  const comXml = [...autorizadas, ...canceladas];
+  let semXml = 0;
+  for (let i = 0; i < comXml.length; i += LOTE_DE_XML) {
+    const lote = comXml.slice(i, i + LOTE_DE_XML);
+    const xmls = await prisma.notaFiscal.findMany({
+      where: { id: { in: lote.map((n) => n.id) } }, select: { id: true, xmlAutorizadoGz: true, xmlCancelamentoGz: true },
+    });
+    const porId = new Map(xmls.map((x) => [x.id, x]));
     for (const nota of lote) {
-      const gz = porId.get(nota.id);
-      if (!gz) continue;
-      const nome = `${pastaDoAmbiente(nota.ambiente)}/NFCe-${nota.chave}.xml`;
-      const comprimido = deflateDoGzip(gz);
-      arquivos.push(comprimido
-        ? { nome, comprimido, data: nota.autorizadaEm ?? nota.dhEmi }
-        : { nome, dados: gunzipSync(gz), data: nota.autorizadaEm ?? nota.dhEmi });
+      const xml = porId.get(nota.id);
+      const pasta = pastaDoAmbiente(nota.ambiente);
+      if (!xml?.xmlAutorizadoGz) { semXml += 1; continue; }
+      arquivos.push(doGzip(`${pasta}/NFCe-${nota.chave}.xml`, xml.xmlAutorizadoGz, nota.autorizadaEm ?? nota.dhEmi));
+      if (nota.estado !== "CANCELADA") continue;
+      if (xml.xmlCancelamentoGz) arquivos.push(doGzip(`${pasta}/NFCe-${nota.chave}-cancelamento.xml`, xml.xmlCancelamentoGz, nota.canceladaEm ?? agora));
+      else semXml += 1;
     }
   }
-  const semXml = autorizadas.length - arquivos.length;
 
   arquivos.push({
     nome: `notas-${mes}.csv`,
     data: agora,
     dados: planilha([
-      ["Série", "Número", "Ambiente", "Chave de acesso", "Situação", "Valor (R$)", "Emissão", "Autorização", "Protocolo", "Código SEFAZ", "Motivo"],
+      ["Série", "Número", "Ambiente", "Chave de acesso", "Situação", "Valor (R$)", "Emissão", "Autorização", "Protocolo", "Código SEFAZ", "Motivo",
+        "Cancelamento", "Protocolo do cancelamento", "Justificativa do cancelamento"],
       ...notas.map((n) => [
-        n.serie, n.numero, n.ambiente === "PRODUCAO" ? "Produção" : "Homologação (sem valor fiscal)", digitos(n.chave), SITUACAO[n.estado],
-        valorBr(n.valor), dataHora(n.dhEmi), dataHora(n.autorizadaEm), digitos(n.protocolo), n.cStat ?? "", n.estado === "AUTORIZADA" ? "" : n.xMotivo ?? "",
+        n.serie, n.numero, nomeDoAmbiente(n.ambiente), digitos(n.chave), SITUACAO[n.estado],
+        valorBr(n.valor), dataHora(n.dhEmi), dataHora(n.autorizadaEm), digitos(n.protocolo), n.cStat ?? "",
+        n.estado === "AUTORIZADA" || n.estado === "CANCELADA" ? "" : n.xMotivo ?? "",
+        dataHora(n.canceladaEm), digitos(n.protocoloCancelamento), n.estado === "CANCELADA" ? n.xJust ?? "" : "",
       ]),
     ]),
   });
@@ -122,7 +151,17 @@ export async function exportarMes(mes: string, autor: Autor): Promise<{ nome: st
     dados: planilha([
       ["Série", "Número", "Ambiente", "Motivo", "Observação", "Registrada em"],
       ...lacunas.map((l) => [
-        l.serie, l.numero, l.ambiente === "PRODUCAO" ? "Produção" : "Homologação (sem valor fiscal)", MOTIVO_DA_LACUNA[l.motivo], l.observacao ?? "", dataHora(l.registradaEm),
+        l.serie, l.numero, nomeDoAmbiente(l.ambiente), MOTIVO_DA_LACUNA[l.motivo], l.observacao ?? "", dataHora(l.registradaEm),
+      ]),
+    ]),
+  });
+  arquivos.push({
+    nome: `ocorrencias-${mes}.csv`,
+    data: agora,
+    dados: planilha([
+      ["Série", "Número", "Ambiente", "Chave de acesso", "Ocorrência", "Motivo", "Registrada em"],
+      ...ocorrencias.map((o) => [
+        o.nota.serie, o.nota.numero, nomeDoAmbiente(o.nota.ambiente), digitos(o.nota.chave), TIPO_DA_OCORRENCIA[o.tipo], o.motivo, dataHora(o.em),
       ]),
     ]),
   });
@@ -130,7 +169,7 @@ export async function exportarMes(mes: string, autor: Autor): Promise<{ nome: st
   const zip = montarZip(arquivos);
   await registrarNaTrilha(prisma, autor, {
     acao: "PDV_NOTAS_EXPORTADAS", entidade: "NotaFiscal", entidadeId: mes,
-    depois: { mes, notas: notas.length, autorizadas: autorizadas.length, semXml, lacunas: lacunas.length, bytes: zip.length },
+    depois: { mes, notas: notas.length, autorizadas: autorizadas.length, canceladas: canceladas.length, semXml, lacunas: lacunas.length, ocorrencias: ocorrencias.length, bytes: zip.length },
   });
   return { nome: `nfce-${mes}.zip`, zip, autorizadas: autorizadas.length };
 }

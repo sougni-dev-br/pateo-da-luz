@@ -11,6 +11,12 @@ export type PedidoDeAutorizacao = {
   resumo: string;
   /** Mostra um campo de motivo (obrigatório, 3+ letras) antes do PIN. */
   pedeMotivo?: boolean;
+  /** Tamanho do motivo, quando a regra é outra (a justificativa da NFC-e vai de 15 a 255). Padrão: 3 a 200. */
+  motivoMinimo?: number;
+  motivoMaximo?: number;
+  /** Rótulo e exemplo do campo de motivo. */
+  rotuloDoMotivo?: string;
+  exemploDoMotivo?: string;
   /** Chamado com o PIN digitado; devolve a mensagem de erro (PIN errado, bloqueio) ou null se deu certo. */
   executar: (autorizacao: Autorizacao, motivo: string) => Promise<string | null>;
 };
@@ -33,6 +39,8 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
   // Sem outra pessoa que autorize (quem opera nunca aparece na lista), não há PIN a digitar.
   const temQuemAutorize = Boolean(supervisores && supervisores.length > 0);
   const focarVisor = Boolean(supervisores?.length === 1 && !pedido?.pedeMotivo);
+  const minimo = pedido?.motivoMinimo ?? 3;
+  const motivoCurto = pedido?.pedeMotivo === true && motivo.trim().length < minimo;
 
   // A lista chega depois de abrir; sem isto o foco fica no "Fechar" do diálogo, os dígitos se perdem e o Enter fecha.
   // (O React ignora autoFocus em <div>.)
@@ -64,7 +72,7 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
 
   async function confirmar() {
     if (!pedido || pin.length !== TAMANHO || !supervisorId || enviando) return;
-    if (pedido.pedeMotivo && motivo.trim().length < 3) return setErro("Informe o motivo (pelo menos 3 letras).");
+    if (motivoCurto) return setErro(`Informe o motivo (pelo menos ${minimo} letras).`);
     setEnviando(true);
     setErro(null);
     const mensagem = await pedido.executar({ supervisorId, pin }, motivo.trim());
@@ -103,9 +111,15 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
         {temQuemAutorize && (<>
         {pedido?.pedeMotivo && (
           <label className="pdv-campo">
-            <span>Motivo</span>
-            <input value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: cliente desistiu" autoFocus
-              onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+            <span>{pedido.rotuloDoMotivo ?? "Motivo"}</span>
+            <input value={motivo} maxLength={pedido.motivoMaximo ?? 200} onChange={(e) => setMotivo(e.target.value)} placeholder={pedido.exemploDoMotivo ?? "Ex.: cliente desistiu"} autoFocus
+              aria-describedby="pdv-motivo-minimo" onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+            {/* Sem o aviso, o Autorizar desligado não diz o que falta. */}
+            {motivoCurto && (
+              <small id="pdv-motivo-minimo" className="pdv-campo-dica" aria-live="polite">
+                Pelo menos {minimo} letras: faltam {minimo - motivo.trim().length}.
+              </small>
+            )}
           </label>
         )}
         <div className="pdv-pin-visor" role="status" aria-label={`${pin.length} de ${TAMANHO} dígitos digitados`} tabIndex={0} ref={visorRef}>
@@ -122,7 +136,7 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
         {erro && !temQuemAutorize && <Alert tone="error">{erro}</Alert>}
         <div className="pdv-acoes">
           <Button variant="secondary" onClick={aoFechar} disabled={enviando}>Cancelar</Button>
-          {temQuemAutorize && <Button onClick={() => void confirmar()} disabled={pin.length !== TAMANHO || !supervisorId || enviando || (pedido?.pedeMotivo === true && motivo.trim().length < 3)} leadingIcon={<ShieldCheck size={16} aria-hidden />}>
+          {temQuemAutorize && <Button onClick={() => void confirmar()} disabled={pin.length !== TAMANHO || !supervisorId || enviando || motivoCurto} leadingIcon={<ShieldCheck size={16} aria-hidden />}>
             {enviando ? "Conferindo…" : "Autorizar"}
           </Button>}
         </div>

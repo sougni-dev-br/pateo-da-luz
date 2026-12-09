@@ -790,3 +790,69 @@ Rota nova: `GET /pdv/fiscal/exportacao?mes=AAAA-MM`. Cada exportação fica na t
 **Banco:** nenhuma migration. Só leitura, mais a linha da trilha a cada exportação.
 
 **Reverter:** `git revert` do commit deste PR. As linhas `PDV_NOTAS_EXPORTADAS` que ficarem na trilha são histórico e permanecem.
+
+## Fase 2 (e): cancelamento da NFC-e e ocorrências fiscais
+
+**O que mudou:**
+- Caixa › Cupons ganhou dois botões, só para quem tem o Fiscal de aprovar e só pelo login do ERP:
+  - **Cancelar:** aparece nos 30 minutos seguintes à autorização. Pede justificativa (15 a 255 letras, que vai à SEFAZ) e PIN de supervisor, que não pode ser quem pede.
+  - **Ocorrência:** aparece depois do prazo e na conta dividida.
+- O cancelamento manda o evento 110111 à SEFAZ. O evento é assinado e conferido no esquema oficial `Evento_Canc_PL_v1.01`, guardado em `backend/src/modules/fiscal/xsd/`. O envio acontece fora de qualquer transação do banco.
+- Só se a SEFAZ registrar o evento, numa transação só:
+  - a nota vira `CANCELADA`, com o protocolo e o XML do cancelamento (`procEventoNFe`);
+  - a conta vira `CANCELADO`;
+  - os pagamentos de caixa ainda aberto são estornados;
+  - se o caixa já tinha sido entregue, o pagamento fica como está e nasce uma ocorrência `CANCELAMENTO_COM_CAIXA_ENTREGUE` para a conferência;
+  - a trilha recebe o ajuste `CANCELAMENTO_NOTA` e o evento `NOTA_CANCELADA`.
+- Se a SEFAZ recusar ou não responder, nada muda no PDV. Duplicidade (573) se resolve pela consulta da chave.
+- Se a SEFAZ registrou e o PDV caiu antes de gravar, a nota guarda o evento registrado. O cancelamento se conclui pela consulta na próxima ação sobre a nota, mesmo depois dos 30 minutos, ou pela rotina em segundo plano que já roda a cada minuto junto com a recuperação das notas. A conclusão fica marcada na trilha como `reconciliado`.
+- Depois dos 30 minutos o PDV não cancela. Registra a ocorrência `CANCELAMENTO_FORA_DO_PRAZO`, com motivo e supervisor, para o contador decidir (D-F2-6). Vai para a trilha como `PDV_OCORRENCIA_FISCAL`.
+- O zip do mês para o contador passa a levar:
+  - o XML de cada nota cancelada mais o XML do cancelamento (`NFCe-<chave>-cancelamento.xml`);
+  - as colunas de cancelamento na planilha de notas;
+  - a planilha `ocorrencias-AAAA-MM.csv`.
+- Rotas novas: `POST /pdv/fiscal/notas/:id/cancelar` e `POST /pdv/fiscal/notas/:id/ocorrencia`. Exigem o Fiscal de aprovar e têm regra igual em `permissoes.ts` e em `menu-permissions.ts`.
+- O endereço do serviço de eventos de SP (`/ws/NFeRecepcaoEvento4.asmx`) foi conferido na tabela da sped-nfe. A conferência definitiva é no primeiro envio de homologação.
+
+**Banco:** migration `20261223090000_pdv_fiscal_cancelamento`:
+- valores novos de enum: `PdvAjusteTipo.CANCELAMENTO_NOTA` e `PdvEventoTipo.NOTA_CANCELADA`;
+- tipo `FiscalOcorrenciaTipo`;
+- cinco colunas novas, todas opcionais, na `NotaFiscal`: `canceladaEm`, `protocoloCancelamento`, `xmlCancelamentoGz`, `canceladaPorId` e `cancelamentoSupervisorId`;
+- gatilho `NotaFiscal_cancelamento_fixo`: só a nota autorizada vira cancelada, e o cancelamento gravado não se desfaz;
+- tabela `FiscalOcorrencia`, só de inclusão (gatilhos com `pdv_bloquear_alteracao`).
+
+E a migration `20261223090100_pdv_fiscal_cancelamento_nao_confirmado`, que só acrescenta o valor `CANCELAMENTO_NAO_CONFIRMADO` ao `FiscalOcorrenciaTipo`. Esse valor é usado quando a SEFAZ responde que registrou o cancelamento e a consulta nunca o confirma: depois de 12 consultas espaçadas (de 1 minuto até 6 horas), a rotina desiste e entrega o caso ao contador, uma vez só.
+
+Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_juncao_teste` e `pdv_grupos_dev`).
+
+**Antes de aplicar:** pg_dump do banco.
+
+**Reverter:**
+
+1. Ver se já houve cancelamento ou ocorrência:
+
+   ```sql
+   SELECT count(*) FROM "NotaFiscal" WHERE "canceladaEm" IS NOT NULL;
+   SELECT count(*) FROM "FiscalOcorrencia";
+   ```
+
+   Se algum for maior que zero **em produção**, não apague colunas nem a tabela. O cancelamento já está na SEFAZ e não se desfaz, e esses dados são do contador. Faça só o passo 3: o código antigo ignora as colunas e a tabela a mais.
+
+2. Sem nenhum cancelamento nem ocorrência, para tirar a estrutura:
+
+   ```sql
+   BEGIN;
+   DROP TRIGGER "NotaFiscal_cancelamento_fixo" ON "NotaFiscal";
+   DROP FUNCTION "nota_fiscal_cancelamento_fixo"();
+   DROP TABLE "FiscalOcorrencia";
+   DROP TYPE "FiscalOcorrenciaTipo";
+   ALTER TABLE "NotaFiscal"
+     DROP COLUMN "canceladaEm", DROP COLUMN "protocoloCancelamento", DROP COLUMN "xmlCancelamentoGz",
+     DROP COLUMN "canceladaPorId", DROP COLUMN "cancelamentoSupervisorId";
+   DELETE FROM "_prisma_migrations" WHERE "migration_name" IN ('20261223090000_pdv_fiscal_cancelamento', '20261223090100_pdv_fiscal_cancelamento_nao_confirmado');
+   COMMIT;
+   ```
+
+   Os valores de enum `CANCELAMENTO_NOTA` e `NOTA_CANCELADA` ficam: o Postgres não remove valor de enum sem recriar o tipo, e sem uso eles não atrapalham. A migration usa `ADD VALUE IF NOT EXISTS` e pode ser reaplicada depois.
+
+3. `git revert` dos commits deste PR. Os XSDs de `Evento_Canc_PL_v1.01` podem ficar: o código antigo não os lê.

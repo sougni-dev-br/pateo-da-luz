@@ -11,6 +11,7 @@ import { campoDaResposta, FalhaDeComunicacao, type Transporte } from "../../fisc
 import { recuperarNotasPendentes } from "../../fiscal/emissao/emissao.service.js";
 import { numerosSemExplicacao } from "../cupons.service.js";
 import { lerZip } from "../../fiscal/__tests__/zip.leitor.js";
+import { casosDeCancelamento } from "./cancelamento.casos.js";
 
 type Cliente = { get: (rota: string) => Test; post: (rota: string, corpo?: object) => Test; put: (rota: string, corpo: object) => Test };
 type Como = (quem: "gerente" | "caixa" | "leitor" | "estoque" | null) => Cliente;
@@ -27,7 +28,7 @@ const denegar: Transporte = async ({ acao, envelope }) => {
   return soap(`<retEnviNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>104</cStat><xMotivo>Lote processado</xMotivo>${prot}</retEnviNFe>`);
 };
 
-export function casosDeEmissao(como: Como, ids: Record<string, string>) {
+export function casosDeEmissao(como: Como, ids: Record<string, string>, supervisor: () => { supervisorId: string; pin: string }) {
   let modo: ModoSimulado = "autorizar";
   const sefaz = criarSefazSimulada(() => modo);
 
@@ -324,6 +325,8 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>) {
     expect(await prisma.fiscalNumeracao.count({ where: { serie: 987 } })).toBe(0);
   });
 
+  casosDeCancelamento({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, supervisor, sefaz });
+
   test("nfce (e): zip do mês para o contador, com XML autorizados, planilhas e trilha", async () => {
     const mes = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 7);
     const binario = (t: Test) => t.buffer(true).parse((res, pronto) => {
@@ -345,11 +348,20 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>) {
     const entradas = lerZip(resposta.body as Buffer);
     const nomes = entradas.map((e) => e.nome);
 
-    // Uma XML por nota autorizada do mês (o teste roda em homologação: pasta separada, sem valor fiscal).
+    // Uma XML por nota autorizada do mês (o teste roda em homologação: pasta separada, sem valor fiscal);
+    // a cancelada leva também o XML do cancelamento.
     const autorizadas = await prisma.notaFiscal.findMany({ where: { estado: "AUTORIZADA" }, select: { chave: true } });
+    const canceladas = await prisma.notaFiscal.findMany({ where: { estado: "CANCELADA" }, select: { chave: true } });
     expect(autorizadas.length).toBeGreaterThan(0);
+    expect(canceladas.length).toBeGreaterThan(0);
     for (const { chave } of autorizadas) expect(nomes).toContain(`homologacao-sem-valor-fiscal/NFCe-${chave}.xml`);
-    expect(nomes.filter((n) => n.endsWith(".xml"))).toHaveLength(autorizadas.length);
+    for (const { chave } of canceladas) {
+      expect(nomes).toContain(`homologacao-sem-valor-fiscal/NFCe-${chave}.xml`);
+      const evento = entradas.find((e) => e.nome === `homologacao-sem-valor-fiscal/NFCe-${chave}-cancelamento.xml`)!.dados.toString("utf8");
+      expect(evento).toMatch(/^<\?xml[^>]*\?><procEventoNFe/);
+      expect(evento).toContain("<tpEvento>110111</tpEvento>");
+    }
+    expect(nomes.filter((n) => n.endsWith(".xml"))).toHaveLength(autorizadas.length + 2 * canceladas.length);
     const umXml = entradas.find((e) => e.nome.endsWith(".xml"))!.dados.toString("utf8");
     expect(umXml).toMatch(/<nfeProc/);
 
@@ -363,14 +375,18 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>) {
     expect(notas).toContain(";Autorizada;");
     const lacunas = entradas.find((e) => e.nome === `lacunas-${mes}.csv`)!.dados.toString("utf8");
     expect(lacunas).toContain(";Uso denegado;");
+    expect(notas).toContain(";Cancelada;");
+    const ocorrencias = entradas.find((e) => e.nome === `ocorrencias-${mes}.csv`)!.dados.toString("utf8");
+    expect(ocorrencias).toContain("Cancelada com o caixa já entregue");
+    expect(ocorrencias).toContain("Pedido de cancelamento depois dos 30 minutos");
 
     const trilha = await prisma.pdvAuditoria.findMany({ where: { acao: "PDV_NOTAS_EXPORTADAS" }, orderBy: { em: "desc" }, take: 1 });
     expect(await prisma.pdvAuditoria.count({ where: { acao: "PDV_NOTAS_EXPORTADAS" } })).toBe(antes + 1);
-    expect(trilha[0].depois).toMatchObject({ mes, autorizadas: autorizadas.length, semXml: 0 });
+    expect(trilha[0].depois).toMatchObject({ mes, autorizadas: autorizadas.length, canceladas: canceladas.length, semXml: 0 });
 
-    // Mês sem nota: zip só com as duas planilhas (cabeçalho).
+    // Mês sem nota: zip só com as planilhas (cabeçalho).
     const vazio = lerZip((await binario(como("gerente").get("/pdv/fiscal/exportacao?mes=2020-01")).expect(200)).body as Buffer);
-    expect(vazio.map((e) => e.nome)).toEqual(["notas-2020-01.csv", "lacunas-2020-01.csv"]);
+    expect(vazio.map((e) => e.nome)).toEqual(["notas-2020-01.csv", "lacunas-2020-01.csv", "ocorrencias-2020-01.csv"]);
   });
 
   test("nfce: desligada, a conta volta a fechar sem nota", async () => {
