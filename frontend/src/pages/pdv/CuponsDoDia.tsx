@@ -17,10 +17,11 @@ export const ESTADO_DO_CUPOM: Record<CupomDoDia["estado"], string> = {
   REJEITADA: "Recusada",
   DENEGADA: "Denegada",
   CANCELADA: "Cancelada",
+  SUBSTITUIDA: "Substituída pela contingência",
 };
 
 /** Aguardando a SEFAZ ou recusada: o caixa pode mandar de novo. Denegada não: é com o contador. */
-const REENVIAVEL: CupomDoDia["estado"][] = ["ENVIADA", "REJEITADA"];
+const REENVIAVEL: CupomDoDia["estado"][] = ["ENVIADA", "REJEITADA", "CONTINGENCIA_PENDENTE"];
 /** Só a nota que a SEFAZ autorizou tem o XML de autorização; o da cancelada (por fora) não existe no PDV. */
 const COM_XML: CupomDoDia["estado"][] = ["AUTORIZADA"];
 
@@ -29,7 +30,21 @@ const RESULTADO_DO_REENVIO = {
   PENDENTE: "A SEFAZ ainda não respondeu: o PDV tenta de novo sozinho.",
   REJEITADA: "A SEFAZ recusou de novo: veja o motivo na linha do cupom.",
   DENEGADA: "A SEFAZ denegou o uso desta nota: fale com o contador.",
+  CONTINGENCIA: "A SEFAZ continua sem responder: a nota segue em contingência, e o PDV tenta de novo sozinho.",
 } as const;
+
+/** Cupom com DANFE: o autorizado e o emitido em contingência (sai com o aviso). */
+const IMPRIMIVEL: CupomDoDia["estado"][] = ["AUTORIZADA", "CONTINGENCIA_PENDENTE"];
+
+/** "Transmitir até": o prazo da contingência, com o aviso quando venceu (a SEFAZ pode recusar ou marcar como fora de prazo). */
+export function prazoDaContingencia(c: Pick<CupomDoDia, "estado" | "transmitirAte" | "ocorrenciaRegistrada">, agora = Date.now()): string | null {
+  if (c.estado !== "CONTINGENCIA_PENDENTE") return null;
+  // Recusada: não há mais o que transmitir; quem resolve é o contador.
+  if (c.ocorrenciaRegistrada) return "recusada pela SEFAZ · com o contador";
+  if (!c.transmitirAte) return null;
+  const quando = new Date(c.transmitirAte).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return Date.parse(c.transmitirAte) < agora ? `prazo de transmissão vencido em ${quando}: avise o contador` : `transmitir até ${quando}`;
+}
 
 /** Dentro dos 30 minutos o PDV cancela; depois, só registra a ocorrência para o contador (D-F2-6). O servidor confere de novo. */
 export const cancelavelAgora = (c: Pick<CupomDoDia, "estado" | "cancelavelAte">, agora = Date.now()) =>
@@ -222,15 +237,18 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
                   <td>
                     {ESTADO_DO_CUPOM[c.estado]}{c.motivo && <small> · {c.motivo}</small>}
                     {c.ocorrenciaRegistrada && c.estado === "AUTORIZADA" && <small className="pdv-cupom-ocorrencia"> · ocorrência registrada para o contador</small>}
+                    {prazoDaContingencia(c) && <small className="pdv-cupom-ocorrencia"> · {prazoDaContingencia(c)}</small>}
                   </td>
                   <td className="pdv-cupom-acoes">
-                    {c.estado === "AUTORIZADA" && (
+                    {IMPRIMIVEL.includes(c.estado) && (
                       <Button size="sm" variant="secondary" leadingIcon={<Printer size={14} aria-hidden />} disabled={ocupado}
                         aria-label={`Reimprimir o cupom ${c.numero}`} onClick={() => void reimprimir(c.id)}>Reimprimir</Button>
                     )}
-                    {podeReenviar && REENVIAVEL.includes(c.estado) && (
+                    {podeReenviar && REENVIAVEL.includes(c.estado) && !(c.estado === "CONTINGENCIA_PENDENTE" && c.ocorrenciaRegistrada) && (
                       <Button size="sm" variant="secondary" leadingIcon={<RotateCw size={14} aria-hidden />} disabled={ocupado}
-                        aria-label={`Reenviar o cupom ${c.numero} à SEFAZ`} onClick={() => void reenviar(c.id)}>Reenviar</Button>
+                        aria-label={`${c.estado === "CONTINGENCIA_PENDENTE" ? "Transmitir" : "Reenviar"} o cupom ${c.numero} à SEFAZ`} onClick={() => void reenviar(c.id)}>
+                        {c.estado === "CONTINGENCIA_PENDENTE" ? "Transmitir" : "Reenviar"}
+                      </Button>
                     )}
                     {podeBaixarXml && COM_XML.includes(c.estado) && (
                       <Button size="sm" variant="secondary" leadingIcon={<FileCode2 size={14} aria-hidden />} disabled={ocupado}

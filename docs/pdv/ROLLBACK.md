@@ -856,3 +856,36 @@ Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_jun
    Os valores de enum `CANCELAMENTO_NOTA` e `NOTA_CANCELADA` ficam: o Postgres não remove valor de enum sem recriar o tipo, e sem uso eles não atrapalham. A migration usa `ADD VALUE IF NOT EXISTS` e pode ser reaplicada depois.
 
 3. `git revert` dos commits deste PR. Os XSDs de `Evento_Canc_PL_v1.01` podem ficar: o código antigo não os lê.
+
+## Fase 2 (e): contingência offline da NFC-e
+
+**O que muda:** quando a SEFAZ não responde nem à autorização nem à consulta, a conta fecha com a NFC-e em contingência (tpEmis 9), com o cupom impresso com o aviso "EMITIDA EM CONTINGÊNCIA / Pendente de autorização". Se a tentativa já tinha sido transmitida, ela fica `SUBSTITUIDA` e a contingência leva o próximo número (D-F2-11 revisada em 09/12). A rotina de 60 s transmite as contingências e resolve as tentativas substituídas: a que não chegou vira lacuna; a que passou vira ocorrência para o contador (cancelamento por substituição, 110112, em até 168 h).
+
+**Migrations:** `20261224090000_pdv_fiscal_contingencia_tipos` (valores novos nos enums `NotaEstado`, `PdvEventoTipo` e `FiscalOcorrenciaTipo`) e `20261224090100_pdv_fiscal_contingencia_indices` (índice `NotaFiscal_numero_vivo` passa a incluir `SUBSTITUIDA`; índice novo em `substituiNotaId`).
+
+**Reverter:**
+
+1. Ver se já houve contingência:
+
+   ```sql
+   SELECT "estado", count(*) FROM "NotaFiscal" WHERE "tipoEmissao" = 'CONTINGENCIA_OFFLINE' OR "estado" = 'SUBSTITUIDA' GROUP BY 1;
+   SELECT "tipo", count(*) FROM "FiscalOcorrencia" WHERE "tipo" IN ('ORIGINAL_AUTORIZADA_NA_CONTINGENCIA', 'CONTINGENCIA_RECUSADA') GROUP BY 1;
+   ```
+
+   Se houver `CONTINGENCIA_PENDENTE` **em produção**, não reverta antes de transmitir: o código antigo não transmite contingência e a nota passaria do prazo (fim do dia útil seguinte). Espere a rotina zerar as pendentes e as `SUBSTITUIDA`. Notas e ocorrências já gravadas ficam: são do contador.
+
+2. Sem nenhuma contingência, para voltar o índice ao que era:
+
+   ```sql
+   BEGIN;
+   DROP INDEX "NotaFiscal_numero_vivo";
+   CREATE UNIQUE INDEX "NotaFiscal_numero_vivo" ON "NotaFiscal" ("modelo", "serie", "ambiente", "numero")
+     WHERE "estado" IN ('ENVIADA', 'AUTORIZADA', 'CONTINGENCIA_PENDENTE', 'CANCELADA');
+   DROP INDEX "NotaFiscal_substituiNotaId_idx";
+   DELETE FROM "_prisma_migrations" WHERE "migration_name" IN ('20261224090000_pdv_fiscal_contingencia_tipos', '20261224090100_pdv_fiscal_contingencia_indices');
+   COMMIT;
+   ```
+
+   Os valores de enum (`SUBSTITUIDA`, `NOTA_CONTINGENCIA`, `ORIGINAL_AUTORIZADA_NA_CONTINGENCIA`, `CONTINGENCIA_RECUSADA`) ficam: o Postgres não remove valor de enum sem recriar o tipo, e sem uso eles não atrapalham. A migration usa `ADD VALUE IF NOT EXISTS` e pode ser reaplicada.
+
+3. `git revert` dos commits deste PR. Sem a contingência, a falta de resposta da SEFAZ volta a deixar a conta "aguardando nota", como antes.

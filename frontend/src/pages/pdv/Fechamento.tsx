@@ -39,6 +39,21 @@ export const COM_CARTAO = new Set<Forma>(["CREDITO", "DEBITO"]);
 export const PARTES_MIN = 2;
 export const PARTES_MAX = 20;
 
+/** A conta fecha com o cupom impresso quando a nota foi autorizada ou saiu em contingência (D-F2-11). */
+export const temCupom = (nota: NotaDaConta | null | undefined): nota is NotaDaConta =>
+  nota?.estado === "AUTORIZADA" || nota?.estado === "CONTINGENCIA_PENDENTE";
+
+export const tomDaNota = (nota: NotaDaConta) => (nota.estado === "CONTINGENCIA_PENDENTE" ? "warning" : "success");
+
+/** A linha da conta (ou da parte) fechada com o cupom. */
+export function textoDaNota(nota: NotaDaConta): string {
+  const homologacao = nota.ambiente === "HOMOLOGACAO" ? " em homologação, sem valor fiscal" : "";
+  if (nota.estado === "CONTINGENCIA_PENDENTE") {
+    return `NFC-e nº ${nota.numero} (série ${nota.serie}) emitida em contingência${homologacao}: a SEFAZ não respondeu, e o PDV a transmite sozinho quando ela voltar.`;
+  }
+  return `NFC-e nº ${nota.numero} (série ${nota.serie}) autorizada${homologacao}.`;
+}
+
 /** O que dizer da nota de uma conta paga que ainda não fechou (a SEFAZ não autorizou ou não respondeu). */
 export function situacaoDaNota(pedido: Pedido): { tom: "warning" | "error"; texto: string; podeReenviar: boolean } {
   return situacaoDaNotaFiscal(pedido.nota);
@@ -197,7 +212,7 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
     if (!fechado) return;
     aoAtualizar(fechado);
     if (fechado.status === "FECHADO" && !fechado.nota) aoFechar();
-    else if (fechado.status === "FECHADO" && fechado.nota?.estado === "AUTORIZADA" && !semCupom) await imprimirCupom(fechado.id);
+    else if (fechado.status === "FECHADO" && temCupom(fechado.nota) && !semCupom) await imprimirCupom(fechado.id);
   }
 
   async function dividir() {
@@ -216,7 +231,7 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
   }
 
   const notaPendente = pedido.status === "AGUARDANDO_NOTA" ? situacaoDaNota(pedido) : null;
-  const notaAutorizada = pedido.status === "FECHADO" && pedido.nota?.estado === "AUTORIZADA" ? pedido.nota : null;
+  const notaAutorizada = pedido.status === "FECHADO" && temCupom(pedido.nota) ? pedido.nota : null;
 
   const estornar = (pagamentoId: string, rotulo: string, clientIdDoEstorno = novoClientId()) => pedirAutorizacao({
     titulo: "Estornar pagamento",
@@ -362,9 +377,8 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
       {pedido.status === "FECHADO" && !notaAutorizada && <Alert tone="success">Conta fechada.</Alert>}
       {notaAutorizada && (
         <div className="pdv-form pdv-nota-pendente">
-          <Alert tone="success">
-            Conta fechada · NFC-e nº {notaAutorizada.numero} (série {notaAutorizada.serie}) autorizada
-            {notaAutorizada.ambiente === "HOMOLOGACAO" ? " em homologação, sem valor fiscal" : ""}.
+          <Alert tone={tomDaNota(notaAutorizada)}>
+            Conta fechada · {textoDaNota(notaAutorizada)}
           </Alert>
           {erro && <Alert tone="error">{erro}</Alert>}
           <div className="pdv-linha-campos">

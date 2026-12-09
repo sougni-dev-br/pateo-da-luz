@@ -64,6 +64,8 @@ const DENEGADA = new Set([110, 205, 301, 302, 303]);
 const CANCELADA = new Set([101, 135, 151, 155]);
 /** Serviço paralisado: a SEFAZ não processou nada, como se não tivesse respondido. */
 const PARALISADO = new Set([108, 109]);
+/** Recusa passageira (consumo indevido, erro não catalogado): a nota não tem defeito; tentar de novo mais tarde. */
+export const RECUSA_PASSAGEIRA = new Set([656, 999]);
 const LOTE_PROCESSADO = 104;
 const LOTE_SEM_RESULTADO = new Set([103, 105]);
 const NAO_CONSTA = 217;

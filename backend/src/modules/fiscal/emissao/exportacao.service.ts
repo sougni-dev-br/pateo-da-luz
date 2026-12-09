@@ -23,12 +23,15 @@ const SITUACAO: Record<NotaEstado, string> = {
   DESCARTADA: "Descartada (não chegou à SEFAZ; refeita com o mesmo número)",
   CONTINGENCIA_PENDENTE: "Em contingência (a transmitir)",
   CANCELADA: "Cancelada",
+  SUBSTITUIDA: "Substituída por contingência",
 };
 
 const TIPO_DA_OCORRENCIA = {
   CANCELAMENTO_FORA_DO_PRAZO: "Pedido de cancelamento depois dos 30 minutos (não cancelada)",
   CANCELAMENTO_COM_CAIXA_ENTREGUE: "Cancelada com o caixa já entregue (estorno não feito)",
   CANCELAMENTO_NAO_CONFIRMADO: "SEFAZ respondeu que cancelou, mas a consulta não confirmou (conferir no portal)",
+  ORIGINAL_AUTORIZADA_NA_CONTINGENCIA: "Tentativa autorizada e venda também em contingência (cancelar por substituição, 110112)",
+  CONTINGENCIA_RECUSADA: "Nota em contingência recusada pela SEFAZ",
 } as const;
 
 const MOTIVO_DA_LACUNA = {
@@ -112,7 +115,9 @@ export async function exportarMes(mes: string, autor: Autor): Promise<{ nome: st
   // disse que foi cancelada, sem autorização no PDV) não tem XML: fica só na planilha.
   const autorizadas = notas.filter((n) => n.estado === "AUTORIZADA");
   const canceladas = notas.filter((n) => n.estado === "CANCELADA" && n.canceladaEm !== null);
-  const comXml = [...autorizadas, ...canceladas];
+  // Substituída que a SEFAZ autorizou (a resposta não chegou a tempo): vale até o contador cancelar por substituição (110112).
+  const substituidasAutorizadas = notas.filter((n) => n.estado === "SUBSTITUIDA" && n.protocolo !== null);
+  const comXml = [...autorizadas, ...canceladas, ...substituidasAutorizadas];
   let semXml = 0;
   for (let i = 0; i < comXml.length; i += LOTE_DE_XML) {
     const lote = comXml.slice(i, i + LOTE_DE_XML);
@@ -138,7 +143,8 @@ export async function exportarMes(mes: string, autor: Autor): Promise<{ nome: st
       ["Série", "Número", "Ambiente", "Chave de acesso", "Situação", "Valor (R$)", "Emissão", "Autorização", "Protocolo", "Código SEFAZ", "Motivo",
         "Cancelamento", "Protocolo do cancelamento", "Justificativa do cancelamento"],
       ...notas.map((n) => [
-        n.serie, n.numero, nomeDoAmbiente(n.ambiente), digitos(n.chave), SITUACAO[n.estado],
+        n.serie, n.numero, nomeDoAmbiente(n.ambiente), digitos(n.chave),
+        n.estado === "SUBSTITUIDA" && n.protocolo ? "Autorizada e substituída por contingência: cancelar por substituição (110112)" : SITUACAO[n.estado],
         valorBr(n.valor), dataHora(n.dhEmi), dataHora(n.autorizadaEm), digitos(n.protocolo), n.cStat ?? "",
         n.estado === "AUTORIZADA" || n.estado === "CANCELADA" ? "" : n.xMotivo ?? "",
         dataHora(n.canceladaEm), digitos(n.protocoloCancelamento), n.estado === "CANCELADA" ? n.xJust ?? "" : "",

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type Forma, type ParteDaConta, type Pedido } from "../../api/pdv";
 import { Alert, Button, TextField } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
-import { CamposDaForma, PARTES_MAX, SemCupom, detalhesDoPagamento, previaDoPagamento, situacaoDaNotaFiscal } from "./Fechamento";
+import { CamposDaForma, PARTES_MAX, SemCupom, detalhesDoPagamento, previaDoPagamento, situacaoDaNotaFiscal, temCupom, textoDaNota, tomDaNota } from "./Fechamento";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
@@ -178,7 +178,7 @@ function CartaoDaParte({ pedido, parte, credenciadoras, aoAtualizar, pedirAutori
     if (!atualizado) return;
     aoAtualizar(atualizado);
     const fechada = atualizado.divisao?.partes.find((p) => p.id === parte.id);
-    if (fechada?.status === "CONCLUIDA" && fechada.nota?.estado === "AUTORIZADA" && !semCupom) await imprimirCupom(parte.id);
+    if (fechada?.status === "CONCLUIDA" && temCupom(fechada.nota) && !semCupom) await imprimirCupom(parte.id);
     if (fechada?.status === "CONCLUIDA") aoProxima(atualizado);
   }
 
@@ -195,7 +195,7 @@ function CartaoDaParte({ pedido, parte, credenciadoras, aoAtualizar, pedirAutori
   });
 
   const notaPendente = parte.status === "AGUARDANDO_NOTA" ? situacaoDaNotaFiscal(parte.nota) : null;
-  const notaAutorizada = parte.status === "CONCLUIDA" && parte.nota?.estado === "AUTORIZADA" ? parte.nota : null;
+  const notaAutorizada = parte.status === "CONCLUIDA" && temCupom(parte.nota) ? parte.nota : null;
 
   return (
     <div className="pdv-form pdv-cartao-parte" aria-label={`Pessoa ${parte.ordem}`} role="group">
@@ -276,9 +276,8 @@ function CartaoDaParte({ pedido, parte, credenciadoras, aoAtualizar, pedirAutori
       {parte.status === "CONCLUIDA" && !notaAutorizada && <Alert tone="success">Parte fechada.</Alert>}
       {notaAutorizada && (
         <>
-          <Alert tone="success">
-            Parte fechada · NFC-e nº {notaAutorizada.numero} (série {notaAutorizada.serie}) autorizada
-            {notaAutorizada.ambiente === "HOMOLOGACAO" ? " em homologação, sem valor fiscal" : ""}.
+          <Alert tone={tomDaNota(notaAutorizada)}>
+            Parte fechada · {textoDaNota(notaAutorizada)}
           </Alert>
           <Button variant="secondary" onClick={() => void imprimirCupom(parte.id)} disabled={ocupado} leadingIcon={<Printer size={16} aria-hidden />}>Imprimir cupom fiscal</Button>
         </>

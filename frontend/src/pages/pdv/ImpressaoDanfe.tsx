@@ -27,6 +27,7 @@ export function FolhaDoDanfe({ danfe }: { danfe: DadosDoDanfe }) {
         <p>{danfe.emitente.endereco}</p>
         <h1>DANFE NFC-e · Documento Auxiliar da Nota Fiscal de Consumidor Eletrônica</h1>
       </header>
+      {danfe.avisoContingencia && <p className="danfe-aviso">{danfe.avisoContingencia.map((linha) => <span key={linha}>{linha}</span>)}</p>}
       {danfe.avisoHomologacao && <p className="danfe-aviso">{danfe.avisoHomologacao}</p>}
       <table>
         <tbody>
@@ -57,7 +58,9 @@ export function FolhaDoDanfe({ danfe }: { danfe: DadosDoDanfe }) {
       </section>
       <p className="danfe-centro">{danfe.consumidor ? `CONSUMIDOR ${danfe.consumidor.tipo} ${danfe.consumidor.texto}` : "CONSUMIDOR NÃO IDENTIFICADO"}</p>
       <p className="danfe-centro">NFC-e nº {danfe.numero} · Série {danfe.serie} · {dataHora(danfe.emissao)}</p>
-      <p className="danfe-centro">Protocolo de autorização {danfe.protocolo} · {dataHora(danfe.autorizadaEm)}</p>
+      {danfe.protocolo
+        ? <p className="danfe-centro">Protocolo de autorização {danfe.protocolo} · {dataHora(danfe.autorizadaEm)}</p>
+        : danfe.avisoContingencia && <p className="danfe-aviso">{danfe.avisoContingencia.map((linha) => <span key={linha}>{linha}</span>)}</p>}
       {qr && <img className="danfe-qr" src={qr} alt="QR Code de consulta da NFC-e" />}
       {centavos(t.tributosAproximados) > 0 && (
         <footer>Tributos totais incidentes (Lei Federal 12.741/2012): {reais(t.tributosAproximados)}</footer>

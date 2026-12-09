@@ -24,13 +24,15 @@ export type EstadoPdv = {
 
 export type CupomDoDia = {
   id: string; chave: string; numero: number; serie: number; homologacao: boolean;
-  estado: "AUTORIZADA" | "ENVIADA" | "CONTINGENCIA_PENDENTE" | "REJEITADA" | "DENEGADA" | "CANCELADA";
+  estado: "AUTORIZADA" | "ENVIADA" | "CONTINGENCIA_PENDENTE" | "REJEITADA" | "DENEGADA" | "CANCELADA" | "SUBSTITUIDA";
   valor: string; emitidaEm: string; autorizadaEm: string | null; motivo: string | null;
   turno: number; mesa: number | null; comanda: number; parte: number | null;
   /** Até quando o PDV cancela a nota (30 min da autorização); null: não cancela por aqui (registra a ocorrência). */
   cancelavelAte: string | null;
   /** Já há pedido de cancelamento registrado para o contador (fora do prazo ou não confirmado na SEFAZ). */
   ocorrenciaRegistrada: boolean;
+  /** Em contingência: até quando a nota tem de chegar à SEFAZ (fim do dia útil seguinte). */
+  transmitirAte: string | null;
   /** Só o tipo e os 2 últimos dígitos. */
   consumidor: { tipo: "CPF" | "CNPJ"; final: string } | null;
 };
@@ -46,6 +48,10 @@ export type PendenciasFiscais = {
   lacunas: Array<{ serie: number; numero: number; homologacao: boolean; motivo: "DENEGADA" | "RESERVADO_NAO_USADO" | "FALHA_ANTES_DO_ENVIO" | "ABANDONADA_COM_MOTIVO"; observacao: string | null; registradaEm: string }>;
   /** Número reservado sem nota e sem motivo: não deveria haver. */
   semExplicacao: Array<{ serie: number; numero: number; homologacao: boolean }>;
+  /** Notas em contingência ainda sem autorização, de qualquer dia: prazo e, se a SEFAZ recusou, o motivo. */
+  contingencias: Array<{ id: string; serie: number; numero: number; homologacao: boolean; dia: string; transmitirAte: string | null; recusa: string | null }>;
+  /** Original autorizada além da contingência: o contador cancela a original por substituição (110112) até o prazo. */
+  substituicoes: Array<{ serie: number; numero: number; homologacao: boolean; numeroDaContingencia: number | null; cancelarAte: string | null }>;
   limiteAtingido: boolean;
 };
 
@@ -97,7 +103,7 @@ export type Pedido = {
   divisao?: DivisaoDaConta | null;
 };
 
-export type EstadoDaNota = "ENVIADA" | "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "DESCARTADA" | "CONTINGENCIA_PENDENTE" | "CANCELADA";
+export type EstadoDaNota = "ENVIADA" | "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "DESCARTADA" | "CONTINGENCIA_PENDENTE" | "CANCELADA" | "SUBSTITUIDA";
 /** A nota mais recente da conta (a viva, ou a última recusada com o motivo da SEFAZ). */
 export type NotaDaConta = {
   id: string; estado: EstadoDaNota; modelo: number; serie: number; numero: number; chave: string; ambiente: "PRODUCAO" | "HOMOLOGACAO";
@@ -115,6 +121,8 @@ export type DadosDoDanfe = {
   consumidor: { tipo: string; texto: string } | null;
   qrCode: string | null; qrCodeSvg: string | null; urlConsulta: string | null; protocolo: string | null; autorizadaEm: string | null;
   chave: string; chaveEmGrupos: string;
+  /** Nota em contingência ainda não transmitida: as duas linhas em destaque do MOC ("EMITIDA EM CONTINGÊNCIA", "Pendente de autorização"). */
+  avisoContingencia: string[] | null;
 };
 export type PreConta = Pedido & { divisao: { pessoas: number; porPessoa: string[] }; emitidaEm: string };
 
@@ -358,7 +366,7 @@ export const pdv = {
   cuponsDoDia: (dia: string) => chamar<CuponsDoDia>(`/pdv/turno/cupons?${consulta({ dia })}`),
   danfeDoCupom: (notaId: string) => chamar<DadosDoDanfe>(`/pdv/turno/cupons/${id(notaId)}/danfe`),
   pendenciasFiscais: () => chamar<PendenciasFiscais>("/pdv/turno/cupons/pendencias"),
-  reenviarCupom: (notaId: string) => post<{ situacao: "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE" }>(`/pdv/turno/cupons/${id(notaId)}/reenviar`, {}),
+  reenviarCupom: (notaId: string) => post<{ situacao: "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE" | "CONTINGENCIA" }>(`/pdv/turno/cupons/${id(notaId)}/reenviar`, {}),
   /** Cancelamento em até 30 min (evento na SEFAZ, conta cancelada, pagamentos estornados) e, depois, a ocorrência. Só pelo login do ERP. */
   cancelarCupom: (clientId: string, notaId: string, justificativa: string, autorizacao: Autorizacao) =>
     post<{ situacao: "CANCELADA"; estornados: number; caixaEntregue: boolean }>(`/pdv/fiscal/notas/${id(notaId)}/cancelar`, { clientId, justificativa, autorizacao }),
