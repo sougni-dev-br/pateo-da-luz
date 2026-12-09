@@ -866,7 +866,9 @@ function LinhaDetalhePanel({ loading, dados }: { loading: boolean; dados: DRELin
     <div className="dre-drill-panel">
       <div className="dre-drill-panel__header">
         <span className="dre-drill-panel__title">O que compõe esta linha</span>
-        <span className="dre-drill-panel__count">{contarLancamentos(dados.itens.length)}</span>
+        <span className="dre-drill-panel__count">{contarLancamentos(dados.itens.length)}
+          <span className="dre-drill-panel__total"> · total <Money value={dados.total} /></span>
+        </span>
       </div>
       <table className="data-table dre-drill-table dre-drill-compact" style={{ margin: "4px 0" }}>
         <thead>
@@ -957,7 +959,9 @@ function DrillPanel({
     <div className="dre-drill-panel">
       <div className="dre-drill-panel__header">
         <span className="dre-drill-panel__title">Detalhes da categoria</span>
-        <span className="dre-drill-panel__count">{contarLancamentos(rows.length)}</span>
+        <span className="dre-drill-panel__count">{contarLancamentos(rows.length)}
+          <span className="dre-drill-panel__total"> · total <Money value={rows.reduce((s, r) => s + r.effectiveAmount, 0)} /></span>
+        </span>
       </div>
       <table className="data-table dre-drill-table dre-drill-compact" style={{ margin: "4px 0" }}>
       <thead>
