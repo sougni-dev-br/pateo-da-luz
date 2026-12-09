@@ -114,6 +114,9 @@ export const cancelarNotaSchema = z.object({
   autorizacao: autorizacaoSchema,
 });
 
+/** Cancelamento por substituição (110112): sem dados, o PDV monta tudo das duas notas gravadas. */
+export const substituicaoSchema = z.object({}).strict();
+
 /** Ocorrência depois dos 30 min: o PDV não cancela; o contador decide. */
 export const ocorrenciaFiscalSchema = z.object({
   clientId,
