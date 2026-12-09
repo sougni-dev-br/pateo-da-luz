@@ -29,6 +29,8 @@ export type CupomDoDia = {
   turno: number; mesa: number | null; comanda: number; parte: number | null;
   /** Até quando o PDV cancela a nota (30 min da autorização); null: não cancela por aqui (registra a ocorrência). */
   cancelavelAte: string | null;
+  /** Já há pedido de cancelamento registrado para o contador (fora do prazo ou não confirmado na SEFAZ). */
+  ocorrenciaRegistrada: boolean;
   /** Só o tipo e os 2 últimos dígitos. */
   consumidor: { tipo: "CPF" | "CNPJ"; final: string } | null;
 };

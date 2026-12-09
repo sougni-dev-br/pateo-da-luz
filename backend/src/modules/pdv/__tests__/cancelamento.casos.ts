@@ -154,6 +154,10 @@ export function casosDeCancelamento(ctx: Contexto) {
     // Nada muda na nota nem na conta.
     expect((await prisma.notaFiscal.findUniqueOrThrow({ where: { id: nota.id } })).estado).toBe("AUTORIZADA");
     expect((await prisma.pdvPedido.findUniqueOrThrow({ where: { id: pedido } })).status).toBe("FECHADO");
+    // A lista do caixa marca a linha: a tela não oferece registrar de novo.
+    const { dataOperacional } = await prisma.pdvPedido.findUniqueOrThrow({ where: { id: pedido }, select: { dataOperacional: true } });
+    const lista = await como("caixa").get(`/pdv/turno/cupons?dia=${dataOperacional.toISOString().slice(0, 10)}`).expect(200);
+    expect(lista.body.cupons.find((c: { id: string }) => c.id === nota.id).ocorrenciaRegistrada).toBe(true);
   });
 
   /** Conta fechada com nota autorizada; com `naSefaz`, a SEFAZ já tem o cancelamento (e, com `evento`, o PDV recebeu o 135 e caiu). */

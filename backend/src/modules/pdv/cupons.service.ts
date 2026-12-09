@@ -69,9 +69,14 @@ export async function cuponsDoDia(dia: string) {
   const limiteAtingido = todas.length > LIMITE_DO_DIA;
   const notas = cupomPorConta(todas.slice(0, LIMITE_DO_DIA));
   // A SEFAZ recusou o cancelamento por prazo (501): o relógio dela venceu antes do nosso; a tela já oferece a ocorrência.
-  const recusadasPorPrazo = new Set((await prisma.notaFiscalEvento.findMany({
-    where: { notaId: { in: notas.map((n) => n.id) }, tipo: "CANCELAMENTO", cStat: 501 }, select: { notaId: true },
-  })).map((e) => e.notaId));
+  const ids = notas.map((n) => n.id);
+  const [recusas, ocorrencias] = await Promise.all([
+    prisma.notaFiscalEvento.findMany({ where: { notaId: { in: ids }, tipo: "CANCELAMENTO", cStat: 501 }, select: { notaId: true } }),
+    // Pedido de cancelamento já entregue ao contador: a tela marca a linha e não oferece registrar de novo.
+    prisma.fiscalOcorrencia.findMany({ where: { notaId: { in: ids }, tipo: { in: ["CANCELAMENTO_FORA_DO_PRAZO", "CANCELAMENTO_NAO_CONFIRMADO"] } }, select: { notaId: true } }),
+  ]);
+  const recusadasPorPrazo = new Set(recusas.map((e) => e.notaId));
+  const comOcorrencia = new Set(ocorrencias.map((o) => o.notaId));
   const cupons = notas
     .map((n) => ({
       id: n.id,
@@ -86,6 +91,7 @@ export async function cuponsDoDia(dia: string) {
       motivo: n.estado === "AUTORIZADA" ? null : n.estado === "CANCELADA" && n.canceladaEm ? n.xJust : n.xMotivo,
       // Até quando o PDV cancela esta nota (D-F2-6); conta dividida ainda não se cancela por aqui.
       cancelavelAte: n.estado === "AUTORIZADA" && !n.parteId && !recusadasPorPrazo.has(n.id) ? n.prazoCancelamentoAte : null,
+      ocorrenciaRegistrada: comOcorrencia.has(n.id),
       turno: n.pedido.turno.numero,
       mesa: n.pedido.comanda.mesa?.numero ?? null,
       comanda: n.pedido.comanda.numero,

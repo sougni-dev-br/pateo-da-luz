@@ -219,7 +219,10 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
                   <td>{ondeFoi(c)}</td>
                   <td>{c.consumidor ? `${c.consumidor.tipo} final ${c.consumidor.final}` : <span className="pdv-muted">—</span>}</td>
                   <td>{reais(c.valor)}</td>
-                  <td>{ESTADO_DO_CUPOM[c.estado]}{c.motivo && <small> · {c.motivo}</small>}</td>
+                  <td>
+                    {ESTADO_DO_CUPOM[c.estado]}{c.motivo && <small> · {c.motivo}</small>}
+                    {c.ocorrenciaRegistrada && c.estado === "AUTORIZADA" && <small className="pdv-cupom-ocorrencia"> · ocorrência registrada para o contador</small>}
+                  </td>
                   <td className="pdv-cupom-acoes">
                     {c.estado === "AUTORIZADA" && (
                       <Button size="sm" variant="secondary" leadingIcon={<Printer size={14} aria-hidden />} disabled={ocupado}
@@ -236,7 +239,7 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
                     {podeCancelar && c.estado === "AUTORIZADA" && (cancelavelAgora(c) ? (
                       <Button size="sm" variant="secondary" leadingIcon={<Ban size={14} aria-hidden />} disabled={ocupado}
                         aria-label={`Cancelar o cupom ${c.numero}`} onClick={() => pedirCancelamento(c)}>Cancelar</Button>
-                    ) : (
+                    ) : !c.ocorrenciaRegistrada && (
                       <Button size="sm" variant="secondary" leadingIcon={<FileWarning size={14} aria-hidden />} disabled={ocupado}
                         aria-label={`Registrar ocorrência do cupom ${c.numero}`} onClick={() => pedirOcorrencia(c)}>Ocorrência</Button>
                     ))}

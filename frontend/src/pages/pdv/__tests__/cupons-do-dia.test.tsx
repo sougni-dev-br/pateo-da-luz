@@ -17,7 +17,7 @@ beforeEach(() => { vi.mocked(pdv.pendenciasFiscais).mockResolvedValue(semPendenc
 
 const cupom = (p: Partial<CupomDoDia>): CupomDoDia => ({
   id: "n1", chave: "35261200000000000000650010000000101000000107", numero: 10, serie: 1, homologacao: false, estado: "AUTORIZADA", valor: "31.84", emitidaEm: "2026-12-08T22:15:00Z", autorizadaEm: "2026-12-08T22:15:02Z",
-  motivo: null, turno: 2, mesa: 12, comanda: 40, parte: null, consumidor: null, cancelavelAte: null, ...p,
+  motivo: null, turno: 2, mesa: 12, comanda: 40, parte: null, consumidor: null, cancelavelAte: null, ocorrenciaRegistrada: false, ...p,
 });
 const dados = (cupons: CupomDoDia[], totais: Partial<Dados["totais"]> = {}): Dados => ({
   dia: "2026-12-08", cupons, limiteAtingido: false,
@@ -238,6 +238,13 @@ describe("Caixa › Cupons: cancelamento (D-F2-6)", () => {
     expect(await screen.findByText(/o estorno não foi feito e ficou registrado para a conferência/)).toBeInTheDocument();
     const [primeira, segunda] = vi.mocked(pdv.cancelarCupom).mock.calls;
     expect(segunda[0]).toBe(primeira[0]);
+  });
+
+  test("com a ocorrência já registrada, a linha diz isso e não oferece registrar de novo", async () => {
+    vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([cupom({ id: "a", numero: 12, ocorrenciaRegistrada: true })]));
+    render(<CuponsDoDia podeCancelar />);
+    expect(await screen.findByText(/ocorrência registrada para o contador/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar ocorrência do cupom 12" })).not.toBeInTheDocument();
   });
 
   test("vencido o prazo com a tela aberta, o Cancelar vira Ocorrência sozinho", async () => {

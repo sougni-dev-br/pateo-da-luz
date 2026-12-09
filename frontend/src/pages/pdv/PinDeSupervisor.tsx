@@ -113,7 +113,13 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
           <label className="pdv-campo">
             <span>{pedido.rotuloDoMotivo ?? "Motivo"}</span>
             <input value={motivo} maxLength={pedido.motivoMaximo ?? 200} onChange={(e) => setMotivo(e.target.value)} placeholder={pedido.exemploDoMotivo ?? "Ex.: cliente desistiu"} autoFocus
-              onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+              aria-describedby="pdv-motivo-minimo" onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+            {/* Sem o aviso, o Autorizar desligado não diz o que falta. */}
+            {motivoCurto && (
+              <small id="pdv-motivo-minimo" className="pdv-campo-dica" aria-live="polite">
+                Pelo menos {minimo} letras: faltam {minimo - motivo.trim().length}.
+              </small>
+            )}
           </label>
         )}
         <div className="pdv-pin-visor" role="status" aria-label={`${pin.length} de ${TAMANHO} dígitos digitados`} tabIndex={0} ref={visorRef}>
