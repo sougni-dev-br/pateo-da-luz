@@ -889,3 +889,15 @@ Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_jun
    Os valores de enum (`SUBSTITUIDA`, `NOTA_CONTINGENCIA`, `ORIGINAL_AUTORIZADA_NA_CONTINGENCIA`, `CONTINGENCIA_RECUSADA`) ficam: o Postgres não remove valor de enum sem recriar o tipo, e sem uso eles não atrapalham. A migration usa `ADD VALUE IF NOT EXISTS` e pode ser reaplicada.
 
 3. `git revert` dos commits deste PR. Sem a contingência, a falta de resposta da SEFAZ volta a deixar a conta "aguardando nota", como antes.
+
+## Venda em tela cheia, só o digitador, e aviso ao vivo
+
+**O que muda:** em `/pdv/vender` a venda ocupa a tela inteira (sem o menu lateral e o topo do ERP). A tela de mesas mostra só o teclado "Mesa nº", mais "Balcão" e "Ver mesas (N abertas)". A grade de mesas e as comandas de balcão abrem em "Ver mesas". Os atalhos (Início, Turno, Cadastros, Fiscal, Sair do terminal) foram para o menu ☰. Saiu o botão Atualizar: o servidor avisa as telas a cada gravação (`GET /pdv/ao-vivo` e `/pdv-aparelho/ao-vivo`, Server-Sent Events). O mapa e a conta aberta são relidos na hora. A releitura de segurança passou de 15 s para 60 s.
+
+**Banco:** nada muda (sem migration).
+
+**Sinais de problema:**
+- a tela não muda quando outra pessoa lança. Provavelmente um proxy está segurando o fluxo de eventos; a releitura de 60 s e a volta à janela continuam valendo. A rota manda `X-Accel-Buffering: no` e um comentário a cada 25 s;
+- a tela de venda fica por cima de algum diálogo do ERP. A tela usa z-index 90 e os diálogos 100.
+
+**Como reverter:** `git revert` do commit. Não há dado a desfazer. Em várias instâncias do backend, o aviso só chega às telas ligadas à mesma instância que gravou (o canal fica na memória). Hoje é uma instância só, e no servidor da loja também será.

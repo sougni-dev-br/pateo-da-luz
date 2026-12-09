@@ -41,6 +41,7 @@ import {
 } from "./resumo.service.js";
 import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 import { copiarTrilhaAoTerminar } from "./trilha.service.js";
+import { avisarAoTerminar, fluxoDeMudancas } from "./aovivo.js";
 
 // No /pdv pelo login do ERP, o middleware abaixo confere a sessão do ERP (pela ponte, com a troca obrigatória de senha),
 // acha a pessoa do PDV ligada à conta e aplica a regra de rota do PDV (permissoes.ts) à permissão DELA. No
@@ -48,6 +49,7 @@ import { copiarTrilhaAoTerminar } from "./trilha.service.js";
 // autoriza é conferida dentro do serviço.
 export const pdvRouter = Router();
 pdvRouter.use(copiarTrilhaAoTerminar);
+pdvRouter.use(avisarAoTerminar);
 
 /** Só a própria pessoa e o que ela pode: vale para qualquer pessoa ativa ligada à conta, mesmo sem permissão nenhuma. */
 const ROTA_EU = "/eu";
@@ -190,6 +192,11 @@ export function registrarAtendimento(router: Router) {
     ? estado({ aparelhoId: autor.aparelhoId }, autor.sessao?.id ?? null)
     : estado({ userId: autor.userId }, sessaoDoCabecalho(r)))));
   router.get("/mapa", leitura(() => mapa()));
+  // Aviso ao vivo (Server-Sent Events): a tela de mesas e a conta releem na hora em que alguém grava algo.
+  router.get("/ao-vivo", async (request, response) => {
+    if (!(await autorDaSessao(request, response))) return;
+    fluxoDeMudancas(request, response);
+  });
   router.get("/catalogo", leitura(() => catalogo()));
   router.get("/supervisores", leitura((autor) => listarSupervisores(autor.userId)));
   // Preferências de tela de quem está operando (a pessoa identificada no aparelho, ou a da conta do ERP).

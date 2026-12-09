@@ -1,5 +1,5 @@
 // Chamadas do PDV nativo. Valores em dinheiro chegam como texto ("12.50"); a tela converte com lib/dinheiro.
-import { API_BASE_URL, ApiError, downloadPdvRastreabilidadeCsv, downloadPdvXmlDaNota, request } from "./client";
+import { abrirFluxo, API_BASE_URL, ApiError, downloadPdvRastreabilidadeCsv, downloadPdvXmlDaNota, request } from "./client";
 
 export const FORMAS = ["DINHEIRO", "CREDITO", "DEBITO", "PIX_ESTATICO", "VALE_REFEICAO", "VALE_ALIMENTACAO", "OUTRO"] as const;
 export type Forma = (typeof FORMAS)[number];
@@ -277,6 +277,60 @@ async function chamarAparelho<T>(rota: string, init: RequestInit = {}, { gestao 
   // Senha do gestor recusada ou bloqueada no meio da gestão: a tela sai da gestão e apaga o que guardava.
   if (gestao && (corpo?.code === "GESTOR_NEGADO" || corpo?.code === "GESTOR_NECESSARIO")) window.dispatchEvent(new Event(EVENTO_GESTOR_NEGADO));
   throw new ApiError(typeof corpo?.message === "string" ? corpo.message : `Erro HTTP ${resposta.status}`, resposta.status, corpo ?? undefined);
+}
+
+/** Espera antes de reconectar o aviso ao vivo que caiu (rede, servidor reiniciando): dobra a cada falha, até 1 minuto. */
+const RECONECTAR_MS = 2_000;
+const RECONECTAR_MAXIMO_MS = 60_000;
+
+/**
+ * Aviso ao vivo do servidor: chama `aoMudar` a cada gravação de qualquer pessoa no PDV (o aviso não traz dado; a tela
+ * relê o que mostra). Reconecta sozinho. Devolve a função que para de ouvir.
+ */
+export function ouvirMudancas(aoMudar: () => void): () => void {
+  const parar = new AbortController();
+  const abrir = () => {
+    if (!modoAparelho) return abrirFluxo("/pdv/ao-vivo", parar.signal, comSessao());
+    const token = tokenDoAparelho();
+    return fetch(`${API_BASE_URL}/pdv-aparelho/ao-vivo`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: parar.signal, cache: "no-store" });
+  };
+  const ouvir = async () => {
+    let espera = RECONECTAR_MS;
+    let jaConectou = false;
+    while (!parar.signal.aborted) {
+      try {
+        const resposta = await abrir();
+        // Sessão vencida: não adianta insistir; a próxima tela que a pessoa abrir leva ao login.
+        if (resposta.status === 401) return;
+        if (!resposta.ok || !resposta.body) throw new Error(`HTTP ${resposta.status}`);
+        espera = RECONECTAR_MS;
+        // O aviso da primeira conexão repete a carga inicial da tela; o de uma reconexão relê o que mudou no intervalo.
+        let ignorar = !jaConectou;
+        jaConectou = true;
+        const leitor = resposta.body.pipeThrough(new TextDecoderStream()).getReader();
+        let resto = "";
+        for (;;) {
+          const { value, done } = await leitor.read();
+          if (done) break;
+          resto += value;
+          const blocos = resto.split("\n\n");
+          resto = blocos.pop() ?? "";
+          for (const bloco of blocos) {
+            if (!bloco.startsWith("event: mudou")) continue;
+            if (ignorar) { ignorar = false; continue; }
+            aoMudar();
+          }
+        }
+      } catch {
+        // Cai para a espera e tenta de novo; parar() encerra o laço.
+      }
+      if (parar.signal.aborted) return;
+      await new Promise((r) => setTimeout(r, espera));
+      espera = Math.min(espera * 2, RECONECTAR_MAXIMO_MS);
+    }
+  };
+  void ouvir();
+  return () => parar.abort();
 }
 
 const chamar = <T>(rota: string, init?: RequestInit) => (modoAparelho ? chamarAparelho<T>(rota, init) : request<T>(rota, init));

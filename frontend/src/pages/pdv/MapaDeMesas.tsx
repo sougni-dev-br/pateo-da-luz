@@ -1,4 +1,4 @@
-import { Plus, RefreshCw, SlidersHorizontal, Users } from "lucide-react";
+import { Grid3x3, Keyboard, Plus, SlidersHorizontal, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { novoClientId, pdv, type ComandaNoMapa, type Mapa, type MesaNoMapa } from "../../api/pdv";
@@ -8,9 +8,14 @@ import { centavos, reais } from "../../lib/dinheiro";
 import { DialogoDePreferencias, usePreferencias } from "./MinhasPreferencias";
 import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
 import { useAcao } from "./useAcao";
+import { useAoVivo } from "./useAoVivo";
 
-const ATUALIZAR_MS = 15_000;
+/** Rede de segurança: o aviso ao vivo é o que atualiza; esta releitura só cobre um aviso perdido. */
+const ATUALIZAR_MS = 60_000;
 const STATUS: Record<MesaNoMapa["status"], string> = { LIVRE: "Livre", OCUPADA: "Ocupada", CONTA_PEDIDA: "Conta pedida" };
+
+/** Com mouse e teclado físico o campo já nasce focado; no toque, não abre o teclado do aparelho por cima do da tela. */
+const comMouse = () => typeof window.matchMedia !== "function" || window.matchMedia("(pointer: fine)").matches;
 
 export function minutosDesde(iso: string, agora = Date.now()) {
   const minutos = Math.max(0, Math.floor((agora - new Date(iso).getTime()) / 60_000));
@@ -24,13 +29,15 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
   const [escolha, setEscolha] = useState<MesaNoMapa | null>(null);
   const [numero, setNumero] = useState("");
   const [aviso, setAviso] = useState<string | null>(null);
-  // A atualização do mapa (a cada 15 s) e a abertura de mesa têm estados separados: atualizar não trava toque nem teclado.
+  // A atualização do mapa e a abertura de mesa têm estados separados: atualizar não trava toque nem teclado.
   const { erro, rodar } = useAcao();
   const abertura = useAcao();
   const abrindo = useRef(false);
   const preferencias = usePreferencias();
   const { recarregar: recarregarPreferencias } = preferencias;
   const [vendoPreferencias, setVendoPreferencias] = useState(false);
+  // A tela de venda é só o digitador; a grade de mesas (e as comandas de balcão) abre quando a pessoa pede.
+  const [vendoMesas, setVendoMesas] = useState(false);
 
   // Abrir a mesa é um toque, sem perguntar pessoas: a divisão (se houver) é decidida no fechamento.
   // A ref abrindo segura o toque duplo. Se a abertura falhar (a rede caiu depois de o servidor gravar), tocar de novo
@@ -57,6 +64,14 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
     window.addEventListener("focus", aoVoltar);
     return () => { window.clearInterval(id); window.removeEventListener("focus", aoVoltar); };
   }, [carregar]);
+
+  // Ao vivo: alguém abriu, lançou ou fechou uma mesa; relê calado (sem aviso de erro nem trava). Só a leitura mais
+  // recente vale: uma resposta atrasada não desfaz outra mais nova.
+  const leituras = useRef(0);
+  useAoVivo(() => {
+    const minha = ++leituras.current;
+    void pdv.mapa().then((m) => { if (minha === leituras.current) setMapa(m); }).catch(() => undefined);
+  });
 
   const tocarMesa = (mesa: MesaNoMapa) => {
     const comPedido = mesa.comandas.filter((c) => c.pedidoId);
@@ -94,8 +109,54 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
   if (!mapa || !preferencias.lidas) return erro ? <Alert tone="error">{erro}</Alert> : <p className="pdv-muted">Carregando mesas…</p>;
 
   const livres = mapa.mesas.filter((m) => m.status === "LIVRE").length;
+  const abertas = mapa.mesas.length - livres + mapa.avulsas.length;
   const esconderLivres = !preferencias.prefs.mostrarMesasLivres;
   const visiveis = esconderLivres ? mapa.mesas.filter((m) => m.status !== "LIVRE") : mapa.mesas;
+  const erros = (
+    <>
+      {erro && <Alert tone="error">{erro}</Alert>}
+      {abertura.erro && <Alert tone="error">{abertura.erro}</Alert>}
+    </>
+  );
+  const dialogos = (
+    <>
+      <DialogoDePreferencias aberto={vendoPreferencias} aoFechar={() => setVendoPreferencias(false)} {...preferencias} />
+
+      <Dialog open={escolha !== null} onOpenChange={(a) => !a && setEscolha(null)} title={`Mesa ${escolha?.numero ?? ""}`} description="Esta mesa tem mais de uma comanda aberta." size="sm">
+        <ul className="pdv-lista-simples">
+          {escolha?.comandas.map((c) => <li key={c.id}><CartaoDaComanda comanda={c} aoAbrir={(id) => { setEscolha(null); aoAbrirConta(id); }} /></li>)}
+        </ul>
+        {podeVender && escolha && <Button variant="secondary" disabled={ocupado} onClick={() => { const mesa = escolha; setEscolha(null); void abrir(mesa); }}>Abrir outra comanda nesta mesa</Button>}
+      </Dialog>
+    </>
+  );
+
+  if (!vendoMesas) {
+    return (
+      <section className="pdv-digitador" aria-label="Abrir mesa">
+        <form className="pdv-digitador-form" aria-label="Abrir pelo número da mesa" onSubmit={(e) => { e.preventDefault(); irParaMesa(); }}>
+          <label className="pdv-campo pdv-digitador-campo">
+            <span>Mesa nº</span>
+            <input value={numero} inputMode="numeric" maxLength={3} autoComplete="off" placeholder="Digite e OK" autoFocus={comMouse()}
+              onChange={(e) => { const texto = e.target.value.replace(/\D/g, "").slice(0, 3); teclar(() => texto); }} />
+          </label>
+          <TecladoNumerico rotulo="número da mesa" okDesabilitado={ocupado}
+            aoTeclar={(t) => teclar((atual) => teclarNoTexto(atual, t, { maximo: 3 }))}
+            aoApagar={() => teclar((atual) => atual.slice(0, -1))} aoLimpar={() => teclar(() => "")} aoConfirmar={irParaMesa} />
+          {aviso && <Alert tone="warning">{aviso}</Alert>}
+        </form>
+        {erros}
+        <div className="pdv-digitador-atalhos">
+          {podeVender && <Button variant="secondary" leadingIcon={<Plus size={16} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Balcão</Button>}
+          <Button variant="secondary" leadingIcon={<Grid3x3 size={16} aria-hidden />} onClick={() => setVendoMesas(true)}>
+            Ver mesas{abertas > 0 ? ` (${abertas} aberta${abertas === 1 ? "" : "s"})` : ""}
+          </Button>
+        </div>
+        {dialogos}
+      </section>
+    );
+  }
+
   return (
     <section className="pdv-mapa" aria-labelledby="pdv-mapa-titulo">
       <div className="pdv-mapa-topo">
@@ -104,58 +165,43 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
           <p className="pdv-muted">{livres} livre{livres === 1 ? "" : "s"} de {mapa.mesas.length}{esconderLivres && livres > 0 ? " · livres escondidas" : ""}</p>
         </div>
         <div className="pdv-acoes">
-          <Button variant="secondary" size="sm" leadingIcon={<RefreshCw size={14} aria-hidden />} onClick={() => void carregar()}>Atualizar</Button>
+          <Button variant="secondary" size="sm" leadingIcon={<Keyboard size={14} aria-hidden />} onClick={() => setVendoMesas(false)}>Teclado</Button>
           {podeVender && <Button variant="secondary" size="sm" leadingIcon={<SlidersHorizontal size={14} aria-hidden />} onClick={() => setVendoPreferencias(true)}>Preferências</Button>}
           {podeVender && <Button size="sm" leadingIcon={<Plus size={14} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Comanda de balcão</Button>}
         </div>
       </div>
-      {erro && <Alert tone="error">{erro}</Alert>}
-      {abertura.erro && <Alert tone="error">{abertura.erro}</Alert>}
+      {erros}
 
       {mapa.mesas.length === 0
         ? <EmptyState title="Nenhuma mesa cadastrada" description="Cadastre as mesas em PDV › Cadastros. Enquanto isso, use a comanda de balcão." />
-        : (
-          <div className="pdv-mapa-corpo">
-          {visiveis.length === 0 && (
-            <p className="pdv-muted pdv-mesas-escondidas">Nenhuma mesa ocupada agora. As livres estão escondidas nas suas preferências: abra a mesa pelo número.</p>
+        : visiveis.length === 0
+          ? <p className="pdv-muted pdv-mesas-escondidas">Nenhuma mesa ocupada agora. As livres estão escondidas nas suas preferências: abra a mesa pelo número, no teclado.</p>
+          : (
+            <ul className="pdv-mesas">
+              {visiveis.map((mesa) => {
+                const total = mesa.comandas.reduce((s, c) => s + centavos(c.total), 0);
+                const desde = mesa.comandas[0]?.abertaEm;
+                const pessoas = mesa.comandas.reduce((s, c) => s + c.pessoas, 0);
+                const dividida = mesa.comandas.find((c) => c.divisao)?.divisao;
+                return (
+                  <li key={mesa.id}>
+                    <button type="button" className={`pdv-mesa pdv-mesa-${mesa.status.toLowerCase()}`} onClick={() => tocarMesa(mesa)}
+                      disabled={mesa.status === "LIVRE" && (!podeVender || ocupado)}
+                      aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}`}>
+                      <span className="pdv-mesa-numero">{mesa.numero}</span>
+                      <span className="pdv-mesa-status">{dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}</span>
+                      {mesa.status !== "LIVRE" && (
+                        <>
+                          <strong className="pdv-mesa-total">{reais(total)}</strong>
+                          <span className="pdv-mesa-meta"><Users size={12} aria-hidden /> {pessoas} · {desde ? minutosDesde(desde) : ""}</span>
+                        </>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           )}
-          {visiveis.length > 0 && <ul className="pdv-mesas">
-            {visiveis.map((mesa) => {
-              const total = mesa.comandas.reduce((s, c) => s + centavos(c.total), 0);
-              const desde = mesa.comandas[0]?.abertaEm;
-              const pessoas = mesa.comandas.reduce((s, c) => s + c.pessoas, 0);
-              const dividida = mesa.comandas.find((c) => c.divisao)?.divisao;
-              return (
-                <li key={mesa.id}>
-                  <button type="button" className={`pdv-mesa pdv-mesa-${mesa.status.toLowerCase()}`} onClick={() => tocarMesa(mesa)}
-                    disabled={mesa.status === "LIVRE" && (!podeVender || ocupado)}
-                    aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}`}>
-                    <span className="pdv-mesa-numero">{mesa.numero}</span>
-                    <span className="pdv-mesa-status">{dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}</span>
-                    {mesa.status !== "LIVRE" && (
-                      <>
-                        <strong className="pdv-mesa-total">{reais(total)}</strong>
-                        <span className="pdv-mesa-meta"><Users size={12} aria-hidden /> {pessoas} · {desde ? minutosDesde(desde) : ""}</span>
-                      </>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>}
-          <form className="pdv-mesa-pelo-numero" aria-label="Abrir pelo número da mesa" onSubmit={(e) => { e.preventDefault(); irParaMesa(); }}>
-            <label className="pdv-campo">
-              <span>Mesa nº</span>
-              <input value={numero} inputMode="numeric" maxLength={3} autoComplete="off" placeholder="Digite e OK"
-                onChange={(e) => { const texto = e.target.value.replace(/\D/g, "").slice(0, 3); teclar(() => texto); }} />
-            </label>
-            <TecladoNumerico rotulo="número da mesa" okDesabilitado={ocupado}
-              aoTeclar={(t) => teclar((atual) => teclarNoTexto(atual, t, { maximo: 3 }))}
-              aoApagar={() => teclar((atual) => atual.slice(0, -1))} aoLimpar={() => teclar(() => "")} aoConfirmar={irParaMesa} />
-            {aviso && <Alert tone="warning">{aviso}</Alert>}
-          </form>
-          </div>
-        )}
 
       {mapa.avulsas.length > 0 && (
         <>
@@ -165,15 +211,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
           </ul>
         </>
       )}
-
-      <DialogoDePreferencias aberto={vendoPreferencias} aoFechar={() => setVendoPreferencias(false)} {...preferencias} />
-
-      <Dialog open={escolha !== null} onOpenChange={(a) => !a && setEscolha(null)} title={`Mesa ${escolha?.numero ?? ""}`} description="Esta mesa tem mais de uma comanda aberta." size="sm">
-        <ul className="pdv-lista-simples">
-          {escolha?.comandas.map((c) => <li key={c.id}><CartaoDaComanda comanda={c} aoAbrir={(id) => { setEscolha(null); aoAbrirConta(id); }} /></li>)}
-        </ul>
-        {podeVender && escolha && <Button variant="secondary" disabled={ocupado} onClick={() => { const mesa = escolha; setEscolha(null); void abrir(mesa); }}>Abrir outra comanda nesta mesa</Button>}
-      </Dialog>
+      {dialogos}
     </section>
   );
 }

@@ -88,6 +88,14 @@ async function fetchWithTimeout(url: string, options?: RequestInit, timeoutMs = 
   }
 }
 
+/** Fluxo longo (aviso ao vivo do PDV): o token da sessão, sem o tempo limite das chamadas comuns. */
+export function abrirFluxo(path: string, signal: AbortSignal, headers: HeadersInit = {}): Promise<Response> {
+  const token = sessionToken();
+  const cabecalhos = new Headers(headers);
+  if (token) cabecalhos.set("Authorization", `Bearer ${token}`);
+  return fetch(`${API_BASE_URL}${path}`, { headers: cabecalhos, signal, cache: "no-store" });
+}
+
 // aoResponder: só para quem precisa ler cabeçalho da resposta bem-sucedida (ex.: X-Payables-Truncado).
 export async function request<T>(path: string, options?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS, aoResponder?: (response: Response) => void): Promise<T> {
   const token = sessionToken();

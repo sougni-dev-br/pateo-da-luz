@@ -5,9 +5,12 @@ import { pdv, type Mapa, type Pedido } from "../../../api/pdv";
 import { MapaDeMesas } from "../MapaDeMesas";
 import { TecladoNumerico, teclarNoTexto } from "../TecladoNumerico";
 
+const aoVivo = vi.hoisted(() => ({ avisar: () => {} }));
 vi.mock("../../../api/pdv", async (original) => ({
   ...(await original<typeof import("../../../api/pdv")>()),
   pdv: { mapa: vi.fn(), abrirComanda: vi.fn() },
+  // O aviso ao vivo do servidor, na mão do teste.
+  ouvirMudancas: (aoMudar: () => void) => { aoVivo.avisar = aoMudar; return () => {}; },
 }));
 
 afterEach(() => vi.clearAllMocks());
@@ -79,6 +82,29 @@ describe("mapa: mesa pelo número", () => {
     expect(screen.getByLabelText("Mesa nº")).toHaveValue("");
   });
 
+  test("a tela de venda é só o digitador: sem grade nem Atualizar; a grade abre em Ver mesas e volta ao teclado", async () => {
+    vi.mocked(pdv.mapa).mockResolvedValue(mapa());
+    render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
+    await screen.findByRole("group", { name: "Teclado: número da mesa" });
+    expect(screen.queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Mesas" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Balcão" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Ver mesas \(1 aberta\)/ }));
+    expect(screen.getByRole("heading", { name: "Mesas" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Teclado: número da mesa" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Teclado" }));
+    expect(screen.getByLabelText("Mesa nº")).toHaveFocus();
+  });
+
+  test("aviso ao vivo relê o mapa na hora", async () => {
+    vi.mocked(pdv.mapa).mockResolvedValue(mapa());
+    render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
+    await screen.findByRole("group", { name: "Teclado: número da mesa" });
+    expect(pdv.mapa).toHaveBeenCalledTimes(1);
+    act(() => aoVivo.avisar());
+    await waitFor(() => expect(pdv.mapa).toHaveBeenCalledTimes(2));
+  });
+
   test("toques seguidos sem esperar a tela: 9, 9 e OK vão para a mesa 99, não para a 9", async () => {
     vi.mocked(pdv.mapa).mockResolvedValue(mapa());
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
@@ -89,14 +115,14 @@ describe("mapa: mesa pelo número", () => {
     expect(screen.getByText("A mesa 99 não está cadastrada.")).toBeInTheDocument();
   });
 
-  test("a atualização automática do mapa não trava os dígitos", async () => {
+  test("a atualização ao vivo do mapa não trava os dígitos", async () => {
     let soltar: (m: Mapa) => void = () => {};
     vi.mocked(pdv.mapa).mockResolvedValueOnce(mapa()).mockImplementation(() => new Promise<Mapa>((ok) => { soltar = ok; }));
     const aoAbrirConta = vi.fn();
     render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={aoAbrirConta} />);
     await screen.findByRole("group", { name: "Teclado: número da mesa" });
     teclar("1");
-    fireEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+    act(() => aoVivo.avisar());
     await waitFor(() => expect(pdv.mapa).toHaveBeenCalledTimes(2));
     teclar("2");
     expect(within(teclado()).getByRole("button", { name: "2" })).toBeEnabled();

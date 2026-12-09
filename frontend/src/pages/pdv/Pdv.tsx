@@ -1,5 +1,5 @@
-import { ClipboardList, FileText, House, LogOut, MonitorSmartphone, Settings } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ClipboardList, FileText, House, LogOut, Menu, MonitorSmartphone, Settings } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { pdv, type AbrirTurno, type EstadoPdv } from "../../api/pdv";
@@ -13,6 +13,7 @@ import "./pdv.css";
 import { tentar, useAcao } from "./useAcao";
 import { AvisoDoEu } from "./AvisoDoEu";
 import { useEuNoPdv } from "./useEuNoPdv";
+import { useTelaCheia } from "./useTelaCheia";
 
 /** Caminho de volta à tela inicial nas telas de carregamento, abertura do turno e escolha do terminal. */
 const VOLTAR_AO_INICIO = <Link className="pdv-link pdv-link-discreto" to="/pdv"><House size={16} aria-hidden /> Início do PDV</Link>;
@@ -58,26 +59,59 @@ export function Pdv() {
   if (!estado.sessao) return <>{VOLTAR_AO_INICIO}<EscolhaDoTerminal estado={estado} podeCadastrar={pode.cadastros} podeVender={pode.vender} aoEntrar={recarregar} /></>;
 
   return (
-    <div className="pdv">
-      <header className="pdv-barra">
-        <div className="pdv-barra-info">
-          <strong>{estado.turno.numero}º turno</strong>
-          <span>{estado.sessao.terminal.nome}</span>
-        </div>
-        <nav className="pdv-barra-acoes" aria-label="Atalhos do PDV">
-          <Link className="pdv-link" to="/pdv"><House size={16} aria-hidden /> Início</Link>
-          {pode.verTurno && <Link className="pdv-link" to="/pdv/turno"><ClipboardList size={16} aria-hidden /> Turno do caixa</Link>}
-          {pode.cadastros && <Link className="pdv-link" to="/pdv/cadastros"><Settings size={16} aria-hidden /> Cadastros</Link>}
-          {pode.fiscal && <Link className="pdv-link" to="/pdv/fiscal"><FileText size={16} aria-hidden /> Fiscal</Link>}
-          <button type="button" className="pdv-link" onClick={() => void rodar(async () => { await pdv.encerrarSessao(estado.sessao!.id); await recarregar(); })}>
-            <LogOut size={16} aria-hidden /> Sair do terminal
-          </button>
-        </nav>
-      </header>
-      {erro && <Alert tone="error">{erro}</Alert>}
+    <TelaDeVenda estado={estado} pode={pode} erro={erro}
+      aoSair={() => void rodar(async () => { await pdv.encerrarSessao(estado.sessao!.id); await recarregar(); })}>
       {contaAberta
         ? <Lancamento pedidoId={contaAberta} configuracao={estado.configuracao} aoVoltar={() => abrirConta(null)} aoTrocarDeConta={abrirConta} />
         : <MapaDeMesas sessaoId={estado.sessao.id} podeVender={pode.vender} aoAbrirConta={abrirConta} />}
+    </TelaDeVenda>
+  );
+}
+
+type Atalhos = { verTurno: boolean; cadastros: boolean; fiscal: boolean };
+
+/**
+ * Venda em tela cheia: só a faixa fina (turno, terminal e o menu ☰) e o que se está fazendo (teclado da mesa ou a
+ * conta). Os atalhos do PDV ficam no menu, fora do caminho de quem lança.
+ */
+function TelaDeVenda({ estado, pode, erro, aoSair, children }: { estado: EstadoPdv; pode: Atalhos; erro: string | null; aoSair: () => void; children: ReactNode }) {
+  const ref = useTelaCheia<HTMLDivElement>();
+  const menu = useRef<HTMLDetailsElement>(null);
+  // O menu fecha ao tocar fora dele ou com Esc, como qualquer menu.
+  useEffect(() => {
+    const fechar = (e: Event) => {
+      const aberto = menu.current;
+      if (!aberto?.open) return;
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== "Escape") return;
+        aberto.open = false;
+        aberto.querySelector("summary")?.focus();
+      } else if (!aberto.contains(e.target as Node)) aberto.open = false;
+    };
+    document.addEventListener("pointerdown", fechar);
+    document.addEventListener("keydown", fechar);
+    return () => { document.removeEventListener("pointerdown", fechar); document.removeEventListener("keydown", fechar); };
+  }, []);
+  return (
+    <div ref={ref} className="pdv pdv-venda">
+      <header className="pdv-venda-faixa">
+        <div className="pdv-barra-info">
+          <strong>{estado.turno!.numero}º turno</strong>
+          <span>{estado.sessao!.terminal.nome}</span>
+        </div>
+        <details className="pdv-menu" ref={menu}>
+          <summary aria-label="Menu do PDV"><Menu size={20} aria-hidden /> Menu</summary>
+          <nav aria-label="Atalhos do PDV">
+            <Link className="pdv-link" to="/pdv"><House size={16} aria-hidden /> Início do PDV</Link>
+            {pode.verTurno && <Link className="pdv-link" to="/pdv/turno"><ClipboardList size={16} aria-hidden /> Turno do caixa</Link>}
+            {pode.cadastros && <Link className="pdv-link" to="/pdv/cadastros"><Settings size={16} aria-hidden /> Cadastros</Link>}
+            {pode.fiscal && <Link className="pdv-link" to="/pdv/fiscal"><FileText size={16} aria-hidden /> Fiscal</Link>}
+            <button type="button" className="pdv-link" onClick={aoSair}><LogOut size={16} aria-hidden /> Sair do terminal</button>
+          </nav>
+        </details>
+      </header>
+      {erro && <Alert tone="error">{erro}</Alert>}
+      {children}
     </div>
   );
 }
