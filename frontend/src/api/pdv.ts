@@ -27,6 +27,8 @@ export type CupomDoDia = {
   estado: "AUTORIZADA" | "ENVIADA" | "CONTINGENCIA_PENDENTE" | "REJEITADA" | "DENEGADA" | "CANCELADA";
   valor: string; emitidaEm: string; autorizadaEm: string | null; motivo: string | null;
   turno: number; mesa: number | null; comanda: number; parte: number | null;
+  /** Até quando o PDV cancela a nota (30 min da autorização); null: não cancela por aqui (registra a ocorrência). */
+  cancelavelAte: string | null;
   /** Só o tipo e os 2 últimos dígitos. */
   consumidor: { tipo: "CPF" | "CNPJ"; final: string } | null;
 };
@@ -355,6 +357,11 @@ export const pdv = {
   danfeDoCupom: (notaId: string) => chamar<DadosDoDanfe>(`/pdv/turno/cupons/${id(notaId)}/danfe`),
   pendenciasFiscais: () => chamar<PendenciasFiscais>("/pdv/turno/cupons/pendencias"),
   reenviarCupom: (notaId: string) => post<{ situacao: "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE" }>(`/pdv/turno/cupons/${id(notaId)}/reenviar`, {}),
+  /** Cancelamento em até 30 min (evento na SEFAZ, conta cancelada, pagamentos estornados) e, depois, a ocorrência. Só pelo login do ERP. */
+  cancelarCupom: (clientId: string, notaId: string, justificativa: string, autorizacao: Autorizacao) =>
+    post<{ situacao: "CANCELADA"; estornados: number; caixaEntregue: boolean }>(`/pdv/fiscal/notas/${id(notaId)}/cancelar`, { clientId, justificativa, autorizacao }),
+  ocorrenciaDoCupom: (clientId: string, notaId: string, motivo: string, autorizacao: Autorizacao) =>
+    post<{ id: string; tipo: string }>(`/pdv/fiscal/notas/${id(notaId)}/ocorrencia`, { clientId, motivo, autorizacao }),
   /** Só pelo login do ERP: no aparelho o fiscal não existe. */
   baixarXmlDoCupom: (cupom: Pick<CupomDoDia, "id" | "chave">) => downloadPdvXmlDaNota(cupom.id, `NFCe-${cupom.chave}.xml`),
   danfeDaParte: (pedidoId: string, parteId: string) => chamar<DadosDoDanfe>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/nota/danfe`),
