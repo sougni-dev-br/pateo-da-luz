@@ -63,6 +63,8 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
   const [erroDasPendencias, setErroDasPendencias] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [autorizacao, setAutorizacao] = useState<PedidoDeAutorizacao | null>(null);
+  // Vence o prazo de um cupom na tela: redesenha, e o "Cancelar" vira "Ocorrência" sem precisar recarregar.
+  const [relogio, setRelogio] = useState(0);
   const campoDoDia = useRef<HTMLDivElement>(null);
   const { erro, ocupado, rodar } = useAcao();
   const { imprimir, portal } = useImpressaoDoDanfe();
@@ -79,6 +81,14 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
     });
   }, [dia, diaValido, rodar]);
   useEffect(() => { setDados(null); setAviso(null); carregar(); }, [carregar]);
+  useEffect(() => {
+    const agora = Date.now();
+    const faltam = (dados?.cupons ?? []).map((c) => (cancelavelAgora(c, agora) ? Date.parse(c.cancelavelAte!) - agora : Infinity));
+    const proximo = Math.min(Infinity, ...faltam);
+    if (!Number.isFinite(proximo)) return;
+    const espera = setTimeout(() => setRelogio((n) => n + 1), proximo + 250);
+    return () => clearTimeout(espera);
+  }, [dados, relogio]);
 
   // Pendências não dependem do dia: lidas ao abrir, no Atualizar e depois de um reenvio. A falha delas não esconde a lista.
   const carregarPendencias = useCallback(async () => {
@@ -137,6 +147,8 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
           carregar();
           return null;
         } catch (e) {
+          // O servidor pode ter visto o prazo vencer ou a nota mudar: a lista atualiza por trás do diálogo.
+          carregar();
           return mensagemDe(e);
         }
       },
@@ -158,6 +170,8 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
           setAviso("Ocorrência registrada para o contador. A nota continua autorizada.");
           return null;
         } catch (e) {
+          // A recusa pode ter mudado a nota (a SEFAZ já tinha o cancelamento e o PDV o concluiu): a lista atualiza.
+          carregar();
           return mensagemDe(e);
         }
       },

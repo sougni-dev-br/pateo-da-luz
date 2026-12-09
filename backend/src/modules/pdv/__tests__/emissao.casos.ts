@@ -325,7 +325,7 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
     expect(await prisma.fiscalNumeracao.count({ where: { serie: 987 } })).toBe(0);
   });
 
-  casosDeCancelamento({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, supervisor });
+  casosDeCancelamento({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, supervisor, sefaz });
 
   test("nfce (e): zip do mês para o contador, com XML autorizados, planilhas e trilha", async () => {
     const mes = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 7);

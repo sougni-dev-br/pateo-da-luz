@@ -165,7 +165,9 @@ export function cancelamentoNaConsulta(resposta: string): { procEvento: string; 
     const retEvento = blocoDaResposta(bloco, "retEvento");
     if (!retEvento || campoDaResposta(bloco, "tpEvento") !== "110111") continue;
     if (!EVENTO_REGISTRADO.has(Number(campoDaResposta(retEvento, "cStat")))) continue;
-    return { procEvento: bloco, ...registroDoEvento(retEvento) };
+    // Arquivo que vale sozinho para o contador: com a declaração e o namespace (dentro da consulta ele vinha herdado).
+    const comNamespace = /^<(?:\w+:)?procEventoNFe[^>]*\sxmlns=/.test(bloco) ? bloco : bloco.replace(/^<((?:\w+:)?procEventoNFe)/, `<$1 xmlns="${NS_NFE}"`);
+    return { procEvento: `<?xml version="1.0" encoding="UTF-8"?>${comNamespace}`, ...registroDoEvento(retEvento) };
   }
   return null;
 }

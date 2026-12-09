@@ -68,6 +68,10 @@ export async function cuponsDoDia(dia: string) {
   const todas = await buscar(dia);
   const limiteAtingido = todas.length > LIMITE_DO_DIA;
   const notas = cupomPorConta(todas.slice(0, LIMITE_DO_DIA));
+  // A SEFAZ recusou o cancelamento por prazo (501): o relógio dela venceu antes do nosso; a tela já oferece a ocorrência.
+  const recusadasPorPrazo = new Set((await prisma.notaFiscalEvento.findMany({
+    where: { notaId: { in: notas.map((n) => n.id) }, tipo: "CANCELAMENTO", cStat: 501 }, select: { notaId: true },
+  })).map((e) => e.notaId));
   const cupons = notas
     .map((n) => ({
       id: n.id,
@@ -81,7 +85,7 @@ export async function cuponsDoDia(dia: string) {
       autorizadaEm: n.autorizadaEm,
       motivo: n.estado === "AUTORIZADA" ? null : n.estado === "CANCELADA" && n.canceladaEm ? n.xJust : n.xMotivo,
       // Até quando o PDV cancela esta nota (D-F2-6); conta dividida ainda não se cancela por aqui.
-      cancelavelAte: n.estado === "AUTORIZADA" && !n.parteId ? n.prazoCancelamentoAte : null,
+      cancelavelAte: n.estado === "AUTORIZADA" && !n.parteId && !recusadasPorPrazo.has(n.id) ? n.prazoCancelamentoAte : null,
       turno: n.pedido.turno.numero,
       mesa: n.pedido.comanda.mesa?.numero ?? null,
       comanda: n.pedido.comanda.numero,

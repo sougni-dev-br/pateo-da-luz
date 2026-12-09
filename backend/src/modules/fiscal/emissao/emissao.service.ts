@@ -503,6 +503,10 @@ export function iniciarRecuperacaoDeNotas(intervaloMs = 60_000) {
   if (relogio) return;
   relogio = setInterval(() => {
     recuperarNotasPendentes().catch((erro) => console.error("[nfce] recuperação de notas pendentes falhou:", erro instanceof Error ? erro.message : erro));
+    // Cancelamento registrado na SEFAZ e não gravado (queda no meio): import dinâmico porque o cancelamento usa este módulo.
+    import("./cancelamento.service.js")
+      .then((m) => m.reconciliarCancelamentos())
+      .catch((erro) => console.error("[nfce] reconciliação de cancelamentos falhou:", erro instanceof Error ? erro.message : erro));
   }, intervaloMs);
   relogio.unref();
 }

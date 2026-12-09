@@ -28,6 +28,7 @@ const SITUACAO: Record<NotaEstado, string> = {
 const TIPO_DA_OCORRENCIA = {
   CANCELAMENTO_FORA_DO_PRAZO: "Pedido de cancelamento depois dos 30 minutos (não cancelada)",
   CANCELAMENTO_COM_CAIXA_ENTREGUE: "Cancelada com o caixa já entregue (estorno não feito)",
+  CANCELAMENTO_NAO_CONFIRMADO: "SEFAZ respondeu que cancelou, mas a consulta não confirmou (conferir no portal)",
 } as const;
 
 const MOTIVO_DA_LACUNA = {
@@ -106,11 +107,12 @@ export async function exportarMes(mes: string, autor: Autor): Promise<{ nome: st
   ]);
 
   const arquivos: ArquivoDoZip[] = [];
-  // Só a autorizada (ou a que foi autorizada e depois cancelada) tem o XML que vale para o contador (nfeProc: a nota mais
-  // o protocolo da SEFAZ); a cancelada leva também o procEventoNFe do cancelamento.
-  const comXml = notas.filter((n) => n.estado === "AUTORIZADA" || n.estado === "CANCELADA");
+  // Só a autorizada (ou a autorizada que o PDV cancelou) tem o XML que vale para o contador (nfeProc: a nota mais
+  // o protocolo da SEFAZ); a cancelada leva também o procEventoNFe do cancelamento. A "cancelada por fora" (a consulta
+  // disse que foi cancelada, sem autorização no PDV) não tem XML: fica só na planilha.
   const autorizadas = notas.filter((n) => n.estado === "AUTORIZADA");
-  const canceladas = notas.filter((n) => n.estado === "CANCELADA");
+  const canceladas = notas.filter((n) => n.estado === "CANCELADA" && n.canceladaEm !== null);
+  const comXml = [...autorizadas, ...canceladas];
   let semXml = 0;
   for (let i = 0; i < comXml.length; i += LOTE_DE_XML) {
     const lote = comXml.slice(i, i + LOTE_DE_XML);

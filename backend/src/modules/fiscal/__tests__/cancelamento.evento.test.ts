@@ -91,6 +91,9 @@ describe("retorno do evento", () => {
     expect(proc.endsWith("</retEvento></procEventoNFe>")).toBe(true);
     const consulta = soap(`<retConsSitNFe><cStat>101</cStat>${proc.replace(/^<\?xml[^>]*\?>/, "")}</retConsSitNFe>`);
     expect(cancelamentoNaConsulta(consulta)).toMatchObject({ protocolo: "135260000000099" });
+    // Tirado da consulta (onde o namespace vinha herdado), o arquivo vale sozinho: declaração e namespace.
+    const semNs = soap(`<retConsSitNFe xmlns="${NS}"><cStat>101</cStat>${proc.replace(/^<\?xml[^>]*\?>/, "").replace(` xmlns="${NS}"`, "")}</retConsSitNFe>`);
+    expect(cancelamentoNaConsulta(semNs)!.procEvento.startsWith(`<?xml version="1.0" encoding="UTF-8"?><procEventoNFe xmlns="${NS}" versao="1.00">`)).toBe(true);
     expect(cancelamentoNaConsulta(soap("<retConsSitNFe><cStat>100</cStat></retConsSitNFe>"))).toBeNull();
   });
 });

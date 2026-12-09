@@ -6097,6 +6097,8 @@ enum FiscalOcorrenciaTipo {
   CANCELAMENTO_FORA_DO_PRAZO
   /// Nota cancelada com o caixa do pagamento já entregue: o estorno não foi feito; quem confere ajusta (plano §7.4).
   CANCELAMENTO_COM_CAIXA_ENTREGUE
+  /// A SEFAZ respondeu que registrou o cancelamento, mas a consulta nunca o confirmou: a reconciliação desistiu; o contador confere.
+  CANCELAMENTO_NAO_CONFIRMADO
 }
 
 /// Só inclusão: o que o PDV não resolve sozinho e vai para o contador ou para quem confere o caixa.

@@ -240,6 +240,15 @@ describe("Caixa › Cupons: cancelamento (D-F2-6)", () => {
     expect(segunda[0]).toBe(primeira[0]);
   });
 
+  test("vencido o prazo com a tela aberta, o Cancelar vira Ocorrência sozinho", async () => {
+    vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([cupom({ id: "a", numero: 12, cancelavelAte: new Date(Date.now() + 600).toISOString() })]));
+    render(<CuponsDoDia podeCancelar />);
+    await screen.findByRole("button", { name: "Cancelar o cupom 12" });
+    expect(await screen.findByRole("button", { name: "Registrar ocorrência do cupom 12" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancelar o cupom 12" })).not.toBeInTheDocument();
+    expect(pdv.cuponsDoDia).toHaveBeenCalledTimes(1);
+  });
+
   test("depois do prazo: registra a ocorrência para o contador", async () => {
     vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([cupom({ id: "a", numero: 12, cancelavelAte: daqui(-1) })]));
     vi.mocked(pdv.ocorrenciaDoCupom).mockResolvedValue({ id: "o1", tipo: "CANCELAMENTO_FORA_DO_PRAZO" });
