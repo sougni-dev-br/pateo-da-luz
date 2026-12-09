@@ -27,6 +27,9 @@ export const ESPERA_ENTRE_TENTATIVAS_MS = 60_000;
 const POR_RODADA = 20;
 /** A mesma chave já está na SEFAZ (uma transmissão anterior passou sem a resposta chegar). */
 const DUPLICIDADE = 204;
+/** Até aqui a rotina insiste no intervalo normal; depois espaça. */
+const CONSULTAS_SEM_ESPACAR = 5;
+const ESPERA_MAXIMA_DA_DUPLICIDADE_MS = 30 * 60_000;
 /** Cancelamento por substituição: até 168 h depois da autorização da original (MOC, evento 110112; rejeição 501). */
 export const PRAZO_DA_SUBSTITUICAO_MS = 168 * 3_600_000;
 
@@ -131,13 +134,31 @@ export async function transmitirContingenciaAgora(notaId: string, autor: Autor):
   });
 }
 
+/**
+ * "Duplicidade" na transmissão que a consulta não confirma é incoerência da SEFAZ: a nota segue pendente, mas depois de
+ * algumas voltas a espera dobra até o teto, para não repetir a cada minuto para sempre. SEFAZ fora do ar não conta (não
+ * chega a haver consulta): essa continua a cada rodada, por causa do prazo.
+ */
+async function aindaEspera(nota: NotaFiscal, agora: number): Promise<boolean> {
+  const consultas = await prisma.notaFiscalEvento.count({ where: { notaId: nota.id, tipo: "CONSULTA" } });
+  const excesso = consultas - CONSULTAS_SEM_ESPACAR;
+  if (excesso <= 0) return false;
+  const espera = Math.min(ESPERA_ENTRE_TENTATIVAS_MS * 2 ** excesso, ESPERA_MAXIMA_DA_DUPLICIDADE_MS);
+  return agora - nota.updatedAt.getTime() < espera;
+}
+
 export async function transmitirContingencias(agora = Date.now()): Promise<number> {
   const pendentes = await prisma.notaFiscal.findMany({
     where: { estado: "CONTINGENCIA_PENDENTE", cStat: null, updatedAt: { lte: new Date(agora - ESPERA_ENTRE_TENTATIVAS_MS) } },
-    orderBy: { createdAt: "asc" }, take: POR_RODADA,
+    orderBy: { createdAt: "asc" }, take: POR_RODADA * 5,
   });
+  let tratadas = 0;
   for (const nota of pendentes) {
+    if (tratadas >= POR_RODADA) break;
     try {
+      // As que ainda esperam não ocupam a vez das outras.
+      if (await aindaEspera(nota, agora)) continue;
+      tratadas += 1;
       await umaPorConta(nota.parteId ?? nota.pedidoId, async () => {
         const atual = await prisma.notaFiscal.findUnique({ where: { id: nota.id } });
         if (atual?.estado === "CONTINGENCIA_PENDENTE" && atual.cStat === null) await transmitirUma(atual, autorDaRotina(atual));
@@ -146,7 +167,7 @@ export async function transmitirContingencias(agora = Date.now()): Promise<numbe
       console.error(`[nfce] transmissão da contingência ${nota.id} falhou:`, erro instanceof Error ? erro.message : erro);
     }
   }
-  return pendentes.length;
+  return tratadas;
 }
 
 // ── 2. Resolver a tentativa substituída ─────────────────────────────────────
