@@ -29,18 +29,27 @@ function numeroDe(valor: unknown): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-// Formatos gravados em PayrollItem.details:
-//  - extrato do RH: `gorjeta` (a gorjeta líquida da rubrica, que está dentro do líquido);
-//  - salário combinado: `gorjetaIntegral` (a gorjeta inteira somada ao combinado; já contém a do
-//    extrato, então prevalece sobre ela e nunca se soma);
-//  - lista de pagamento sem registro: `gorjeta` (a que entrou no total a pagar).
+// Formatos gravados em PayrollItem.details (vale sempre o que está DENTRO de `amount`):
+//  - salário combinado: `gorjetaIntegral` (a gorjeta inteira somada ao combinado). Se a chave existe
+//    ela decide, mesmo valendo 0 (pessoa fora do período ou paga na rescisão: o extrato pode trazer
+//    `gorjeta`, mas ela não entrou no valor). Nunca se soma à `gorjeta` do extrato;
+//  - lista de pagamento sem registro: `gorjetaLiquida` (rateio − vales + créditos, o que entrou no
+//    total a pagar); `gorjeta` ali é o rateio bruto e passaria do que está no item;
+//  - extrato do RH e rescisão: `gorjeta`.
+// Rescisão parcelada: só a parcela 1 leva `gorjeta` (da rescisão inteira); o teto passa a ser o total
+// da rescisão (`netTotal`), porque as parcelas caem na mesma competência e somam no mesmo grupo.
 export function gorjetaNoItemDaFolha(item: ItemFolhaComGorjeta): number {
   if (!TIPOS_COM_GORJETA.has(item.type)) return 0;
   const d = item.details;
   if (d == null || typeof d !== "object" || Array.isArray(d)) return 0;
   const detalhes = d as Record<string, unknown>;
-  const gorjeta = numeroDe(detalhes.gorjetaIntegral) || numeroDe(detalhes.gorjeta);
-  return arredonda2(Math.min(gorjeta, Math.max(0, item.amount)));
+  const gorjeta = "gorjetaIntegral" in detalhes
+    ? numeroDe(detalhes.gorjetaIntegral)
+    : "gorjetaLiquida" in detalhes
+      ? numeroDe(detalhes.gorjetaLiquida)
+      : numeroDe(detalhes.gorjeta);
+  const teto = detalhes.installmentNumber === 1 ? Math.max(item.amount, numeroDe(detalhes.netTotal)) : item.amount;
+  return arredonda2(Math.min(gorjeta, Math.max(0, teto)));
 }
 
 // Abate de cada categoria a gorjeta contida nos seus itens. Não muta as linhas recebidas.

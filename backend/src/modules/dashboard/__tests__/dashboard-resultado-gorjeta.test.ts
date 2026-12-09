@@ -50,4 +50,9 @@ describe("Resultado completo: a gorjeta repassada não pesa duas vezes", () => {
     montaBanco(1050, [{ type: "SALARIO", amount: "1050", details: { gorjeta: 50 } }]);
     expect((await calcularResultadoCompleto(2026, 8, base)).payroll).toBe(1000);
   });
+
+  test("combinado fora do período (integral 0): nada é abatido", async () => {
+    montaBanco(3500, [{ type: "SALARIO", amount: "3500", details: { gorjeta: 500, gorjetaIntegral: 0 } }]);
+    expect((await calcularResultadoCompleto(2026, 8, base)).payroll).toBe(3500);
+  });
 });

@@ -75,9 +75,9 @@ describe("DRE: a gorjeta repassada não pesa duas vezes", () => {
     expect(pessoal(await consultar())).toBe(4800);
   });
 
-  test("sem registro (lista de pagamento): usa a gorjeta bruta que entrou no total a pagar", async () => {
+  test("sem registro (lista de pagamento): usa a gorjeta líquida, a que entrou no total a pagar", async () => {
     montaBanco([{ id: "a", dreCategoryId: "cat-folha", type: "SALARIO", amount: "2109.42", details: { semRegistro: true, gorjeta: 889.42, gorjetaLiquida: 789.42, vales: 100 } }]);
-    expect(pessoal(await consultar())).toBe(1220);
+    expect(pessoal(await consultar())).toBe(1320);
   });
 
   test("rescisão com gorjeta paga também sai; sem gorjeta não muda", async () => {
@@ -103,5 +103,51 @@ describe("DRE: a gorjeta repassada não pesa duas vezes", () => {
   test("a gorjeta nunca passa do valor do próprio item", async () => {
     montaBanco([{ id: "a", dreCategoryId: "cat-folha", type: "SALARIO", amount: "300", details: { gorjeta: 999 } }]);
     expect(pessoal(await consultar())).toBe(0);
+  });
+});
+
+describe("a consulta dos itens usa o mesmo filtro da soma da folha", () => {
+  test("mesmos predicados de exclusão e de competência", async () => {
+    montaBanco([{ id: "a", dreCategoryId: "cat-folha", type: "SALARIO", amount: "100", details: { gorjeta: 10 } }]);
+    await consultar();
+    const sqls = db.$queryRaw.mock.calls.map(sqlDe).filter((q: string) => q.includes('FROM "PayrollItem" pit')) as string[];
+    const soma = sqls.find((q) => q.includes("SUM(pit.amount)"))!;
+    const itens = sqls.find((q) => !q.includes("SUM(pit.amount)"))!;
+    for (const predicado of [
+      'pit."deletedAt" IS NULL',
+      "pit.status NOT IN ('CANCELED')",
+      'MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) >= DATE_TRUNC(',
+      'MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) <= ',
+    ]) {
+      expect(soma).toContain(predicado);
+      expect(itens).toContain(predicado);
+    }
+  });
+
+  test("categorias diferentes são abatidas cada uma na sua linha; sem categoria também", async () => {
+    db.$queryRaw.mockImplementation(async (...c: unknown[]) => {
+      const sql = sqlDe(c);
+      if (sql.includes('FROM "RevenueEntry"')) return [{ channel: "Salão", grossAmount: "1000", discounts: "0", platformFees: "0", netAmount: "900", serviceAmount: "100", tickets: 1 }];
+      if (sql.includes('FROM "PayrollItem" pit')) {
+        if (sql.includes("SUM(pit.amount)")) return [
+          { dreCategory: "cat-folha", dreCategoryName: "Folha", dreSortOrder: 11, dreGroup: "PESSOAL", total: "1000", count: 1 },
+          { dreCategory: "cat-resc", dreCategoryName: "Rescisão", dreSortOrder: 15, dreGroup: "PESSOAL", total: "500", count: 1 },
+          { dreCategory: null, dreCategoryName: null, dreSortOrder: null, dreGroup: null, total: "300", count: 1 },
+        ];
+        return [
+          { id: "1", dreCategoryId: "cat-folha", type: "SALARIO", amount: "1000", details: { gorjeta: 100 } },
+          { id: "2", dreCategoryId: "cat-resc", type: "RESCISAO", amount: "500", details: { gorjeta: 50 } },
+          { id: "3", dreCategoryId: null, type: "SALARIO", amount: "300", details: { gorjeta: 30 } },
+        ];
+      }
+      return [];
+    });
+    const r = await consultar();
+    const linhas = r.body.current.expenses as Array<{ dreCategoryId: string | null; total: number }>;
+    const total = (id: string | null) => linhas.find((l) => l.dreCategoryId === id)?.total;
+    expect(total("cat-folha")).toBe(900);
+    expect(total("cat-resc")).toBe(450);
+    expect(total(null)).toBe(270);
+    expect(r.body.current.revenue.gorjetaRepassadaNaFolha).toBe(180);
   });
 });
