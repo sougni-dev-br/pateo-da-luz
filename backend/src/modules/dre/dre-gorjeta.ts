@@ -63,3 +63,8 @@ export function descontarGorjetaDaFolha<L extends LinhaDespesaFolha>(
   });
   return { linhas: ajustadas, gorjetaAbatida: arredonda2(gorjetaAbatida) };
 }
+
+// Soma da gorjeta contida num conjunto de itens (para quem só precisa do total, sem categoria).
+export function totalGorjetaNosItens(itens: ItemFolhaComGorjeta[]): number {
+  return arredonda2(itens.reduce((soma, item) => soma + gorjetaNoItemDaFolha(item), 0));
+}
