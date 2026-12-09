@@ -5558,23 +5558,35 @@ export type DREExpenseGroup = {
 };
 
 const DRE_TIMEOUT_MS = 30_000;
+// Um ano com comparativos são muitos meses calculados: dá mais folga que o mês.
+const DRE_ANO_TIMEOUT_MS = 60_000;
 
-export function getDRESummary(
-  params: { year: number; month: number; comparatives?: boolean } | { from: string; to: string; comparatives?: boolean }
-) {
-  let qs: Record<string, string>;
-  if ("year" in params) {
-    qs = { year: String(params.year), month: String(params.month) };
-    if (params.comparatives === false) qs.comparatives = "false";
-  } else {
-    qs = { from: params.from, to: params.to };
-    if (params.comparatives === false) qs.comparatives = "false";
-  }
+export type DREConsulta = { year: number; month: number } | { year: number; period: string } | { from: string; to: string };
+
+function consultaDreQs(params: DREConsulta): Record<string, string> {
+  if ("from" in params) return { from: params.from, to: params.to };
+  if ("period" in params) return { year: String(params.year), period: params.period };
+  return { year: String(params.year), month: String(params.month) };
+}
+
+export function getDRESummary(params: DREConsulta & { comparatives?: boolean }) {
+  const qs = consultaDreQs(params);
+  if (params.comparatives === false) qs.comparatives = "false";
   return request<{ current: DRESummary; prevMonth: DRESummary | null; prevYear: DRESummary | null }>(
     `/dre/summary${toQueryString(qs)}`,
     undefined,
-    DRE_TIMEOUT_MS
+    DRE_ANO_TIMEOUT_MS
   );
+}
+
+export type DREEvolutionMonth = {
+  year: number; month: number;
+  receitaBruta: number; receitaLiquida: number; cmv: number; cmvPercent: number | null;
+  lucroBruto: number; despesas: number; lucroOperacional: number; margem: number | null;
+};
+
+export function getDREEvolution(params: { year: number; period: string }) {
+  return request<DREEvolutionMonth[]>(`/dre/evolution${toQueryString(consultaDreQs(params))}`, undefined, DRE_ANO_TIMEOUT_MS);
 }
 
 export function seedDRECategories() {
@@ -5592,10 +5604,8 @@ export function saveDRECategory(payload: Partial<DRECategory> & { name: string }
   );
 }
 
-export function getDREDrill(params: { year: number; month: number; dreCategoryId?: string | null } | { from: string; to: string; dreCategoryId?: string | null }) {
-  const qs: Record<string, string> = "year" in params
-    ? { year: String(params.year), month: String(params.month) }
-    : { from: params.from, to: params.to };
+export function getDREDrill(params: DREConsulta & { dreCategoryId?: string | null }) {
+  const qs = consultaDreQs(params);
   if (params.dreCategoryId) qs.dreCategoryId = params.dreCategoryId;
   return request<Array<{
     installmentId: string; purchaseId: string; purchaseDate: string;
@@ -5614,12 +5624,10 @@ export type DRELinhaDetalhe = {
   itens: Array<{ id: string; titulo: string; subtitulo: string | null; data: string | null; valor: number }>;
 };
 
-export function getDRELineDrill(params: { linha: string; canal?: string; year: number; month: number } | { linha: string; canal?: string; from: string; to: string }) {
-  const qs: Record<string, string> = { linha: params.linha };
+export function getDRELineDrill(params: DREConsulta & { linha: string; canal?: string }) {
+  const qs: Record<string, string> = { linha: params.linha, ...consultaDreQs(params) };
   if (params.canal) qs.canal = params.canal;
-  if ("year" in params) { qs.year = String(params.year); qs.month = String(params.month); }
-  else { qs.from = params.from; qs.to = params.to; }
-  return request<DRELinhaDetalhe>(`/dre/line-drill${toQueryString(qs)}`);
+  return request<DRELinhaDetalhe>(`/dre/line-drill${toQueryString(qs)}`, undefined, DRE_TIMEOUT_MS);
 }
 
 export function assignDRECategory(installmentId: string, dreCategoryId: string | null) {
@@ -5659,7 +5667,7 @@ export type DREPendingResult = {
 };
 
 export function getDREPending(
-  params: ({ year: number; month: number } | { from: string; to: string }) & {
+  params: DREConsulta & {
     search?: string;
     sort?: "amount_desc" | "amount_asc" | "date_desc" | "date_asc";
     type?: "operational" | "cmv" | "all";
@@ -5667,14 +5675,7 @@ export function getDREPending(
     perPage?: number;
   }
 ) {
-  const qs: Record<string, string> = {};
-  if ("year" in params) {
-    qs.year = String(params.year);
-    qs.month = String(params.month);
-  } else {
-    qs.from = params.from;
-    qs.to = params.to;
-  }
+  const qs = consultaDreQs(params);
   if (params.search) qs.search = params.search;
   if (params.sort) qs.sort = params.sort;
   if (params.type) qs.type = params.type;
@@ -5691,19 +5692,13 @@ export function bulkAssignDRECategory(installmentIds: string[], dreCategoryId: s
   });
 }
 
-export function downloadDrePdf(
-  params: { year: number; month: number } | { from: string; to: string }
-) {
-  let qs: Record<string, string>;
-  let filename: string;
-  if ("year" in params) {
-    qs = { year: String(params.year), month: String(params.month) };
-    filename = `dre-gerencial-${params.year}-${String(params.month).padStart(2, "0")}.pdf`;
-  } else {
-    qs = { from: params.from, to: params.to };
-    filename = `dre-gerencial-${params.from}-${params.to}.pdf`;
-  }
-  return download(`/dre/export/pdf${toQueryString(qs)}`, filename, DRE_TIMEOUT_MS);
+export function downloadDrePdf(params: DREConsulta) {
+  const sufixo = "from" in params
+    ? `${params.from}-${params.to}`
+    : "period" in params
+      ? `${params.year}-${params.period}`
+      : `${params.year}-${String(params.month).padStart(2, "0")}`;
+  return download(`/dre/export/pdf${toQueryString(consultaDreQs(params))}`, `dre-gerencial-${sufixo}.pdf`, DRE_ANO_TIMEOUT_MS);
 }
 
 export function getMenuFavorites() {

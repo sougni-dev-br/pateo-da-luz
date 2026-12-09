@@ -9082,6 +9082,302 @@ details[open] .modal-section-summary::before {
   line-height: 1.35;
 }
 
+/* ── Filtro de período ── */
+.dre-period-bar {
+  display: grid;
+  gap: 10px;
+}
+
+.dre-segmented {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border-radius: var(--radius);
+}
+
+.dre-segment {
+  border: 0;
+  background: transparent;
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  border-radius: calc(var(--radius) - 2px);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dre-segment:hover {
+  color: var(--ink);
+}
+
+.dre-segment.is-active {
+  background: var(--card-bg);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(27, 31, 36, 0.14);
+}
+
+.dre-segment:focus-visible,
+.dre-expand-all:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.dre-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.dre-period-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dre-period-nav select {
+  width: auto;
+  min-width: 96px;
+}
+
+.dre-filter-row .dre-filter-right {
+  margin-left: auto;
+}
+
+.dre-period-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dre-period-caption strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+/* ── Variação nos cartões ── */
+.dre-card-delta {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.dre-card-delta span {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.dre-card-delta.is-good {
+  color: var(--success, #1f8a4c);
+}
+
+.dre-card-delta.is-bad {
+  color: var(--danger, #c0392b);
+}
+
+/* ── Mês a mês ── */
+.dre-evolution {
+  margin-top: 12px;
+}
+
+.dre-evolution__title {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+
+.dre-evolution__scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card-bg);
+}
+
+.dre-evolution__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dre-evolution__table th,
+.dre-evolution__table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.dre-evolution__table .text-right {
+  text-align: right;
+}
+
+.dre-evolution__table thead th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.dre-evolution__table tbody th {
+  text-align: left;
+  font-weight: 700;
+}
+
+/* O mês fica parado enquanto o resto rola na horizontal. */
+.dre-evolution__table tr > :first-child {
+  position: sticky;
+  left: 0;
+  background: var(--card-bg);
+  z-index: 1;
+}
+
+/* Valor de milhão não pode virar reticências nos cartões do celular. */
+.dre-table .ds-money.ds-money {
+  flex-shrink: 0;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.dre-evolution__table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.dre-evolution__sub {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dre-evolution__bar {
+  display: block;
+  height: 3px;
+  margin-top: 4px;
+  margin-left: auto;
+  border-radius: 2px;
+  background: var(--success, #1f8a4c);
+  opacity: 0.55;
+}
+
+.dre-evolution__bar.is-negative {
+  background: var(--danger, #c0392b);
+}
+
+/* ── Comparativo CMV recolhível ── */
+.dre-vision-block > summary {
+  cursor: pointer;
+  list-style: none;
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
+
+.dre-vision-block > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dre-vision-block > summary::after {
+  content: "▸";
+  color: var(--muted);
+}
+
+.dre-vision-block[open] > summary {
+  margin-bottom: 12px;
+}
+
+.dre-vision-block[open] > summary::after {
+  content: "▾";
+}
+
+.dre-vision-block__resumo {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dre-expand-all {
+  float: right;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ── Carregamento ── */
+.dre-skeleton {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dre-skeleton__card,
+.dre-skeleton__table {
+  display: block;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  animation: dre-pulse 1.3s ease-in-out infinite;
+}
+
+.dre-skeleton__card {
+  height: 104px;
+}
+
+.dre-skeleton__table {
+  grid-column: 1 / -1;
+  height: 260px;
+}
+
+.dre-skeleton p {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+}
+
+@keyframes dre-pulse {
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dre-skeleton__card,
+  .dre-skeleton__table {
+    animation: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .dre-segmented {
+    width: 100%;
+  }
+
+  .dre-segment {
+    flex: 1 0 auto;
+    padding: 9px 8px;
+  }
+
+  .dre-period-nav {
+    width: 100%;
+  }
+
+  .dre-period-nav select {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .dre-skeleton {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* ── CMV warning banner ── */
 .dre-cmv-warn {
   display: flex;
@@ -9322,24 +9618,11 @@ tr.dre-row-selected td {
   flex: 1 1 540px;
 }
 
-.dre-filter-mode {
-  flex: 0 0 auto;
-}
-
 .dre-filter-period {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.dre-filter-period-month {
-  flex: 1 1 260px;
-}
-
-.dre-filter-period-month select {
-  flex: 1 1 0;
-  min-width: 120px;
 }
 
 .dre-filter-period-range {
@@ -9442,21 +9725,8 @@ tr.dre-row-selected td {
     gap: 10px;
   }
 
-  .dre-filter-mode {
-    flex: 1 1 100%;
-  }
-
-  .dre-filter-mode select {
-    width: 100%;
-  }
-
   .dre-filter-period {
     width: 100%;
-  }
-
-  .dre-filter-period-month {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(104px, 120px);
   }
 
   .dre-filter-period-range {
@@ -9558,6 +9828,7 @@ tr.dre-row-selected td {
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
+    max-width: none;
     padding: 0;
     border: 0;
     background: transparent;
@@ -9748,6 +10019,128 @@ tr.dre-row-selected td {
     padding-bottom: 0;
   }
 
+  /* Detalhe de lançamentos no celular: um cartão curto por lançamento. Nome e valor em cima,
+     depois tipo, "venc. · pago" e status. A origem fixa (Folha, Guia...) não se repete. */
+  .dre-drill-compact tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+    row-gap: 2px;
+    padding: 9px 0;
+  }
+
+  .dre-drill-compact tbody td.dd-nome {
+    display: block;
+    flex: 1 1 50%;
+    min-width: 0;
+    font-weight: 600;
+  }
+
+  .dre-drill-compact tbody td.dd-nome::after {
+    content: none;
+  }
+
+  .dre-drill-compact tbody td.dd-valor {
+    display: block;
+    margin-left: auto;
+    text-align: right !important;
+    font-weight: 700;
+  }
+
+  .dre-drill-compact tbody td.dd-valor .text-muted {
+    font-weight: 400;
+  }
+
+  .dre-drill-compact tbody td.dd-tipo {
+    display: block;
+    flex: 0 0 100%;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .dre-drill-compact tbody td.dd-venc,
+  .dre-drill-compact tbody td.dd-pago {
+    display: block;
+    font-size: 12px;
+  }
+
+  .dre-drill-compact tbody td.dd-venc::before {
+    content: "venc. ";
+    color: var(--muted);
+  }
+
+  .dre-drill-compact tbody td.dd-pago::before {
+    content: "· pago ";
+    color: var(--muted);
+  }
+
+  .dre-drill-compact tbody td.dd-status {
+    display: block;
+    margin-left: auto;
+  }
+
+  .dre-drill-compact tbody td.dd-origem {
+    display: none;
+  }
+
+  .dre-drill-compact tbody td.dd-categoria {
+    display: block;
+    flex: 0 0 100%;
+  }
+
+  /* `.dre-drill-row td` vale também para as células de dentro: sem isto cada uma ocupa a linha inteira. */
+  .dre-drill-row .dre-drill-compact td {
+    width: auto;
+    background: transparent;
+  }
+
+  .dre-drill-row .dre-drill-compact td.dd-tipo,
+  .dre-drill-row .dre-drill-compact td.dd-categoria {
+    width: 100%;
+  }
+
+  .dre-drill-row .dre-drill-compact td.dd-nome {
+    width: 50%;
+  }
+
+  /* Ordem no cartão: nome e valor primeiro, qualquer que seja a ordem das colunas na tabela. */
+  .dre-drill-compact tbody td.dd-nome { order: 1; }
+  .dre-drill-compact tbody td.dd-valor { order: 2; }
+  .dre-drill-compact tbody td.dd-tipo { order: 3; }
+  .dre-drill-compact tbody td.dd-venc { order: 4; }
+  .dre-drill-compact tbody td.dd-pago { order: 5; }
+  .dre-drill-compact tbody td.dd-status { order: 6; }
+  .dre-drill-compact tbody td.dd-categoria { order: 7; }
+
+  /* O total acompanha a rolagem da lista. */
+  .dre-drill-compact tfoot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--card-bg);
+    border-top: 1px solid var(--border);
+  }
+
+  .dre-drill-compact tfoot tr {
+    display: flex;
+    justify-content: space-between;
+    padding: 10px 0;
+  }
+
+  .dre-drill-compact tfoot td,
+  .dre-drill-compact tfoot td:first-child {
+    display: block;
+  }
+
+  .dre-drill-compact tfoot td:first-child::after {
+    content: none;
+  }
+
+  .dre-drill-compact tfoot td:empty {
+    display: none;
+  }
+
   .dre-empty-row {
     display: block !important;
     padding: 2px 2px 8px !important;
@@ -9773,10 +10166,6 @@ tr.dre-row-selected td {
 
   .dre-card-value {
     font-size: clamp(13px, 10cqw, 16px);
-  }
-
-  .dre-filter-period-month {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .dre-filter-right {

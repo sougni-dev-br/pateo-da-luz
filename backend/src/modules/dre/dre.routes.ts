@@ -6,6 +6,9 @@ import { auditLog, requireRole } from "../security/security-utils.js";
 import { FERIAS_CATEGORY, FOLHA_CATEGORY, RESCISAO_CATEGORY, VT_CATEGORY } from "../payroll/payroll.service.js";
 import { custoExtrasSql } from "../payroll/extras-custo.js";
 import { descontarGorjetaDaFolha } from "./dre-gorjeta.js";
+import {
+  competenciaDoPeriodo, competenciaSql, datasDaCompetencia, deslocarCompetencia, ehPeriodoFiltro, mesesDaCompetencia, totalDeMeses, type Competencia,
+} from "./dre-competencia.js";
 import { montarDetalheFolha } from "./dre-folha-detalhe.js";
 import { detalharLinhaDre, LINHAS_DRE, type LinhaDre } from "./dre-linha-detalhe.js";
 import { createDrePdf, type DreSummary } from "./dre-pdf.js";
@@ -14,6 +17,7 @@ import { intervaloAnoAnterior, intervaloMesAnterior } from "./dre-periodo.js";
 import {
   CATEGORIAS_CMV_GERENCIAL,
   getCmvPurchaseTotalByCompetenceMonth,
+  getCmvPurchaseTotalsByCompetenceRange,
   getCmvPurchaseTotalByPurchaseDateRange,
   type CmvVisionKey,
 } from "../cmv-real/cmv-purchase-base.service.js";
@@ -155,30 +159,20 @@ function parseLocalDate(s: string): Date | null {
 // Quando o pedido vem por year+month, competencia manda. No modo de intervalo
 // livre nao ha competencia que corresponda a um intervalo arbitrario, entao
 // continua por data — e a tela avisa que aquele modo nao bate com o fechamento.
-type Competencia = { year: number; month: number };
-
-function competenciaMesAnterior(c: Competencia | null): Competencia | null {
-  if (!c) return null;
-  return c.month === 1 ? { year: c.year - 1, month: 12 } : { year: c.year, month: c.month - 1 };
-}
-
-function competenciaAnoAnterior(c: Competencia | null): Competencia | null {
-  return c ? { year: c.year - 1, month: c.month } : null;
-}
-
 function parseRange(query: Record<string, unknown>): { from: Date; to: Date; competencia: Competencia | null } | null {
   const year = query.year ? Number(query.year) : null;
   const month = query.month ? Number(query.month) : null;
   const from = query.from ? parseLocalDate(String(query.from)) : null;
   const to   = query.to   ? parseLocalDate(String(query.to))   : null;
 
-  if (year && month) {
-    return {
-      from: new Date(year, month - 1, 1),
-      to: new Date(year, month, 0, 23, 59, 59, 999),
-      competencia: { year, month }
-    };
-  }
+  const periodo = query.period ? String(query.period) : null;
+
+  const competencia = year && month
+    ? { year, month }
+    : year && periodo && ehPeriodoFiltro(periodo)
+      ? competenciaDoPeriodo(year, periodo)
+      : null;
+  if (competencia) return { ...datasDaCompetencia(competencia), competencia };
   if (from && to) {
     to.setHours(23, 59, 59, 999);
     return { from, to, competencia: null };
@@ -212,7 +206,7 @@ const semParcelamentoForaDoDre = semParcelamentoForaDoDreSql("p");
 // no DRE contra R$ [valor] por competencia.
 function filtroDespesaSemItens(competencia: Competencia | null, from: Date, to: Date) {
   return competencia
-    ? Prisma.sql`p."competenceYear" = ${competencia.year} AND p."competenceMonth" = ${competencia.month}`
+    ? competenciaSql("p", competencia)
     : Prisma.sql`(
             (pi."paidDate" IS NOT NULL AND pi."paidDate" >= ${from} AND pi."paidDate" <= ${to})
             OR (pi."paidDate" IS NULL AND pi."dueDate" IS NOT NULL AND pi."dueDate" >= ${from} AND pi."dueDate" <= ${to})
@@ -222,7 +216,7 @@ function filtroDespesaSemItens(competencia: Competencia | null, from: Date, to: 
 // Parte B = nota COM itens de produto, fora de CMV_COMPRAS.
 function filtroDespesaComItens(competencia: Competencia | null, from: Date, to: Date) {
   const periodo = competencia
-    ? Prisma.sql`p."competenceYear" = ${competencia.year} AND p."competenceMonth" = ${competencia.month}`
+    ? competenciaSql("p", competencia)
     : Prisma.sql`p."purchaseDate" >= ${from} AND p."purchaseDate" <= ${to}`;
   // Parcelamento marcado "fora do DRE": a despesa já foi lançada nos meses de origem.
   return Prisma.sql`${periodo} AND ${semParcelamentoForaDoDre}`;
@@ -253,6 +247,13 @@ function buildExpenseGroups(expenses: ExpenseItem[]): ExpenseGroup[] {
 // Diária é data pura; from/to vêm no fuso do servidor. Comparar como DATA, com
 // os mesmos campos locais, não perde o dia 1º nem invade o mês seguinte.
 const diaLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// Compras do CMV: por competência (mês ou intervalo) ou, no período livre, pela data da compra.
+function comprasDoCmv(from: Date, to: Date, competencia: Competencia | null, mode: CmvVisionKey) {
+  if (!competencia) return getCmvPurchaseTotalByPurchaseDateRange(from, to, mode);
+  if (totalDeMeses(competencia) === 1) return getCmvPurchaseTotalByCompetenceMonth(competencia.year, competencia.month, mode);
+  return getCmvPurchaseTotalsByCompetenceRange(from, to, mode).then((r) => r.total);
+}
 
 async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
   // Todas as queries são independentes entre si — rodam em paralelo
@@ -315,12 +316,8 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
       )
     `,
     // ── CMV Compras: entra apenas item de produto classificado em CMV_COMPRAS.
-    competencia
-      ? getCmvPurchaseTotalByCompetenceMonth(competencia.year, competencia.month, "accounting")
-      : getCmvPurchaseTotalByPurchaseDateRange(from, to, "accounting"),
-    competencia
-      ? getCmvPurchaseTotalByCompetenceMonth(competencia.year, competencia.month, "managerial")
-      : getCmvPurchaseTotalByPurchaseDateRange(from, to, "managerial"),
+    comprasDoCmv(from, to, competencia, "accounting"),
+    comprasDoCmv(from, to, competencia, "managerial"),
     // ── Despesas por categoria DRE — nova lógica em duas partes (UNION):
     // Parte A: parcelas de compras SEM itens de produto → usa pi.dreCategory (manual).
     // Parte B: itens de produto fora de CMV_COMPRAS → usa Product.dreCategoryId.
@@ -679,22 +676,66 @@ export async function calcularDreDoMes(ano: number, mes: number) {
   };
 }
 
+// Meses ou datas do comparativo: o período anterior tem o mesmo tamanho; "ano anterior" é 12 meses antes.
+function intervaloComparativo(range: { from: Date; to: Date; competencia: Competencia | null }, meses: number) {
+  if (range.competencia) {
+    const competencia = deslocarCompetencia(range.competencia, -meses);
+    return { ...datasDaCompetencia(competencia), competencia };
+  }
+  const datas = meses === 12 ? intervaloAnoAnterior(range.from, range.to) : intervaloMesAnterior(range.from, range.to);
+  return { ...datas, competencia: null };
+}
+
 dreRouter.get("/summary", async (request, response) => {
   const range = parseRange(request.query as Record<string, unknown>);
   if (!range) {
-    response.status(400).json({ message: "Informe year+month ou from+to." });
+    response.status(400).json({ message: "Informe year+month, year+period ou from+to." });
     return;
   }
 
   const withComparatives = String(request.query.comparatives ?? "true") !== "false";
+  const meses = range.competencia ? totalDeMeses(range.competencia) : 1;
+  const anterior = intervaloComparativo(range, meses);
+  const anoAnterior = intervaloComparativo(range, 12);
 
   const [current, prevM, prevY] = await Promise.all([
     calcDRE(range.from, range.to, range.competencia),
-    withComparatives ? calcDRE(intervaloMesAnterior(range.from, range.to).from, intervaloMesAnterior(range.from, range.to).to, competenciaMesAnterior(range.competencia)) : Promise.resolve(null),
-    withComparatives ? calcDRE(intervaloAnoAnterior(range.from, range.to).from, intervaloAnoAnterior(range.from, range.to).to, competenciaAnoAnterior(range.competencia)) : Promise.resolve(null)
+    // No ano, o período anterior É o ano anterior: não repete a coluna.
+    withComparatives && meses < 12 ? calcDRE(anterior.from, anterior.to, anterior.competencia) : Promise.resolve(null),
+    withComparatives ? calcDRE(anoAnterior.from, anoAnterior.to, anoAnterior.competencia) : Promise.resolve(null)
   ]);
 
   response.json({ current, prevMonth: prevM, prevYear: prevY });
+});
+
+// Evolução mês a mês de um trimestre, semestre ou ano. Em blocos de 3 para não esgotar o pool de conexões.
+dreRouter.get("/evolution", async (request, response) => {
+  const range = parseRange(request.query as Record<string, unknown>);
+  if (!range?.competencia || totalDeMeses(range.competencia) < 2) {
+    response.status(400).json({ message: "Informe year+period (trimestre, semestre ou ano)." });
+    return;
+  }
+  const meses = mesesDaCompetencia(range.competencia);
+  const resultado = [];
+  for (let i = 0; i < meses.length; i += 3) {
+    resultado.push(...await Promise.all(meses.slice(i, i + 3).map(async (m) => {
+      const { from, to } = datasDaCompetencia(m);
+      const d = await calcDRE(from, to, m);
+      return {
+        year: m.year,
+        month: m.month,
+        receitaBruta: d.revenue.grossAmount,
+        receitaLiquida: d.revenue.netAmount,
+        cmv: d.cmv.cmvReal,
+        cmvPercent: d.cmv.cmvPercent,
+        lucroBruto: d.lucroBruto,
+        despesas: d.totalExpenses,
+        lucroOperacional: d.ebitda,
+        margem: d.ebitdaPercent,
+      };
+    })));
+  }
+  response.json(resultado);
 });
 
 // Detalhe das linhas de receita e CMV (as de despesa abrem por /expense-drill).
@@ -768,7 +809,7 @@ dreRouter.get("/expense-drill", async (request, response) => {
         AND NOT EXISTS (SELECT 1 FROM "PurchaseItem" px WHERE px."purchaseId" = p.id)
         AND ${filtroDespesaSemItens(range.competencia, range.from, range.to)}
       ORDER BY COALESCE(pi."paidDate", pi."dueDate") ASC
-      LIMIT 200
+      LIMIT 5000
     `;
   } else {
     rows = await prisma.$queryRaw<DrillRow[]>`
@@ -799,7 +840,7 @@ dreRouter.get("/expense-drill", async (request, response) => {
         AND NOT EXISTS (SELECT 1 FROM "PurchaseItem" px WHERE px."purchaseId" = p.id)
         AND ${filtroDespesaSemItens(range.competencia, range.from, range.to)}
       ORDER BY COALESCE(pi."paidDate", pi."dueDate") ASC
-      LIMIT 200
+      LIMIT 5000
     `;
   }
 
@@ -818,7 +859,7 @@ dreRouter.get("/expense-drill", async (request, response) => {
         WHERE s."deletedAt" IS NULL AND s.status = 'REALIZADA'
           AND s."date" >= ${diaLocal(range.from)}::date AND s."date" <= ${diaLocal(range.to)}::date
         ORDER BY s."date" ASC
-        LIMIT 500
+        LIMIT 5000
       `
     : [];
   // Diferença de valor pago num título de extra (mesma regra do DRE).
@@ -848,7 +889,7 @@ dreRouter.get("/expense-drill", async (request, response) => {
           AND pit."dreCategoryId" = ${dreCategoryId}
           AND MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) >= DATE_TRUNC('month', ${range.from}::timestamp)
           AND MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) <= ${range.to}
-        LIMIT 1000
+        LIMIT 5000
       `
     : [];
   const folha = montarDetalheFolha(itensFolha.map((i) => ({
@@ -870,7 +911,7 @@ dreRouter.get("/expense-drill", async (request, response) => {
           AND ${expensePredicateByMode("accounting")}
           AND ${filtroDespesaComItens(range.competencia, range.from, range.to)}
         ORDER BY p."purchaseDate" ASC
-        LIMIT 500
+        LIMIT 5000
       `
     : [];
 
@@ -888,7 +929,7 @@ dreRouter.get("/expense-drill", async (request, response) => {
           AND tp."dreCategoryId" = ${dreCategoryId}
         GROUP BY tp."taxPaymentId", t."documentType", t.description, t."dueDate", t."paymentDate"
         ORDER BY t."dueDate" ASC
-        LIMIT 500
+        LIMIT 5000
       `
     : [];
 
@@ -1459,7 +1500,8 @@ dreRouter.get("/export/pdf", async (request, response) => {
   const pdf = createDrePdf(data, { operationalUncatCount, operationalUncatTotal });
 
   const fromISO = range.from.toISOString().slice(0, 7); // YYYY-MM
-  const filename = `dre-gerencial-${fromISO}.pdf`;
+  const toISO = range.to.toISOString().slice(0, 7);
+  const filename = `dre-gerencial-${fromISO}${toISO === fromISO ? "" : `-a-${toISO}`}.pdf`;
   response.set({
     "Content-Type": "application/pdf",
     "Content-Disposition": `attachment; filename="${filename}"`,
