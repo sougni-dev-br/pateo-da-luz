@@ -84,6 +84,26 @@ function doGzip(nome: string, gz: Buffer | Uint8Array, data: Date): ArquivoDoZip
   return comprimido ? { nome, comprimido, data } : { nome, dados: gunzipSync(buffer), data };
 }
 
+type OcorrenciaDoZip = { tipo: string; nota: { chave: string; estado: string; substituiNotaId: string | null } };
+
+/**
+ * Contingência recusada em que a tentativa anterior acabou autorizada: a ocorrência fica (é histórico), mas o contador
+ * precisa saber que a venda tem nota válida. Chave da contingência → número da nota que vale.
+ */
+async function recusasResolvidas(ocorrencias: OcorrenciaDoZip[]): Promise<Map<string, number>> {
+  const recusas = ocorrencias.filter((o) => o.tipo === "CONTINGENCIA_RECUSADA" && (o.nota.estado === "REJEITADA" || o.nota.estado === "DENEGADA") && o.nota.substituiNotaId);
+  if (!recusas.length) return new Map();
+  const originais = await prisma.notaFiscal.findMany({
+    where: { id: { in: recusas.map((o) => o.nota.substituiNotaId as string) }, OR: [{ estado: "AUTORIZADA" }, { estado: "CANCELADA", canceladaEm: { not: null } }] },
+    select: { id: true, numero: true },
+  });
+  const numeroDa = new Map(originais.map((n) => [n.id, n.numero]));
+  return new Map(recusas.flatMap((o) => {
+    const numero = numeroDa.get(o.nota.substituiNotaId as string);
+    return numero === undefined ? [] : [[o.nota.chave, numero] as const];
+  }));
+}
+
 export async function exportarMes(mes: string, autor: Autor): Promise<{ nome: string; zip: Buffer; autorizadas: number }> {
   const { inicio, fim } = intervaloDoMes(mes);
   const agora = new Date();
@@ -105,9 +125,11 @@ export async function exportarMes(mes: string, autor: Autor): Promise<{ nome: st
     prisma.fiscalOcorrencia.findMany({
       where: { em: { gte: inicio, lt: fim } },
       orderBy: { em: "asc" },
-      select: { tipo: true, motivo: true, em: true, nota: { select: { serie: true, numero: true, ambiente: true, chave: true } } },
+      select: { tipo: true, motivo: true, em: true, nota: { select: { serie: true, numero: true, ambiente: true, chave: true, estado: true, substituiNotaId: true } } },
     }),
   ]);
+
+  const resolvidas = await recusasResolvidas(ocorrencias);
 
   const arquivos: ArquivoDoZip[] = [];
   // Só a autorizada (ou a autorizada que o PDV cancelou) tem o XML que vale para o contador (nfeProc: a nota mais
@@ -167,7 +189,8 @@ export async function exportarMes(mes: string, autor: Autor): Promise<{ nome: st
     dados: planilha([
       ["Série", "Número", "Ambiente", "Chave de acesso", "Ocorrência", "Motivo", "Registrada em"],
       ...ocorrencias.map((o) => [
-        o.nota.serie, o.nota.numero, nomeDoAmbiente(o.nota.ambiente), digitos(o.nota.chave), TIPO_DA_OCORRENCIA[o.tipo], o.motivo, dataHora(o.em),
+        o.nota.serie, o.nota.numero, nomeDoAmbiente(o.nota.ambiente), digitos(o.nota.chave), TIPO_DA_OCORRENCIA[o.tipo],
+        resolvidas.has(o.nota.chave) ? `${o.motivo} Resolvida: a nota nº ${resolvidas.get(o.nota.chave)}, transmitida antes, foi autorizada e vale para a venda.` : o.motivo, dataHora(o.em),
       ]),
     ]),
   });

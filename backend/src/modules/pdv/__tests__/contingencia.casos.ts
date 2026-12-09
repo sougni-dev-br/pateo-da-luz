@@ -4,8 +4,10 @@ import { expect, test } from "vitest";
 import type { Test } from "supertest";
 
 import { prisma } from "../../../config/database.js";
-import { cuidarDasContingencias, ESPERA_ENTRE_TENTATIVAS_MS } from "../../fiscal/emissao/contingencia.service.js";
+import { lerZip } from "../../fiscal/__tests__/zip.leitor.js";
+import { cuidarDasContingencias, ESPERA_ENTRE_TENTATIVAS_MS, transmitirContingencias } from "../../fiscal/emissao/contingencia.service.js";
 import { xmlDe } from "../../fiscal/emissao/emissao.service.js";
+import { exportarMes } from "../../fiscal/emissao/exportacao.service.js";
 import { campoDaResposta } from "../../fiscal/sefaz.js";
 import { usarTransporte, type criarSefazSimulada, type ModoSimulado } from "../../fiscal/sefaz-simulada.js";
 
@@ -216,6 +218,46 @@ export function casosDeContingencia(ctx: Contexto) {
     // O cupom da conta é o da original, autorizado.
     const danfe = await como("caixa").get(`/pdv/pedidos/${pedido}/nota/danfe`).expect(200);
     expect(danfe.body).toMatchObject({ chave: tentativa.chave, avisoContingencia: null });
+    // No zip do contador a recusa continua (é histórico), mas diz que a venda já tem nota válida.
+    const mes = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
+    const { zip } = await exportarMes(mes, { userId: contingencia.emitidaPorId, ipAddress: null, userAgent: "teste" });
+    const linhas = lerZip(zip).find((e) => e.nome === `ocorrencias-${mes}.csv`)!.dados.toString("utf8").split(/\r?\n/);
+    const linha = linhas.find((l) => l.includes(contingencia.chave))!;
+    expect(linha).toContain(`Resolvida: a nota nº ${tentativa.numero}`);
+  });
+
+  test("contingência (e): duplicidade que a consulta não confirma espaça as retransmissões", async () => {
+    // O modo contingência é do PDV todo: cada caso começa com a SEFAZ "de volta".
+    await sefazVoltou();
+    modo("fora-do-ar");
+    const pedido = await contaPaga();
+    await fechar(pedido).expect(200);
+    const contingencia = (await notasDa(pedido))[1];
+    const tentativasDela = async () => (await prisma.notaFiscal.findUniqueOrThrow({ where: { id: contingencia.id } })).tentativas;
+    modo("autorizar");
+    // A SEFAZ responde 204 à transmissão e 217 (não consta) à consulta da contingência: incoerência dela.
+    usarTransporte(async (chamada) => {
+      if (!chamada.acao.endsWith("nfeConsultaNF") && chamada.envelope.includes(contingencia.chave)) {
+        const prot = `<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>T</verAplic><chNFe>${contingencia.chave}</chNFe><dhRecbto>2026-12-09T12:00:00-03:00</dhRecbto>`
+          + `<cStat>204</cStat><xMotivo>Rejeição: Duplicidade de NF-e</xMotivo></infProt></protNFe>`;
+        return soap(`<retEnviNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>104</cStat><xMotivo>Lote processado</xMotivo>${prot}</retEnviNFe>`);
+      }
+      return sefaz(chamada);
+    });
+    try {
+      for (let i = 0; i < 6; i += 1) await rodada();
+      const antes = await tentativasDela();
+      // Passado 1 minuto (o intervalo normal) ela ainda espera; passados 31, tenta de novo.
+      await transmitirContingencias(Date.now() + ESPERA_ENTRE_TENTATIVAS_MS + 1_000);
+      expect(await tentativasDela()).toBe(antes);
+      await transmitirContingencias(Date.now() + 31 * 60_000);
+      expect(await tentativasDela()).toBe(antes + 1);
+    } finally {
+      usarTransporte(sefaz);
+    }
+    // Continua pendente e à vista no Caixa; a SEFAZ voltando ao normal, é autorizada.
+    await transmitirContingencias(Date.now() + 31 * 60_000);
+    expect((await prisma.notaFiscal.findUniqueOrThrow({ where: { id: contingencia.id } })).estado).toBe("AUTORIZADA");
   });
 
   test("contingência (e): 539 na contingência não vem da original (número próprio): vai para o contador", async () => {
