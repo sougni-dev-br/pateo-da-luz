@@ -5790,6 +5790,8 @@ model PdvAmbienteProducao {
 enum PdvImpressaoTipo {
   PRODUCAO
   CANCELAMENTO
+  /// Item já impresso que mudou de mesa: a cozinha entrega no destino.
+  TRANSFERENCIA
 }
 
 enum PdvImpressaoStatus {

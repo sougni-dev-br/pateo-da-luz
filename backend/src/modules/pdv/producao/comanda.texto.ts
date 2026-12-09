@@ -12,7 +12,7 @@ export type ItemDaComanda = {
 };
 
 export type DadosDaComanda = {
-  tipo: "PRODUCAO" | "CANCELAMENTO";
+  tipo: "PRODUCAO" | "CANCELAMENTO" | "TRANSFERENCIA";
   ambiente: string;
   mesa: number | null;
   comanda: number;
@@ -20,6 +20,8 @@ export type DadosDaComanda = {
   em: Date;
   itens: ItemDaComanda[];
   motivo?: string | null;
+  /** Transferência: de onde o item saiu (ex.: "MESA 7"). */
+  de?: string | null;
 };
 
 /** 42 colunas: cabe na bobina de 80 mm na fonte normal, com folga para as térmicas de 48 colunas. */
@@ -53,12 +55,20 @@ export function quebrar(texto: string, largura = COLUNAS, recuo = ""): string[] 
   return linhas;
 }
 
+export const ondeEsta = (mesa: number | null, comanda: number) => (mesa !== null ? `MESA ${mesa}` : `BALCAO ${comanda}`);
+
+const TITULO = {
+  PRODUCAO: { texto: "PRODUCAO" },
+  CANCELAMENTO: { texto: "*** CANCELAMENTO ***", grande: true },
+  TRANSFERENCIA: { texto: "*** TRANSFERENCIA ***", grande: true },
+} as const;
+
 export function montarComanda(d: DadosDaComanda): ConteudoDaComanda {
-  const onde = d.mesa !== null ? `MESA ${d.mesa}` : `BALCAO ${d.comanda}`;
+  const onde = ondeEsta(d.mesa, d.comanda);
   const linhas: LinhaDaComanda[] = [
     { texto: d.ambiente.toUpperCase(), grande: true },
-    d.tipo === "CANCELAMENTO" ? { texto: "*** CANCELAMENTO ***", grande: true } : { texto: "PRODUCAO" },
-    { texto: onde, grande: true },
+    { ...TITULO[d.tipo] },
+    ...(d.tipo === "TRANSFERENCIA" && d.de ? [{ texto: `DE ${d.de}` }, { texto: `PARA ${onde}`, grande: true }] : [{ texto: onde, grande: true }]),
     { texto: [horario(d.em), d.quem].filter(Boolean).join(" · ") },
     { texto: TRACO },
   ];
@@ -68,7 +78,7 @@ export function montarComanda(d: DadosDaComanda): ConteudoDaComanda {
     if (item.observacao) for (const l of quebrar(`Obs: ${item.observacao}`, COLUNAS - 4, "  ")) linhas.push({ texto: `    ${l}` });
   }
   linhas.push({ texto: TRACO });
-  if (d.tipo === "CANCELAMENTO" && d.motivo) for (const l of quebrar(`Motivo: ${d.motivo}`)) linhas.push({ texto: l });
+  if (d.tipo !== "PRODUCAO" && d.motivo) for (const l of quebrar(`Motivo: ${d.motivo}`)) linhas.push({ texto: l });
   return { linhas };
 }
 

@@ -897,12 +897,14 @@ Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_jun
 - Cada produto pode ter "Produção" ligada e um ambiente.
 - Lançar o item é enviar: a comanda entra na fila (`PdvImpressao`) na mesma transação e sai logo depois do commit. Uma rotina de 15 s tenta de novo o que falhou.
 - Cancelar item já impresso na cozinha é perda e sai a comanda de cancelamento. Se a comanda ainda não tinha saído (térmica fora, sem impressora), o item é retirado dela e fica só cancelado. Uma comanda sem itens fica `DESCARTADA`.
+- Item que muda de mesa (transferir item, mudar de mesa, juntar contas): se a comanda já saiu, o ambiente que fez o prato recebe a comanda de transferência "DE … PARA …"; se ainda não saiu, ela é refeita com a mesa de destino.
 - A conta mostra a comanda que não saiu, com "Reimprimir". Uma comanda já impressa sai como 2ª via.
 - O envio pela rede só liga com `PDV_IMPRESSAO_REDE=1`, que só deve ser definido no servidor da loja. Em desenvolvimento, `PDV_IMPRESSORA_SIMULADA=<pasta>` grava cada comanda como .txt. Sem nenhuma das duas, a rotina nem roda e o envio falha com aviso na conta.
 
 **Migrations (só criam, nada existente muda de valor):**
 - `20261225090000_pdv_producao_impressao`: tabelas `PdvAmbienteProducao` e `PdvImpressao`; colunas `producaoAtiva` e `ambienteProducaoId` em `PdvProduto`.
 - `20261225090100_pdv_producao_imprimindo`: valores `IMPRIMINDO` e `DESCARTADA` no enum e coluna `itemIds`.
+- `20261225090200_pdv_producao_transferencia`: valor `TRANSFERENCIA` no enum do tipo.
 
 **Reverter:**
 
@@ -923,7 +925,7 @@ Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_jun
    DROP TABLE "PdvAmbienteProducao";
    DROP TYPE "PdvImpressaoStatus";
    DROP TYPE "PdvImpressaoTipo";
-   DELETE FROM "_prisma_migrations" WHERE "migration_name" IN ('20261225090000_pdv_producao_impressao', '20261225090100_pdv_producao_imprimindo');
+   DELETE FROM "_prisma_migrations" WHERE "migration_name" IN ('20261225090000_pdv_producao_impressao', '20261225090100_pdv_producao_imprimindo', '20261225090200_pdv_producao_transferencia');
    COMMIT;
    ```
 

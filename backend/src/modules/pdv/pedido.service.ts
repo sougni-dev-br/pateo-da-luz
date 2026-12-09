@@ -14,7 +14,7 @@ import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
 import { configuracao } from "./turno.service.js";
 import { emissaoLigada, enviarNotaDaConta, prepararNota } from "../fiscal/emissao/emissao.service.js";
 import { registrarNaTrilha } from "./trilha.service.js";
-import { enfileirar, imprimirEmSegundoPlano, retirarDaComandaQueNaoSaiu } from "./producao/producao.service.js";
+import { ambientesDaProducao, enfileirar, imprimirEmSegundoPlano, retirarDaComandaQueNaoSaiu } from "./producao/producao.service.js";
 
 type ComPedido = { pedidoId: string | null } | null;
 
@@ -210,7 +210,8 @@ export async function cancelarPedido(pedidoId: string, dados: { clientId: string
     const marcados = itensAtivos(pedido.itens).filter((i) => i.enviadoProducaoEm);
     const retirados = await retirarDaComandaQueNaoSaiu(tx, marcados.map((i) => i.id));
     const enviados = marcados.filter((i) => !retirados.has(i.id));
-    const fila = await enfileirar(tx, { tipo: "CANCELAMENTO", chave: dados.clientId, pedido, itens: enviados, autor, motivo: dados.motivo });
+    const ambientePorItem = await ambientesDaProducao(tx, enviados.map((i) => i.id));
+    const fila = await enfileirar(tx, { tipo: "CANCELAMENTO", chave: dados.clientId, pedido, itens: enviados, autor, motivo: dados.motivo, ambientePorItem });
     const antes = totaisDoPedido(pedido).total;
     const perdidos = new Set(enviados.map((i) => i.id));
     for (const item of itensAtivos(pedido.itens)) {

@@ -173,7 +173,7 @@ export type AbrirTurno = {
 export type AmbienteDeProducao = { id: string; nome: string; impressoraHost: string | null; impressoraPorta: number; ativo: boolean };
 /** Comanda de produção que não saiu (falhou, sem impressora ou ainda na fila). */
 export type ImpressaoPendente = {
-  id: string; tipo: "PRODUCAO" | "CANCELAMENTO"; status: "PENDENTE" | "IMPRIMINDO" | "FALHOU" | "SEM_IMPRESSORA";
+  id: string; tipo: "PRODUCAO" | "CANCELAMENTO" | "TRANSFERENCIA"; status: "PENDENTE" | "IMPRIMINDO" | "FALHOU" | "SEM_IMPRESSORA";
   ultimoErro: string | null; tentativas: number; criadaEm: string; ambiente: string;
 };
 

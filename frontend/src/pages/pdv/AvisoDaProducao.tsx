@@ -10,7 +10,7 @@ import { Alert, Button } from "../../design-system";
 export const ESPERA_PARA_CONFERIR_MS = 7_000;
 export const CONFERENCIAS_MAXIMAS = 4;
 
-const ROTULO = { PRODUCAO: "a comanda", CANCELAMENTO: "o cancelamento" } as const;
+const ROTULO = { PRODUCAO: "a comanda", CANCELAMENTO: "o cancelamento", TRANSFERENCIA: "a transferência" } as const;
 
 /**
  * Comandas de produção que não saíram (impressora sem resposta, sem impressora cadastrada) com "Reimprimir".

@@ -32,9 +32,13 @@ export function casosDaProducao(como: Como, ids: Record<string, string>, supervi
     const assentar = (pedidoId: string) => vi.waitFor(async () => {
       expect((await fila(pedidoId)).every((i) => i.status !== "PENDENTE")).toBe(true);
     }, { timeout: 5_000, interval: 50 });
-    async function contaAberta() {
+    async function abrir(mesaId?: string) {
       const sessao = (await c().post("/pdv/sessoes", { terminalId: ids.terminal }).expect(201)).body.id;
-      return (await c().post("/pdv/comandas", { clientId: uid(), pessoas: 2, sessaoId: sessao }).expect(201)).body.id as string;
+      const corpo = (await c().post("/pdv/comandas", { clientId: uid(), pessoas: 2, sessaoId: sessao, ...(mesaId ? { mesaId } : {}) }).expect(201)).body;
+      return { pedido: corpo.id as string, comanda: corpo.comanda.id as string, numero: corpo.comanda.numero as number };
+    }
+    async function contaAberta() {
+      return (await abrir()).pedido;
     }
 
     test("produção: ambiente com IP da rede local; produto com produção pede o ambiente", async () => {
@@ -259,6 +263,78 @@ export function casosDaProducao(como: Como, ids: Record<string, string>, supervi
       await g().post("/pdv/cadastros/ambientes", { nome: "Pizzaria", impressoraHost: "192.168.0.60", impressoraPorta: 22 }).expect(400);
       const recusa = await g().put(`/pdv/cadastros/ambientes/${local.cozinha}`, { nome: "Cozinha", impressoraHost: "127.0.0.1", ativo: false }).expect(409);
       expect(recusa.body.message).toContain("produto");
+    });
+
+    test("produção: item já impresso que muda de conta gera a comanda de transferência (de … para …)", async () => {
+      const origem = await abrir();
+      const destino = await abrir();
+      const item = (await c().post(`/pdv/pedidos/${origem.pedido}/itens`, { itens: [{ clientId: uid(), produtoId: local.risoto, quantidade: 1 }] }).expect(201)).body.itens[0];
+      await assentar(origem.pedido);
+      // O cadastro muda depois do lançamento: o aviso vai para quem recebeu a comanda (Cozinha), não para o Bar.
+      const risotoAgora = (await g().get("/pdv/cadastros").expect(200)).body.produtos.find((p: { id: string }) => p.id === local.risoto);
+      const { id: _id, codigo: _codigo, categoria: _categoria, ...corpo } = risotoAgora;
+      await g().put(`/pdv/cadastros/produtos/${local.risoto}`, { ...corpo, ambienteProducaoId: local.bar }).expect(200);
+      const antes = impressas.length;
+      const transferencia = { clientId: uid(), comandaDestinoId: destino.comanda, motivo: "sentou na outra mesa" };
+      await c().post(`/pdv/itens/${item.id}/transferir`, transferencia).expect(200);
+      await assentar(destino.pedido);
+      await g().put(`/pdv/cadastros/produtos/${local.risoto}`, { ...corpo, ambienteProducaoId: local.cozinha }).expect(200);
+      // Rede caiu na volta: o mesmo pedido de novo não imprime outra vez.
+      await c().post(`/pdv/itens/${item.id}/transferir`, transferencia).expect(200);
+      await assentar(destino.pedido);
+      expect(impressas.length).toBe(antes + 1);
+      expect(impressas.at(-1)!.destino.host).toBe("127.0.0.1");
+      const saida = impressas.at(-1)!.texto;
+      expect(saida).toContain("Motivo: sentou na outra mesa");
+      expect(saida).toContain("*** TRANSFERENCIA ***");
+      expect(saida).toContain(`DE BALCAO ${origem.numero}`);
+      expect(saida).toContain(`PARA BALCAO ${destino.numero}`);
+      expect(saida).toContain("1 x Risoto de cogumelos");
+      expect((await fila(destino.pedido)).map((i) => [i.tipo, i.status])).toEqual([["TRANSFERENCIA", "IMPRESSA"]]);
+    });
+
+    test("produção: item cuja comanda não saiu muda de conta e a comanda é refeita no destino (sem transferência)", async () => {
+      const origem = await abrir();
+      const destino = await abrir();
+      falhar = "a impressora não respondeu";
+      const item = (await c().post(`/pdv/pedidos/${origem.pedido}/itens`, { itens: [{ clientId: uid(), produtoId: local.risoto, quantidade: 3 }] }).expect(201)).body.itens[0];
+      await assentar(origem.pedido);
+      await c().post(`/pdv/itens/${item.id}/transferir`, { clientId: uid(), comandaDestinoId: destino.comanda, motivo: "lançado na conta errada" }).expect(200);
+      await assentar(destino.pedido);
+      expect((await fila(origem.pedido)).map((i) => i.status)).toEqual(["DESCARTADA"]);
+      falhar = null;
+      await imprimirPendentes(Date.now() + 60_000);
+      const refeita = await fila(destino.pedido);
+      expect(refeita.map((i) => [i.tipo, i.status])).toEqual([["PRODUCAO", "IMPRESSA"]]);
+      expect(impressas.at(-1)!.texto).toContain(`BALCAO ${destino.numero}`);
+      expect(impressas.at(-1)!.texto).toContain("3 x Risoto de cogumelos");
+    });
+
+    test("produção: mudar de mesa e juntar contas avisam a cozinha", async () => {
+      const m77 = (await g().post("/pdv/cadastros/mesas", { numero: 77 }).expect(201)).body.id;
+      const m78 = (await g().post("/pdv/cadastros/mesas", { numero: 78 }).expect(201)).body.id;
+      const conta = await abrir(m77);
+      await c().post(`/pdv/pedidos/${conta.pedido}/itens`, { itens: [{ clientId: uid(), produtoId: local.risoto, quantidade: 1 }] }).expect(201);
+      await assentar(conta.pedido);
+      await c().post(`/pdv/comandas/${conta.comanda}/transferir`, { clientId: uid(), mesaId: m78, motivo: "pediu mesa na janela" }).expect(200);
+      await assentar(conta.pedido);
+      expect(impressas.at(-1)!.texto).toContain("DE MESA 77");
+      expect(impressas.at(-1)!.texto).toContain("PARA MESA 78");
+
+      const outra = await abrir();
+      await c().post(`/pdv/pedidos/${outra.pedido}/itens`, { itens: [{ clientId: uid(), produtoId: local.risoto, quantidade: 2 }] }).expect(201);
+      await assentar(outra.pedido);
+      await c().post(`/pdv/comandas/${conta.comanda}/juntar`, { clientId: uid(), origemId: outra.comanda, motivo: "mesma família" }).expect(200);
+      await assentar(conta.pedido);
+      expect(impressas.at(-1)!.texto).toContain(`DE BALCAO ${outra.numero}`);
+      expect(impressas.at(-1)!.texto).toContain("PARA MESA 78");
+      expect(impressas.at(-1)!.texto).toContain("2 x Risoto de cogumelos");
+      // Item sem produção não gera nada.
+      const antes = impressas.length;
+      const suco = await abrir();
+      const itemSuco = (await c().post(`/pdv/pedidos/${suco.pedido}/itens`, { itens: [{ clientId: uid(), produtoId: ids.suco, quantidade: 1 }] }).expect(201)).body.itens[0];
+      await c().post(`/pdv/itens/${itemSuco.id}/transferir`, { clientId: uid(), comandaDestinoId: conta.comanda, motivo: "outra mesa" }).expect(200);
+      expect(impressas.length).toBe(antes);
     });
 
     test("produção: testar a impressora do ambiente responde na hora", async () => {

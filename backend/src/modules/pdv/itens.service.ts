@@ -9,7 +9,7 @@ import { chaveDoEvento, eventoJaRegistrado, gravarUmaVez, registrarEvento } from
 import { conflito, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, type Tx } from "./pedido.base.js";
 import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
-import { enfileirar, imprimirEmSegundoPlano, retirarDaComandaQueNaoSaiu, type ItemParaComanda } from "./producao/producao.service.js";
+import { ambientesDaProducao, avisarMudancaDeMesa, enfileirar, imprimirEmSegundoPlano, retirarDaComandaQueNaoSaiu, type ItemParaComanda } from "./producao/producao.service.js";
 import { configuracao } from "./turno.service.js";
 
 const UNIDADE: Record<PdvProdutoTipo, PdvUnidade> = { UNITARIO: "UN", FAIXA_HORARIO: "UN", POR_PESSOA: "PESSOA", PESO: "KG" };
@@ -97,7 +97,8 @@ export async function cancelarItem(itemId: string, dados: { clientId: string; mo
     const retirado = item.enviadoProducaoEm ? (await retirarDaComandaQueNaoSaiu(tx, [item.id])).has(item.id) : false;
     const foiParaProducao = Boolean(item.enviadoProducaoEm) && !retirado;
     if (foiParaProducao) {
-      aImprimir = (await enfileirar(tx, { tipo: "CANCELAMENTO", chave: dados.clientId, pedido, itens: [item], autor, motivo: dados.motivo })).aImprimir;
+      const ambientePorItem = await ambientesDaProducao(tx, [item.id]);
+      aImprimir = (await enfileirar(tx, { tipo: "CANCELAMENTO", chave: dados.clientId, pedido, itens: [item], autor, motivo: dados.motivo, ambientePorItem })).aImprimir;
     }
     const status = foiParaProducao ? "PERDA" : "CANCELADO";
     await tx.pdvItemPedido.update({ where: { id: itemId }, data: { status } });
@@ -118,6 +119,7 @@ export async function transferirItem(itemId: string, dados: { clientId: string; 
   if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
   const destino = await prisma.pdvPedido.findFirst({ where: { comandaId: dados.comandaDestinoId, status: "ABERTO" }, select: { id: true } });
   if (!destino) throw naoEncontrado("Conta de destino aberta");
+  let aImprimir: string[] = [];
   const origemId = await prisma.$transaction(async (tx) => {
     const item0 = await tx.pdvItemPedido.findUnique({ where: { id: itemId }, select: { pedidoId: true } });
     if (!item0) throw naoEncontrado("Item");
@@ -130,6 +132,8 @@ export async function transferirItem(itemId: string, dados: { clientId: string; 
     if (item.status !== "ATIVO") throw conflito("Só item ativo pode ser transferido.");
     if (pagamentosAprovados(pedido.pagamentos).length > 0) throw conflito("A conta de origem já tem pagamento. Estorne antes de transferir itens.");
     await tx.pdvItemPedido.update({ where: { id: itemId }, data: { pedidoId: destino.id } });
+    const paraOnde = await travarPedidoAberto(tx, destino.id);
+    aImprimir = await avisarMudancaDeMesa(tx, { chave: dados.clientId, de: pedido, para: paraOnde, itens: [item], autor, motivo: dados.motivo });
     await recalcular(tx, pedido.id);
     await recalcular(tx, destino.id);
     await registrarAjuste(tx, {
@@ -139,6 +143,7 @@ export async function transferirItem(itemId: string, dados: { clientId: string; 
     }, autor);
     return pedido.id;
   });
+  imprimirEmSegundoPlano(aImprimir);
   return pedidoSerializado(origemId);
 }
 

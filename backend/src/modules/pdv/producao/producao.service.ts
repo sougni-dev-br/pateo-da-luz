@@ -7,7 +7,7 @@ import { prisma } from "../../../config/database.js";
 import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "../pdv.erros.js";
 import { pessoas } from "../pessoas.service.js";
 import { auditar } from "../trilha.service.js";
-import { comoTextoSimples, montarComanda, type ConteudoDaComanda, type DadosDaComanda, type ItemDaComanda } from "./comanda.texto.js";
+import { comoTextoSimples, montarComanda, ondeEsta, type ConteudoDaComanda, type DadosDaComanda, type ItemDaComanda } from "./comanda.texto.js";
 import { emEscPos } from "./escpos.js";
 import { enderecoDaRedeLocal, impressaoLigada, impressora } from "./impressora.js";
 
@@ -32,9 +32,25 @@ const IMPRIMINDO_PRESA_MS = 30_000;
 const IDADE_MAXIMA_MS = 6 * 60 * 60 * 1000;
 export const TENTATIVAS_MAXIMAS = 20;
 
-/** Itens com produção ligada, agrupados pelo ambiente ativo do produto. Os demais ficam de fora. */
-export async function itensPorAmbiente(tx: Tx, itens: ItemParaComanda[]) {
+/**
+ * Itens com produção ligada, agrupados pelo ambiente ativo do produto. Os demais ficam de fora.
+ * Com `ambientePorItem` (item já foi para uma comanda), vale o ambiente daquela comanda, não o cadastro de agora:
+ * quem fez o prato é quem precisa saber do cancelamento ou da troca de mesa.
+ */
+export async function itensPorAmbiente(tx: Tx, itens: ItemParaComanda[], ambientePorItem?: Map<string, string>) {
   if (itens.length === 0) return [];
+  if (ambientePorItem) {
+    const ambientes = await tx.pdvAmbienteProducao.findMany({ where: { id: { in: [...new Set(ambientePorItem.values())] } } });
+    const porAmbiente = new Map<string, { ambiente: (typeof ambientes)[number]; itens: ItemParaComanda[] }>();
+    for (const item of itens) {
+      const ambiente = ambientes.find((a) => a.id === ambientePorItem.get(item.id));
+      if (!ambiente) continue;
+      const grupo = porAmbiente.get(ambiente.id) ?? { ambiente, itens: [] };
+      grupo.itens.push(item);
+      porAmbiente.set(ambiente.id, grupo);
+    }
+    return [...porAmbiente.values()];
+  }
   const produtos = await tx.pdvProduto.findMany({
     where: { id: { in: [...new Set(itens.map((i) => i.produtoId))] }, producaoAtiva: true, ambienteProducao: { ativo: true } },
     select: { id: true, ambienteProducao: true },
@@ -72,21 +88,24 @@ async function nomeDe(autor: Autor) {
  */
 export async function enfileirar(
   tx: Tx,
-  dados: { tipo: PdvImpressaoTipo; chave: string; pedido: PedidoDaComanda; itens: ItemParaComanda[]; autor: Autor; motivo?: string | null },
+  dados: {
+    tipo: PdvImpressaoTipo; chave: string; pedido: PedidoDaComanda; itens: ItemParaComanda[]; autor: Autor;
+    motivo?: string | null; de?: string | null; ambientePorItem?: Map<string, string>;
+  },
 ): Promise<{ aImprimir: string[]; itensComProducao: string[] }> {
-  const grupos = await itensPorAmbiente(tx, dados.itens);
+  const grupos = await itensPorAmbiente(tx, dados.itens, dados.ambientePorItem);
   const itensComProducao = grupos.flatMap((g) => g.itens.map((i) => i.id));
   if (grupos.length === 0) return { aImprimir: [], itensComProducao };
   const quem = await nomeDe(dados.autor);
   const em = new Date();
   const ids: string[] = [];
   for (const { ambiente, itens } of grupos) {
-    const chave = `${dados.tipo === "PRODUCAO" ? "prod" : "canc"}:${dados.chave}:${ambiente.id}`;
+    const chave = `${PREFIXO[dados.tipo]}:${dados.chave}:${ambiente.id}`;
     const ja = await tx.pdvImpressao.findUnique({ where: { chave }, select: { id: true } });
     if (ja) continue;
     const gravada: ComandaGravada = {
       tipo: dados.tipo, ambiente: ambiente.nome, mesa: dados.pedido.comanda.mesa?.numero ?? null, comanda: dados.pedido.comanda.numero,
-      quem, em: em.toISOString(), itens: itens.map(itemDaComanda), motivo: dados.motivo ?? null,
+      quem, em: em.toISOString(), itens: itens.map(itemDaComanda), motivo: dados.motivo ?? null, de: dados.de ?? null,
     };
     const criada = await tx.pdvImpressao.create({
       data: {
@@ -98,6 +117,35 @@ export async function enfileirar(
     if (criada.status === "PENDENTE") ids.push(criada.id);
   }
   return { aImprimir: ids, itensComProducao };
+}
+
+const PREFIXO: Record<PdvImpressaoTipo, string> = { PRODUCAO: "prod", CANCELAMENTO: "canc", TRANSFERENCIA: "transf" };
+
+type ItemQueMuda = ItemParaComanda & { enviadoProducaoEm: Date | null };
+
+/**
+ * Itens que mudaram de mesa (transferir item, mudar de mesa, juntar contas). Só importa o que já foi para a produção:
+ * - comanda ainda não saiu: o item sai dela e entra numa comanda nova, já com a mesa de destino;
+ * - já saiu (ou está saindo): a cozinha recebe a comanda de transferência "de … para …".
+ */
+export async function avisarMudancaDeMesa(
+  tx: Tx,
+  dados: { chave: string; de: PedidoDaComanda; para: PedidoDaComanda; itens: ItemQueMuda[]; autor: Autor; motivo?: string | null },
+): Promise<string[]> {
+  const enviados = dados.itens.filter((i) => i.enviadoProducaoEm);
+  if (enviados.length === 0) return [];
+  // Ambiente lido ANTES de retirar: é o da comanda que a cozinha tem (ou teria), mesmo que o cadastro mudou depois.
+  const ambientePorItem = await ambientesDaProducao(tx, enviados.map((i) => i.id));
+  const retirados = await retirarDaComandaQueNaoSaiu(tx, enviados.map((i) => i.id));
+  const refeitos = await enfileirar(tx, {
+    tipo: "PRODUCAO", chave: `${dados.chave}:refeita`, pedido: dados.para, itens: enviados.filter((i) => retirados.has(i.id)), autor: dados.autor,
+    ambientePorItem: retirados,
+  });
+  const avisos = await enfileirar(tx, {
+    tipo: "TRANSFERENCIA", chave: dados.chave, pedido: dados.para, itens: enviados.filter((i) => !retirados.has(i.id)), autor: dados.autor,
+    motivo: dados.motivo, de: ondeEsta(dados.de.comanda.mesa?.numero ?? null, dados.de.comanda.numero), ambientePorItem,
+  });
+  return [...refeitos.aImprimir, ...avisos.aImprimir];
 }
 
 /** Depois do commit, sem segurar a resposta: a rotina cobre o que falhar aqui. */
@@ -115,12 +163,12 @@ const AINDA_NAO_SAIU = ["PENDENTE", "FALHOU", "SEM_IMPRESSORA"] as const;
  * nunca chega à cozinha com ele — não é perda e não precisa de comanda de cancelamento. Comanda sem item = descartada.
  * Devolve os itens retirados; os demais (comanda saindo ou já impressa) seguem o caminho da perda.
  */
-export async function retirarDaComandaQueNaoSaiu(tx: Tx, itemIds: string[]): Promise<Set<string>> {
-  const retirados = new Set<string>();
+export async function retirarDaComandaQueNaoSaiu(tx: Tx, itemIds: string[]): Promise<Map<string, string>> {
+  const retirados = new Map<string, string>();
   if (itemIds.length === 0) return retirados;
   const comandas = await tx.pdvImpressao.findMany({
     where: { tipo: "PRODUCAO", itemIds: { hasSome: itemIds }, status: { in: [...AINDA_NAO_SAIU] } },
-    select: { id: true, texto: true, status: true, itemIds: true },
+    select: { id: true, texto: true, status: true, itemIds: true, ambienteId: true },
   });
   for (const comanda of comandas) {
     const gravada = lerGravada(comanda.texto);
@@ -132,9 +180,21 @@ export async function retirarDaComandaQueNaoSaiu(tx: Tx, itemIds: string[]): Pro
         ? { status: "DESCARTADA", itemIds: [] }
         : { texto: JSON.stringify({ ...gravada, itens: fica }), itemIds: fica.map((i) => i.id) },
     });
-    if (count === 1) for (const id of comanda.itemIds) if (itemIds.includes(id)) retirados.add(id);
+    if (count === 1) for (const id of comanda.itemIds) if (itemIds.includes(id)) retirados.set(id, comanda.ambienteId);
   }
   return retirados;
+}
+
+/** Ambiente da comanda de produção mais recente de cada item (a que a cozinha recebeu ou vai receber). */
+export async function ambientesDaProducao(tx: Tx, itemIds: string[]): Promise<Map<string, string>> {
+  const mapa = new Map<string, string>();
+  if (itemIds.length === 0) return mapa;
+  const comandas = await tx.pdvImpressao.findMany({
+    where: { tipo: "PRODUCAO", itemIds: { hasSome: itemIds }, status: { not: "DESCARTADA" } },
+    orderBy: { createdAt: "asc" }, select: { itemIds: true, ambienteId: true },
+  });
+  for (const c of comandas) for (const id of c.itemIds) if (itemIds.includes(id)) mapa.set(id, c.ambienteId);
+  return mapa;
 }
 
 /**
@@ -146,14 +206,16 @@ export async function imprimirUma(id: string, { segundaVia = false } = {}): Prom
   if (!atual?.ambiente.impressoraHost) return "IGNORADA";
   const segunda = segundaVia && atual.status === "IMPRESSA";
   if (!segunda && atual.status !== "PENDENTE" && atual.status !== "FALHOU") return "IGNORADA";
-  // O cancelamento não passa à frente da comanda de produção dos mesmos itens: espera a próxima rodada.
-  if (atual.tipo === "CANCELAMENTO" && await producaoAindaSaindo(atual.pedidoId, atual.texto)) return "IGNORADA";
+  // Cancelamento e transferência não passam à frente da comanda de produção dos mesmos itens: esperam a próxima rodada.
+  if (atual.tipo !== "PRODUCAO" && await producaoAindaSaindo(atual.texto)) return "IGNORADA";
   const { count } = await prisma.pdvImpressao.updateMany({
     where: { id, status: atual.status },
     data: { tentativas: { increment: 1 }, status: "IMPRIMINDO" },
   });
   if (count === 0) return "IGNORADA";
-  const conteudo = conteudoDe(lerGravada(atual.texto));
+  // Relê depois de pegar a comanda: um item pode ter saído dela (cancelado, mudou de mesa) entre a leitura e a trava.
+  const pega = await prisma.pdvImpressao.findUniqueOrThrow({ where: { id }, select: { texto: true } });
+  const conteudo = conteudoDe(lerGravada(pega.texto));
   try {
     await impressora()(
       { host: atual.ambiente.impressoraHost, porta: atual.ambiente.impressoraPorta },
@@ -169,10 +231,11 @@ export async function imprimirUma(id: string, { segundaVia = false } = {}): Prom
   }
 }
 
-async function producaoAindaSaindo(pedidoId: string, texto: string) {
+async function producaoAindaSaindo(texto: string) {
   const ids = lerGravada(texto).itens.map((i) => i.id);
+  // Sem filtrar pela conta: o item pode ter mudado de mesa depois de lançado.
   const n = await prisma.pdvImpressao.count({
-    where: { pedidoId, tipo: "PRODUCAO", itemIds: { hasSome: ids }, status: { in: ["PENDENTE", "FALHOU", "IMPRIMINDO"] } },
+    where: { tipo: "PRODUCAO", itemIds: { hasSome: ids }, status: { in: ["PENDENTE", "FALHOU", "IMPRIMINDO"] } },
   });
   return n > 0;
 }
