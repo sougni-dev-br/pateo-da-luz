@@ -4,6 +4,7 @@ import { custoExtrasSql } from "../payroll/extras-custo.js";
 import { excludeAggregatorsSql } from "../purchases/purchase-aggregators.js";
 import { semParcelamentoForaDoDreSql } from "../parcelamentos/parcelamento-dre.js";
 import { taxPaymentDreLinhasSql } from "../tax-payments/tax-payment-dre.js";
+import { totalGorjetaNosItens } from "../dre/dre-gorjeta.js";
 
 // Grupos do DRE que o Resultado completo mostra em linha própria. Compra
 // lançada com produto desses grupos (a nota do condomínio, por exemplo) já está
@@ -73,12 +74,24 @@ export async function calcularResultadoCompleto(
   const primeiroDia = diaKey(year, month, 1);
   const ultimoDia = diaKey(year, month, new Date(year, month, 0).getDate());
 
-  const [folhaRow, extrasRow, guiasPorGrupo, comprasPorGrupo] = await Promise.all([
+  const [folhaRow, itensComGorjeta, extrasRow, guiasPorGrupo, comprasPorGrupo] = await Promise.all([
     prisma.$queryRaw<Array<{ total: unknown }>>`
       SELECT COALESCE(SUM(amount), 0) AS total
       FROM "PayrollItem"
       WHERE "deletedAt" IS NULL
         AND status NOT IN ('CANCELED')
+        AND "competenceYear" = ${year}
+        AND "competenceMonth" = ${month}
+    `,
+    // Itens de salário/rescisão com gorjeta no detalhe: a receita líquida já saiu sem o serviço,
+    // então a gorjeta repassada dentro da folha é abatida para não pesar duas vezes (ver dre-gorjeta.ts).
+    prisma.$queryRaw<Array<{ type: string; amount: string; details: unknown }>>`
+      SELECT type::text AS type, amount::text AS amount, details
+      FROM "PayrollItem"
+      WHERE "deletedAt" IS NULL
+        AND status NOT IN ('CANCELED')
+        AND type IN ('SALARIO', 'RESCISAO')
+        AND (details->>'gorjeta' IS NOT NULL OR details->>'gorjetaIntegral' IS NOT NULL)
         AND "competenceYear" = ${year}
         AND "competenceMonth" = ${month}
     `,
@@ -125,7 +138,9 @@ export async function calcularResultadoCompleto(
     net: base.net,
     purchasesTotal: base.purchasesTotal,
     smallExpenses: base.smallExpenses,
-    payrollPayments: Number(folhaRow[0]?.total ?? 0) + Number(extrasRow[0]?.total ?? 0),
+    payrollPayments: Number(folhaRow[0]?.total ?? 0)
+      - totalGorjetaNosItens(itensComGorjeta.map((i) => ({ type: i.type, amount: Number(i.amount), details: i.details })))
+      + Number(extrasRow[0]?.total ?? 0),
     taxPaymentsPorGrupo,
     porGrupoDeCompra,
   });

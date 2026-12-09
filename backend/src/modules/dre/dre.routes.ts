@@ -5,6 +5,7 @@ import { prisma } from "../../config/database.js";
 import { auditLog, requireRole } from "../security/security-utils.js";
 import { FERIAS_CATEGORY, FOLHA_CATEGORY, RESCISAO_CATEGORY, VT_CATEGORY } from "../payroll/payroll.service.js";
 import { custoExtrasSql } from "../payroll/extras-custo.js";
+import { descontarGorjetaDaFolha } from "./dre-gorjeta.js";
 import { createDrePdf, type DreSummary } from "./dre-pdf.js";
 import { suggestCategory } from "./sugestao-categoria.js";
 import { intervaloAnoAnterior, intervaloMesAnterior } from "./dre-periodo.js";
@@ -253,7 +254,7 @@ const diaLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
 
 async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
   // Todas as queries são independentes entre si — rodam em paralelo
-  const [revenueRows, snapInitialValue, snapFinalValue, comprasCmv, comprasGerenciais, expenseRows, managerialExpenseRows, taxExpenseRows, payrollExpenseRows, extrasExpenseRows] = await Promise.all([
+  const [revenueRows, snapInitialValue, snapFinalValue, comprasCmv, comprasGerenciais, expenseRows, managerialExpenseRows, taxExpenseRows, payrollExpenseRowsBrutas, payrollTipItems, extrasExpenseRows] = await Promise.all([
     // ── Receita por canal ──
     prisma.$queryRaw<Array<{
       channel: string;
@@ -489,6 +490,19 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
         AND MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) <= ${to}
       GROUP BY pit."dreCategoryId", dc.name, dc."sortOrder", dc."dreGroup"
     `,
+    // ── Gorjeta repassada que está dentro dos itens da folha ──
+    // Mesmo filtro da consulta acima. Só salário e rescisão com gorjeta no detalhe; o abatimento
+    // evita contar duas vezes o que o DRE já tirou da receita (ver dre-gorjeta.ts).
+    prisma.$queryRaw<Array<{ id: string; dreCategoryId: string | null; type: string; amount: string; details: unknown }>>`
+      SELECT pit.id, pit."dreCategoryId", pit.type::text AS type, pit.amount::text AS amount, pit.details
+      FROM "PayrollItem" pit
+      WHERE pit."deletedAt" IS NULL
+        AND pit.status NOT IN ('CANCELED')
+        AND pit.type IN ('SALARIO', 'RESCISAO')
+        AND (pit.details->>'gorjeta' IS NOT NULL OR pit.details->>'gorjetaIntegral' IS NOT NULL)
+        AND MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) >= DATE_TRUNC('month', ${from}::timestamp)
+        AND MAKE_DATE(pit."competenceYear", pit."competenceMonth", 1) <= ${to}
+    `,
     // ── Extras (diárias) por competência = data do trabalho ──
     // Só diária REALIZADA custa, mesmo antes de paga. Diferença de valor pago
     // (baixa acima/abaixo do título) também entra — ver extras-custo.ts.
@@ -514,6 +528,12 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
       GROUP BY dc.id, dc.name, dc."sortOrder", dc."dreGroup"
     `,
   ]);
+
+  // Pessoal sem a gorjeta que a receita já deixou de contar (ver dre-gorjeta.ts).
+  const { linhas: payrollExpenseRows, gorjetaAbatida: gorjetaRepassadaNaFolha } = descontarGorjetaDaFolha(
+    payrollExpenseRowsBrutas,
+    payrollTipItems.map((i) => ({ dreCategoryId: i.dreCategoryId, type: i.type, amount: Number(i.amount), details: i.details })),
+  );
 
   // ── Agregar receita ──
   const grossByChannel: Record<string, number> = {};
@@ -612,6 +632,9 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
       // de servico, a deducao real, nao aparecia em lugar nenhum e o relatorio
       // errava a propria subtracao em R$ 184 mil no acumulado de 2026.
       deductions: totalService + comissaoPlataforma,
+      // Informativo: gorjeta repassada que estava dentro da folha e saiu de Pessoal para não
+      // pesar duas vezes (ela já fica fora da receita líquida, pelo serviço).
+      gorjetaRepassadaNaFolha,
       netAmount: totalNet,
       tickets: totalTickets
     },
