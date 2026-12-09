@@ -30,7 +30,7 @@ export function casosDaProducao(como: Como, ids: Record<string, string>, supervi
     const fila = (pedidoId: string) => prisma.pdvImpressao.findMany({ where: { pedidoId }, orderBy: { createdAt: "asc" }, include: { ambiente: true } });
     /** O envio sai depois do commit, sem segurar a resposta: espera a fila assentar. */
     const assentar = (pedidoId: string) => vi.waitFor(async () => {
-      expect((await fila(pedidoId)).every((i) => i.status !== "PENDENTE")).toBe(true);
+      expect((await fila(pedidoId)).every((i) => i.status !== "PENDENTE" && i.status !== "IMPRIMINDO")).toBe(true);
     }, { timeout: 5_000, interval: 50 });
     async function abrir(mesaId?: string) {
       const sessao = (await c().post("/pdv/sessoes", { terminalId: ids.terminal }).expect(201)).body.id;
