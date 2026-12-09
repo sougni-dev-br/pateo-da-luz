@@ -9512,6 +9512,11 @@ details[open] .modal-section-summary::before {
   color: var(--text);
 }
 
+/* Total no cabeçalho do detalhe: só no celular, onde a lista é longa. */
+.dre-drill-panel__total {
+  display: none;
+}
+
 .dre-drill-state {
   padding: 10px 2px;
 }
@@ -10113,13 +10118,14 @@ tr.dre-row-selected td {
   .dre-drill-compact tbody td.dd-status { order: 6; }
   .dre-drill-compact tbody td.dd-categoria { order: 7; }
 
-  /* O total acompanha a rolagem da lista. */
+  /* O total NÃO é fixo: o scroller da página tem respiro embaixo e a lista aparecia por baixo dele.
+     Para não precisar rolar até o fim, ele se repete no cabeçalho do painel. */
   .dre-drill-compact tfoot {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    background: var(--card-bg);
     border-top: 1px solid var(--border);
+  }
+
+  .dre-drill-panel__count .dre-drill-panel__total {
+    display: inline;
   }
 
   .dre-drill-compact tfoot tr {
