@@ -30,6 +30,14 @@ const base = { net: 10000, purchasesTotal: 0, smallExpenses: 0 };
 beforeEach(() => vi.clearAllMocks());
 
 describe("Resultado completo: a gorjeta repassada não pesa duas vezes", () => {
+  test("a consulta dos itens busca as três chaves de gorjeta que a função lê", async () => {
+    montaBanco(1591, [{ type: "SALARIO", amount: "1591", details: { gorjetaLiquida: 599.26 } }]);
+    const r = await calcularResultadoCompleto(2026, 8, base);
+    const itens = db.$queryRaw.mock.calls.map(sqlDe).find((q: string) => q.includes('FROM "PayrollItem"') && !q.includes("SUM(amount)")) as string;
+    for (const chave of ["gorjeta", "gorjetaIntegral", "gorjetaLiquida"]) expect(itens).toContain(`details->>'${chave}' IS NOT NULL`);
+    expect(r.payroll).toBe(991.74);
+  });
+
   test("folha com gorjeta: payroll sai sem ela e o resultado sobe o mesmo valor", async () => {
     montaBanco(5000, [
       { type: "SALARIO", amount: "3000", details: { gorjeta: 800 } },

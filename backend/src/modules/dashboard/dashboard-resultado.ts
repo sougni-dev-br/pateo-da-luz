@@ -91,7 +91,7 @@ export async function calcularResultadoCompleto(
       WHERE "deletedAt" IS NULL
         AND status NOT IN ('CANCELED')
         AND type IN ('SALARIO', 'RESCISAO')
-        AND (details->>'gorjeta' IS NOT NULL OR details->>'gorjetaIntegral' IS NOT NULL)
+        AND (details->>'gorjeta' IS NOT NULL OR details->>'gorjetaIntegral' IS NOT NULL OR details->>'gorjetaLiquida' IS NOT NULL)
         AND "competenceYear" = ${year}
         AND "competenceMonth" = ${month}
     `,
