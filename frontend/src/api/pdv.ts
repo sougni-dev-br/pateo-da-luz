@@ -20,6 +20,8 @@ export type EstadoPdv = {
   turno: { id: string; numero: number; dataOperacional: string; modoCaixa: ModoCaixa; abertoEm: string } | null;
   /** Vendas encerradas, caixas por conferir. */
   turnosEmConferencia: Array<{ id: string; numero: number; dataOperacional: string }>;
+  /** Os últimos fechados, para reimprimir o fechamento. */
+  turnosFechados?: Array<{ id: string; numero: number; dataOperacional: string }>;
   modoCaixa: ModoCaixa;
   pontosCaixa: Array<{ id: string; nome: string }>;
   sessao: { id: string; terminalId: string; abertaEm: string; terminal: { nome: string; tipo: string } } | null;
@@ -71,17 +73,19 @@ export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[]; cartoes?: Co
 /** Preferências de tela de quem está operando (valem no ERP e em qualquer aparelho). */
 export type Preferencias = { mostrarMesasLivres: boolean };
 
-export type ProdutoDoCatalogo = { id: string; codigo: string; nome: string; tipo: string; atalho: string | null; categoriaId: string; categoria: string; preco: string; tabela: string | null };
+export type ProdutoDoCatalogo = { id: string; codigo: string; nome: string; tipo: string; atalho: string | null; categoriaId: string; categoria: string; preco: string; tabela: string | null; esgotado?: boolean };
+export type TipoDeMotivo = "CANCELAMENTO" | "DESCONTO" | "CORTESIA";
+export type MotivoPadrao = { id: string; tipo: TipoDeMotivo; nome: string };
 export type ModificadorDoCatalogo = { id: string; produtoId: string | null; categoriaId: string | null; descricao: string; precoAdicional: string };
 export type CredenciadoraDoCatalogo = { id: string; nome: string; padrao: boolean };
 /** Grupo da venda (ativo), na ordem da árvore: cada grupo antes dos subgrupos. */
 export type GrupoDoCatalogo = { id: string; codigo: number; nome: string; paiId: string | null; cor: string | null };
 export type MaquininhaDoCatalogo = { id: string; nome: string };
-export type Catalogo = { produtos: ProdutoDoCatalogo[]; modificadores: ModificadorDoCatalogo[]; credenciadoras: CredenciadoraDoCatalogo[]; maquininhas?: MaquininhaDoCatalogo[]; grupos?: GrupoDoCatalogo[] };
+export type Catalogo = { produtos: ProdutoDoCatalogo[]; modificadores: ModificadorDoCatalogo[]; credenciadoras: CredenciadoraDoCatalogo[]; maquininhas?: MaquininhaDoCatalogo[]; grupos?: GrupoDoCatalogo[]; motivos?: MotivoPadrao[]; podeEsgotar?: boolean };
 
 export type ItemDoPedido = {
   id: string; produtoId: string; codigo: string; descricao: string; unidade: string; quantidade: string; precoUnitario: string; valorBruto: string;
-  observacao: string | null; status: "ATIVO" | "CANCELADO" | "PERDA"; enviadoProducaoEm: string | null; lancadoEm: string;
+  observacao: string | null; status: "ATIVO" | "CANCELADO" | "PERDA"; enviadoProducaoEm: string | null; lancadoEm: string; cortesia?: boolean;
   modificadores: Array<{ descricao: string; precoAdicional: string }>;
 };
 export type PagamentoDoPedido = { id: string; forma: Forma; valor: string; status: "APROVADO" | "CANCELADO"; pagadorRotulo: string | null; bandeira: string | null; lancadoEm: string; parteId?: string | null };
@@ -103,7 +107,7 @@ export type Pedido = {
   taxaServicoPercentual: string; taxaServicoRemovida: boolean;
   descontoTipo: "PERCENTUAL" | "VALOR" | null; descontoInformado: string | null;
   consumidorFinal: string | null; consumidorTipo: "CPF" | "CNPJ" | null;
-  totais: { subtotal: string; taxaServico: string; desconto: string; acrescimo: string; total: string };
+  totais: { subtotal: string; taxaServico: string; desconto: string; cortesia?: string; acrescimo: string; total: string };
   situacao: { pago: string; restante: string; troco: string };
   trocoValor: string; fechadoEm: string | null;
   nota: NotaDaConta | null;
@@ -170,9 +174,9 @@ export type CaixaDoTurno = {
   entreguePor: string | null; conferidoEm: string | null; conferidoPorId: string | null; conferidoPor: string | null;
   justificativaDiferenca: string | null; observacao: string | null; legado: boolean; meu: boolean;
   /** Só de caixa entregue ou conferido e para quem confere. */
-  conferencia: { contagens: ContagemConferida[]; movimentos: Array<Movimento & { acimaDoEsperado: boolean }> } | null;
+  conferencia: { recebido?: Partial<Record<Forma, string>>; contagens: ContagemConferida[]; movimentos: Array<Movimento & { acimaDoEsperado: boolean }> } | null;
 };
-export type CaixasDoTurno = { turno: { id: string; modoCaixa: ModoCaixa; status: StatusDoTurno }; podeConferir: boolean; caixas: CaixaDoTurno[] };
+export type CaixasDoTurno = { turno: { id: string; modoCaixa: ModoCaixa; status: StatusDoTurno; numero?: number; dataOperacional?: string }; podeConferir: boolean; caixas: CaixaDoTurno[] };
 export type Contagem = { forma: Forma; contado: string };
 export type AbrirTurno = {
   numero: 1 | 2; fundos?: Array<{ pontoCaixaId: string; fundoTroco: string }>; observacao?: string;
@@ -192,8 +196,9 @@ export type SetorDoPdv = "BAR" | "COZINHA" | "OUTROS";
 export type CadastrosDoPdv = {
   produtos: Array<{
     id: string; codigo: string; nome: string; categoriaId: string; categoria: string; tipo: string; precoBase: string; ativo: boolean; atalho: string | null;
-    dishId: string | null; productId: string | null; producaoAtiva: boolean; ambienteProducaoId: string | null;
+    dishId: string | null; productId: string | null; producaoAtiva: boolean; ambienteProducaoId: string | null; esgotado?: boolean;
   }>;
+  motivos?: Array<MotivoPadrao & { ativo: boolean }>;
   /** Ambientes de produção (Cozinha, Bar…) com a térmica de rede de cada um. */
   ambientes: AmbienteDeProducao[];
   mesas: Array<{ id: string; numero: number; nome: string | null; capacidade: number | null; ativa: boolean }>;
@@ -419,11 +424,15 @@ export const pdv = {
   lancar: (pedidoId: string, itens: Array<{ clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string }>) =>
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/itens`, { itens }),
   enviar: (pedidoId: string, itemIds: string[], clientId = novoClientId()) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/enviar`, { clientId, itemIds }),
-  cancelarItem: (clientId: string, itemId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/itens/${id(itemId)}/cancelar`, { clientId, motivo, autorizacao }),
+  cancelarItem: (clientId: string, itemId: string, motivo: string, autorizacao: Autorizacao, motivoId?: string) =>
+    post<Pedido>(`/pdv/itens/${id(itemId)}/cancelar`, { clientId, motivo: motivo || undefined, motivoId, autorizacao }),
+  cortesia: (clientId: string, itemId: string, cortesia: boolean, motivo?: { motivo?: string; motivoId?: string }, autorizacao?: Autorizacao) =>
+    post<Pedido>(`/pdv/itens/${id(itemId)}/cortesia`, { clientId, cortesia, ...motivo, autorizacao }),
+  esgotado: (produtoId: string, esgotado: boolean) => post<{ id: string; esgotado: boolean }>(`/pdv/produtos/${id(produtoId)}/esgotado`, { esgotado }),
   transferirItem: (clientId: string, itemId: string, comandaDestinoId: string, motivo: string) => post<Pedido>(`/pdv/itens/${id(itemId)}/transferir`, { clientId, comandaDestinoId, motivo }),
   observacao: (itemId: string, observacao: string, clientId = novoClientId()) => chamar<Pedido>(`/pdv/itens/${id(itemId)}/observacao`, json("PATCH", { clientId, observacao })),
-  desconto: (clientId: string, pedidoId: string, tipo: "PERCENTUAL" | "VALOR" | null, valor: string | undefined, motivo: string, autorizacao?: Autorizacao) =>
-    post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/desconto`, { clientId, tipo, valor, motivo, autorizacao }),
+  desconto: (clientId: string, pedidoId: string, tipo: "PERCENTUAL" | "VALOR" | null, valor: string | undefined, motivo: string, autorizacao?: Autorizacao, motivoId?: string) =>
+    post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/desconto`, { clientId, tipo, valor, motivo: motivo || undefined, motivoId, autorizacao }),
   taxa: (clientId: string, pedidoId: string, removida: boolean, motivo: string, autorizacao?: Autorizacao) =>
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/taxa`, { clientId, removida, motivo, autorizacao }),
   acrescimo: (clientId: string, pedidoId: string, valor: string, motivo: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/acrescimo`, { clientId, valor, motivo }),
@@ -433,7 +442,8 @@ export const pdv = {
   fechar: (clientId: string, pedidoId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/fechar`, { clientId }),
   reenviarNota: (pedidoId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/nota/reenviar`, {}),
   danfe: (pedidoId: string) => chamar<DadosDoDanfe>(`/pdv/pedidos/${id(pedidoId)}/nota/danfe`),
-  cancelar: (clientId: string, pedidoId: string, motivo: string, autorizacao: Autorizacao) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/cancelar`, { clientId, motivo, autorizacao }),
+  cancelar: (clientId: string, pedidoId: string, motivo: string, autorizacao: Autorizacao, motivoId?: string) =>
+    post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/cancelar`, { clientId, motivo: motivo || undefined, motivoId, autorizacao }),
 
   // Conta dividida: cada parte recebe, informa o CPF, fecha e tem a sua nota.
   dividir: (clientId: string, pedidoId: string, pessoas: number) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/dividir`, { clientId, pessoas }),
@@ -467,7 +477,7 @@ export const pdv = {
   testarAmbiente: (ambienteId: string) => post<{ ok: true } | { ok: false; erro: string }>(`/pdv/cadastros/ambientes/${id(ambienteId)}/teste`),
   reimprimirComanda: (impressaoId: string) =>
     post<{ resultado: "IMPRESSA" | "FALHOU" | "IGNORADA"; status: string; ultimoErro: string | null }>(`/pdv/impressoes/${id(impressaoId)}/reimprimir`),
-  salvar: (tipo: "produtos" | "categorias" | "mesas" | "modificadores" | "tabelas" | "terminais" | "pontos-caixa" | "ambientes", registroId: string | null, dados: unknown) =>
+  salvar: (tipo: "produtos" | "categorias" | "mesas" | "modificadores" | "tabelas" | "terminais" | "pontos-caixa" | "ambientes" | "motivos", registroId: string | null, dados: unknown) =>
     chamar(`/pdv/cadastros/${tipo}${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
   mesasEmLote: (dados: { de: number; ate: number; capacidade: number | null }) => post<{ criadas: number; jaExistiam: number }>("/pdv/cadastros/mesas/lote", dados),
   salvarConfiguracao: (dados: ConfiguracaoDoPdv & { modoCaixa?: ModoCaixa } & Partial<ModosDeVenda>) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),

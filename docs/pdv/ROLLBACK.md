@@ -1008,6 +1008,27 @@ Para voltar o código, não é preciso mexer no banco. Para remover a coluna (pe
 ALTER TABLE "PdvComanda" DROP COLUMN IF EXISTS "pessoasInformadas";
 ```
 
+## Motivos, cortesia e produto esgotado (`20261230090000_pdv_motivos_cortesia_esgotado`)
+
+Acrescenta a tabela `PdvMotivo` (com 16 motivos iniciais), as colunas `PdvAjusteAuditoria.motivoId`,
+`PdvItemPedido.cortesia` e `PdvProduto.esgotadoEm`, e o valor `CORTESIA` em dois enums. Para voltar o código, não é
+preciso mexer no banco: as colunas novas têm valor padrão ou aceitam vazio. Só há uma exceção: se alguma cortesia já
+tiver sido registrada, o código anterior não conhece o valor `CORTESIA` e falha ao ler o histórico e a trilha dessas
+contas; nesse caso, não volte o código sem antes decidir o que fazer com esses registros (a trilha não se apaga).
+
+Para remover o que foi criado (faça `pg_dump` antes; apaga a marca de cortesia, de esgotado e o vínculo com o motivo,
+mas o texto do motivo continua em cada ajuste). Os valores `CORTESIA` ficam nos enums: o PostgreSQL não os remove.
+
+```sql
+BEGIN;
+ALTER TABLE "PdvAjusteAuditoria" DROP COLUMN IF EXISTS "motivoId";
+ALTER TABLE "PdvItemPedido" DROP COLUMN IF EXISTS "cortesia";
+ALTER TABLE "PdvProduto" DROP COLUMN IF EXISTS "esgotadoEm";
+DROP TABLE IF EXISTS "PdvMotivo";
+DROP TYPE IF EXISTS "PdvMotivoTipo";
+COMMIT;
+```
+
 ## Maquininhas (`20261231090000_pdv_maquininhas`)
 
 Só acréscimos: a tabela `PdvMaquininha` e a coluna `PdvPagamento.maquininhaId`. Voltar o código para a versão

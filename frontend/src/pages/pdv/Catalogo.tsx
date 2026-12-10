@@ -49,9 +49,11 @@ type Props = {
   aoEscolher: (produto: ProdutoDoCatalogo, quantidade: number) => void;
   // Busca vazia + Enter: o foco fica aqui depois de cada atalho, então o Enter seguinte lança o rascunho.
   aoEnterVazio?: () => void;
+  /** Só para quem pode: liga o modo em que tocar no produto marca ou desmarca "esgotado". */
+  aoMarcarEsgotado?: (produto: ProdutoDoCatalogo, esgotado: boolean) => void;
 };
 
-export const Catalogo = forwardRef<HTMLInputElement, Props>(function Catalogo({ catalogo, erro, desabilitado, aoEscolher, aoEnterVazio }, buscaRef) {
+export const Catalogo = forwardRef<HTMLInputElement, Props>(function Catalogo({ catalogo, erro, desabilitado, aoEscolher, aoEnterVazio, aoMarcarEsgotado }, buscaRef) {
   const busca = useRef<HTMLInputElement | null>(null);
   // O campo do código fica sempre à mão: a ref de fora (Lançamento) e a daqui apontam para o mesmo campo.
   const guardarBusca = useCallback((el: HTMLInputElement | null) => {
@@ -61,6 +63,8 @@ export const Catalogo = forwardRef<HTMLInputElement, Props>(function Catalogo({ 
   }, [buscaRef]);
   const [texto, setTexto] = useState("");
   const [semCodigo, setSemCodigo] = useState<string | null>(null);
+  const [marcando, setMarcando] = useState(false);
+  const [emFalta, setEmFalta] = useState<string | null>(null);
   const [grupo, setGrupo] = useState<string | null>(null);
   const [pagina, setPagina] = useState(0);
   const porPagina = useTelaEstreita() ? BLOCOS_POR_PAGINA_ESTREITA : BLOCOS_POR_PAGINA;
@@ -94,7 +98,10 @@ export const Catalogo = forwardRef<HTMLInputElement, Props>(function Catalogo({ 
     }
   };
   const escolher = (produto: ProdutoDoCatalogo) => {
-    aoEscolher(produto, quantidade);
+    if (marcando && aoMarcarEsgotado) return aoMarcarEsgotado(produto, !produto.esgotado);
+    // Pelo código ou pelo Enter também não entra.
+    setEmFalta(produto.esgotado ? produto.nome : null);
+    if (!produto.esgotado) aoEscolher(produto, quantidade);
     setTexto("");
     setSemCodigo(null);
   };
@@ -114,7 +121,7 @@ export const Catalogo = forwardRef<HTMLInputElement, Props>(function Catalogo({ 
         <Search size={16} aria-hidden />
         <span className="sr-only">Buscar produto pelo código, nome ou atalho; 3*código lança 3; atalho F9</span>
         <input
-          ref={guardarBusca} value={texto} onChange={(e) => { setTexto(e.target.value); setSemCodigo(null); }} placeholder="Código (F9)  nome ou atalho · 3*12 lança 3" aria-keyshortcuts="F9" disabled={desabilitado}
+          ref={guardarBusca} value={texto} onChange={(e) => { setTexto(e.target.value); setSemCodigo(null); setEmFalta(null); }} placeholder="Código (F9)  nome ou atalho · 3*12 lança 3" aria-keyshortcuts="F9" disabled={desabilitado}
           onKeyDown={(e) => {
             if (e.key === "Enter" && termo.trim()) { e.preventDefault(); e.stopPropagation(); enter(); }
             else if (e.key === "Enter" && !texto.trim() && aoEnterVazio) { e.preventDefault(); e.stopPropagation(); aoEnterVazio(); }
@@ -168,14 +175,21 @@ export const Catalogo = forwardRef<HTMLInputElement, Props>(function Catalogo({ 
           {paginas > 1 && <p className="pdv-grupos-pagina" aria-live="polite">Página {paginaAtual + 1} de {paginas}</p>}
         </nav>
       )}
+      {emFalta && <p className="pdv-erro" role="alert">{emFalta} está esgotado.</p>}
       {erro && <p className="pdv-erro" role="alert">{erro}</p>}
+      {aoMarcarEsgotado && (
+        <p className="pdv-esgotados">
+          <button type="button" className="pdv-link" aria-pressed={marcando} onClick={() => { setMarcando((v) => !v); setEmFalta(null); }}>{marcando ? "Pronto" : "Marcar esgotados"}</button>
+          {marcando && <span className="pdv-muted"> Toque no produto para marcar ou liberar.</span>}
+        </p>
+      )}
       {catalogo && catalogo.produtos.length === 0 && <EmptyState title="Nenhum produto no PDV" description="Cadastre os produtos de venda em PDV › Cadastros." />}
       {catalogo && catalogo.produtos.length > 0 && lista.length === 0 && <p className="pdv-muted">Nada encontrado para “{termo}”.</p>}
       <ul className="pdv-produtos">
         {lista.map((p, i) => (
           <li key={p.id}>
-            <button type="button" className={`pdv-produto${i === 0 && termo.trim() ? " pdv-produto-primeiro" : ""}`} disabled={desabilitado} onClick={() => escolher(p)}>
-              <span className="pdv-produto-nome">{p.nome}</span>
+            <button type="button" className={`pdv-produto${i === 0 && termo.trim() ? " pdv-produto-primeiro" : ""}${p.esgotado ? " pdv-produto-esgotado" : ""}`} disabled={desabilitado || (p.esgotado && !marcando)} onClick={() => escolher(p)}>
+              <span className="pdv-produto-nome">{p.nome}{p.esgotado && <small className="pdv-item-status">Esgotado</small>}</span>
               <span className="pdv-produto-meta">{p.atalho ? <kbd>{p.atalho}</kbd> : null}<span>{p.codigo}</span></span>
               <strong>{reais(p.preco)}{p.tipo === "PESO" ? "/kg" : ""}</strong>
             </button>

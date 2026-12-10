@@ -18,7 +18,17 @@ type Modo = "valor" | "pessoas" | "itens";
 /** Parte de cada item no total da conta (com serviço, desconto e acréscimo), para dividir por item. */
 export function partesPorItem(pedido: Pedido): Map<string, number> {
   const ativos = pedido.itens.filter((i) => i.status === "ATIVO");
-  const partes = ratear(centavos(pedido.totais.total), ativos.map((i) => centavos(i.valorBruto)));
+  const brutos = ativos.map((i) => centavos(i.valorBruto));
+  const cortesia = centavos(pedido.totais.cortesia ?? "0");
+  let partes = ratear(centavos(pedido.totais.total), brutos);
+  if (cortesia > 0) {
+    // Quem ganhou a cortesia não paga o item nem os 10% dele: só a parte no acréscimo (como na nota).
+    const pagos = ativos.map((item, i) => (item.cortesia ? 0 : brutos[i]));
+    const descontos = ratear(centavos(pedido.totais.desconto) - cortesia, pagos);
+    const acrescimos = ratear(centavos(pedido.totais.acrescimo), brutos);
+    const taxas = ratear(centavos(pedido.totais.taxaServico), pagos);
+    partes = ativos.map((item, i) => (item.cortesia ? 0 : brutos[i] - descontos[i]) + acrescimos[i] + taxas[i]);
+  }
   return new Map(ativos.map((item, indice) => [item.id, partes[indice]]));
 }
 

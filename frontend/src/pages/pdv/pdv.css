@@ -175,6 +175,9 @@
 .pdv-produto { width: 100%; min-height: 76px; display: grid; grid-template-rows: 1fr auto; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .pdv-produto:hover:not(:disabled) { border-color: var(--gold); transform: translateY(-1px); }
 .pdv-produto:active:not(:disabled) { transform: scale(0.98); }
+.pdv-produto-esgotado, .pdv-produto-esgotado:disabled { opacity: .6; }
+.pdv-produto-esgotado .pdv-item-status { display: block; }
+.pdv-esgotados { margin: 0 0 var(--space-2); }
 .pdv-produto:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .pdv-produto-primeiro { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .pdv-produto-nome { grid-column: 1 / -1; font-weight: var(--fw-medium); line-height: var(--lh-snug); }
@@ -332,7 +335,7 @@
 .pc-num, .pc-folha td:last-child { text-align: right; white-space: nowrap; padding-left: 2mm; }
 .pc-mod { padding-left: 3mm; font-size: 8pt; }
 .pc-totais { margin: 2mm 0 0; padding-top: 2mm; border-top: 1px dashed #000; }
-.pc-totais dd { margin: 0; }
+.pc-totais dd { margin: 0; white-space: nowrap; }
 .pc-total { font-weight: 700; font-size: 11pt; }
 .pc-divisao { margin-top: 2mm !important; font-size: 8pt; }
 .pc-folha footer { margin-top: 3mm; padding-top: 2mm; border-top: 1px dashed #000; text-align: center; font-weight: 700; font-size: 8pt; }
@@ -501,3 +504,6 @@
 /* O que a casa usa para abrir conta (Cadastros › Configuração). */
 .pdv-modos { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .pdv-modos legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.pc-folha h2 { font-size: 12px; margin: 8px 0 2px; text-transform: uppercase; }
+.pdvt-anteriores { text-align: center; margin: var(--space-4) 0; }
+.pc-folha .pc-assinatura { border-top: 1px solid #000; margin-top: 28px; padding-top: 2px; text-align: center; }

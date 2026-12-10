@@ -1,9 +1,10 @@
 import { Delete, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import { pdv, type Autorizacao, type Supervisor } from "../../api/pdv";
+import { pdv, type Autorizacao, type MotivoPadrao, type Supervisor } from "../../api/pdv";
 import { Dialog } from "../../components/ui/Dialog";
 import { Alert, Button } from "../../design-system";
+import { EscolhaDeMotivo, motivoCompleto, SEM_MOTIVO } from "./EscolhaDeMotivo";
 
 export type PedidoDeAutorizacao = {
   titulo: string;
@@ -18,7 +19,9 @@ export type PedidoDeAutorizacao = {
   rotuloDoMotivo?: string;
   exemploDoMotivo?: string;
   /** Chamado com o PIN digitado; devolve a mensagem de erro (PIN errado, bloqueio) ou null se deu certo. */
-  executar: (autorizacao: Autorizacao, motivo: string) => Promise<string | null>;
+  /** Motivos cadastrados para a ação: aparecem para escolher, e o texto vira complemento. */
+  motivos?: MotivoPadrao[];
+  executar: (autorizacao: Autorizacao, motivo: string, motivoId?: string) => Promise<string | null>;
 };
 
 /** `oculto`: no aparelho, enquanto pede a identificação de novo; o diálogo sai da frente guardando o motivo, nunca a senha. */
@@ -33,6 +36,7 @@ export function PinDeSupervisor({ pedido, aoFechar, oculto = false }: Props) {
   const [supervisorId, setSupervisorId] = useState("");
   const [pin, setPin] = useState("");
   const [motivo, setMotivo] = useState("");
+  const [motivoId, setMotivoId] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const aberto = pedido !== null;
@@ -41,7 +45,9 @@ export function PinDeSupervisor({ pedido, aoFechar, oculto = false }: Props) {
   const temQuemAutorize = Boolean(supervisores && supervisores.length > 0);
   const focarVisor = Boolean(supervisores?.length === 1 && !pedido?.pedeMotivo);
   const minimo = pedido?.motivoMinimo ?? 3;
-  const motivoCurto = pedido?.pedeMotivo === true && motivo.trim().length < minimo;
+  const padroes = pedido?.pedeMotivo ? pedido.motivos ?? [] : [];
+  const motivoCurto = pedido?.pedeMotivo === true
+    && (padroes.length > 0 ? !motivoCompleto(padroes, { motivoId, complemento: motivo }) : motivo.trim().length < minimo);
 
   // A lista chega depois de abrir; sem isto o foco fica no "Fechar" do diálogo, os dígitos se perdem e o Enter fecha.
   // (O React ignora autoFocus em <div>.)
@@ -53,6 +59,7 @@ export function PinDeSupervisor({ pedido, aoFechar, oculto = false }: Props) {
     if (!aberto) {
       setPin("");
       setMotivo("");
+      setMotivoId("");
       setErro(null);
       setSupervisores(null);
       return;
@@ -80,10 +87,11 @@ export function PinDeSupervisor({ pedido, aoFechar, oculto = false }: Props) {
 
   async function confirmar() {
     if (!pedido || pin.length !== TAMANHO || !supervisorId || enviando) return;
-    if (motivoCurto) return setErro(`Informe o motivo (pelo menos ${minimo} letras).`);
+    if (motivoCurto) return setErro(padroes.length > 0 ? "Escolha o motivo." : `Informe o motivo (pelo menos ${minimo} letras).`);
     setEnviando(true);
     setErro(null);
-    const mensagem = await pedido.executar({ supervisorId, pin }, motivo.trim());
+    const escolhido: [string, string?] = padroes.length > 0 ? [motivo.trim(), motivoId] : [motivo.trim()];
+    const mensagem = await pedido.executar({ supervisorId, pin }, ...escolhido);
     setEnviando(false);
     setPin("");
     if (mensagem) setErro(mensagem);
@@ -117,7 +125,11 @@ export function PinDeSupervisor({ pedido, aoFechar, oculto = false }: Props) {
           </label>
         )}
         {temQuemAutorize && (<>
-        {pedido?.pedeMotivo && (
+        {padroes.length > 0 && (
+          <EscolhaDeMotivo motivos={padroes} nome="pdv-pin-motivo" escolhido={{ motivoId, complemento: motivo }}
+            aoMudar={(e) => { setMotivoId(e.motivoId); setMotivo(e.complemento); }} />
+        )}
+        {pedido?.pedeMotivo && padroes.length === 0 && (
           <label className="pdv-campo">
             <span>{pedido.rotuloDoMotivo ?? "Motivo"}</span>
             <input value={motivo} maxLength={pedido.motivoMaximo ?? 200} onChange={(e) => setMotivo(e.target.value)} placeholder={pedido.exemploDoMotivo ?? "Ex.: cliente desistiu"} autoFocus

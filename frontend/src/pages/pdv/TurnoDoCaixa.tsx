@@ -29,7 +29,7 @@ const ABAS = [
 type Aba = (typeof ABAS)[number]["value"];
 
 /** `noAparelho`: na gestão do aparelho, sem as partes que só existem no ERP (atalhos, sessões de terminal do ERP, senha própria e CSV). */
-export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = {}) {
+export function TurnoDoCaixa({ noAparelho = false, aoMudar }: { noAparelho?: boolean; aoMudar?: () => void } = {}) {
   const quem = useEuNoPdv();
   const [parametros, setParametros] = useSearchParams();
   const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "turno") as Aba;
@@ -45,7 +45,8 @@ export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = 
   const carregar = useCallback(() => rodar(async () => {
     const e = await pdv.estado();
     setEstado(e);
-    const opcoes = [...(e.turno ? [e.turno.id] : []), ...e.turnosEmConferencia.map((t) => t.id)];
+    // O turno que está na tela continua nela depois de fechar: é quando o fechamento pode ser impresso.
+    const opcoes = [...(e.turno ? [e.turno.id] : []), ...e.turnosEmConferencia.map((t) => t.id), ...(e.turnosFechados ?? []).map((t) => t.id)];
     const turnoId = escolhido && opcoes.includes(escolhido) ? escolhido : opcoes[0] ?? null;
     setEscolhido(turnoId);
     if (!turnoId) { setResumo(null); setCaixas(null); return; }
@@ -54,8 +55,15 @@ export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = 
     setCaixas(c);
   }), [rodar, escolhido]);
   useEffect(() => { void carregar(); }, [carregar]);
+  // Quem mostra esta tela junto de outra (a abertura, no aparelho) precisa saber que os caixas mudaram.
+  const mudou = () => { void carregar(); aoMudar?.(); };
 
-  const turnos = estado ? [...(estado.turno ? [{ ...estado.turno, aberto: true }] : []), ...estado.turnosEmConferencia.map((t) => ({ ...t, aberto: false }))] : [];
+  const emAndamento = (estado?.turno ? 1 : 0) + (estado?.turnosEmConferencia.length ?? 0);
+  const turnos = estado ? [
+    ...(estado.turno ? [{ ...estado.turno, situacao: "vendendo" }] : []),
+    ...estado.turnosEmConferencia.map((t) => ({ ...t, situacao: "em conferência" })),
+    ...(estado.turnosFechados ?? []).map((t) => ({ ...t, situacao: "fechado" })),
+  ] : [];
   const aberto = resumo?.turno.status === "ABERTO";
   const diaPronto = estado !== null || erro !== null;
   const diaDoTurno = estado?.turno?.dataOperacional;
@@ -77,14 +85,14 @@ export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = 
       {aba === "rastreabilidade" && diaPronto && <Rastreabilidade diaDoTurno={diaDoTurno} semCsv={noAparelho} />}
       {aba === "turno" && <>
       {erro && <Alert tone="error">{erro}</Alert>}
-      {estado && turnos.length === 0 && <EmptyState title="Nenhum turno aberto nem em conferência" description="Abra o turno na tela do PDV. Turnos fechados ficam em “Resumos enviados” e “Rastreabilidade”." />}
+      {estado && emAndamento === 0 && <EmptyState title="Nenhum turno aberto nem em conferência" description={noAparelho ? "Os últimos fechados continuam aqui para imprimir o fechamento." : "Abra o turno na tela do PDV. Os últimos fechados continuam aqui para imprimir o fechamento."} />}
       {turnos.length > 1 && (
         <fieldset className="pdv-segmentos">
           <legend>Turno</legend>
           {turnos.map((t) => (
             <label key={t.id} className={escolhido === t.id ? "ativo" : ""}>
               <input type="radio" name="pdv-turno" checked={escolhido === t.id} onChange={() => setEscolhido(t.id)} />
-              {t.numero}º turno de {dataCurta(t.dataOperacional)} · {t.aberto ? "vendendo" : "em conferência"}
+              {t.numero}º turno de {dataCurta(t.dataOperacional)} · {t.situacao}
             </label>
           ))}
         </fieldset>
@@ -93,7 +101,7 @@ export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = 
       {!quem.carregando && resumo && caixas && (
         <div className="pdv-turno-grade">
           <ResumoDoCaixa resumo={resumo} />
-          <CaixasDoTurno lista={caixas} euId={euId} podeEntregar={pode.movimentar} pedeSenha={noAparelho} aoMudar={carregar} />
+          <CaixasDoTurno lista={caixas} euId={euId} podeEntregar={pode.movimentar} pedeSenha={noAparelho} aoMudar={mudou} />
           {aberto && pode.movimentar && <Movimento turnoId={resumo.turno.id} caixas={caixas} aoSalvar={carregar} />}
           {aberto && pode.conferir && !noAparelho && <SessoesAbertas euId={euId} />}
           {aberto && pode.conferir && <EncerrarVendas resumo={resumo} aoEncerrar={carregar} />}

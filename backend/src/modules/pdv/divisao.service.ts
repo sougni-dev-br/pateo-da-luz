@@ -42,7 +42,7 @@ function itensComRateio(pedido: PedidoCompleto) {
   const ativos = itensAtivos(pedido.itens);
   if (ativos.length === 0) throw conflito("Conta sem itens: não há o que dividir.");
   const totais = totaisDoPedido(pedido);
-  const rateio = ratearPorItens(ativos.map((i) => i.valorBruto), totais);
+  const rateio = ratearPorItens(ativos.map((i) => i.valorBruto), totais, ativos.map((i) => i.cortesia));
   const itens: ItemParaDividir[] = ativos.map((i, k) => ({
     itemId: i.id, descricao: i.descricaoVendida, quantidade: i.quantidade, valorBruto: i.valorBruto,
     desconto: rateio[k].desconto, acrescimo: rateio[k].acrescimo, taxaServico: rateio[k].taxaServico,
