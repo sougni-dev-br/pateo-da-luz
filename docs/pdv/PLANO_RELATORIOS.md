@@ -48,7 +48,7 @@ Em 10/12 outra sessão assumiu esta correção em `feat/pdv-modos-de-venda`; ela
 
 | Indicador | Definição exata | Já gravado | Falta |
 |---|---|---|---|
-| **Faturamento bruto** | Soma de `PdvPedido.subtotal` das contas fechadas: itens vendidos, com adicionais, antes do desconto. **Sem** taxa de serviço e **sem** itens cancelados (ver P1 e P2) | `subtotal` | — |
+| **Faturamento bruto** | Soma de `PdvPedido.subtotal` das contas fechadas: itens vendidos, com adicionais, antes do desconto. **Sem** taxa de serviço e **sem** itens cancelados (decidido: P1 e P2) | `subtotal` | — |
 | **Descontos** | Soma de `descontoValor` das contas fechadas. Mostra valor, número de contas, quem deu, quem autorizou e o motivo | `descontoValor`, ajuste `DESCONTO` | — |
 | **Acréscimos** | Soma de `acrescimoValor`. Aparece à parte (hoje não pede supervisor) | `acrescimoValor`, ajuste `ACRESCIMO` | — |
 | **Faturamento líquido** | Bruto − descontos + acréscimos | os três acima | — |
@@ -86,7 +86,7 @@ Há três coisas diferentes, que o relatório mostra separadas e somadas:
 - dividir a conta **sobrescreve** o número de pessoas com o número de partes (3 amigos que racham em 2 viram 2 clientes);
 - juntar soma as pessoas das duas, mesmo que sejam o padrão 1.
 
-**Gravar:** `PdvComanda.pessoasInformadas` (sim/não); dividir deixa de sobrescrever número já informado; e, conforme a resposta à P3, perguntar ao pedir a conta ou ao abrir.
+**Gravar:** `PdvComanda.pessoasInformadas` (sim/não); dividir deixa de sobrescrever número já informado; e perguntar ao pedir a conta (decidido: P3).
 
 ### 3.4 Vendas por horário, dia, atendente, produto, grupo e forma
 
@@ -99,7 +99,7 @@ Há três coisas diferentes, que o relatório mostra separadas e somadas:
 | **Por grupo** | Mesmo valor, agrupado pelo grupo e seus subgrupos | só o grupo **atual** do produto | **Grupo gravado no item** (`PdvItemPedido.categoriaId`) |
 | **Por forma de pagamento** | Soma de `valor − trocoValor` dos pagamentos `APROVADO` de contas fechadas | `PdvPagamento` | — |
 | **Top 10** | Os 10 maiores por quantidade e por valor (alternável) | itens | — |
-| **Quase não vendem** | Produtos **ativos** que venderam até N unidades nos últimos X dias, incluindo zero (padrão proposto: até 3 em 30 dias, P8). Produto criado dentro do período é marcado como "novo" | `PdvProduto`, itens | — |
+| **Quase não vendem** | Produtos **ativos** que venderam até N unidades nos últimos X dias, incluindo zero (até 3 em 30 dias, P8). Produto criado dentro do período é marcado como "novo" | `PdvProduto`, itens | — |
 
 ### 3.5 Bar e Cozinha
 
@@ -111,7 +111,7 @@ Hoje o setor só existe como **ambiente de impressão** (`PdvProduto.ambientePro
 
 ### 3.6 Por atendente (para ver o que foge do padrão)
 
-No PDV, "atendente" pode ser três pessoas diferentes numa mesma mesa. Proposta (P4):
+No PDV, "atendente" pode ser três pessoas diferentes numa mesma mesa. Decidido (P4):
 
 | Medida | Vai para quem | Definição |
 |---|---|---|
@@ -128,7 +128,7 @@ Tudo isso já é gravado.
 
 - lista em **ordem alfabética**, sem posição, medalha ou cor de "melhor";
 - cada medida em **taxa** (cancelado ÷ lançado, desconto ÷ venda) ao lado do **normal da casa** (mediana do mesmo período e turno);
-- marca "fora do padrão" só com volume mínimo (proposta: 20 contas) e a partir de 2× o normal (P9);
+- marca "fora do padrão" só com volume mínimo (20 contas) e a partir de 2× o normal (P9);
 - a marca abre a **lista das ações**, com hora, conta e motivo. Ela é convite para olhar, não acusação.
 
 **Sinais que a trilha já permite** e que valem mais que as médias:
@@ -208,7 +208,7 @@ Chave nova **`pdv-relatorios`**, definida por pessoa e papel, nunca pelo nome do
 | `categoriaId` na venda | `PdvItemPedido` | relatório por grupo que não muda depois | preenche com o grupo atual |
 | `setor` | `PdvCategoria` e `PdvItemPedido` | Bar × Cozinha | itens antigos: setor atual do grupo |
 | `pessoasInformadas` | `PdvComanda` | clientes e ticket por cliente | antigos: não informado, salvo quem teve a ação `PESSOAS` na trilha |
-| maquininha | cadastro próprio + `PdvPagamento` | conferir por aparelho (só se P6 = sim) | vazio |
+| maquininha | cadastro próprio + `PdvPagamento` | conferir por aparelho (depende da P6, em aberto) | vazio |
 | chave `pdv-relatorios` | restrição das tabelas de permissão | liberar os relatórios por pessoa | — |
 
 NSU e autorização **não** precisam de migration: é só a tela perguntar (P5).
@@ -249,23 +249,30 @@ Todos empilhados sobre `feat/pdv-modos-de-venda`, sem merge e sem deploy sem a s
 | Dado sensível (pagamentos, desempenho) em aparelho do salão | Permissão `aprovar`, gestão com senha, nada em cache no aparelho |
 | A pilha de PRs fora da `main` cresce | Decidir quando as fases anteriores entram |
 
-## 9. Perguntas que só você responde
+## 9. Decisões do dono
 
-Em cada uma, a primeira opção é a recomendada.
+Em 10/12/2026 o dono aceitou todas as recomendações.
 
-| # | Pergunta | Opções |
+| # | Assunto | Decidido |
 |---|---|---|
-| **P1** | O que é "faturamento bruto" para você? | **(a)** o que foi vendido, antes do desconto, sem os cancelados (os cancelados aparecem ao lado); (b) tudo o que foi lançado, inclusive o que depois foi cancelado. Se o Agile calcula de outro jeito, me mande um fechamento dele |
-| **P2** | A taxa de serviço (10%) entra no faturamento? | **(a) não: aparece separada**, porque é da gorjeta; (b) sim |
-| **P3** | Quando o atendente informa quantas pessoas há na mesa? | **(a) ao pedir a conta**, um toque, sem atrasar o pedido; (b) ao abrir a mesa; (c) não importa, esquecer clientes. E no balcão: contar 1 pessoa por conta? |
-| **P4** | A venda é de quem lançou o item ou de quem abriu a mesa? | **(a) venda e itens para quem lançou; mesas e tempo para quem abriu**; (b) tudo para quem abriu. Um garçom lança em mesa de outro? O caixa lança pelos garçons? |
-| **P5** | Digitar o NSU a cada cartão? | **(a) campo opcional**, e o relatório mostra o que ficou sem; (b) obrigatório (conferência melhor, fila mais lenta); (c) não pedir e conferir só por total |
-| **P6** | Quantas maquininhas a casa usa, de quais empresas? | Se for mais de uma da mesma empresa e você confere cada uma, o PDV passa a perguntar qual |
-| **P7** | O que é Bar e o que é Cozinha? Há outros setores (pizzaria, buffet, sobremesa)? | **(a) Bar, Cozinha e Outros, marcados no grupo** |
-| **P8** | "Quase não vende" é quanto? | **(a) até 3 unidades em 30 dias**; (b) outro número |
-| **P9** | A partir de quando um atendente aparece como "fora do padrão"? | **(a) o dobro do normal da casa, com pelo menos 20 contas no período**; (b) outro corte |
-| **P10** | Quem, além de você, vê o painel? E quem vê o relatório por atendente? | **(a) painel: gerência; atendentes e pagamentos: só você e quem você marcar** |
-| **P11** | Você precisa ver o painel de casa já no piloto? | **(a) não: na loja basta**; (b) sim, e então a cópia na nuvem (A4) vira prioridade |
+| **P1** | Faturamento bruto | O que foi vendido, antes do desconto, sem os cancelados, que aparecem ao lado |
+| **P2** | Taxa de serviço (10%) | Fora do faturamento: aparece separada, porque é da gorjeta |
+| **P3** | Pessoas na mesa | Perguntar ao pedir a conta, com um toque, sem atrasar o pedido |
+| **P4** | De quem é a venda | Venda e itens para quem lançou; mesas e tempo para quem abriu |
+| **P5** | NSU do cartão | Campo opcional; o relatório mostra o que ficou sem |
+| **P7** | Setores | Bar, Cozinha e Outros, marcados no grupo do produto |
+| **P8** | Quase não vende | Até 3 unidades em 30 dias |
+| **P9** | Fora do padrão | O dobro do normal da casa, com pelo menos 20 contas no período |
+| **P10** | Quem vê | Painel: gerência. Atendentes e pagamentos: só o dono e quem ele marcar |
+| **P11** | Ver de casa no piloto | Não: na loja basta. A cópia na nuvem (A4) não muda de prioridade |
+
+### Ainda em aberto
+
+| Assunto | O que fazer enquanto isso |
+|---|---|
+| **P6:** quantas maquininhas a casa usa, de quais empresas, e se cada uma é conferida em separado | O PR 3 faz o NSU/autorização; a escolha da maquininha fica para depois da resposta |
+| Balcão: contar 1 pessoa por conta? (não tinha recomendação) | Proposta para o PR 2: contar 1 e deixar alterar. Confirmar antes de fazer |
+| Fechamento do Agile, para comparar o cálculo do bruto | Não trava os PRs; pedir antes do piloto |
 
 ## 10. O que este plano não cobre
 
