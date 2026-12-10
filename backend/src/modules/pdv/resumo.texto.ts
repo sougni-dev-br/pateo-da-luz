@@ -92,7 +92,8 @@ export async function dadosDoTurno(turnoId: string): Promise<DadosDoTurno> {
   const config = await prisma.pdvConfiguracao.findUnique({ where: { id: "unica" }, select: { limiteAlertaDiferenca: true } });
   const [fechados, cancelados, itensCancelados, pagamentos, estornos, movimentos, caixas] = await Promise.all([
     prisma.pdvPedido.findMany({ where: { turnoId, status: "FECHADO" }, select: { total: true, taxaServicoValor: true, descontoValor: true, acrescimoValor: true } }),
-    prisma.pdvPedido.count({ where: { turnoId, status: "CANCELADO" } }),
+    // A conta juntada a outra sai como CANCELADO, mas ninguém cancelou venda: os itens seguiram para o destino.
+    prisma.pdvPedido.count({ where: { turnoId, status: "CANCELADO", comanda: { juntadaEmId: null } } }),
     prisma.pdvItemPedido.count({ where: { pedido: { turnoId }, status: { in: ["CANCELADO", "PERDA"] } } }),
     prisma.pdvPagamento.groupBy({ by: ["forma"], where: { status: "APROVADO", pedido: { turnoId, status: "FECHADO" } }, _sum: { valor: true, trocoValor: true } }),
     prisma.pdvPagamento.findMany({ where: { status: "CANCELADO", pedido: { turnoId } }, select: { valor: true } }),

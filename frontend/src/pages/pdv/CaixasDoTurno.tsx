@@ -1,9 +1,10 @@
-import { CheckCircle2, EyeOff, Wallet } from "lucide-react";
+import { CheckCircle2, EyeOff, Printer, Wallet } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CaixaDoTurno, type CaixasDoTurno as Lista, type Forma } from "../../api/pdv";
 import { Alert, Button, TextField } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
+import { useImpressaoDoFechamento } from "./ImpressaoDoFechamento";
 import { useAcao } from "./useAcao";
 
 /** Diferença ao vivo da contagem: contado − esperado, em centavos. Campo vazio ou inválido → null. */
@@ -52,7 +53,7 @@ export function CaixasDoTurno({ lista, euId, podeEntregar, pedeSenha = false, ao
                 {c.conferidoPor ? ` · conferido por ${c.conferidoPor} às ${hora(c.conferidoEm)}` : ""}
               </span>
             </div>
-            <AcaoDoCaixa caixa={c} turnoVendendo={turno.status === "ABERTO"} euId={euId} podeConferir={podeConferir} podeEntregar={podeEntregar} pedeSenha={pedeSenha} aoMudar={aoMudar} />
+            <AcaoDoCaixa caixa={c} turno={turno} turnoVendendo={turno.status === "ABERTO"} euId={euId} podeConferir={podeConferir} podeEntregar={podeEntregar} pedeSenha={pedeSenha} aoMudar={aoMudar} />
           </li>
         ))}
       </ul>
@@ -60,8 +61,8 @@ export function CaixasDoTurno({ lista, euId, podeEntregar, pedeSenha = false, ao
   );
 }
 
-type PropsDaAcao = { caixa: CaixaDoTurno; turnoVendendo: boolean; euId: string | null; podeConferir: boolean; podeEntregar: boolean; pedeSenha: boolean; aoMudar: () => void };
-function AcaoDoCaixa({ caixa, turnoVendendo, euId, podeConferir, podeEntregar, pedeSenha, aoMudar }: PropsDaAcao) {
+type PropsDaAcao = { caixa: CaixaDoTurno; turno: Lista["turno"]; turnoVendendo: boolean; euId: string | null; podeConferir: boolean; podeEntregar: boolean; pedeSenha: boolean; aoMudar: () => void };
+function AcaoDoCaixa({ caixa, turno, turnoVendendo, euId, podeConferir, podeEntregar, pedeSenha, aoMudar }: PropsDaAcao) {
   if (caixa.status === "ABERTO") {
     // A gaveta do ponto só é entregue depois de encerrar as vendas: entregar antes prenderia as contas do salão.
     if (caixa.modo === "FIXO" && turnoVendendo) return podeEntregar ? <p className="pdv-muted">A contagem deste caixa é feita depois de encerrar as vendas do turno.</p> : null;
@@ -77,7 +78,7 @@ function AcaoDoCaixa({ caixa, turnoVendendo, euId, podeConferir, podeEntregar, p
     if (caixa.modo === "POR_PESSOA" && caixa.responsavelId === euId) return <Alert tone="info">Este caixa é seu: outra pessoa confere.</Alert>;
     return <Conferencia caixa={caixa} pedeSenha={pedeSenha} aoConferir={aoMudar} />;
   }
-  return <ResultadoDaConferencia caixa={caixa} />;
+  return <ResultadoDaConferencia caixa={caixa} turno={turno} />;
 }
 
 function AbrirMeuCaixa({ turnoId, aoAbrir }: { turnoId: string; aoAbrir: () => void }) {
@@ -204,8 +205,9 @@ function Conferencia({ caixa, pedeSenha, aoConferir }: { caixa: CaixaDoTurno; pe
   );
 }
 
-function ResultadoDaConferencia({ caixa }: { caixa: CaixaDoTurno }) {
+function ResultadoDaConferencia({ caixa, turno }: { caixa: CaixaDoTurno; turno: Lista["turno"] }) {
   const { contagens } = caixa.conferencia!;
+  const impressao = useImpressaoDoFechamento();
   return (
     <>
       <ul className="pdv-lista-simples">
@@ -217,6 +219,8 @@ function ResultadoDaConferencia({ caixa }: { caixa: CaixaDoTurno }) {
         ))}
       </ul>
       {caixa.justificativaDiferenca && <p className="pdv-muted">Justificativa: {caixa.justificativaDiferenca}</p>}
+      <Button size="sm" variant="secondary" onClick={() => impressao.imprimir({ turno, caixa })}><Printer size={16} aria-hidden /> Imprimir fechamento</Button>
+      {impressao.portal}
     </>
   );
 }
