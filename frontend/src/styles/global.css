@@ -9161,6 +9161,46 @@ details[open] .modal-section-summary::before {
   font-size: 13px;
 }
 
+/* ── Período em andamento ── */
+.dre-recorte-aviso {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dre-recorte-aviso strong {
+  color: var(--ink);
+}
+
+.dre-th-sub {
+  display: block;
+  font-size: 10px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* Fora da receita, a coluna de comparação traz o período anterior inteiro: dizer isso na célula. */
+.dre-table--andamento tr:not(.dre-row--recorte) > td[data-cell-label="Anterior"]::after,
+.dre-table--andamento tr:not(.dre-row--recorte) > td[data-cell-label="Ano ant."]::after {
+  content: " inteiro";
+  font-size: 10px;
+  color: var(--muted);
+}
+
+/* No celular cada célula vira "rótulo ····· valor": o aviso acompanha o rótulo. */
+@media (max-width: 700px) {
+  .dre-table--andamento tr:not(.dre-row--recorte) > td[data-cell-label="Anterior"]::before,
+  .dre-table--andamento tr:not(.dre-row--recorte) > td[data-cell-label="Ano ant."]::before {
+    content: attr(data-cell-label) " (inteiro)";
+  }
+
+  .dre-table--andamento tr:not(.dre-row--recorte) > td[data-cell-label="Anterior"]::after,
+  .dre-table--andamento tr:not(.dre-row--recorte) > td[data-cell-label="Ano ant."]::after {
+    content: none;
+  }
+}
+
 /* ── Variação nos cartões ── */
 .dre-card-delta {
   font-size: 12px;

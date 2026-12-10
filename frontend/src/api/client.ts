@@ -5569,10 +5569,20 @@ function consultaDreQs(params: DREConsulta): Record<string, string> {
   return { year: String(params.year), month: String(params.month) };
 }
 
+export type DREReceitaDoTrecho = Pick<DRESummary["revenue"], "byChannel" | "grossAmount" | "serviceAmount" | "platformCommission" | "netAmount">;
+
+/** Período em andamento: a receita é comparada pelos mesmos dias. `ate` é o último dia lançado. */
+export type DRERecorte = {
+  ate: string | null;
+  atual: DREReceitaDoTrecho | null;
+  anterior: { rotulo: string; receita: DREReceitaDoTrecho } | null;
+  anoAnterior: { rotulo: string; receita: DREReceitaDoTrecho } | null;
+};
+
 export function getDRESummary(params: DREConsulta & { comparatives?: boolean }) {
   const qs = consultaDreQs(params);
   if (params.comparatives === false) qs.comparatives = "false";
-  return request<{ current: DRESummary; prevMonth: DRESummary | null; prevYear: DRESummary | null }>(
+  return request<{ current: DRESummary; prevMonth: DRESummary | null; prevYear: DRESummary | null; recorte?: DRERecorte | null }>(
     `/dre/summary${toQueryString(qs)}`,
     undefined,
     DRE_ANO_TIMEOUT_MS

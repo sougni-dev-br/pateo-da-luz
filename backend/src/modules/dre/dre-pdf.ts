@@ -275,7 +275,7 @@ function tableRow(
 
 // ─── Main export ───────────────────────────────────────────────────────────────
 
-export function createDrePdf(data: DreSummary, extras?: { operationalUncatCount?: number; operationalUncatTotal?: number }): Buffer {
+export function createDrePdf(data: DreSummary, extras?: { operationalUncatCount?: number; operationalUncatTotal?: number; receitaAte?: string }): Buffer {
   const cv = new Canvas();
 
   const dateFrom = fmtDate(data.period.from);
@@ -320,6 +320,11 @@ export function createDrePdf(data: DreSummary, extras?: { operationalUncatCount?
   cv.txt("DRE Gerencial", MX, y, 13, F_BOLD, C_INK);
   y -= 18;
   cv.txt(`Periodo: ${periodLabel}`, MX, y, 8.5, F_REG, C_MUTED);
+  if (extras?.receitaAte) {
+    const [, mes, dia] = extras.receitaAte.split("-");
+    y -= 11;
+    cv.txt(`Periodo em andamento: receita lancada ate ${dia}/${mes}; CMV e despesas sao parciais.`, MX, y, 8, F_REG, C_MUTED);
+  }
 
   // Status badge
   const sLabel = status;
