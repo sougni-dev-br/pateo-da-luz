@@ -1,6 +1,6 @@
 # PDV — plano para corrigir conta já fechada
 
-Status: proposta, aguardando as decisões do dono. Nada programado. Base: `feat/pdv-relatorios-calculo` (`ebff8ba2`).
+Status: em 10/12/2026 o dono aceitou as quatro recomendações (D1 a D4). Entrega 1 em andamento. Base: `feat/pdv-relatorios-calculo` (`ebff8ba2`).
 
 ## 1. O que o PDV faz hoje (conferido no código)
 
