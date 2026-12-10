@@ -44,6 +44,9 @@ import { oilCollectionsRouter } from "./modules/oil-collections/oil-collection.r
 import { planningRouter } from "./modules/planning/planejamento.routes.js";
 import { taxPaymentRouter } from "./modules/tax-payments/tax-payment.routes.js";
 import { companyRouter } from "./modules/companies/company.routes.js";
+import { customersRouter } from "./modules/customers/customers.routes.js";
+import { reservationEventsRouter } from "./modules/reservation-events/events.routes.js";
+import { reservationsRouter } from "./modules/reservations/reservations.routes.js";
 import { employeeRouter } from "./modules/payroll/employee.routes.js";
 import { fichaImportacaoRouter } from "./modules/payroll/ficha-importacao.routes.js";
 import { fichaCadastralRouter } from "./modules/payroll/ficha-cadastral.routes.js";
@@ -109,6 +112,10 @@ app.use("/public/delivery/noventa-nove", express.json({
 // Um cenário de planejamento tem poucos KB (12 meses de premissas e no máximo 40 linhas de gasto): corpo pequeno
 // também aqui, antes do parser geral de 25 MB, que então pula o corpo já lido.
 app.use("/planning", express.json({ limit: "256kb" }));
+// Ficha de cliente e reserva têm poucos KB.
+app.use("/customers", express.json({ limit: "256kb" }));
+app.use("/reservations", express.json({ limit: "256kb" }));
+app.use("/reservation-events", express.json({ limit: "256kb" }));
 app.use("/calendario", express.json({ limit: "64kb" }));
 app.use("/pdv", express.json({ limit: "64kb" }));
 app.use("/pdv-aparelho", express.json({ limit: "64kb" }));
@@ -196,6 +203,9 @@ app.use("/reimbursements", reimbursementsRouter);
 app.use("/oil-collections", oilCollectionsRouter);
 app.use("/planning", planningRouter);
 app.use("/companies", companyRouter);
+app.use("/customers", customersRouter);
+app.use("/reservations", reservationsRouter);
+app.use("/reservation-events", reservationEventsRouter);
 // Antes de "/employees": o prefixo mais específico é resolvido primeiro.
 app.use("/employees/ficha-registro", fichaImportacaoRouter);
 app.use("/employees", employeeRouter);

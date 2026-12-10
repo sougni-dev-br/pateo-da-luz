@@ -1,5 +1,5 @@
 import { ArrowLeft, LogOut, RefreshCw, ShieldCheck, UserRound, Wallet } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent } from "react";
 
 import {
   aparelhoPdv, esquecerAparelho, EVENTO_APARELHO_INVALIDO, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, tokenDoAparelho, usarAparelho,
@@ -14,15 +14,21 @@ import { MapaDeMesas } from "./MapaDeMesas";
 import "./pdv.css";
 import "./pdv-terminal.css";
 
-// As chamadas do PDV desta página vão para /pdv-aparelho, com o token do aparelho (nunca o login do ERP).
-usarAparelho(true);
-
 /**
  * /pdv-terminal: o PDV do aparelho pareado, fora do login do ERP (decisão D7). O aparelho fica logado (só o
  * gestor revoga); quem lança se identifica com nome e senha do PDV. Sem token: tela de pareamento.
  */
 export default function PdvTerminal() {
   const [pareado, setPareado] = useState(() => Boolean(tokenDoAparelho()));
+
+  // Enquanto esta tela está aberta, as chamadas do PDV vão para /pdv-aparelho, com o token do aparelho (nunca o login
+  // do ERP). Ao sair, voltam ao ERP: o PDV e o fiscal do ERP não podem herdar o modo do aparelho. Efeito de layout:
+  // roda antes dos efeitos passivos das telas filhas, que são os que chamam o servidor. Tela filha não chama o servidor
+  // em useLayoutEffect próprio (esse rodaria antes deste).
+  useLayoutEffect(() => {
+    usarAparelho(true);
+    return () => usarAparelho(false);
+  }, []);
 
   useEffect(() => {
     const desparear = () => { esquecerAparelho(); setPareado(false); };

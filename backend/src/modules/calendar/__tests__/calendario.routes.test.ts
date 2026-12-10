@@ -8,6 +8,7 @@ vi.mock("../../../config/database.js", () => {
   const prisma: Record<string, unknown> = {
     calendarCategory: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     calendarNote: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(), create: vi.fn(), update: vi.fn() },
+    reservationArea: { findMany: vi.fn(), findUnique: vi.fn() },
     calendarNoteCompletion: { upsert: vi.fn(), deleteMany: vi.fn(), findUnique: vi.fn() },
     calendarDate: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     user: { findMany: vi.fn(async () => [{ id: "u1", name: "Operador" }]) },
@@ -50,6 +51,8 @@ beforeEach(() => {
   db.calendarCategory.findUnique.mockResolvedValue(categoria);
   db.calendarCategory.findMany.mockResolvedValue([categoria]);
   db.calendarDate.findMany.mockResolvedValue([]);
+  db.reservationArea.findMany.mockResolvedValue([{ id: "a1", name: "Varanda", isActive: true }]);
+  db.reservationArea.findUnique.mockResolvedValue({ id: "a1", isActive: true });
   db.calendarNote.findMany.mockResolvedValue([]);
   db.calendarNote.count.mockResolvedValue(0);
   db.calendarNote.findFirst.mockResolvedValue(registro());
@@ -320,5 +323,30 @@ describe("datas", () => {
     ["única sem data", { rule: "UNICA" }],
   ])("recusa %s", async (_nome, campos) => {
     await request(app).post("/calendario/datas").send({ ...regra, ...campos }).expect(400);
+  });
+});
+
+describe("ambiente da anotação", () => {
+  test("as opções trazem os ambientes das Reservas", async () => {
+    const { body } = await request(app).get("/calendario/opcoes").expect(200);
+    expect(body.ambientes).toEqual([{ id: "a1", name: "Varanda", isActive: true }]);
+  });
+
+  test("grava o ambiente escolhido", async () => {
+    await request(app).post("/calendario/anotacoes").send(corpo({ areaId: "a1" })).expect(201);
+    expect(db.calendarNote.create.mock.lastCall[0].data).toMatchObject({ areaId: "a1" });
+  });
+
+  test.each([["inexistente", null], ["desativado", { id: "a9", isActive: false }]])("recusa ambiente %s", async (_caso, achado) => {
+    db.reservationArea.findUnique.mockResolvedValue(achado);
+    const { body } = await request(app).post("/calendario/anotacoes").send(corpo({ areaId: "a9" })).expect(400);
+    expect(body.message).toBe("Escolha um ambiente ativo.");
+    expect(db.calendarNote.create).not.toHaveBeenCalled();
+  });
+
+  test("a edição mantém o ambiente que foi desativado depois", async () => {
+    db.calendarNote.findFirst.mockResolvedValue(registro({ areaId: "a9" }));
+    db.reservationArea.findUnique.mockResolvedValue({ id: "a9", isActive: false });
+    await request(app).put("/calendario/anotacoes/n1").send(corpo({ areaId: "a9" })).expect(200);
   });
 });

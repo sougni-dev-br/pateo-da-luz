@@ -1,4 +1,5 @@
 // A1 (g): categorias próprias do PDV e a tela fiscal pela pessoa do PDV (GET /pdv/eu), não pela conta do ERP.
+// A1 (h): a tela fiscal também na gestão do aparelho, sem o ERP.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -128,6 +129,17 @@ describe("Fiscal do PDV pela pessoa do PDV (A1 (g))", () => {
     expect(await screen.findByRole("button", { name: /Ligar a emissão/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Salvar emitente" })).toBeTruthy();
   });
+  test("na gestão do aparelho, sem ERP: sem o atalho de volta ao PDV do ERP nem a escolha de empresa", async () => {
+    vi.mocked(pdv.eu).mockResolvedValue(euCom({ "pdv-fiscal": { ...VER, admin: true, approve: true } }));
+    vi.mocked(pdvFiscal.cadastros).mockResolvedValue({ ...fiscal, temErp: false });
+    naRota(<FiscalDoPdv noAparelho />, "/pdv-terminal");
+    expect(await screen.findByRole("button", { name: "Salvar emitente" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Voltar ao PDV/ })).toBeNull();
+    expect(screen.queryByLabelText(/Empresa/)).toBeNull();
+    // O pacote do contador baixa pelo login do ERP: no aparelho nem aparece.
+    expect(screen.queryByRole("tab", { name: "Exportação para o contador" })).toBeNull();
+  });
+
   test("exportação para o contador: só aparece para quem aprova no fiscal (o XML traz o CPF inteiro)", async () => {
     vi.mocked(pdv.eu).mockResolvedValue(euCom({ "pdv-fiscal": { ...VER, edit: true } }));
     vi.mocked(pdvFiscal.cadastros).mockResolvedValue(fiscal);

@@ -4,6 +4,7 @@ import {
   BarChart3,
   Building2,
   Calculator,
+  CalendarCheck,
   CalendarDays,
   ChefHat,
   Tags,
@@ -82,6 +83,14 @@ import { Login } from "./pages/Login";
 import { isLocal } from "./utils/env";
 import { ROTAS_RH, rotaNovaDe } from "./pages/rh/rotasRh";
 
+const AgendaReservas = lazy(() => import("./pages/reservas/AgendaReservas").then((module) => ({ default: module.AgendaReservas })));
+const NovaReserva = lazy(() => import("./pages/reservas/NovaReserva").then((module) => ({ default: module.NovaReserva })));
+const Clientes = lazy(() => import("./pages/reservas/clientes/Clientes").then((module) => ({ default: module.Clientes })));
+const NovoCliente = lazy(() => import("./pages/reservas/clientes/NovoCliente").then((module) => ({ default: module.NovoCliente })));
+const FichaDoCliente = lazy(() => import("./pages/reservas/clientes/FichaDoCliente").then((module) => ({ default: module.FichaDoCliente })));
+const Eventos = lazy(() => import("./pages/reservas/eventos/Eventos").then((module) => ({ default: module.Eventos })));
+const DetalheDoEvento = lazy(() => import("./pages/reservas/eventos/DetalheDoEvento").then((module) => ({ default: module.DetalheDoEvento })));
+const DetalheDaReserva = lazy(() => import("./pages/reservas/DetalheDaReserva").then((module) => ({ default: module.DetalheDaReserva })));
 const Audit = lazy(() => import("./pages/Audit").then((module) => ({ default: module.Audit })));
 const CatalogImports = lazy(() => import("./pages/CatalogImports").then((module) => ({ default: module.CatalogImports })));
 const Cards = lazy(() => import("./pages/Cards").then((module) => ({ default: module.Cards })));
@@ -204,6 +213,14 @@ const sections = [
   { id: "purchase-orders", label: "Pedidos de compra", icon: ClipboardList, showInSidebar: true, group: "Operação", path: "/compras/pedidos", matchers: ["/compras/pedidos"], description: "Do pedido gerado pela requisição ou pelo planejamento até a entrega: revisão, aprovação, envio ao fornecedor e recebimento." },
   { id: "events", label: "Painel de eventos", icon: CalendarDays, showInSidebar: true, group: "Operação", path: "/operacao/eventos", matchers: ["/operacao/eventos"], description: "Eventos do centro de convenções, do teatro e grupos: histórico de cada um e sugestão de buffet para cada dia" },
   { id: "oil-collections", label: "Coleta de óleo", icon: Droplets, showInSidebar: true, group: "Operação", path: "/operacao/coleta-oleo", matchers: ["/operacao/coleta-oleo"], description: "Certificados de destino final do óleo de fritura e conferência do PIX da coleta" },
+  { id: "reservations", label: "Agenda", icon: CalendarCheck, showInSidebar: true, group: "Reservas & Eventos", path: "/reservas/agenda", matchers: ["/reservas/agenda"], description: "Reservas por dia, semana e mês, com a lotação de cada turno", hidePageHeader: true },
+  // Cadastro rápido: tela da própria Agenda; quem não pode criar recebe a explicação na tela.
+  { id: "reservations-new", label: "Nova reserva", icon: CalendarCheck, showInSidebar: false, group: "Reservas & Eventos", path: "/reservas/nova", matchers: ["/reservas/nova"], permissionId: "reservations", description: "Telefone, tipo, data, turno e pessoas; o restante é opcional", hidePageHeader: true },
+  // Antes de "reservations-detail": "/reservas/eventos" e "/reservas/clientes" também casariam com "/reservas/:id".
+  { id: "reservation-events", label: "Eventos reservados", icon: CalendarDays, showInSidebar: true, group: "Reservas & Eventos", path: "/reservas/eventos", matchers: ["/reservas/eventos", "/reservas/eventos/:id"], description: "Orçamentos, funil comercial, parcelas e programação dos eventos", hidePageHeader: true },
+  { id: "customers", label: "Clientes", icon: UsersIcon, showInSidebar: true, group: "Reservas & Eventos", path: "/reservas/clientes", matchers: ["/reservas/clientes", "/reservas/clientes/novo", "/reservas/clientes/:id"], description: "Base de clientes, consentimento para divulgação e histórico de visitas", hidePageHeader: true },
+  // Depois de "reservations-new": a primeira rota que casar é a usada, e "/reservas/nova" também casaria aqui.
+  { id: "reservations-detail", label: "Reserva", icon: CalendarCheck, showInSidebar: false, group: "Reservas & Eventos", path: "/reservas/agenda", matchers: ["/reservas/:id"], permissionId: "reservations", description: "Dados, chegada, consumo e histórico da reserva", hidePageHeader: true },
   { id: "payables", label: "Contas a pagar", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/contas-a-pagar", matchers: ["/financeiro/contas-a-pagar"] },
   { id: "installment-plans", label: "Parcelamentos", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/parcelamentos", matchers: ["/financeiro/parcelamentos"], description: "Dívidas parceladas com fornecedores: cada parcela vira uma conta a pagar" },
   { id: "receivables", label: "Contas a receber", icon: WalletCards, showInSidebar: true, group: "Financeiro", path: "/financeiro/contas-a-receber", matchers: ["/financeiro/contas-a-receber"], description: "Repasses do iFood, 99 Food e Keeta, eventos, coleta de óleo e outros valores a receber" },
@@ -866,6 +883,14 @@ export function App() {
               <Route path="/calendario" element={<Calendario />} />
               <Route path="/calendario/lousa" element={<LousaDaEquipe />} />
               <Route path="/operacao/eventos" element={<PainelEventos />} />
+              <Route path="/reservas/agenda" element={<AgendaReservas />} />
+              <Route path="/reservas/nova" element={<NovaReserva />} />
+              <Route path="/reservas/eventos" element={<Eventos />} />
+              <Route path="/reservas/eventos/:id" element={<DetalheDoEvento />} />
+              <Route path="/reservas/clientes" element={<Clientes />} />
+              <Route path="/reservas/clientes/novo" element={<NovoCliente />} />
+              <Route path="/reservas/clientes/:id" element={<FichaDoCliente />} />
+              <Route path="/reservas/:id" element={<DetalheDaReserva />} />
               <Route path="/financeiro/dre" element={<DRE />} />
               <Route path="/financeiro/impostos" element={<TaxPayments user={user} />} />
               <Route path="/financeiro/ciclos-fornecedor" element={<SupplierCycles />} />

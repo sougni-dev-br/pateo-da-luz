@@ -18,11 +18,13 @@ import {
   downloadDrePdf,
   getDRECategories,
   getDREDrill,
+  getDRELineDrill,
   getDREPending,
   getDRESummary,
   saveDRECategory as saveDRECategoryApi,
   seedDRECategories,
   type DRECategory,
+  type DRELinhaDetalhe,
   type DREExpenseGroup,
   type DREPendingRow,
   type DRESummary,
@@ -33,6 +35,11 @@ import { hasPermission } from "../lib/permissions";
 import { Alert, Button, IconButton, Money, Select, Tabs, useFormatCurrency } from "../design-system";
 import { formatDate } from "../utils/format";
 import { dataLocalIso } from "../lib/datas";
+import { DREEvolucao } from "./dre/DREEvolucao";
+import { DREFiltro } from "./dre/DREFiltro";
+import {
+  consultaDoPeriodo, rotuloDoPeriodo, rotulosDeComparacao, variacaoPercentual, type PeriodoDre,
+} from "./dre/periodo";
 
 // ─────────────────────────────────────────────
 // Types
@@ -55,21 +62,27 @@ type DrillRow = {
   status: string;
   dreCategoryId: string | null;
   dreCategoryName: string;
-  // "EXTRA" = diária de extra (não é parcela de compra: sem troca de categoria).
-  origem?: "EXTRA";
+  // "EXTRA" = diária de extra; "FOLHA" = item da folha (não são parcela de compra: sem troca de categoria).
+  origem?: "EXTRA" | "FOLHA" | "GUIA" | "ITEM";
+  produto?: string;
+  tipoGuia?: string;
+  tipoFolha?: string;
+  periodoFolha?: string;
+  // Gorjeta repassada que está dentro do valor lançado e já saiu de Pessoal (ver dre-gorjeta.ts).
+  gorjetaAbatida?: number;
 };
 
-type FilterMode = "month" | "range";
+const TIPO_FOLHA_LABEL: Record<string, string> = {
+  SALARIO: "Salário", RESCISAO: "Rescisão", ADIANTAMENTO: "Adiantamento",
+  VALE_TRANSPORTE: "Vale-transporte", FERIAS: "Férias", DECIMO_TERCEIRO: "13º salário",
+};
+
 type Mode = "dre" | "categories" | "classify";
 
 // ─────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────
 
-const MONTHS = [
-  "Janeiro","Fevereiro","Março","Abril","Maio","Junho",
-  "Julho","Agosto","Setembro","Outubro","Novembro","Dezembro",
-];
 
 function pct(v: number | null | undefined, decimals = 1) {
   if (v == null || !isFinite(v)) return "—";
@@ -94,7 +107,7 @@ function colorClass(v: number) {
 function statusLabel(s: string) {
   const map: Record<string, string> = {
     OPEN: "Aberto", PAID: "Pago", PAID_LATE: "Pago c/ atraso",
-    OVERDUE: "Vencido", CANCELLED: "Cancelado",
+    OVERDUE: "Vencido", CANCELLED: "Cancelado", COMPRA: "Compra",
   };
   return map[s] ?? s;
 }
@@ -118,27 +131,39 @@ export function DRE() {
   const [mode, setMode] = useState<Mode>("dre");
   const now = new Date();
 
-  // Filter state
-  const [filterMode, setFilterMode] = useState<FilterMode>("month");
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [fromDate, setFromDate] = useState(toDateInput(new Date(now.getFullYear(), now.getMonth(), 1)));
-  const [toDate, setToDate] = useState(toDateInput(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
+  // Período escolhido (mês, trimestre, semestre, ano ou intervalo livre)
+  const [periodo, setPeriodo] = useState<PeriodoDre>(() => ({
+    mode: "month",
+    year: now.getFullYear(),
+    month: now.getMonth() + 1,
+    quarter: Math.floor(now.getMonth() / 3) + 1,
+    semester: now.getMonth() < 6 ? 1 : 2,
+    from: toDateInput(new Date(now.getFullYear(), now.getMonth(), 1)),
+    to: toDateInput(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
+  }));
   const [comparatives, setComparatives] = useState(true);
+  // Navegar rápido pelas setas dispara várias cargas: só a última vale.
+  const cargaRef = useRef(0);
+  // O mesmo para os detalhamentos: resposta de um período anterior não pode cair sob o total novo.
+  const detalheRef = useRef(0);
 
   const [data, setData] = useState<{
     current: DRESummary;
     prevMonth: DRESummary | null;
     prevYear: DRESummary | null;
+    periodo: PeriodoDre;
   } | null>(null);
   const [categories, setCategories] = useState<DRECategory[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
-  const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
+  const [gruposAbertos, setGruposAbertos] = useState<Set<string>>(() => new Set());
   const [expandedExpense, setExpandedExpense] = useState<string | null>(null);
   const [drillRows, setDrillRows] = useState<DrillRow[]>([]);
   const [drillLoading, setDrillLoading] = useState(false);
+  const [linhaAberta, setLinhaAberta] = useState<string | null>(null);
+  const [linhaDetalhe, setLinhaDetalhe] = useState<DRELinhaDetalhe | null>(null);
+  const [linhaLoading, setLinhaLoading] = useState(false);
   const { notice, setNotice } = useNotice();
 
   // AbortError = timeout interno do fetchWithTimeout ou cancelamento do browser.
@@ -163,18 +188,21 @@ export function DRE() {
   // Carrega DRE summary + categorias usando allSettled:
   // se o summary falhar (lento, timeout, sem dados), as categorias ainda carregam.
   async function load() {
+    const carga = ++cargaRef.current;
     setLoading(true);
     setLoadError(false);
+    detalheRef.current++;
+    setExpandedExpense(null);
+    setLinhaAberta(null);
     try {
-      const params =
-        filterMode === "month"
-          ? { year, month, comparatives }
-          : { from: fromDate, to: toDate, comparatives };
+      const params = { ...consultaDoPeriodo(periodo), comparatives };
 
       const [summaryResult, catsResult] = await Promise.allSettled([
         getDRESummary(params),
         getDRECategories(true),
       ]);
+
+      if (carga !== cargaRef.current) return;
 
       if (catsResult.status === "fulfilled") {
         setCategories(catsResult.value);
@@ -183,36 +211,33 @@ export function DRE() {
       }
 
       if (summaryResult.status === "fulfilled") {
-        setData(summaryResult.value);
+        setData({ ...summaryResult.value, periodo });
       } else if (!isAbortError(summaryResult.reason)) {
         const msg =
           summaryResult.reason instanceof Error
             ? summaryResult.reason.message
             : "Erro ao carregar resumo do DRE.";
         setNotice({ tone: "error", message: msg });
+        setData(null);
         setLoadError(true);
       }
     } finally {
-      setLoading(false);
+      if (carga === cargaRef.current) setLoading(false);
     }
   }
 
-  useEffect(() => { load(); }, [year, month, filterMode, comparatives]);
-
-  function handleFromToLoad() { load(); }
+  // No período livre as datas só valem ao clicar em "Aplicar".
+  useEffect(() => { load(); }, [periodo.mode, periodo.year, periodo.month, periodo.quarter, periodo.semester, comparatives]);
 
   async function toggleDrill(dreCategoryId: string | null) {
     const key = dreCategoryId ?? "__uncategorized__";
     if (expandedExpense === key) { setExpandedExpense(null); return; }
     setExpandedExpense(key);
     setDrillLoading(true);
+    const pedido = ++detalheRef.current;
     try {
-      const params =
-        filterMode === "month"
-          ? { year, month, dreCategoryId: dreCategoryId ?? undefined }
-          : { year: new Date(fromDate).getFullYear(), month: new Date(fromDate).getMonth() + 1, dreCategoryId: dreCategoryId ?? undefined };
-      const rows = await getDREDrill(params);
-      setDrillRows(rows);
+      const rows = await getDREDrill({ ...consultaDoPeriodo(periodo), dreCategoryId: dreCategoryId ?? undefined });
+      if (pedido === detalheRef.current) setDrillRows(rows);
     } catch {
       setNotice({ tone: "error", message: "Erro ao carregar detalhes." });
     } finally {
@@ -220,15 +245,38 @@ export function DRE() {
     }
   }
 
+  // Abre/fecha o detalhe de uma linha de receita ou CMV (a chave inclui o canal, para cada canal abrir o seu).
+  async function toggleLinha(linha: string, canal?: string) {
+    const chave = `${linha}:${canal ?? ""}`;
+    if (linhaAberta === chave) { setLinhaAberta(null); return; }
+    setLinhaAberta(chave);
+    setLinhaDetalhe(null);
+    setLinhaLoading(true);
+    const pedido = ++detalheRef.current;
+    try {
+      const detalhe = await getDRELineDrill({ linha, canal, ...consultaDoPeriodo(periodo) });
+      if (pedido === detalheRef.current) setLinhaDetalhe(detalhe);
+    } catch {
+      setNotice({ tone: "error", message: "Erro ao carregar detalhes." });
+      setLinhaAberta(null);
+    } finally {
+      setLinhaLoading(false);
+    }
+  }
+
+  // Props do DRERow para a linha ficar clicável.
+  const detalheDe = (linha: string, canal?: string) => ({
+    aberto: linhaAberta === `${linha}:${canal ?? ""}`,
+    onToggle: () => toggleLinha(linha, canal),
+    loading: linhaLoading,
+    dados: linhaDetalhe,
+  });
+
   async function handleExportPdf() {
     if (!data || loading) return;
     setPdfLoading(true);
     try {
-      const pdfParams =
-        filterMode === "month"
-          ? { year, month }
-          : { from: fromDate, to: toDate };
-      await downloadDrePdf(pdfParams);
+      await downloadDrePdf(consultaDoPeriodo(periodo));
       setNotice({ tone: "success", message: "PDF gerado com sucesso." });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro ao gerar PDF.";
@@ -252,12 +300,25 @@ export function DRE() {
   const pm  = data?.prevMonth;
   const py  = data?.prevYear;
 
-  const periodLabel = filterMode === "month"
-    ? `${MONTHS[month - 1]} / ${year}`
-    : `${fromDate} → ${toDate}`;
+  const periodLabel = rotuloDoPeriodo(periodo);
+  const rotulos = rotulosDeComparacao(periodo);
+  // Cartões comparam com o período anterior; no ano (sem ele) comparam com o ano anterior.
+  const base = pm ?? py;
+  const rotuloBase = pm ? rotulos.anterior : rotulos.anoAnterior;
+  const delta = (atual: number, anterior: number | undefined, bomSeSobe: boolean) =>
+    base && rotuloBase ? { valor: variacaoPercentual(atual, anterior), bomSeSobe, rotulo: rotuloBase } : undefined;
+  const todosAbertos = !!cur?.expenseGroups?.length && cur.expenseGroups.every((g) => gruposAbertos.has(g.key));
+  const alternarGrupo = (key: string) => {
+    setGruposAbertos((atual) => {
+      const novo = new Set(atual);
+      if (!novo.delete(key)) novo.add(key);
+      return novo;
+    });
+    setExpandedExpense(null);
+  };
 
   return (
-    <div className="stack">
+    <div className="stack dre-page">
       <Notice notice={notice} />
 
       <Tabs
@@ -283,11 +344,7 @@ export function DRE() {
 
       {mode === "classify" && (
         <ClassifyPanel
-          filterMode={filterMode}
-          year={year}
-          month={month}
-          fromDate={fromDate}
-          toDate={toDate}
+          periodo={periodo}
           categories={categories}
           canEdit={canEdit}
           notify={(t, m) => setNotice({ tone: t, message: m })}
@@ -297,82 +354,23 @@ export function DRE() {
 
       {mode === "dre" && (
         <>
-          {/* ── Period filter ── */}
-          <div className="dre-filter-bar">
-            <div className="dre-filter-left">
-              <div className="dre-filter-mode">
-                <select
-                value={filterMode}
-                onChange={(e) => setFilterMode(e.target.value as FilterMode)}
-                style={{ minWidth: 130 }}
-              >
-                <option value="month">Mês / Ano</option>
-                <option value="range">Período livre</option>
-                </select>
-              </div>
-
-              {filterMode === "month" && (
-                <div className="dre-filter-period dre-filter-period-month">
-                  <select value={month} onChange={(e) => setMonth(Number(e.target.value))}>
-                    {MONTHS.map((m, i) => <option key={i + 1} value={i + 1}>{m}</option>)}
-                  </select>
-                  <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
-                    {Array.from({ length: 5 }, (_, i) => now.getFullYear() - i).map((y) => (
-                      <option key={y} value={y}>{y}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {filterMode === "range" && (
-                <div className="dre-filter-period dre-filter-period-range">
-                  <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-                  <span className="text-muted" style={{ alignSelf: "center", whiteSpace: "nowrap" }}>até</span>
-                  <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
-                  <button type="button" className="btn-secondary" onClick={handleFromToLoad}>Atualizar</button>
-                </div>
-              )}
-
-              {/* No modo mês o DRE lê por competência e bate com o Fechamento Contabil.
-                  Intervalo livre não tem competência correspondente, então lê por data
-                  da compra — útil para explorar, mas não é o número do fechamento. */}
-              {filterMode === "range" && (
-                <p className="text-muted" style={{ margin: "4px 0 0", fontSize: 12, flexBasis: "100%" }}>
-                  Intervalo livre soma pela <strong>data da compra</strong>, não por competência — use o modo
-                  {" "}<strong>Mês</strong> para o número que fecha com o Fechamento Contábil.
-                </p>
-              )}
-
-              <label className="dre-comparatives-label">
-                <input
-                  type="checkbox"
-                  checked={comparatives}
-                  onChange={(e) => setComparatives(e.target.checked)}
-                  style={{ width: "auto", cursor: "pointer" }}
-                />
-                Comparativos
-              </label>
-            </div>
-
-            <div className="dre-filter-right">
-              <IconButton icon={<RefreshCw size={16} />} label="Atualizar DRE" onClick={load} />
-              <Button
-                variant="secondary"
-                size="sm"
-                leadingIcon={<Download size={14} />}
-                onClick={handleExportPdf}
-                disabled={loading || !data || pdfLoading}
-                title={loading || !data ? "Carregue o DRE antes de exportar" : "Exportar PDF"}
-              >
-                {pdfLoading ? "Gerando PDF..." : "Exportar PDF"}
-              </Button>
-            </div>
-          </div>
+          <DREFiltro
+            periodo={periodo}
+            onChange={setPeriodo}
+            comparatives={comparatives}
+            onComparatives={setComparatives}
+            onReload={load}
+            onExport={handleExportPdf}
+            exportDisabled={loading || !data || pdfLoading}
+            exportLabel={pdfLoading ? "Gerando PDF..." : "Exportar PDF"}
+          />
 
           {loading ? (
-            <p className="text-muted" style={{ padding: "24px 0", textAlign: "center" }}>
-              Carregando DRE... (pode levar alguns segundos)
-            </p>
+            <div className="dre-skeleton" role="status" aria-label="Carregando DRE">
+              {Array.from({ length: 6 }, (_, i) => <span key={i} className="dre-skeleton__card" />)}
+              <span className="dre-skeleton__table" />
+              <p className="text-muted">Calculando o DRE...{periodo.mode === "year" ? " O ano inteiro leva um pouco mais." : ""}</p>
+            </div>
           ) : loadError && !cur ? (
             <div style={{ padding: "32px 0", textAlign: "center" }}>
               <p className="text-muted" style={{ marginBottom: 12 }}>
@@ -401,23 +399,27 @@ export function DRE() {
                   label="Receita Bruta"
                   value={cur.revenue.grossAmount}
                   sub={`Líquida: ${fmt(cur.revenue.netAmount)}`}
+                  delta={delta(cur.revenue.grossAmount, base?.revenue.grossAmount, true)}
                 />
                 <DRECard
                   label="CMV"
                   value={cur.cmv.cmvReal}
                   sub={cur.cmv.cmvPercent != null ? `${pct(cur.cmv.cmvPercent)} da receita` : "sem inventário"}
                   warn={!cur.cmv.hasInventoryData}
+                  delta={delta(cur.cmv.cmvReal, base?.cmv.cmvReal, false)}
                 />
                 <DRECard
                   label="Lucro Bruto"
                   value={cur.lucroBruto}
                   sub={pct(cur.margemBruta) + " de margem"}
                   signed
+                  delta={delta(cur.lucroBruto, base?.lucroBruto, true)}
                 />
                 <DRECard
                   label="Total Despesas"
                   value={cur.totalExpenses}
                   sub={pct(safePct(cur.totalExpenses, cur.revenue.grossAmount)) + " da receita"}
+                  delta={delta(cur.totalExpenses, base?.totalExpenses, false)}
                 />
                 <DRECard
                   label="Lucro Operacional"
@@ -425,6 +427,7 @@ export function DRE() {
                   sub={pct(cur.ebitdaPercent) + " da receita"}
                   signed
                   highlight
+                  delta={delta(cur.ebitda, base?.ebitda, true)}
                 />
                 <DRECard
                   label="Margem Final"
@@ -436,11 +439,18 @@ export function DRE() {
                 />
               </div>
 
-              <section className="dre-vision-block">
-                <div className="dre-vision-block__header">
+              {data?.periodo === periodo && periodo.mode !== "month" && periodo.mode !== "range" && (
+                <DREEvolucao consulta={consultaDoPeriodo(periodo) as { year: number; period: string }} />
+              )}
+
+              <details className="dre-vision-block">
+                <summary className="dre-vision-block__header">
                   <span className="dre-vision-block__eyebrow">Comparativo CMV</span>
                   <strong className="dre-vision-block__title">Visão atual x visão gerencial</strong>
-                </div>
+                  <span className="dre-vision-block__resumo">
+                    CMV gerencial {pct(cur.cmv.views.managerial.cmvPercent)} · atual {pct(cur.cmv.views.accounting.cmvPercent)}
+                  </span>
+                </summary>
                 <div className="dre-cards dre-cards-secondary">
                   <DRECard
                     label={cur.cmv.views.accounting.label}
@@ -468,7 +478,7 @@ export function DRE() {
                     highlight
                   />
                 </div>
-              </section>
+              </details>
 
               {/* ── CMV warning ── */}
               {cur.cmv.warning && (
@@ -483,8 +493,8 @@ export function DRE() {
                       <th style={{ width: "46%" }}>Linha DRE</th>
                       <th className="text-right">{periodLabel}</th>
                       <th className="text-right dre-pct-col">%</th>
-                      {pm && <th className="text-right text-muted">Mês ant.</th>}
-                      {py && <th className="text-right text-muted">{filterMode === "month" ? `${MONTHS[month - 1]} ${year - 1}` : "Ano ant."}</th>}
+                      {pm && <th className="text-right text-muted">{rotulos.anterior}</th>}
+                      {py && <th className="text-right text-muted">{rotulos.anoAnterior}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -502,6 +512,7 @@ export function DRE() {
                           pm={pm?.revenue.byChannel[ch]}
                           py={py?.revenue.byChannel[ch]}
                           hasPm={!!pm} hasPy={!!py}
+                          detalhe={detalheDe("receita-canal", ch)}
                         />
                       ))}
 
@@ -514,6 +525,7 @@ export function DRE() {
                       pm={pm ? -pm.revenue.serviceAmount : undefined}
                       py={py ? -py.revenue.serviceAmount : undefined}
                       hasPm={!!pm} hasPy={!!py}
+                      detalhe={detalheDe("servico")}
                       negative
                     />
 
@@ -524,6 +536,7 @@ export function DRE() {
                       pm={pm ? -pm.revenue.platformCommission : undefined}
                       py={py ? -py.revenue.platformCommission : undefined}
                       hasPm={!!pm} hasPy={!!py}
+                      detalhe={detalheDe("comissao")}
                       negative
                     />
 
@@ -542,16 +555,16 @@ export function DRE() {
                     <DRERow label="  Estoque inicial"
                       cur={cur.cmv.estoqueInicial} base={cur.revenue.grossAmount}
                       pm={pm?.cmv.estoqueInicial} py={py?.cmv.estoqueInicial}
-                      hasPm={!!pm} hasPy={!!py} />
+                      hasPm={!!pm} hasPy={!!py} detalhe={detalheDe("estoque-inicial")} />
                     <DRERow label="(+) Compras no período"
                       cur={cur.cmv.compras} base={cur.revenue.grossAmount}
                       pm={pm?.cmv.compras} py={py?.cmv.compras}
-                      hasPm={!!pm} hasPy={!!py} />
+                      hasPm={!!pm} hasPy={!!py} detalhe={detalheDe("cmv-compras")} />
                     <DRERow label="(−) Estoque final"
                       cur={-cur.cmv.estoqueFinal} base={cur.revenue.grossAmount}
                       pm={pm ? -pm.cmv.estoqueFinal : undefined}
                       py={py ? -py.cmv.estoqueFinal : undefined}
-                      hasPm={!!pm} hasPy={!!py} negative />
+                      hasPm={!!pm} hasPy={!!py} detalhe={detalheDe("estoque-final")} negative />
 
                     <DRETotal
                       label={cur.cmv.hasInventoryData ? "(=) CMV REAL" : "(=) CMV (ESTIMADO — sem inventário)"}
@@ -573,7 +586,20 @@ export function DRE() {
                     />
 
                     {/* ── DESPESAS POR GRUPO ── */}
-                    <DREGroup label="DESPESAS OPERACIONAIS" />
+                    <tr className="dre-group-row">
+                      <td colSpan={5}>
+                        <span>DESPESAS OPERACIONAIS</span>
+                        {(cur.expenseGroups ?? []).length > 0 && (
+                          <button
+                            type="button"
+                            className="dre-expand-all"
+                            onClick={() => { setGruposAbertos(todosAbertos ? new Set() : new Set(cur.expenseGroups!.map((g) => g.key))); setExpandedExpense(null); }}
+                          >
+                            {todosAbertos ? "Recolher grupos" : "Abrir todos os grupos"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
 
                     {(cur.expenseGroups ?? []).length === 0 && (
                       <tr className="dre-row">
@@ -584,21 +610,17 @@ export function DRE() {
                     )}
 
                     {(cur.expenseGroups ?? []).map((grp) => {
-                      const isGroupOpen = expandedGroup === grp.key;
+                      const isGroupOpen = gruposAbertos.has(grp.key);
                       const pmGrp = pm?.expenseGroups?.find((g) => g.key === grp.key);
                       const pyGrp = py?.expenseGroups?.find((g) => g.key === grp.key);
                       const grpPct = safePct(grp.total, cur.revenue.grossAmount);
 
                       return (
-                        <>
+                        <Fragment key={grp.key}>
                           {/* Group header row */}
                           <tr
-                            key={grp.key}
                             className={`dre-expense-group ${isGroupOpen ? "dre-expanded" : ""}`}
-                            onClick={() => {
-                              setExpandedGroup(isGroupOpen ? null : grp.key);
-                              setExpandedExpense(null);
-                            }}
+                            onClick={() => alternarGrupo(grp.key)}
                             style={{ cursor: "pointer" }}
                           >
                             <td data-cell-label="Grupo">
@@ -658,7 +680,7 @@ export function DRE() {
                               </Fragment>
                             );
                           })}
-                        </>
+                        </Fragment>
                       );
                     })}
 
@@ -738,7 +760,7 @@ export function DRE() {
 // ─────────────────────────────────────────────
 
 function DRECard({
-  label, value, sub, signed, highlight, warn, pctOnly,
+  label, value, sub, signed, highlight, warn, pctOnly, delta,
 }: {
   label: string;
   value: number | null;
@@ -747,6 +769,7 @@ function DRECard({
   highlight?: boolean;
   warn?: boolean;
   pctOnly?: boolean;
+  delta?: { valor: number | null; bomSeSobe: boolean; rotulo: string };
 }) {
   const positive = value == null ? true : value >= 0;
   return (
@@ -761,6 +784,12 @@ function DRECard({
           </div>
           <div className="dre-card-sub">{sub}</div>
         </>
+      )}
+      {delta && delta.valor != null && (
+        <div className={`dre-card-delta${Math.abs(delta.valor) < 0.05 ? "" : (delta.valor > 0) === delta.bomSeSobe ? " is-good" : " is-bad"}`}>
+          {delta.valor > 0 ? "▲" : delta.valor < 0 ? "▼" : "="} {pct(Math.abs(delta.valor))}
+          <span> vs {delta.rotulo}</span>
+        </div>
       )}
     </div>
   );
@@ -778,26 +807,97 @@ function DREGroup({ label }: { label: string }) {
   );
 }
 
+type DetalheLinha = {
+  aberto: boolean;
+  onToggle: () => void;
+  loading: boolean;
+  dados: DRELinhaDetalhe | null;
+};
+
 function DRERow({
-  label, cur, base, pm, py, hasPm, hasPy, negative, currentLabel = "Atual", prevMonthLabel = "Anterior", prevYearLabel = "Ano ant.",
+  label, cur, base, pm, py, hasPm, hasPy, negative, detalhe, currentLabel = "Atual", prevMonthLabel = "Anterior", prevYearLabel = "Ano ant.",
 }: {
   label: string; cur: number; base: number;
   pm?: number; py?: number;
   hasPm: boolean; hasPy: boolean;
   negative?: boolean;
+  detalhe?: DetalheLinha;
   currentLabel?: string;
   prevMonthLabel?: string;
   prevYearLabel?: string;
 }) {
   const pctVal = safePct(Math.abs(cur), base);
+  const colunas = 3 + (hasPm ? 1 : 0) + (hasPy ? 1 : 0);
   return (
-    <tr className="dre-row">
-      <td data-cell-label="Linha">{label}</td>
-      <td data-cell-label={currentLabel} className={`text-right${negative && cur < 0 ? " text-danger" : ""}`}><Money value={Math.abs(cur)} /></td>
-      <td className="text-right dre-pct-col text-muted">{pct(pctVal)}</td>
-      {hasPm && <td data-cell-label={prevMonthLabel} className="text-right text-muted"><Money value={pm != null ? Math.abs(pm) : null} /></td>}
-      {hasPy && <td data-cell-label={prevYearLabel} className="text-right text-muted"><Money value={py != null ? Math.abs(py) : null} /></td>}
-    </tr>
+    <>
+      <tr
+        className={`dre-row${detalhe ? " dre-expense-row" : ""}${detalhe?.aberto ? " dre-expanded" : ""}`}
+        onClick={detalhe?.onToggle}
+        style={detalhe ? { cursor: "pointer" } : undefined}
+      >
+        <td data-cell-label="Linha">
+          {detalhe && (
+            <span className="dre-chevron">{detalhe.aberto ? <ChevronDown size={11} /> : <ChevronRight size={11} />}</span>
+          )}
+          {label.trimStart()}
+        </td>
+        <td data-cell-label={currentLabel} className={`text-right${negative && cur < 0 ? " text-danger" : ""}`}><Money value={Math.abs(cur)} /></td>
+        <td className="text-right dre-pct-col text-muted">{pct(pctVal)}</td>
+        {hasPm && <td data-cell-label={prevMonthLabel} className="text-right text-muted"><Money value={pm != null ? Math.abs(pm) : null} /></td>}
+        {hasPy && <td data-cell-label={prevYearLabel} className="text-right text-muted"><Money value={py != null ? Math.abs(py) : null} /></td>}
+      </tr>
+      {detalhe?.aberto && (
+        <tr className="dre-drill-row">
+          <td colSpan={colunas}><LinhaDetalhePanel loading={detalhe.loading} dados={detalhe.dados} /></td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function contarLancamentos(n: number): string {
+  return `${n} ${n === 1 ? "lançamento" : "lançamentos"}`;
+}
+
+function LinhaDetalhePanel({ loading, dados }: { loading: boolean; dados: DRELinhaDetalhe | null }) {
+  if (loading || !dados) return <p className="text-muted dre-drill-state">Carregando...</p>;
+  if (dados.itens.length === 0) return <p className="text-muted" style={{ padding: "10px 0" }}>Nenhum lançamento encontrado.</p>;
+  return (
+    <div className="dre-drill-panel">
+      <div className="dre-drill-panel__header">
+        <span className="dre-drill-panel__title">O que compõe esta linha</span>
+        <span className="dre-drill-panel__count">{contarLancamentos(dados.itens.length)}
+          <span className="dre-drill-panel__total"> · total <Money value={dados.total} /></span>
+        </span>
+      </div>
+      <table className="data-table dre-drill-table dre-drill-compact" style={{ margin: "4px 0" }}>
+        <thead>
+          <tr>
+            <th>Descrição</th>
+            <th className="text-center">Data</th>
+            <th className="text-right">Valor</th>
+          </tr>
+        </thead>
+        <tbody>
+          {dados.itens.map((i) => (
+            <tr key={i.id}>
+              <td className="dd-nome">
+                <div>{i.titulo}</div>
+                {i.subtitulo && <div className="text-muted" style={{ fontSize: "0.8em" }}>{i.subtitulo}</div>}
+              </td>
+              <td className="text-center dd-tipo">{i.data ? formatDate(i.data) : "—"}</td>
+              <td className="text-right dd-valor"><Money value={i.valor} /></td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colSpan={2}><strong>Total</strong></td>
+            <td className="text-right"><strong><Money value={dados.total} /></strong></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }
 
@@ -859,13 +959,15 @@ function DrillPanel({
     <div className="dre-drill-panel">
       <div className="dre-drill-panel__header">
         <span className="dre-drill-panel__title">Detalhes da categoria</span>
-        <span className="dre-drill-panel__count">{rows.length} lancamento(s)</span>
+        <span className="dre-drill-panel__count">{contarLancamentos(rows.length)}
+          <span className="dre-drill-panel__total"> · total <Money value={rows.reduce((s, r) => s + r.effectiveAmount, 0)} /></span>
+        </span>
       </div>
-      <table className="data-table dre-drill-table" style={{ margin: "4px 0" }}>
+      <table className="data-table dre-drill-table dre-drill-compact" style={{ margin: "4px 0" }}>
       <thead>
         <tr>
-          <th>Fornecedor</th>
-          <th>NF</th>
+          <th>Fornecedor / Pessoa</th>
+          <th>NF / Tipo</th>
           <th className="text-center">Vencimento</th>
           <th className="text-center">Pagamento</th>
           <th className="text-right">Valor</th>
@@ -876,22 +978,33 @@ function DrillPanel({
       <tbody>
         {rows.map((r) => (
           <tr key={r.installmentId}>
-            <td data-label="Fornecedor">
+            <td className="dd-nome">
               <div>{r.supplierName}</div>
               {r.purchaseNumber && <div className="text-muted" style={{ fontSize: "0.8em" }}>{r.origem === "EXTRA" ? "Pagamento" : "Pedido"}: {r.purchaseNumber}</div>}
             </td>
-            <td>{r.origem === "EXTRA" ? <span className="text-muted">Diária extra</span> : <>{r.invoiceNumber ?? "—"}{r.installment != null ? <span className="text-muted"> ({r.installment}ª parc.)</span> : null}</>}</td>
-            <td className="text-center">{r.dueDate ? formatDate(r.dueDate) : "—"}</td>
-            <td className="text-center">{r.paidDate ? formatDate(r.paidDate) : "—"}</td>
-            <td className="text-right"><Money value={r.effectiveAmount} /></td>
-            <td>
+            <td className="dd-tipo">{r.origem === "ITEM" ? <><span className="text-muted">{r.produto}</span>{r.invoiceNumber ? <span className="text-muted"> · NF {r.invoiceNumber}</span> : null}</> : r.origem === "GUIA" ? <span className="text-muted">{r.tipoGuia}</span> : r.origem === "FOLHA" ? <span className="text-muted">{TIPO_FOLHA_LABEL[r.tipoFolha ?? ""] ?? r.tipoFolha}{r.periodoFolha ? ` · ${r.periodoFolha}` : ""}</span> : r.origem === "EXTRA" ? <span className="text-muted">Diária extra</span> : <>{r.invoiceNumber ?? "—"}{r.installment != null ? <span className="text-muted"> ({r.installment}ª parc.)</span> : null}</>}</td>
+            <td className="text-center dd-venc">{r.dueDate ? formatDate(r.dueDate) : "—"}</td>
+            <td className="text-center dd-pago">{r.paidDate ? formatDate(r.paidDate) : "—"}</td>
+            <td className="text-right dd-valor">
+              <Money value={r.effectiveAmount} />
+              {r.origem === "FOLHA" && (r.gorjetaAbatida ?? 0) > 0 && (
+                <div className="text-muted" style={{ fontSize: "0.78em", lineHeight: 1.35 }}>
+                  <div>lançado <Money value={r.amount} /></div>
+                  <div>− gorjeta <Money value={r.gorjetaAbatida} /></div>
+                </div>
+              )}
+            </td>
+            <td className="dd-status">
               <span className={`badge ${r.status === "PAID" || r.status === "PAID_LATE" ? "badge-success" : r.status === "OVERDUE" ? "badge-error" : "badge-neutral"}`}>
                 {statusLabel(r.status)}
               </span>
             </td>
-            {canEdit && r.origem === "EXTRA" && <td className="text-muted">Extras / Diárias</td>}
-            {canEdit && r.origem !== "EXTRA" && (
-              <td>
+            {canEdit && r.origem === "EXTRA" && <td className="text-muted dd-origem">Extras / Diárias</td>}
+            {canEdit && r.origem === "FOLHA" && <td className="text-muted dd-origem">Folha</td>}
+            {canEdit && r.origem === "GUIA" && <td className="text-muted dd-origem">Guia de imposto</td>}
+            {canEdit && r.origem === "ITEM" && <td className="text-muted dd-origem">Pelo produto</td>}
+            {canEdit && !r.origem && (
+              <td className="dd-categoria">
                 <select
                   value={r.dreCategoryId ?? ""}
                   disabled={assigning === r.installmentId}
@@ -923,12 +1036,10 @@ function DrillPanel({
 // ─────────────────────────────────────────────
 
 function ClassifyPanel({
-  filterMode, year, month, fromDate, toDate,
+  periodo,
   categories, canEdit, notify, onClassified,
 }: {
-  filterMode: FilterMode;
-  year: number; month: number;
-  fromDate: string; toDate: string;
+  periodo: PeriodoDre;
   categories: DRECategory[];
   canEdit: boolean;
   notify: (tone: "success" | "error", message: string) => void;
@@ -953,10 +1064,7 @@ function ClassifyPanel({
   // Indexar categorias por nome para sugestões
   const catByName = new Map(categories.map((c) => [c.name.toLowerCase(), c]));
 
-  function periodParams() {
-    if (filterMode === "month") return { year, month };
-    return { from: fromDate, to: toDate };
-  }
+  const periodParams = () => consultaDoPeriodo(periodo);
 
   async function load(q?: string, s?: string, t?: string) {
     setLoading(true);
@@ -979,7 +1087,7 @@ function ClassifyPanel({
     }
   }
 
-  useEffect(() => { load(); }, [filterMode, year, month, fromDate, toDate, typeFilter]);
+  useEffect(() => { load(); }, [periodo, typeFilter]);
 
   function handleSearchChange(v: string) {
     setSearch(v);
@@ -1108,9 +1216,7 @@ function ClassifyPanel({
     (r) => selected.has(r.installmentId) && !r.includedInCmv && r.suggestedCategoryName && catByName.has(r.suggestedCategoryName.toLowerCase())
   ).length;
 
-  const periodLabel = filterMode === "month"
-    ? `${MONTHS[month - 1]} / ${year}`
-    : `${fromDate} → ${toDate}`;
+  const periodLabel = rotuloDoPeriodo(periodo);
 
   const TYPE_LABELS: Record<string, string> = {
     operational: "Despesas operacionais",

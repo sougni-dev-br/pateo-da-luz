@@ -951,3 +951,21 @@ Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_jun
 ## Cancelamento do cupom de uma parte (conta dividida)
 - **O que é:** o mesmo `POST /pdv/fiscal/notas/:id/cancelar` passa a aceitar a nota de uma parte: cancela só ela, a parte volta a aberta com os pagamentos como estão e a conta fechada reabre (só com o turno aberto). Plano: `docs/PDV_CANCELAMENTO_PARTE_PLANO.md`.
 - **Sem migration.** Reverter o código basta. Conta que estiver reaberta na hora da reversão continua "dividida" e fecha normalmente pela parte; antes de reverter, feche as partes reabertas (o código antigo não aceita o segundo fechamento da conta).
+
+## Fase A1 (h) — fiscal na gestão do aparelho, sem migration
+
+Backend e telas. O que muda:
+
+- as rotas do fiscal (`/fiscal/...`) passaram para `registrarGestao` em `pdv.routes.ts`. No `/pdv` ficam as mesmas
+  rotas, com as mesmas regras. Na gestão do aparelho (`/pdv-aparelho/gestao/fiscal/...`) valem as regras de toda a
+  gestão: senha do gestor a cada ação, "pdv-cadastros" administrar e a regra da rota (`pdv-fiscal`: ver, editar no
+  cadastro fiscal do produto, administrar no resto);
+- o cliente `api/pdvFiscal.ts` usa o mesmo caminho das outras chamadas do PDV: no aparelho, com o gestor, vai para
+  `/pdv-aparelho/gestao`. A gestão do aparelho ganhou a aba "Fiscal". Sem ERP, a escolha de empresa some (A1 (g)).
+
+**Reverter:** primeiro o frontend (publicar o build anterior), depois `git revert` do commit deste PR no backend. Não
+há SQL a rodar. Com o backend antigo e as telas novas, a aba "Fiscal" da gestão do aparelho só daria 404. O que já
+foi salvo pela gestão do aparelho (emitente, certificado, CSC, credenciadoras) fica, e o ERP continua a ler e a
+editar como antes.
+
+Reverta este PR antes do (g), se os dois forem revertidos.

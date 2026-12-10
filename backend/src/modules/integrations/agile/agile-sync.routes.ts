@@ -6,6 +6,7 @@ import { heartbeatPayloadSchema } from "./agile-heartbeat.types.js";
 import { getAgileSyncStatus, importAgileSync } from "./agile-sync.service.js";
 import { registrarHeartbeat } from "./agile-heartbeat.service.js";
 import { agileAnaliseRouter } from "./agile-analise.routes.js";
+import { conciliarSalao, PeriodoDeConciliacaoInvalido, validarPeriodo } from "./conciliacao-salao.service.js";
 
 export const agileIntegrationRouter = Router();
 
@@ -59,4 +60,27 @@ agileIntegrationRouter.get("/status", async (request, response) => {
   if (!user) return;
   const status = await getAgileSyncStatus();
   response.json(status);
+});
+
+// Conciliação diária do Salão: confere o faturamento do Salão no ERP contra as vendas do
+// Agile, dia a dia. Só leitura; mesma permissão da tela "Salão (Agile PDV)".
+agileIntegrationRouter.get("/conciliacao", async (request, response) => {
+  const user = await requireRole(request, response, ["ADMIN", "GESTAO_COMPLETA", "VISUALIZACAO"]);
+  if (!user) return;
+  let periodo: { inicio: string; fim: string };
+  try {
+    periodo = validarPeriodo(request.query.inicio, request.query.fim);
+  } catch (error: unknown) {
+    if (error instanceof PeriodoDeConciliacaoInvalido) {
+      response.status(400).json({ message: error.message });
+      return;
+    }
+    throw error;
+  }
+  try {
+    response.json(await conciliarSalao(periodo.inicio, periodo.fim));
+  } catch (error: unknown) {
+    console.error("Falha na conciliação do Salão", error);
+    response.status(500).json({ message: "Não foi possível conferir o Salão agora." });
+  }
 });

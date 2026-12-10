@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   createCalendarNote, deleteCalendarNote, getCalendarNote, getCalendarOptions, setCalendarNoteDone, updateCalendarNote,
-  type CalendarCategory, type CalendarNote, type CalendarNoteInput,
+  type CalendarArea, type CalendarCategory, type CalendarNote, type CalendarNoteInput,
 } from "../../../api/client";
 import { Dialog } from "../../../components/ui/Dialog";
 import { Alert, Button } from "../../../design-system";
@@ -31,7 +31,7 @@ type Props = {
   aoConcluir: () => void;
 };
 
-type Carga = { nota: CalendarNote | null; categorias: CalendarCategory[]; hoje: string };
+type Carga = { nota: CalendarNote | null; categorias: CalendarCategory[]; ambientes: CalendarArea[]; hoje: string };
 
 function useCarga(id: string | null, ocorrencia: string | null) {
   const [carga, setCarga] = useState<Carga | null>(null);
@@ -44,7 +44,7 @@ function useCarga(id: string | null, ocorrencia: string | null) {
         // A categoria da anotação pode ter sido desativada depois: continua escolhida.
         const falta = nota && !opcoes.categorias.some((c) => c.id === nota.categoryId);
         const categorias = falta ? [...opcoes.categorias, { ...nota.category, isActive: false, sortOrder: 999 }] : opcoes.categorias;
-        setCarga({ nota, categorias, hoje: opcoes.hoje });
+        setCarga({ nota, categorias, ambientes: opcoes.ambientes, hoje: opcoes.hoje });
       })
       .catch((x) => { if (vale) setFalha(mensagemDe(x, "Não foi possível carregar a anotação.")); });
     return () => { vale = false; };
@@ -120,7 +120,7 @@ function Editor({ id, dataInicial, ocorrencia, pode, euId, carga, ocupado, aoOcu
     <form className="cal-form" onSubmit={salvar} noValidate>
       {serie && <p className="cal-nota">Anotação que se repete: o que for salvo ou excluído vale para a série inteira.</p>}
       <fieldset className="cal-campos" disabled={!podeGravar || ocupado}>
-        <CamposDaAnotacao valor={valor} erros={erros} categorias={carga.categorias} completo={id !== null} aoMudar={(novo) => { setValor(novo); aoSujar(); }}
+        <CamposDaAnotacao valor={valor} erros={erros} categorias={carga.categorias} ambientes={carga.ambientes} completo={id !== null} aoMudar={(novo) => { setValor(novo); aoSujar(); }}
           quemVe={{
             opcoes: opcoesDeQuemVe(carga.nota, pode), euId,
             podeMudar: carga.nota === null || carga.nota.mine,

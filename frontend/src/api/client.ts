@@ -163,9 +163,9 @@ export async function request<T>(path: string, options?: RequestInit, timeoutMs 
   throw lastError ?? new Error(NETWORK_ERROR_MESSAGE);
 }
 
-async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Blob> {
+async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS, options?: RequestInit): Promise<Blob> {
   const token = sessionToken();
-  const headers = new Headers();
+  const headers = new Headers(options?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const candidates = [`${API_BASE_URL}${path}`];
   if (API_BASE_URL.startsWith("/")) {
@@ -178,7 +178,7 @@ async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<
   for (let index = 0; index < candidates.length; index += 1) {
     const url = candidates[index];
     try {
-      response = await fetchWithTimeout(url, { headers }, timeoutMs);
+      response = await fetchWithTimeout(url, { ...options, headers }, timeoutMs);
       if (response.ok) break;
 
       if (response.status === 401) {
@@ -199,8 +199,13 @@ async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<
         lastError = new Error(errorBody?.message ?? `Erro HTTP ${response.status}`);
         continue;
       }
-      throw new Error(errorBody?.message ?? `Erro HTTP ${response.status}`);
+      throw new ApiError(errorBody?.message ?? `Erro HTTP ${response.status}`, response.status);
     } catch (error) {
+      // Recusa do servidor é resposta: repetir no endereço reserva só perderia a mensagem.
+      if (error instanceof ApiError) {
+        lastError = error;
+        break;
+      }
       lastError = error instanceof Error ? error : new Error("Backend nao encontrado.");
       const shouldFallback = index === 0 && API_BASE_URL.startsWith("/") && candidates.length > 1;
       if (shouldFallback) continue;
@@ -215,8 +220,16 @@ async function fetchBlob(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<
   return response.blob();
 }
 
-async function download(path: string, filename: string, timeoutMs = REQUEST_TIMEOUT_MS) {
-  const blob = await fetchBlob(path, timeoutMs);
+/** Arquivo gerado por um pedido com corpo (ex.: exportação em POST). Falha de rede sai em português. */
+export async function requestBlob(path: string, options: RequestInit): Promise<Blob> {
+  try {
+    return await fetchBlob(path, REQUEST_TIMEOUT_MS, options);
+  } catch (error) {
+    throw normalizeRequestError(error, path);
+  }
+}
+
+export function salvarArquivo(blob: Blob, filename: string) {
   const url = window.URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -225,6 +238,10 @@ async function download(path: string, filename: string, timeoutMs = REQUEST_TIME
   link.click();
   link.remove();
   window.URL.revokeObjectURL(url);
+}
+
+async function download(path: string, filename: string, timeoutMs = REQUEST_TIMEOUT_MS) {
+  salvarArquivo(await fetchBlob(path, timeoutMs), filename);
 }
 
 export async function checkBackendHealth() {
@@ -578,12 +595,16 @@ export type RevenueEntry = {
   shift1Cash?: string | number;
   shift1Pix?: string | number;
   shift1Card?: string | number;
+  shift1Credit?: string | number | null;
+  shift1Debit?: string | number | null;
   shift1Ticket?: string | number;
   shift1Service?: string | number;
   shift1Tcs?: string | number;
   shift2Cash?: string | number;
   shift2Pix?: string | number;
   shift2Card?: string | number;
+  shift2Credit?: string | number | null;
+  shift2Debit?: string | number | null;
   shift2Ticket?: string | number;
   shift2Service?: string | number;
   shift2Tcs?: string | number;
@@ -5560,23 +5581,35 @@ export type DREExpenseGroup = {
 };
 
 const DRE_TIMEOUT_MS = 30_000;
+// Um ano com comparativos são muitos meses calculados: dá mais folga que o mês.
+const DRE_ANO_TIMEOUT_MS = 60_000;
 
-export function getDRESummary(
-  params: { year: number; month: number; comparatives?: boolean } | { from: string; to: string; comparatives?: boolean }
-) {
-  let qs: Record<string, string>;
-  if ("year" in params) {
-    qs = { year: String(params.year), month: String(params.month) };
-    if (params.comparatives === false) qs.comparatives = "false";
-  } else {
-    qs = { from: params.from, to: params.to };
-    if (params.comparatives === false) qs.comparatives = "false";
-  }
+export type DREConsulta = { year: number; month: number } | { year: number; period: string } | { from: string; to: string };
+
+function consultaDreQs(params: DREConsulta): Record<string, string> {
+  if ("from" in params) return { from: params.from, to: params.to };
+  if ("period" in params) return { year: String(params.year), period: params.period };
+  return { year: String(params.year), month: String(params.month) };
+}
+
+export function getDRESummary(params: DREConsulta & { comparatives?: boolean }) {
+  const qs = consultaDreQs(params);
+  if (params.comparatives === false) qs.comparatives = "false";
   return request<{ current: DRESummary; prevMonth: DRESummary | null; prevYear: DRESummary | null }>(
     `/dre/summary${toQueryString(qs)}`,
     undefined,
-    DRE_TIMEOUT_MS
+    DRE_ANO_TIMEOUT_MS
   );
+}
+
+export type DREEvolutionMonth = {
+  year: number; month: number;
+  receitaBruta: number; receitaLiquida: number; cmv: number; cmvPercent: number | null;
+  lucroBruto: number; despesas: number; lucroOperacional: number; margem: number | null;
+};
+
+export function getDREEvolution(params: { year: number; period: string }) {
+  return request<DREEvolutionMonth[]>(`/dre/evolution${toQueryString(consultaDreQs(params))}`, undefined, DRE_ANO_TIMEOUT_MS);
 }
 
 export function seedDRECategories() {
@@ -5594,8 +5627,8 @@ export function saveDRECategory(payload: Partial<DRECategory> & { name: string }
   );
 }
 
-export function getDREDrill(params: { year: number; month: number; dreCategoryId?: string | null }) {
-  const qs: Record<string, string> = { year: String(params.year), month: String(params.month) };
+export function getDREDrill(params: DREConsulta & { dreCategoryId?: string | null }) {
+  const qs = consultaDreQs(params);
   if (params.dreCategoryId) qs.dreCategoryId = params.dreCategoryId;
   return request<Array<{
     installmentId: string; purchaseId: string; purchaseDate: string;
@@ -5604,7 +5637,20 @@ export function getDREDrill(params: { year: number; month: number; dreCategoryId
     dueDate: string | null; paidDate: string | null;
     amount: number; paidAmount: number | null; effectiveAmount: number;
     status: string; dreCategoryId: string | null; dreCategoryName: string;
+    origem?: "EXTRA" | "FOLHA" | "GUIA" | "ITEM"; produto?: string; tipoGuia?: string; tipoFolha?: string; periodoFolha?: string; gorjetaAbatida?: number;
   }>>(`/dre/expense-drill${toQueryString(qs)}`);
+}
+
+export type DRELinhaDetalhe = {
+  linha: string;
+  total: number;
+  itens: Array<{ id: string; titulo: string; subtitulo: string | null; data: string | null; valor: number }>;
+};
+
+export function getDRELineDrill(params: DREConsulta & { linha: string; canal?: string }) {
+  const qs: Record<string, string> = { linha: params.linha, ...consultaDreQs(params) };
+  if (params.canal) qs.canal = params.canal;
+  return request<DRELinhaDetalhe>(`/dre/line-drill${toQueryString(qs)}`, undefined, DRE_TIMEOUT_MS);
 }
 
 export function assignDRECategory(installmentId: string, dreCategoryId: string | null) {
@@ -5644,7 +5690,7 @@ export type DREPendingResult = {
 };
 
 export function getDREPending(
-  params: ({ year: number; month: number } | { from: string; to: string }) & {
+  params: DREConsulta & {
     search?: string;
     sort?: "amount_desc" | "amount_asc" | "date_desc" | "date_asc";
     type?: "operational" | "cmv" | "all";
@@ -5652,14 +5698,7 @@ export function getDREPending(
     perPage?: number;
   }
 ) {
-  const qs: Record<string, string> = {};
-  if ("year" in params) {
-    qs.year = String(params.year);
-    qs.month = String(params.month);
-  } else {
-    qs.from = params.from;
-    qs.to = params.to;
-  }
+  const qs = consultaDreQs(params);
   if (params.search) qs.search = params.search;
   if (params.sort) qs.sort = params.sort;
   if (params.type) qs.type = params.type;
@@ -5676,19 +5715,13 @@ export function bulkAssignDRECategory(installmentIds: string[], dreCategoryId: s
   });
 }
 
-export function downloadDrePdf(
-  params: { year: number; month: number } | { from: string; to: string }
-) {
-  let qs: Record<string, string>;
-  let filename: string;
-  if ("year" in params) {
-    qs = { year: String(params.year), month: String(params.month) };
-    filename = `dre-gerencial-${params.year}-${String(params.month).padStart(2, "0")}.pdf`;
-  } else {
-    qs = { from: params.from, to: params.to };
-    filename = `dre-gerencial-${params.from}-${params.to}.pdf`;
-  }
-  return download(`/dre/export/pdf${toQueryString(qs)}`, filename, DRE_TIMEOUT_MS);
+export function downloadDrePdf(params: DREConsulta) {
+  const sufixo = "from" in params
+    ? `${params.from}-${params.to}`
+    : "period" in params
+      ? `${params.year}-${params.period}`
+      : `${params.year}-${String(params.month).padStart(2, "0")}`;
+  return download(`/dre/export/pdf${toQueryString(consultaDreQs(params))}`, `dre-gerencial-${sufixo}.pdf`, DRE_ANO_TIMEOUT_MS);
 }
 
 export function getMenuFavorites() {
@@ -6329,6 +6362,26 @@ export type AgileSyncStatus = {
 
 export function getAgileSyncStatus(signal?: AbortSignal) {
   return request<AgileSyncStatus>("/integrations/agile/status", { signal });
+}
+
+// ---- Conciliacao diaria do Salao (ERP x vendas do Agile) ------------------------------
+export type StatusDaConciliacao = "OK" | "ALERTA" | "ERRO" | "SEM_MOVIMENTO" | "NAO_VERIFICAVEL";
+export type AchadoDaConciliacao = {
+  codigo: string;
+  gravidade: "ERRO" | "ALERTA";
+  mensagem: string;
+  diferenca?: number;
+};
+export type ConciliacaoSalao = {
+  inicio: string;
+  fim: string;
+  resumo: Record<StatusDaConciliacao, number>;
+  dias: Array<{ data: string; status: StatusDaConciliacao; achados: AchadoDaConciliacao[] }>;
+};
+
+export function getConciliacaoSalao(inicio: string, fim: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ inicio, fim });
+  return request<ConciliacaoSalao>(`/integrations/agile/conciliacao?${query.toString()}`, { signal });
 }
 
 // ---- Analise do salao (cancelamentos e vendas por pessoa) -----------------------------
@@ -10325,7 +10378,7 @@ export type CalendarShift = "ALMOCO" | "HAPPY_HOUR" | "JANTAR" | "DIA_TODO";
 export type CalendarItem = {
   id: string;
   origem: CalendarLayer;
-  tipo: "anotacao" | "feriado" | "data" | "evento_externo" | "folga" | "ferias" | "ausencia" | "reserva" | "evento_fechado";
+  tipo: "anotacao" | "feriado" | "data" | "evento_externo" | "folga" | "ferias" | "ausencia" | "reserva" | "evento_fechado" | "prazo";
   titulo: string;
   /** Texto local "AAAA-MM-DD" ou "AAAA-MM-DDTHH:MM". */
   inicio: string;
@@ -10333,6 +10386,7 @@ export type CalendarItem = {
   diaInteiro: boolean;
   turno: CalendarShift;
   ambiente: string | null;
+  ambienteNome?: string | null;
   pessoas: number | null;
   status: string | null;
   cor: string;
@@ -10381,7 +10435,8 @@ export const revokeCalendarBoardAccess = (id: string) =>
 export type CalendarEffect = "NENHUM" | "DIA_FECHADO" | "BLOQUEIO_AMBIENTE";
 export type CalendarCategory = { id: string; name: string; color: string; icon: string; effect: CalendarEffect; isActive: boolean; sortOrder: number };
 export type CalendarCategoryInput = Omit<CalendarCategory, "id">;
-export type CalendarOptions = { hoje: string; categorias: CalendarCategory[] };
+export type CalendarArea = { id: string; name: string; isActive: boolean };
+export type CalendarOptions = { hoje: string; categorias: CalendarCategory[]; ambientes: CalendarArea[] };
 export type CalendarPriority = "NORMAL" | "IMPORTANTE" | "URGENTE";
 export type CalendarRecurrence = "NENHUMA" | "SEMANAL" | "MENSAL" | "ANUAL";
 export type CalendarVisibility = "PUBLICA" | "GRUPO" | "PRIVADA";

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { EVENTO_GESTOR_NEGADO, pdv, usarGestor, type EstadoPdv, type EuDoAparelho } from "../../api/pdv";
 import { Alert, Button, TextField } from "../../design-system";
 import { CadastrosDoPdv } from "./CadastrosDoPdv";
+import { FiscalDoPdv } from "./fiscal/FiscalDoPdv";
 import { AberturaDoTurno } from "./Pdv";
 import { TurnoDoCaixa } from "./TurnoDoCaixa";
 import { mensagemDe } from "./useAcao";
@@ -13,7 +14,7 @@ import { useEuNoPdv } from "./useEuNoPdv";
 export const GESTAO_PARADA_MS = 90 * 1000;
 
 type Gestor = EuDoAparelho["gestores"][number];
-type Aba = "turno" | "cadastros";
+type Aba = "turno" | "cadastros" | "fiscal";
 
 /**
  * Gestão no aparelho, sem o ERP (A1 §8.1): quem administra os cadastros do PDV escolhe o nome e digita a senha do
@@ -88,7 +89,7 @@ function EntradaDoGestor({ gestores, aoEntrar, aoVoltar }: { gestores: Gestor[];
       <section className="pdv-cartao pdv-abertura" aria-labelledby="pdvt-gestao-titulo">
         <h1 id="pdvt-gestao-titulo">Gestão do PDV</h1>
         <p className="pdv-muted">
-          Para abrir o turno e mexer nos cadastros sem o ERP. Só quem administra os cadastros do PDV entra. A senha é pedida de novo
+          Para abrir o turno e mexer nos cadastros e no fiscal sem o ERP. Só quem administra os cadastros do PDV entra. A senha é pedida de novo
           a cada ação no servidor e esquecida ao sair, ao apagar a tela ou depois de 90 segundos parado.
         </p>
         {gestores.length === 0 && <Alert tone="warning">Ninguém com senha do PDV administra os cadastros. Peça a quem usa o ERP para dar essa permissão.</Alert>}
@@ -128,6 +129,7 @@ function PainelDaGestao({ gestor, aoSair }: { gestor: Gestor; aoSair: () => void
         <nav className="pdv-segmentos" aria-label="Gestão do PDV">
           <Button size="sm" variant={aba === "turno" ? "primary" : "secondary"} aria-pressed={aba === "turno"} onClick={() => setAba("turno")}>Turno</Button>
           <Button size="sm" variant={aba === "cadastros" ? "primary" : "secondary"} aria-pressed={aba === "cadastros"} onClick={() => setAba("cadastros")}>Cadastros</Button>
+          <Button size="sm" variant={aba === "fiscal" ? "primary" : "secondary"} aria-pressed={aba === "fiscal"} onClick={() => setAba("fiscal")}>Fiscal</Button>
         </nav>
         <div className="pdvt-chip" role="status">
           <ShieldCheck size={16} aria-hidden />
@@ -135,7 +137,9 @@ function PainelDaGestao({ gestor, aoSair }: { gestor: Gestor; aoSair: () => void
           <button type="button" className="pdv-link" onClick={aoSair}><LogOut size={14} aria-hidden /> sair</button>
         </div>
       </header>
-      {aba === "turno" ? <TurnoNaGestao /> : <CadastrosDoPdv noAparelho />}
+      {aba === "turno" && <TurnoNaGestao />}
+      {aba === "cadastros" && <CadastrosDoPdv noAparelho />}
+      {aba === "fiscal" && <FiscalDoPdv noAparelho />}
     </main>
   );
 }

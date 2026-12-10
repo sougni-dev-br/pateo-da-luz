@@ -10,6 +10,7 @@ import { auditar } from "../trilha.service.js";
 import { comoTextoSimples, montarComanda, ondeEsta, type ConteudoDaComanda, type DadosDaComanda, type ItemDaComanda } from "./comanda.texto.js";
 import { emEscPos } from "./escpos.js";
 import { enderecoDaRedeLocal, impressaoLigada, impressora } from "./impressora.js";
+import { safeErrorMessage } from "../../../shared/http-error.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -224,7 +225,7 @@ export async function imprimirUma(id: string, { segundaVia = false } = {}): Prom
     await prisma.pdvImpressao.update({ where: { id }, data: { status: "IMPRESSA", impressaEm: segunda ? atual.impressaEm : new Date(), ultimoErro: null } });
     return "IMPRESSA";
   } catch (erro) {
-    const motivo = erro instanceof Error ? erro.message : String(erro);
+    const motivo = safeErrorMessage(erro, String(erro));
     // 2ª via que falha não desfaz a primeira impressão.
     await prisma.pdvImpressao.update({ where: { id }, data: { status: segunda ? "IMPRESSA" : "FALHOU", ultimoErro: motivo } });
     return "FALHOU";
@@ -334,6 +335,6 @@ export async function testarAmbiente(id: string, autor: Autor) {
     await impressora()({ host: ambiente.impressoraHost, porta: ambiente.impressoraPorta }, emEscPos(conteudo), comoTextoSimples(conteudo));
     return { ok: true as const };
   } catch (erro) {
-    return { ok: false as const, erro: erro instanceof Error ? erro.message : String(erro) };
+    return { ok: false as const, erro: safeErrorMessage(erro, String(erro)) };
   }
 }
