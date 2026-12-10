@@ -3,13 +3,13 @@
 // exige uma pessoa identificada com nome e senha do PDV, e a permissão conferida é a DESSA pessoa, a cada ação.
 import { Router, type NextFunction, type Request, type Response } from "express";
 
-import { liberaRota, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES } from "./pessoas.service.js";
+import { eu, liberaRota, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES } from "./pessoas.service.js";
 import { autenticarAparelho, parear, type AparelhoAutenticado } from "./aparelho.service.js";
 import { autorDoAparelho, gestoresDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
 import { usarCodigoDeSenha } from "./codigo-senha.service.js";
 import { gestaoDoAparelho } from "./pdv.gestao.js";
 import { ErroDoPdv, type SessaoDoAutor } from "./pdv.erros.js";
-import { registrarAtendimento, registrarCaixas, responder, validarId, type RequisicaoDoAparelho } from "./pdv.routes.js";
+import { leitura, registrarAtendimento, registrarCaixas, registrarCancelamentos, registrarCupons, responder, validarId, type RequisicaoDoAparelho } from "./pdv.routes.js";
 import * as s from "./pdv.schema.js";
 import { parseBody } from "../../shared/validate-body.js";
 import { conferirSenha, definirSenha } from "./senha.service.js";
@@ -200,5 +200,10 @@ pdvAparelhoRouter.post("/senha", async (request, response) => {
   });
 });
 
+/** Quem está identificado e o que pode: o Caixa do aparelho usa para mostrar os botões. */
+pdvAparelhoRouter.get("/pessoa", leitura((autor) => eu(autor.userId, null)));
+
 registrarAtendimento(pdvAparelhoRouter);
 registrarCaixas(pdvAparelhoRouter);
+registrarCupons(pdvAparelhoRouter);
+registrarCancelamentos(pdvAparelhoRouter);

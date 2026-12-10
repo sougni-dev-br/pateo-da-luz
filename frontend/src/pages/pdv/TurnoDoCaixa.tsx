@@ -32,8 +32,7 @@ type Aba = (typeof ABAS)[number]["value"];
 export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = {}) {
   const quem = useEuNoPdv();
   const [parametros, setParametros] = useSearchParams();
-  const abas = noAparelho ? ABAS.filter((a) => a.value !== "rastreabilidade") : ABAS;
-  const aba = (abas.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "turno") as Aba;
+  const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "turno") as Aba;
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [resumo, setResumo] = useState<ResumoDoTurno | null>(null);
@@ -69,13 +68,13 @@ export function TurnoDoCaixa({ noAparelho = false }: { noAparelho?: boolean } = 
         {!noAparelho && <Link className="pdv-link" to="/pdv"><ArrowLeft size={16} aria-hidden /> Voltar ao PDV</Link>}
         <h1>Turno do caixa</h1>
       </header>
-      <Tabs tabs={[...abas]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-turno" aria-label="Turno do caixa" />
+      <Tabs tabs={[...ABAS]} value={aba} onChange={(v) => setParametros({ aba: v })} idBase="pdv-turno" aria-label="Turno do caixa" />
       <div id={idDoPainel("pdv-turno")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-turno", aba)} className="pdv-cad-painel">
       {/* As abas do dia esperam o estado do turno para abrir no dia operacional dele; se a consulta falhar, abrem em hoje. */}
       {aba === "cupons" && diaPronto && <CuponsDoDia diaDoTurno={diaDoTurno} podeReenviar={pode.movimentar} podeBaixarXml={!noAparelho && quem.pode("pdv-fiscal", "approve")}
         podeCancelar={!noAparelho && quem.pode("pdv-fiscal", "approve")} />}
       {aba === "resumos" && diaPronto && <ResumosEnviados podeReenviar={pode.conferir} diaDoTurno={diaDoTurno} />}
-      {aba === "rastreabilidade" && !noAparelho && diaPronto && <Rastreabilidade diaDoTurno={diaDoTurno} />}
+      {aba === "rastreabilidade" && diaPronto && <Rastreabilidade diaDoTurno={diaDoTurno} semCsv={noAparelho} />}
       {aba === "turno" && <>
       {erro && <Alert tone="error">{erro}</Alert>}
       {estado && turnos.length === 0 && <EmptyState title="Nenhum turno aberto nem em conferência" description="Abra o turno na tela do PDV. Turnos fechados ficam em “Resumos enviados” e “Rastreabilidade”." />}

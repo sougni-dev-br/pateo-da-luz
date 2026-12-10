@@ -256,6 +256,27 @@ export function registrarAtendimento(router: Router) {
  * Caixas do turno: no ERP e no aparelho (lá, com a permissão de quem se identificou). Abrir o caixa, sangria,
  * suprimento e entregar pedem "pdv-turno" criar; conferir pede aprovar (requireMenuAccess e middleware do aparelho).
  */
+/** Cupons do Caixa: no ERP, na gestão do aparelho e no Caixa de quem está identificado no aparelho. */
+export function registrarCupons(router: Router) {
+  // Caixa › Cupons: NFC-e do dia e reimpressão (permissão do turno do caixa).
+  router.get("/turno/cupons", consulta(s.cuponsSchema, (d) => cuponsDoDia(d.dia)));
+  router.get("/turno/cupons/:id/danfe", leitura((_a, r) => danfeDoCupom(p(r))));
+  // Pendências que o dia escolhido não mostra (notas de outros dias, lacunas) e o reenvio da nota pendente ou recusada.
+  router.get("/turno/cupons/pendencias", leitura(() => pendenciasFiscais()));
+  router.post("/turno/cupons/:id/reenviar", escrita(s.vazioSchema, (_d, a, r) => reenviarCupom(p(r), a)));
+}
+
+/**
+ * Cancelamento da NFC-e (até 30 min), substituição e ocorrência: no ERP e no Caixa do aparelho, nunca na gestão do
+ * aparelho. A regra é a mesma (pdv-fiscal aprovar) e a autorização é sempre a senha de outra pessoa.
+ */
+export function registrarCancelamentos(router: Router) {
+  router.post("/fiscal/notas/:id/cancelar", escrita(fs.cancelarNotaSchema, (d, a, r) => cancelarNota(p(r), d, a)));
+  // Original duplicada pela contingência: cancela por substituição (110112) referenciando a contingência. Só pelo Caixa, nunca pela rotina.
+  router.post("/fiscal/notas/:id/cancelar-substituicao", escrita(fs.substituicaoSchema, (d, a, r) => cancelarPorSubstituicao(p(r), a, d.autorizacao)));
+  router.post("/fiscal/notas/:id/ocorrencia", escrita(fs.ocorrenciaFiscalSchema, (d, a, r) => registrarOcorrencia(p(r), d, a), 201));
+}
+
 export function registrarCaixas(router: Router) {
   router.get("/turno/:id/caixas", leitura((a, r) => listarCaixas(p(r), a)));
   router.post("/turno/:id/caixas", escrita(s.abrirCaixaSchema, (d, a, r) => abrirMeuCaixa(p(r), d, a), 201));
@@ -284,13 +305,9 @@ export function registrarGestao(router: Router) {
   }));
   router.post("/turno/:id/encerrar", escrita(s.encerrarVendasSchema, (d, a, r) => encerrarVendas(p(r), d, a)));
 
+  registrarCupons(router);
+
   // ── Rastreabilidade (pdv-turno ver) ─────────────────────────────────────────
-  // Caixa › Cupons: NFC-e do dia e reimpressão (permissão do turno do caixa).
-  router.get("/turno/cupons", consulta(s.cuponsSchema, (d) => cuponsDoDia(d.dia)));
-  router.get("/turno/cupons/:id/danfe", leitura((_a, r) => danfeDoCupom(p(r))));
-  // Pendências que o dia escolhido não mostra (notas de outros dias, lacunas) e o reenvio da nota pendente ou recusada.
-  router.get("/turno/cupons/pendencias", leitura(() => pendenciasFiscais()));
-  router.post("/turno/cupons/:id/reenviar", escrita(s.vazioSchema, (_d, a, r) => reenviarCupom(p(r), a)));
   router.get("/turno/rastreabilidade", consulta(s.paginaTrilhaSchema, (d, a) => consultarTrilha(d, a)));
   router.get("/turno/rastreabilidade/opcoes", consulta(s.filtroTrilhaSchema, (d) => {
     if (!d.dia) throw new ErroDoPdv(422, "Escolha o dia.");
@@ -414,8 +431,4 @@ pdvRouter.get("/fiscal/exportacao", async (request, response) => {
   response.setHeader("Content-Disposition", `attachment; filename="${nome}"`);
   response.status(200).send(zip);
 });
-// Cancelar a nota (até 30 min, com supervisor) e, depois do prazo, a ocorrência para o contador: pdv-fiscal aprovar.
-pdvRouter.post("/fiscal/notas/:id/cancelar", escrita(fs.cancelarNotaSchema, (d, a, r) => cancelarNota(p(r), d, a)));
-// Original duplicada pela contingência: cancela por substituição (110112) referenciando a contingência. Só pelo Caixa, nunca pela rotina.
-pdvRouter.post("/fiscal/notas/:id/cancelar-substituicao", escrita(fs.substituicaoSchema, (d, a, r) => cancelarPorSubstituicao(p(r), a, d.autorizacao)));
-pdvRouter.post("/fiscal/notas/:id/ocorrencia", escrita(fs.ocorrenciaFiscalSchema, (d, a, r) => registrarOcorrencia(p(r), d, a), 201));
+registrarCancelamentos(pdvRouter);

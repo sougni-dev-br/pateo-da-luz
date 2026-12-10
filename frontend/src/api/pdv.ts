@@ -570,6 +570,8 @@ export const aparelhoPdv = {
     return r;
   },
   eu: () => chamarAparelho<EuDoAparelho>("/pdv/eu", {}, SEM_GESTAO),
+  /** As permissões de quem está identificado (o /eu do aparelho é do aparelho). */
+  pessoa: () => chamarAparelho<EuNoPdv>("/pdv/pessoa", {}, SEM_GESTAO),
   situacao: () => chamarAparelho<SituacaoDaLojaNoServidor>("/pdv/situacao", {}, SEM_GESTAO),
   identificar: (operadorId: string, senha: string) => chamarAparelho<Identificado>("/pdv/identificar", json("POST", { operadorId, senha }), SEM_GESTAO),
   sair: () => chamarAparelho("/pdv/sair", json("POST"), SEM_GESTAO),
