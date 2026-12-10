@@ -9,6 +9,8 @@ import { descontarGorjetaDaFolha } from "./dre-gorjeta.js";
 import {
   competenciaDoPeriodo, competenciaSql, datasDaCompetencia, deslocarCompetencia, ehPeriodoFiltro, mesesDaCompetencia, totalDeMeses, type Competencia,
 } from "./dre-competencia.js";
+import { hojeEmBrasilia } from "../monthly/revenue-coverage.service.js";
+import { chaveDoDia, mesmoDiaMesesAntes, periodoEmAndamento, rotuloDoRecorte } from "./dre-recorte.js";
 import { montarDetalheFolha } from "./dre-folha-detalhe.js";
 import { detalharLinhaDre, LINHAS_DRE, type LinhaDre } from "./dre-linha-detalhe.js";
 import { createDrePdf, type DreSummary } from "./dre-pdf.js";
@@ -248,6 +250,102 @@ function buildExpenseGroups(expenses: ExpenseItem[]): ExpenseGroup[] {
 // os mesmos campos locais, não perde o dia 1º nem invade o mês seguinte.
 const diaLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+// Receita por canal de um intervalo de datas.
+function receitaPorCanal(from: Date, to: Date) {
+  return prisma.$queryRaw<Array<{
+    channel: string;
+    grossAmount: string;
+    discounts: string;
+    platformFees: string;
+    netAmount: string;
+    serviceAmount: string;
+    tickets: number;
+  }>>`
+    SELECT
+      channel,
+      SUM("grossAmount")   AS "grossAmount",
+      SUM(discounts)       AS "discounts",
+      SUM("platformFees")  AS "platformFees",
+      SUM("netAmount")     AS "netAmount",
+      SUM("serviceAmount") AS "serviceAmount",
+      SUM(tickets)         AS tickets
+    FROM "RevenueEntry"
+    -- <> 'CANCELLED', nao = 'ACTIVE'. O campo status e String livre (nao enum)
+    -- e a importacao de faturamento aceita o valor vindo da planilha, entao um
+    -- "Ativo" ou um espaco a mais criaria um lancamento que SOME daqui e
+    -- continua contando no CMV e nos outros 14 leitores, que usam <> 'CANCELLED'.
+    -- A mesma receita apareceria num relatorio e no outro nao.
+    WHERE status <> 'CANCELLED'
+      AND date >= ${from} AND date <= ${to}
+    GROUP BY channel
+    ORDER BY channel
+  `;
+}
+
+function agregarReceita(rows: Awaited<ReturnType<typeof receitaPorCanal>>) {
+  const grossByChannel: Record<string, number> = {};
+  let totalGross = 0, totalDiscounts = 0, totalPlatformFees = 0, totalNet = 0, totalService = 0, totalTickets = 0;
+  for (const row of rows) {
+    const g = Number(row.grossAmount);
+    grossByChannel[row.channel] = g;
+    totalGross += g;
+    totalDiscounts += Number(row.discounts);
+    totalPlatformFees += Number(row.platformFees);
+    totalNet += Number(row.netAmount);
+    totalService += Number(row.serviceAmount);
+    totalTickets += Number(row.tickets);
+  }
+  // Bruto - servico - liquido = o que a plataforma reteve de fato. Sai dos tres
+  // valores gravados, nao da convencao de campo de cada integracao: o Agile poe
+  // desconto informativo em discounts, a 99 poe ali a comissao ja abatida do
+  // liquido. Somar discounts na deducao misturaria os dois significados.
+  const comissaoPlataforma = Math.max(0, Math.round((totalGross - totalService - totalNet) * 100) / 100);
+  return { grossByChannel, totalGross, totalDiscounts, totalPlatformFees, totalNet, totalService, totalTickets, comissaoPlataforma };
+}
+
+// Último dia com faturamento lançado no período, nunca além de hoje (a regra do dashboard).
+async function ultimoDiaLancado(from: Date, to: Date, hoje: string): Promise<Date | null> {
+  const limite = new Date(Math.min(to.getTime(), new Date(`${hoje}T23:59:59.999Z`).getTime()));
+  const [row] = await prisma.$queryRaw<Array<{ dia: string | null }>>`
+    SELECT to_char(MAX("date"), 'YYYY-MM-DD') AS "dia"
+    FROM "RevenueEntry"
+    WHERE status <> 'CANCELLED' AND "grossAmount" <> 0 AND date >= ${from} AND date <= ${limite}
+  `;
+  return row?.dia ? new Date(`${row.dia}T23:59:59.999Z`) : null;
+}
+
+async function receitaDoTrecho(de: Date, ate: Date) {
+  const r = agregarReceita(await receitaPorCanal(de, ate));
+  return {
+    byChannel: r.grossByChannel,
+    grossAmount: r.totalGross,
+    serviceAmount: r.totalService,
+    platformCommission: r.comissaoPlataforma,
+    netAmount: r.totalNet,
+  };
+}
+
+// Mês, trimestre, semestre ou ano ainda em andamento: a receita é comparada pelos mesmos dias.
+async function calcularRecorte(range: { from: Date; to: Date; competencia: Competencia | null }) {
+  const hoje = hojeEmBrasilia();
+  if (!range.competencia || !periodoEmAndamento(range.from, range.to, hoje)) return null;
+  const corte = await ultimoDiaLancado(range.from, range.to, hoje);
+  if (!corte) return { ate: null, atual: null, anterior: null, anoAnterior: null };
+
+  const meses = totalDeMeses(range.competencia);
+  const trecho = async (atras: number, comAno: boolean) => {
+    const { from } = datasDaCompetencia(deslocarCompetencia(range.competencia!, -atras));
+    const ate = mesmoDiaMesesAntes(corte, atras);
+    return { rotulo: rotuloDoRecorte(from, ate, comAno), receita: await receitaDoTrecho(from, ate) };
+  };
+  const [atual, anterior, anoAnterior] = await Promise.all([
+    receitaDoTrecho(range.from, corte),
+    meses < 12 ? trecho(meses, false) : Promise.resolve(null),
+    trecho(12, true),
+  ]);
+  return { ate: chaveDoDia(corte), atual, anterior, anoAnterior };
+}
+
 // Compras do CMV: por competência (mês ou intervalo) ou, no período livre, pela data da compra.
 function comprasDoCmv(from: Date, to: Date, competencia: Competencia | null, mode: CmvVisionKey) {
   if (!competencia) return getCmvPurchaseTotalByPurchaseDateRange(from, to, mode);
@@ -258,35 +356,7 @@ function comprasDoCmv(from: Date, to: Date, competencia: Competencia | null, mod
 async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
   // Todas as queries são independentes entre si — rodam em paralelo
   const [revenueRows, snapInitialValue, snapFinalValue, comprasCmv, comprasGerenciais, expenseRows, managerialExpenseRows, taxExpenseRows, payrollExpenseRowsBrutas, payrollTipItems, extrasExpenseRows] = await Promise.all([
-    // ── Receita por canal ──
-    prisma.$queryRaw<Array<{
-      channel: string;
-      grossAmount: string;
-      discounts: string;
-      platformFees: string;
-      netAmount: string;
-      serviceAmount: string;
-      tickets: number;
-    }>>`
-      SELECT
-        channel,
-        SUM("grossAmount")   AS "grossAmount",
-        SUM(discounts)       AS "discounts",
-        SUM("platformFees")  AS "platformFees",
-        SUM("netAmount")     AS "netAmount",
-        SUM("serviceAmount") AS "serviceAmount",
-        SUM(tickets)         AS tickets
-      FROM "RevenueEntry"
-      -- <> 'CANCELLED', nao = 'ACTIVE'. O campo status e String livre (nao enum)
-      -- e a importacao de faturamento aceita o valor vindo da planilha, entao um
-      -- "Ativo" ou um espaco a mais criaria um lancamento que SOME daqui e
-      -- continua contando no CMV e nos outros 14 leitores, que usam <> 'CANCELLED'.
-      -- A mesma receita apareceria num relatorio e no outro nao.
-      WHERE status <> 'CANCELLED'
-        AND date >= ${from} AND date <= ${to}
-      GROUP BY channel
-      ORDER BY channel
-    `,
+    receitaPorCanal(from, to),
     // ── Estoque inicial: snapshot mais recente ANTES do período ──
     prisma.$queryRaw<Array<{ totalValue: string | null }>>`
       SELECT SUM(si."totalCost") AS "totalValue"
@@ -534,19 +604,9 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
     payrollTipItems.map((i) => ({ dreCategoryId: i.dreCategoryId, type: i.type, amount: Number(i.amount), details: i.details })),
   );
 
-  // ── Agregar receita ──
-  const grossByChannel: Record<string, number> = {};
-  let totalGross = 0, totalDiscounts = 0, totalPlatformFees = 0, totalNet = 0, totalService = 0, totalTickets = 0;
-  for (const row of revenueRows) {
-    const g = Number(row.grossAmount);
-    grossByChannel[row.channel] = g;
-    totalGross += g;
-    totalDiscounts += Number(row.discounts);
-    totalPlatformFees += Number(row.platformFees);
-    totalNet += Number(row.netAmount);
-    totalService += Number(row.serviceAmount);
-    totalTickets += Number(row.tickets);
-  }
+  const {
+    grossByChannel, totalGross, totalDiscounts, totalPlatformFees, totalNet, totalService, totalTickets, comissaoPlataforma,
+  } = agregarReceita(revenueRows);
 
   const estoqueInicial = Number(snapInitialValue[0]?.totalValue ?? 0);
   const estoqueFinal = Number(snapFinalValue[0]?.totalValue ?? 0);
@@ -607,12 +667,6 @@ async function calcDRE(from: Date, to: Date, competencia: Competencia | null) {
   const cmvWarning = hasInventoryData
     ? null
     : "CMV estimado: nao ha inventario inicial e final fechado para este periodo. O valor exibido considera compras do periodo, nao consumo real.";
-
-  // Bruto - servico - liquido = o que a plataforma reteve de fato. Sai dos tres
-  // valores gravados, nao da convencao de campo de cada integracao: o Agile poe
-  // desconto informativo em discounts, a 99 poe ali a comissao ja abatida do
-  // liquido. Somar discounts na deducao misturaria os dois significados.
-  const comissaoPlataforma = Math.max(0, Math.round((totalGross - totalService - totalNet) * 100) / 100);
 
   return {
     period: { from: from.toISOString(), to: to.toISOString() },
@@ -698,14 +752,15 @@ dreRouter.get("/summary", async (request, response) => {
   const anterior = intervaloComparativo(range, meses);
   const anoAnterior = intervaloComparativo(range, 12);
 
-  const [current, prevM, prevY] = await Promise.all([
+  const [current, prevM, prevY, recorte] = await Promise.all([
     calcDRE(range.from, range.to, range.competencia),
     // No ano, o período anterior É o ano anterior: não repete a coluna.
     withComparatives && meses < 12 ? calcDRE(anterior.from, anterior.to, anterior.competencia) : Promise.resolve(null),
-    withComparatives ? calcDRE(anoAnterior.from, anoAnterior.to, anoAnterior.competencia) : Promise.resolve(null)
+    withComparatives ? calcDRE(anoAnterior.from, anoAnterior.to, anoAnterior.competencia) : Promise.resolve(null),
+    withComparatives ? calcularRecorte(range) : Promise.resolve(null)
   ]);
 
-  response.json({ current, prevMonth: prevM, prevYear: prevY });
+  response.json({ current, prevMonth: prevM, prevYear: prevY, recorte });
 });
 
 // Evolução mês a mês de um trimestre, semestre ou ano. Em blocos de 3 para não esgotar o pool de conexões.
@@ -1497,7 +1552,11 @@ dreRouter.get("/export/pdf", async (request, response) => {
   const uncatLine = data.expenses.find((e) => e.dreCategoryId === null);
   const operationalUncatCount = uncatLine?.count ?? 0;
   const operationalUncatTotal = uncatLine?.total ?? 0;
-  const pdf = createDrePdf(data, { operationalUncatCount, operationalUncatTotal });
+  const hoje = hojeEmBrasilia();
+  const corte = range.competencia && periodoEmAndamento(range.from, range.to, hoje)
+    ? await ultimoDiaLancado(range.from, range.to, hoje)
+    : null;
+  const pdf = createDrePdf(data, { operationalUncatCount, operationalUncatTotal, receitaAte: corte ? chaveDoDia(corte) : undefined });
 
   const fromISO = range.from.toISOString().slice(0, 7); // YYYY-MM
   const toISO = range.to.toISOString().slice(0, 7);

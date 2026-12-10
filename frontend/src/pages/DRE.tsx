@@ -23,7 +23,7 @@ import {
   getDRESummary,
   saveDRECategory as saveDRECategoryApi,
   seedDRECategories,
-  type DRECategory,
+  type DRERecorte, type DRECategory,
   type DRELinhaDetalhe,
   type DREExpenseGroup,
   type DREPendingRow,
@@ -151,6 +151,7 @@ export function DRE() {
     current: DRESummary;
     prevMonth: DRESummary | null;
     prevYear: DRESummary | null;
+    recorte?: DRERecorte | null;
     periodo: PeriodoDre;
   } | null>(null);
   const [categories, setCategories] = useState<DRECategory[]>([]);
@@ -305,8 +306,22 @@ export function DRE() {
   // Cartões comparam com o período anterior; no ano (sem ele) comparam com o ano anterior.
   const base = pm ?? py;
   const rotuloBase = pm ? rotulos.anterior : rotulos.anoAnterior;
+  // Período em andamento: só a receita tem comparação honesta (mesmos dias). O resto não leva percentual.
+  const recorte = data?.recorte ?? null;
   const delta = (atual: number, anterior: number | undefined, bomSeSobe: boolean) =>
-    base && rotuloBase ? { valor: variacaoPercentual(atual, anterior), bomSeSobe, rotulo: rotuloBase } : undefined;
+    !recorte && base && rotuloBase ? { valor: variacaoPercentual(atual, anterior), bomSeSobe, rotulo: rotuloBase } : undefined;
+  const semPercentual = recorte ? "Período em andamento: sem %" : undefined;
+  const trechoBase = recorte?.anterior ?? recorte?.anoAnterior;
+  const deltaReceita = !recorte
+    ? delta(cur?.revenue.grossAmount ?? 0, base?.revenue.grossAmount, true)
+    : recorte.atual && trechoBase
+      ? { valor: variacaoPercentual(recorte.atual.grossAmount, trechoBase.receita.grossAmount), bomSeSobe: true, rotulo: trechoBase.rotulo }
+      : undefined;
+  // Receita que preenche as colunas de comparação: o mesmo trecho, ou o período inteiro se já acabou.
+  const recPm = recorte ? recorte.anterior?.receita : pm?.revenue;
+  const recPy = recorte ? recorte.anoAnterior?.receita : py?.revenue;
+  const rotuloReceitaPm = recorte?.anterior?.rotulo;
+  const rotuloReceitaPy = recorte?.anoAnterior?.rotulo;
   const todosAbertos = !!cur?.expenseGroups?.length && cur.expenseGroups.every((g) => gruposAbertos.has(g.key));
   const alternarGrupo = (key: string) => {
     setGruposAbertos((atual) => {
@@ -399,7 +414,7 @@ export function DRE() {
                   label="Receita Bruta"
                   value={cur.revenue.grossAmount}
                   sub={`Líquida: ${fmt(cur.revenue.netAmount)}`}
-                  delta={delta(cur.revenue.grossAmount, base?.revenue.grossAmount, true)}
+                  delta={deltaReceita}
                 />
                 <DRECard
                   label="CMV"
@@ -407,6 +422,7 @@ export function DRE() {
                   sub={cur.cmv.cmvPercent != null ? `${pct(cur.cmv.cmvPercent)} da receita` : "sem inventário"}
                   warn={!cur.cmv.hasInventoryData}
                   delta={delta(cur.cmv.cmvReal, base?.cmv.cmvReal, false)}
+                  nota={semPercentual}
                 />
                 <DRECard
                   label="Lucro Bruto"
@@ -414,12 +430,14 @@ export function DRE() {
                   sub={pct(cur.margemBruta) + " de margem"}
                   signed
                   delta={delta(cur.lucroBruto, base?.lucroBruto, true)}
+                  nota={semPercentual}
                 />
                 <DRECard
                   label="Total Despesas"
                   value={cur.totalExpenses}
                   sub={pct(safePct(cur.totalExpenses, cur.revenue.grossAmount)) + " da receita"}
                   delta={delta(cur.totalExpenses, base?.totalExpenses, false)}
+                  nota={semPercentual}
                 />
                 <DRECard
                   label="Lucro Operacional"
@@ -428,6 +446,7 @@ export function DRE() {
                   signed
                   highlight
                   delta={delta(cur.ebitda, base?.ebitda, true)}
+                  nota={semPercentual}
                 />
                 <DRECard
                   label="Margem Final"
@@ -485,16 +504,26 @@ export function DRE() {
                 <Alert tone="warning" icon={<AlertTriangle size={15} />}>{cur.cmv.warning}</Alert>
               )}
 
+              {recorte && (
+                <p className="dre-recorte-aviso">
+                  <strong>Período em andamento.</strong>{" "}
+                  {recorte.ate
+                    ? <>Nas linhas de receita, os comparativos usam os mesmos dias ({[rotuloReceitaPm, rotuloReceitaPy].filter(Boolean).join(" e ")}). </>
+                    : <>Ainda não há receita lançada para comparar. </>}
+                  CMV, estoque, lucro e despesas são lançamentos do período: os comparativos aparecem inteiros e sem percentual.
+                </p>
+              )}
+
               {/* ── DRE table ── */}
               <div className="dre-table-wrap">
-                <table className="dre-table">
+                <table className={`dre-table${recorte ? " dre-table--andamento" : ""}`}>
                   <thead>
                     <tr>
                       <th style={{ width: "46%" }}>Linha DRE</th>
                       <th className="text-right">{periodLabel}</th>
                       <th className="text-right dre-pct-col">%</th>
-                      {pm && <th className="text-right text-muted">{rotulos.anterior}</th>}
-                      {py && <th className="text-right text-muted">{rotulos.anoAnterior}</th>}
+                      {pm && <th className="text-right text-muted">{rotulos.anterior}{rotuloReceitaPm && <span className="dre-th-sub">receita {rotuloReceitaPm}</span>}</th>}
+                      {py && <th className="text-right text-muted">{rotulos.anoAnterior}{rotuloReceitaPy && <span className="dre-th-sub">receita {rotuloReceitaPy}</span>}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -509,8 +538,11 @@ export function DRE() {
                           label={`  Receita bruta — ${ch}`}
                           cur={val}
                           base={cur.revenue.grossAmount}
-                          pm={pm?.revenue.byChannel[ch]}
-                          py={py?.revenue.byChannel[ch]}
+                          pm={recPm?.byChannel[ch]}
+                          py={recPy?.byChannel[ch]}
+                          prevMonthLabel={rotuloReceitaPm}
+                          prevYearLabel={rotuloReceitaPy}
+                          recortada
                           hasPm={!!pm} hasPy={!!py}
                           detalhe={detalheDe("receita-canal", ch)}
                         />
@@ -522,8 +554,11 @@ export function DRE() {
                       label="(−) Taxa de serviço (repassada à equipe)"
                       cur={-cur.revenue.serviceAmount}
                       base={cur.revenue.grossAmount}
-                      pm={pm ? -pm.revenue.serviceAmount : undefined}
-                      py={py ? -py.revenue.serviceAmount : undefined}
+                      pm={recPm ? -recPm.serviceAmount : undefined}
+                      py={recPy ? -recPy.serviceAmount : undefined}
+                      prevMonthLabel={rotuloReceitaPm}
+                      prevYearLabel={rotuloReceitaPy}
+                      recortada
                       hasPm={!!pm} hasPy={!!py}
                       detalhe={detalheDe("servico")}
                       negative
@@ -533,8 +568,11 @@ export function DRE() {
                       label="(−) Comissão das plataformas de delivery"
                       cur={-cur.revenue.platformCommission}
                       base={cur.revenue.grossAmount}
-                      pm={pm ? -pm.revenue.platformCommission : undefined}
-                      py={py ? -py.revenue.platformCommission : undefined}
+                      pm={recPm ? -recPm.platformCommission : undefined}
+                      py={recPy ? -recPy.platformCommission : undefined}
+                      prevMonthLabel={rotuloReceitaPm}
+                      prevYearLabel={rotuloReceitaPy}
+                      recortada
                       hasPm={!!pm} hasPy={!!py}
                       detalhe={detalheDe("comissao")}
                       negative
@@ -544,8 +582,11 @@ export function DRE() {
                       label="(=) RECEITA LÍQUIDA"
                       cur={cur.revenue.netAmount}
                       base={cur.revenue.grossAmount}
-                      pm={pm?.revenue.netAmount}
-                      py={py?.revenue.netAmount}
+                      pm={recPm?.netAmount}
+                      py={recPy?.netAmount}
+                      prevMonthLabel={rotuloReceitaPm}
+                      prevYearLabel={rotuloReceitaPy}
+                      recortada
                       hasPm={!!pm} hasPy={!!py}
                     />
 
@@ -760,7 +801,7 @@ export function DRE() {
 // ─────────────────────────────────────────────
 
 function DRECard({
-  label, value, sub, signed, highlight, warn, pctOnly, delta,
+  label, value, sub, signed, highlight, warn, pctOnly, delta, nota,
 }: {
   label: string;
   value: number | null;
@@ -770,6 +811,7 @@ function DRECard({
   warn?: boolean;
   pctOnly?: boolean;
   delta?: { valor: number | null; bomSeSobe: boolean; rotulo: string };
+  nota?: string;
 }) {
   const positive = value == null ? true : value >= 0;
   return (
@@ -791,6 +833,7 @@ function DRECard({
           <span> vs {delta.rotulo}</span>
         </div>
       )}
+      {nota && <div className="dre-card-delta"><span>{nota}</span></div>}
     </div>
   );
 }
@@ -815,8 +858,9 @@ type DetalheLinha = {
 };
 
 function DRERow({
-  label, cur, base, pm, py, hasPm, hasPy, negative, detalhe, currentLabel = "Atual", prevMonthLabel = "Anterior", prevYearLabel = "Ano ant.",
+  label, cur, base, pm, py, hasPm, hasPy, negative, detalhe, recortada, currentLabel = "Atual", prevMonthLabel = "Anterior", prevYearLabel = "Ano ant.",
 }: {
+  recortada?: boolean;
   label: string; cur: number; base: number;
   pm?: number; py?: number;
   hasPm: boolean; hasPy: boolean;
@@ -831,7 +875,7 @@ function DRERow({
   return (
     <>
       <tr
-        className={`dre-row${detalhe ? " dre-expense-row" : ""}${detalhe?.aberto ? " dre-expanded" : ""}`}
+        className={`dre-row${recortada ? " dre-row--recorte" : ""}${detalhe ? " dre-expense-row" : ""}${detalhe?.aberto ? " dre-expanded" : ""}`}
         onClick={detalhe?.onToggle}
         style={detalhe ? { cursor: "pointer" } : undefined}
       >
@@ -902,8 +946,9 @@ function LinhaDetalhePanel({ loading, dados }: { loading: boolean; dados: DRELin
 }
 
 function DRETotal({
-  label, cur, base, pm, py, hasPm, hasPy, highlight, warning, strong, currentLabel = "Atual", prevMonthLabel = "Anterior", prevYearLabel = "Ano ant.",
+  label, cur, base, pm, py, hasPm, hasPy, highlight, warning, strong, recortada, currentLabel = "Atual", prevMonthLabel = "Anterior", prevYearLabel = "Ano ant.",
 }: {
+  recortada?: boolean;
   label: string; cur: number; base: number;
   pm?: number; py?: number;
   hasPm?: boolean; hasPy?: boolean;
@@ -915,7 +960,7 @@ function DRETotal({
   const cls = highlight ? "dre-total-highlight" : warning ? "dre-total-warning" : "dre-total";
   const pctVal = safePct(Math.abs(cur), base);
   return (
-    <tr className={cls}>
+    <tr className={`${cls}${recortada ? " dre-row--recorte" : ""}`}>
       <td data-cell-label="Linha"><strong>{label}</strong></td>
       <td data-cell-label={currentLabel} className={`text-right ${colorClass(cur)}`}><strong><Money value={cur} /></strong></td>
       <td className="text-right dre-pct-col"><span className={`dre-pct${strong ? " dre-pct-strong" : ""}`}>{pct(pctVal)}</span></td>
