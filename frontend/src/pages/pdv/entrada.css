@@ -39,6 +39,8 @@
   gap: var(--sh-esp-4);
   padding: var(--sh-esp-5) 20px calc(var(--sh-esp-5) + env(safe-area-inset-bottom));
 }
+/* Com o primeiro acesso logo abaixo, o aviso de caixa fechado não ocupa a tela inteira. */
+.sh-inicio > .sh-fechado:has(+ .sh-quem) { flex: none; }
 .sh-fechado p { margin: 0; color: var(--sh-tinta-2); font-weight: 500; }
 .sh-fechado__icone { width: 72px; height: 72px; display: flex; align-items: center; justify-content: center; border-radius: var(--sh-canto-xg); background: var(--sh-superficie-2); }
 .sh-fechado__acoes { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }

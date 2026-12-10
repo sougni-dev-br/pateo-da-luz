@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { aparelhoPdv } from "../../../api/pdv";
 import { GradeDeIdentificacao } from "../GradeDeIdentificacao";
+import { CaixaIndisponivel } from "../InicioDoAparelho";
 
 vi.mock("../../../api/pdv", async (original) => ({
   ...(await original<typeof import("../../../api/pdv")>()),
@@ -62,5 +63,32 @@ describe("grade de identificação do aparelho", () => {
     expect(await screen.findByText("Senha cadastrada. Digite-a agora para entrar.")).toBeTruthy();
     expect(aparelhoPdv.usarCodigoSenha).toHaveBeenCalledWith("p3", "ABCD-EF23", "583920");
     expect(screen.getByText("0 de 6 dígitos")).toBeTruthy();
+  });
+});
+
+describe("primeiro acesso com o caixa fechado (loja recém-instalada)", () => {
+  const eu = {
+    aparelho: { id: "a1", nome: "Caixa" }, terminal: { id: "t1", nome: "Caixa", modo: "PESSOAL" as const, janelaSegundos: 90 },
+    turnoAberto: false, ocupado: null, identificacao: null, gestores: [],
+    pessoas: [{ id: "p9", nome: "Gestora Fictícia", bloqueada: false, cadastrarSenha: true }],
+  };
+
+  test("quem tem código cadastra a senha antes de existir turno, e a tela se atualiza", async () => {
+    vi.mocked(aparelhoPdv.usarCodigoSenha).mockResolvedValue({ ok: true, nome: "Gestora Fictícia" });
+    const aoAtualizar = vi.fn();
+    render(<CaixaIndisponivel eu={eu} aoAbrirCaixa={vi.fn()} aoAtualizar={aoAtualizar} />);
+    expect(screen.getByRole("heading", { name: "Primeiro acesso" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Gestora Fictícia/ }));
+    fireEvent.change(screen.getByLabelText("Código do gestor"), { target: { value: "abcdef23" } });
+    fireEvent.change(screen.getByLabelText("Nova senha"), { target: { value: "583920" } });
+    fireEvent.change(screen.getByLabelText("Repita a nova senha"), { target: { value: "583920" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cadastrar senha" }));
+    await waitFor(() => expect(aoAtualizar).toHaveBeenCalled());
+    expect(aparelhoPdv.usarCodigoSenha).toHaveBeenCalledWith("p9", "ABCD-EF23", "583920");
+  });
+
+  test("sem código valendo, não há primeiro acesso", () => {
+    render(<CaixaIndisponivel eu={{ ...eu, pessoas: [] }} aoAbrirCaixa={vi.fn()} aoAtualizar={vi.fn()} />);
+    expect(screen.queryByRole("heading", { name: "Primeiro acesso" })).toBeNull();
   });
 });

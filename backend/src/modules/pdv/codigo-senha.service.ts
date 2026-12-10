@@ -12,6 +12,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "../../config/database.js";
 import { codigoParaMostrar, gerarCodigo, hashDe, normalizarCodigo, type AparelhoAutenticado } from "./aparelho.service.js";
 import { registrarEvento } from "./evento.service.js";
+import { ponte } from "./erp/ponte.js";
 import { devolverTentativaDeCodigoSenha, reservarTentativaDeCodigoSenha } from "./pareamento.limite.js";
 import { conflito, ErroDoPdv, naoEncontrado, violouUnico, type Autor, type SessaoDoAutor } from "./pdv.erros.js";
 import { ativoEfetivo, pessoa, temPermissao } from "./pessoas.service.js";
@@ -25,6 +26,12 @@ export const CODIGO_SENHA_EXCESSO = "Códigos errados demais neste aparelho. Esp
 type Origem = { ip: string | null; navegador: string };
 
 /**
+ * Autor dos códigos gerados pelo comando do servidor da loja (instalação e emergência). Nunca é o id de uma pessoa:
+ * o que a gestão gera leva sempre o id de quem gerou.
+ */
+export const ORIGEM_DA_LOJA = "servidor-da-loja";
+
+/**
  * Quem aprova ou administra no PDV não recebe código: com ele, um gestor sozinho criaria uma "segunda pessoa" que
  * confere o próprio caixa ou autoriza o próprio desconto (R-A1-12). Essa pessoa define a senha pelo ERP; ou recebe o
  * código antes, e os poderes depois, por quem administra (o que fica na trilha).
@@ -35,7 +42,7 @@ async function temPoderDeAprovar(pessoaId: string) {
   ]);
   return supervisiona || confere || administra;
 }
-const COM_PODER = "Quem aprova ou administra no PDV define a senha pelo ERP. Para usar código, dê esses poderes só depois de a pessoa entrar.";
+const comPoder = () => `Quem aprova ou administra no PDV define a senha ${ponte().temErp ? "pelo ERP" : "com o comando de emergência, no servidor da loja (só para gestores)"}. Para usar código, dê esses poderes só depois de a pessoa entrar.`;
 
 /** Gerar outro código para a mesma pessoa cancela o anterior. O código só aparece nesta resposta. */
 export async function gerarCodigoDeSenha(pessoaId: string, autor: Autor, agora = new Date()) {
@@ -47,7 +54,7 @@ export async function gerarCodigoDeSenha(pessoaId: string, autor: Autor, agora =
   if (!alvo) throw naoEncontrado("Pessoa do PDV");
   if (!(await ativoEfetivo(alvo))) throw conflito("Esta pessoa está desligada. Religue antes de gerar o código.");
   if (!(await temPermissao(pessoaId, "pdv", "create"))) throw conflito("Esta pessoa não lança no PDV. Dê a ela um papel que venda antes de gerar o código.");
-  if (await temPoderDeAprovar(pessoaId)) throw conflito(COM_PODER);
+  if (await temPoderDeAprovar(pessoaId)) throw conflito(comPoder());
   if (await prisma.pdvSenha.findUnique({ where: { pessoaId }, select: { pessoaId: true } })) {
     throw conflito("Esta pessoa já tem senha do PDV. Para ela escolher outra, zere a senha antes.");
   }
@@ -97,8 +104,10 @@ export async function usarCodigoDeSenha(aparelho: AparelhoAutenticado, sessao: S
   if (!(await ativoEfetivo(quem)) || !(await temPermissao(quem.id, "pdv", "create"))) {
     throw new ErroDoPdv(403, "Esta pessoa não pode lançar neste PDV. Fale com o gestor.");
   }
-  // Os poderes podem ter mudado depois de o código ser gerado.
-  if (await temPoderDeAprovar(quem.id)) throw conflito(COM_PODER);
+  // Os poderes podem ter mudado depois de o código ser gerado. Só o código do próprio servidor da loja, onde não há
+  // ERP para definir a senha, vale para quem aprova ou administra.
+  const doServidorDaLoja = !ponte().temErp && registro.criadoPorId === ORIGEM_DA_LOJA;
+  if (!doServidorDaLoja && (await temPoderDeAprovar(quem.id))) throw conflito(comPoder());
   const senhaHash = await bcrypt.hash(dados.senha, CUSTO_BCRYPT);
   const autor = autorNoAparelho(aparelho, origem, quem.id, sessao);
   try {

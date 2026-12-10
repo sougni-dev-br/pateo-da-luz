@@ -88,7 +88,8 @@ pdvAparelhoRouter.get("/eu", async (request, response) => {
     turnoAberto: Boolean(sessao) || Boolean(ocupado),
     ocupado,
     identificacao,
-    pessoas: sessao ? await pessoasDaGrade() : [],
+    // Sem turno só aparece quem tem um código de primeira senha valendo: é assim que o primeiro gestor entra.
+    pessoas: sessao ? await pessoasDaGrade() : (await pessoasDaGrade()).filter((p) => p.cadastrarSenha),
     // Para a gestão no aparelho (nome e senha a cada ação), que vale também sem turno aberto.
     gestores: await gestoresDoAparelho(),
   });
@@ -124,8 +125,14 @@ pdvAparelhoRouter.post("/codigo-senha", async (request, response) => {
   const req = request as ComAparelho;
   const dados = parseBody(s.usarCodigoSenhaSchema, request.body ?? {}, response);
   if (!dados) return;
-  const sessao = await sessaoOuErro(req, response);
-  if (sessao === undefined) return;
+  // Cadastrar a senha não depende de turno: com o terminal em uso por outro aparelho segue sem sessão, como a gestão.
+  // É o que permite recuperar o acesso quando o aparelho do caixa se perde com o turno aberto.
+  let sessao: SessaoDoAutor | null = null;
+  try {
+    sessao = await sessaoDoAparelho(req.aparelho!, origemDe(request));
+  } catch (erro) {
+    if (!(erro instanceof ErroDoPdv)) throw erro;
+  }
   await responder(response, 200, () => usarCodigoDeSenha(req.aparelho!, sessao, dados, origemDe(request)));
 });
 
