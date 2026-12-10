@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Ver conta · celular</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+:root{
+  /* Marca */
+  --sh-acafrao:#F4A81D;
+  --sh-acafrao-forte:#D98E0B;
+  --sh-acafrao-suave:#FDEFD2;
+  --sh-brasa:#B8430E;
+  /* Neutros */
+  --sh-tinta:#1D1B18;
+  --sh-tinta-2:#4A443B;
+  --sh-tinta-3:#6B6357;
+  --sh-linha:#E7DECD;
+  --sh-linha-campo:#8C8273;
+  --sh-papel:#FBF7EF;
+  --sh-superficie:#FFFFFF;
+  --sh-superficie-2:#F3ECDF;
+  --sh-desabilitado:#EDE6D8;
+  /* Estados */
+  --sh-sucesso:#2E6B4B;
+  --sh-sucesso-texto:#1F5236;
+  --sh-sucesso-fundo:#E3EFE7;
+  --sh-sucesso-borda:#9CC3AC;
+  --sh-aviso:#C98A00;
+  --sh-aviso-texto:#6E4A00;
+  --sh-aviso-fundo:#FFF1C7;
+  --sh-aviso-borda:#E3B847;
+  --sh-erro:#B42318;
+  --sh-erro-texto:#8F1B12;
+  --sh-erro-fundo:#FDE6E2;
+  --sh-erro-borda:#EBA59C;
+  --sh-foco:#1D1B18;
+  /* Tipografia */
+  --sh-fonte-display:'Bricolage Grotesque', 'Figtree', system-ui, sans-serif;
+  --sh-fonte-ui:'Figtree', system-ui, sans-serif;
+  --sh-fonte-mono:'IBM Plex Mono', ui-monospace, monospace;
+  --sh-texto-legenda:12px; --sh-altura-legenda:16px;
+  --sh-texto-p:14px;       --sh-altura-p:20px;
+  --sh-texto-corpo:16px;   --sh-altura-corpo:24px;
+  --sh-texto-g:18px;       --sh-altura-g:26px;
+  --sh-texto-titulo-p:20px; --sh-altura-titulo-p:28px;
+  --sh-texto-titulo:28px;  --sh-altura-titulo:32px;
+  --sh-texto-display:40px; --sh-altura-display:44px;
+  --sh-texto-valor:56px;   --sh-altura-valor:60px;
+  /* Espaco (base 4) */
+  --sh-esp-1:4px; --sh-esp-2:8px; --sh-esp-3:12px; --sh-esp-4:16px;
+  --sh-esp-5:24px; --sh-esp-6:32px; --sh-esp-7:48px; --sh-esp-8:64px;
+  /* Cantos */
+  --sh-canto-p:8px; --sh-canto-m:12px; --sh-canto-g:18px; --sh-canto-xg:24px; --sh-canto-pilula:999px;
+  /* Toque */
+  --sh-alvo:48px; --sh-alvo-g:56px; --sh-alvo-xg:64px;
+  /* Sombra e movimento */
+  --sh-sombra-1:0 1px 2px rgba(29,27,24,.08), 0 2px 8px rgba(29,27,24,.06);
+  --sh-sombra-2:0 8px 24px rgba(29,27,24,.14);
+  --sh-veu:rgba(29,27,24,.55);
+  --sh-duracao:120ms;
+}
+body{margin:0}
+a{color:#B8430E}a:hover{color:#8A300A}
+p,h1,h2,h3{margin:0}
+.disp{font-family:var(--sh-fonte-display);font-weight:800;letter-spacing:-.02em}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--sh-fonte-mono)}
+.rot{font:600 12px/16px var(--sh-fonte-ui);letter-spacing:.08em;text-transform:uppercase;color:var(--sh-tinta-3)}
+.sec{font:500 14px/20px var(--sh-fonte-ui);color:var(--sh-tinta-3)}
+.btn{min-height:48px;padding:0 20px;border-radius:12px;border:0;font:600 16px/20px var(--sh-fonte-ui);display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;box-sizing:border-box;color:var(--sh-tinta);text-decoration:none}
+.btn-pri{background:var(--sh-acafrao);color:var(--sh-tinta)}
+.btn-pri-p{background:var(--sh-acafrao-forte);color:var(--sh-tinta)}
+.btn-sec{background:var(--sh-superficie);border:1.5px solid var(--sh-tinta)}
+.btn-esc{background:var(--sh-tinta);color:var(--sh-papel)}
+.btn-fan{background:transparent}
+.btn-perigo{background:var(--sh-erro);color:#FFFFFF}
+.btn-off{background:var(--sh-desabilitado);color:var(--sh-tinta-3);cursor:not-allowed}
+.btn-g{min-height:56px;font-size:18px}
+.btn-xg{min-height:64px;font-size:20px;border-radius:18px}
+.btn-ico{width:48px;padding:0}
+.foco{outline:3px solid var(--sh-foco);outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 12px;font:600 13px/18px var(--sh-fonte-ui);white-space:nowrap}
+.chip-ok{background:var(--sh-sucesso-fundo);color:var(--sh-sucesso-texto)}
+.chip-aviso{background:var(--sh-aviso-fundo);color:var(--sh-aviso-texto)}
+.chip-erro{background:var(--sh-erro-fundo);color:var(--sh-erro-texto)}
+.chip-escuro{background:#36322C;color:#F2ECE1}
+.campo{display:flex;flex-direction:column;gap:6px}
+.campo label{font:600 14px/20px var(--sh-fonte-ui);color:var(--sh-tinta)}
+.inp{height:56px;width:100%;border:1.5px solid var(--sh-linha-campo);border-radius:12px;padding:0 16px;font:500 18px/24px var(--sh-fonte-ui);color:var(--sh-tinta);background:var(--sh-superficie);box-sizing:border-box}
+.inp-foco{border-color:var(--sh-tinta);box-shadow:0 0 0 3px var(--sh-acafrao)}
+.inp-erro{border-color:var(--sh-erro);border-width:2px}
+.inp-off{background:var(--sh-desabilitado);color:var(--sh-tinta-3);border-color:var(--sh-linha)}
+.ajuda{font:500 13px/18px var(--sh-fonte-ui);color:var(--sh-tinta-3)}
+.ajuda-erro{display:flex;gap:6px;align-items:center;font:600 13px/18px var(--sh-fonte-ui);color:var(--sh-erro-texto)}
+.aviso{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:18px;border:1.5px solid}
+.aviso-t{font:700 16px/22px var(--sh-fonte-ui)}
+.aviso-d{font:500 14px/20px var(--sh-fonte-ui)}
+.av-ok{background:var(--sh-sucesso-fundo);color:var(--sh-sucesso-texto);border-color:var(--sh-sucesso-borda)}
+.av-aviso{background:var(--sh-aviso-fundo);color:var(--sh-aviso-texto);border-color:var(--sh-aviso-borda)}
+.av-erro{background:var(--sh-erro-fundo);color:var(--sh-erro-texto);border-color:var(--sh-erro-borda)}
+.av-neutro{background:var(--sh-superficie-2);color:var(--sh-tinta);border-color:var(--sh-linha)}
+.cartao{background:var(--sh-superficie);border:1px solid var(--sh-linha);border-radius:18px;box-sizing:border-box}
+.topo{display:flex;align-items:center;gap:12px;background:var(--sh-tinta);color:var(--sh-papel);box-sizing:border-box}
+.topo-sub{font:500 13px/18px var(--sh-fonte-ui);color:#D9D2C5}
+.topo-btn{width:48px;height:48px;border-radius:14px;border:1px solid #5A5348;background:transparent;color:var(--sh-papel);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex:none;box-sizing:border-box}
+.nm{min-height:72px;box-sizing:border-box;background:var(--sh-superficie);border:1px solid var(--sh-linha);border-radius:18px;display:flex;align-items:center;gap:12px;padding:0 14px;font:600 17px/22px var(--sh-fonte-ui);color:var(--sh-tinta);text-align:left;cursor:pointer}
+.avt{width:40px;height:40px;border-radius:50%;background:var(--sh-acafrao);color:var(--sh-tinta);display:inline-flex;align-items:center;justify-content:center;font:700 15px/1 var(--sh-fonte-ui);flex:none}
+.seg{display:flex;background:var(--sh-superficie-2);border-radius:14px;padding:4px;gap:4px}
+.seg button{flex:1;min-height:48px;border:0;border-radius:10px;background:transparent;font:600 15px/20px var(--sh-fonte-ui);color:var(--sh-tinta-2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 10px}
+.seg .on{background:var(--sh-superficie);color:var(--sh-tinta);box-shadow:var(--sh-sombra-1)}
+.passo{display:inline-flex;align-items:center;border:1.5px solid var(--sh-linha-campo);border-radius:14px;background:var(--sh-superficie);overflow:hidden}
+.passo button{width:48px;height:48px;border:0;background:transparent;display:inline-flex;align-items:center;justify-content:center;color:var(--sh-tinta);cursor:pointer;padding:0}
+.passo span{min-width:40px;text-align:center;font:700 18px/24px var(--sh-fonte-ui)}
+.mesa{box-sizing:border-box;border-radius:14px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:8px 10px;cursor:pointer;text-align:left;font-family:var(--sh-fonte-ui);color:var(--sh-tinta)}
+.mesa-livre{background:var(--sh-superficie);border:1.5px dashed var(--sh-linha-campo)}
+.mesa-oc{background:var(--sh-acafrao-suave);border:2px solid var(--sh-acafrao-forte)}
+.mesa-conta{background:var(--sh-tinta);border:2px solid var(--sh-tinta);color:var(--sh-papel)}
+.mn{font:800 22px/24px var(--sh-fonte-display);letter-spacing:-.02em}
+.ms{font:600 12px/16px var(--sh-fonte-ui)}
+.pag{min-height:64px;border-radius:16px;border:1.5px solid var(--sh-linha-campo);background:var(--sh-superficie);display:flex;align-items:center;gap:10px;padding:0 14px;font:600 16px/20px var(--sh-fonte-ui);color:var(--sh-tinta);cursor:pointer;text-align:left;box-sizing:border-box}
+.tecla{min-height:64px;border:1px solid var(--sh-linha);border-radius:16px;background:var(--sh-superficie);font:800 28px/1 var(--sh-fonte-display);color:var(--sh-tinta);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.pin{width:20px;height:20px;border-radius:50%;border:2px solid var(--sh-tinta);box-sizing:border-box}
+.pin-on{background:var(--sh-tinta)}
+.pag-on{border:2.5px solid var(--sh-tinta);background:var(--sh-acafrao-suave)}
+
+</style>
+</helmet>
+<div style="width: 375px; height: 812px; box-sizing: border-box; background: var(--sh-papel); color: var(--sh-tinta); font-family: var(--sh-fonte-ui); display: flex; flex-direction: column; overflow: hidden; position: relative">
+<div class="topo" style="padding: 14px 14px 14px 10px"><button class="topo-btn" aria-label="Voltar" style="border: 0"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><div style="flex: 1; min-width: 0"><p class="disp" style="font-size: 22px; line-height: 26px">Mesa 12</p><p class="topo-sub">Ana · 4 pessoas · aberta há 41 min</p></div><button class="topo-btn" aria-label="Buscar produto"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button></div>
+<div style="padding: 12px 16px; display: flex; gap: 8px; overflow: hidden; border-bottom: 1px solid var(--sh-linha)"><button class="btn" style="flex: none; border-radius: 999px; background: var(--sh-tinta); color: var(--sh-papel)">Pratos</button><button class="btn" style="flex: none; border-radius: 999px; background: var(--sh-superficie); border: 1px solid var(--sh-linha-campo)">Lanches</button><button class="btn" style="flex: none; border-radius: 999px; background: var(--sh-superficie); border: 1px solid var(--sh-linha-campo)">Porções</button><button class="btn" style="flex: none; border-radius: 999px; background: var(--sh-superficie); border: 1px solid var(--sh-linha-campo)">Bebidas</button><button class="btn" style="flex: none; border-radius: 999px; background: var(--sh-superficie); border: 1px solid var(--sh-linha-campo)">Sobremesas</button><button class="btn" style="flex: none; border-radius: 999px; background: var(--sh-superficie); border: 1px solid var(--sh-linha-campo)">Cafés</button></div>
+<div style="flex: 1; min-height: 0; overflow: hidden; background: var(--sh-superficie)"><div style="display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; border-bottom: 1px solid var(--sh-linha); box-sizing: border-box"><div style="flex: 1; min-width: 0"><p style="font: 600 17px/22px var(--sh-fonte-ui)">Prato do dia · frango grelhado</p><p class="num" style="font: 500 15px/20px var(--sh-fonte-ui); color: var(--sh-tinta-2)">R$ 42,90</p></div><button class="btn btn-ico" style="background: var(--sh-superficie); border: 1.5px solid var(--sh-linha-campo)" aria-label="Adicionar Prato do dia · frango grelhado"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><div style="display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; border-bottom: 1px solid var(--sh-linha); box-sizing: border-box; background: var(--sh-acafrao-suave)"><div style="flex: 1; min-width: 0"><p style="font: 600 17px/22px var(--sh-fonte-ui)">Feijoada da casa</p><p class="num" style="font: 500 15px/20px var(--sh-fonte-ui); color: var(--sh-tinta-2)">R$ 58,00</p></div><div class="passo"><button aria-label="Diminuir"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button><span class="num">2</span><button aria-label="Aumentar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div></div><div style="display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; border-bottom: 1px solid var(--sh-linha); box-sizing: border-box"><div style="flex: 1; min-width: 0"><p style="font: 600 17px/22px var(--sh-fonte-ui)">Parmegiana de carne</p><p class="num" style="font: 500 15px/20px var(--sh-fonte-ui); color: var(--sh-tinta-2)">R$ 54,90</p></div><button class="btn btn-ico" style="background: var(--sh-superficie); border: 1.5px solid var(--sh-linha-campo)" aria-label="Adicionar Parmegiana de carne"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><div style="display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; border-bottom: 1px solid var(--sh-linha); box-sizing: border-box"><div style="flex: 1; min-width: 0"><p style="font: 600 17px/22px var(--sh-fonte-ui)">Moqueca de peixe</p><p class="num" style="font: 500 15px/20px var(--sh-fonte-ui); color: var(--sh-tinta-2)">R$ 69,00</p></div><button class="btn btn-ico" style="background: var(--sh-superficie); border: 1.5px solid var(--sh-linha-campo)" aria-label="Adicionar Moqueca de peixe"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><div style="display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; border-bottom: 1px solid var(--sh-linha); box-sizing: border-box"><div style="flex: 1; min-width: 0"><p style="font: 600 17px/22px var(--sh-fonte-ui)">Risoto de cogumelos</p><p class="num" style="font: 500 15px/20px var(--sh-fonte-ui); color: var(--sh-tinta-2)">R$ 52,00</p></div><button class="btn btn-ico" style="background: var(--sh-superficie); border: 1.5px solid var(--sh-linha-campo)" aria-label="Adicionar Risoto de cogumelos"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><div style="display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; border-bottom: 1px solid var(--sh-linha); box-sizing: border-box"><div style="flex: 1; min-width: 0"><p style="font: 600 17px/22px var(--sh-fonte-ui)">Escondidinho de carne-seca</p><p class="num" style="font: 500 15px/20px var(--sh-fonte-ui); color: var(--sh-tinta-2)">R$ 46,00</p></div><button class="btn btn-ico" style="background: var(--sh-superficie); border: 1.5px solid var(--sh-linha-campo)" aria-label="Adicionar Escondidinho de carne-seca"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><div style="display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; border-bottom: 1px solid var(--sh-linha); box-sizing: border-box"><div style="flex: 1; min-width: 0"><p style="font: 600 17px/22px var(--sh-fonte-ui)">Picanha na chapa</p><p class="num" style="font: 500 15px/20px var(--sh-fonte-ui); color: var(--sh-tinta-2)">R$ 89,90</p></div><button class="btn btn-ico" style="background: var(--sh-superficie); border: 1.5px solid var(--sh-linha-campo)" aria-label="Adicionar Picanha na chapa"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><div style="display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 16px; border-bottom: 1px solid var(--sh-linha); box-sizing: border-box"><div style="flex: 1; min-width: 0"><p style="font: 600 17px/22px var(--sh-fonte-ui)">Salada da horta</p><p class="num" style="font: 500 15px/20px var(--sh-fonte-ui); color: var(--sh-tinta-2)">R$ 34,50</p></div><button class="btn btn-ico" style="background: var(--sh-superficie); border: 1.5px solid var(--sh-linha-campo)" aria-label="Adicionar Salada da horta"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div></div>
+<div style="flex: none; background: var(--sh-tinta); color: var(--sh-papel); padding: 12px 12px 12px 20px; display: flex; align-items: center; gap: 12px">
+  <div style="flex: 1"><p class="topo-sub">6 itens na conta</p><p class="num" style="font: 800 24px/28px var(--sh-fonte-display)">R$ 156,40</p></div>
+  <button class="btn btn-pri btn-g">Ver conta<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+</div>
+<div style="position: absolute; inset: 0; background: var(--sh-veu)"></div>
+<div role="dialog" aria-modal="true" aria-labelledby="tc" style="position: absolute; left: 0; right: 0; bottom: 0; background: var(--sh-superficie); border-radius: 24px 24px 0 0; box-shadow: var(--sh-sombra-2); padding: 8px 16px 20px; display: flex; flex-direction: column; gap: 12px">
+  <span aria-hidden="true" style="align-self: center; width: 40px; height: 5px; border-radius: 3px; background: var(--sh-linha-campo)"></span>
+  <div style="display: flex; align-items: center; gap: 12px">
+    <div style="flex: 1; min-width: 0"><h2 id="tc" class="disp" style="font-size: 24px; line-height: 28px">Conta da mesa 12</h2><p class="sec">Ana · 6 itens · arraste para baixo para voltar</p></div>
+    <button class="btn btn-fan btn-ico" aria-label="Recolher a conta"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div style="display: flex; flex-direction: column"><div style="display: flex; flex-direction: column; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--sh-linha)"><div style="display: flex; align-items: center; gap: 10px"><div class="passo"><button aria-label="Diminuir"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button><span class="num">2</span><button aria-label="Aumentar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><div style="flex: 1; min-width: 0"><p style="font: 600 16px/20px var(--sh-fonte-ui)">Feijoada da casa</p><p class="num sec">R$ 116,00</p></div><button class="btn btn-fan btn-ico" aria-label="Fechar observação" aria-expanded="true" style="background: var(--sh-superficie-2)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v5M9.5 10.5h5"/></svg></button></div><input class="inp inp-foco" aria-label="Observação de Feijoada da casa" style="height: 48px; font-size: 16px" value="sem couve em uma"></div><div style="display: flex; flex-direction: column; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--sh-linha)"><div style="display: flex; align-items: center; gap: 10px"><div class="passo"><button aria-label="Diminuir"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button><span class="num">1</span><button aria-label="Aumentar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><div style="flex: 1; min-width: 0"><p style="font: 600 16px/20px var(--sh-fonte-ui)">Suco de laranja</p><p class="num sec">R$ 12,90</p></div><button class="btn btn-fan btn-ico" aria-label="Adicionar observação" aria-expanded="false" style=""><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v5M9.5 10.5h5"/></svg></button></div></div><div style="display: flex; flex-direction: column; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--sh-linha)"><div style="display: flex; align-items: center; gap: 10px"><div class="passo"><button aria-label="Diminuir"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button><span class="num">2</span><button aria-label="Aumentar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><div style="flex: 1; min-width: 0"><p style="font: 600 16px/20px var(--sh-fonte-ui)">Refrigerante lata</p><p class="num sec">R$ 14,00</p></div><button class="btn btn-fan btn-ico" aria-label="Adicionar observação" aria-expanded="false" style=""><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v5M9.5 10.5h5"/></svg></button></div></div><div style="display: flex; flex-direction: column; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--sh-linha)"><div style="display: flex; align-items: center; gap: 10px"><div class="passo"><button aria-label="Diminuir"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button><span class="num">1</span><button aria-label="Aumentar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><div style="flex: 1; min-width: 0"><p style="font: 600 16px/20px var(--sh-fonte-ui)">Pudim</p><p class="num sec">R$ 13,50</p></div><button class="btn btn-fan btn-ico" aria-label="Adicionar observação" aria-expanded="false" style=""><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v5M9.5 10.5h5"/></svg></button></div></div></div>
+  <div style="display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between"><span class="sec">Subtotal</span><span class="num" style="font: 600 15px/20px var(--sh-fonte-ui)">R$ 156,40</span></div><div style="display: flex; justify-content: space-between"><span class="sec">Serviço 10%</span><span class="num" style="font: 600 15px/20px var(--sh-fonte-ui)">R$ 15,64</span></div><div style="display: flex; justify-content: space-between; align-items: baseline; padding-top: 6px"><span style="font: 700 18px/24px var(--sh-fonte-ui)">Total</span><span class="disp num" style="font-size: 32px; line-height: 36px">R$ 172,04</span></div></div>
+  <button class="btn btn-pri btn-xg" style="width: 100%"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 13a6 6 0 1 1 12 0v3H6z"/><path d="M4 19h16M12 4v3"/></svg>Enviar para a cozinha</button>
+  <button class="btn btn-sec btn-g" style="width: 100%">Fechar conta<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":375,"height":812}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Mapa de mesas · tablet e PC</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+:root{
+  /* Marca */
+  --sh-acafrao:#F4A81D;
+  --sh-acafrao-forte:#D98E0B;
+  --sh-acafrao-suave:#FDEFD2;
+  --sh-brasa:#B8430E;
+  /* Neutros */
+  --sh-tinta:#1D1B18;
+  --sh-tinta-2:#4A443B;
+  --sh-tinta-3:#6B6357;
+  --sh-linha:#E7DECD;
+  --sh-linha-campo:#8C8273;
+  --sh-papel:#FBF7EF;
+  --sh-superficie:#FFFFFF;
+  --sh-superficie-2:#F3ECDF;
+  --sh-desabilitado:#EDE6D8;
+  /* Estados */
+  --sh-sucesso:#2E6B4B;
+  --sh-sucesso-texto:#1F5236;
+  --sh-sucesso-fundo:#E3EFE7;
+  --sh-sucesso-borda:#9CC3AC;
+  --sh-aviso:#C98A00;
+  --sh-aviso-texto:#6E4A00;
+  --sh-aviso-fundo:#FFF1C7;
+  --sh-aviso-borda:#E3B847;
+  --sh-erro:#B42318;
+  --sh-erro-texto:#8F1B12;
+  --sh-erro-fundo:#FDE6E2;
+  --sh-erro-borda:#EBA59C;
+  --sh-foco:#1D1B18;
+  /* Tipografia */
+  --sh-fonte-display:'Bricolage Grotesque', 'Figtree', system-ui, sans-serif;
+  --sh-fonte-ui:'Figtree', system-ui, sans-serif;
+  --sh-fonte-mono:'IBM Plex Mono', ui-monospace, monospace;
+  --sh-texto-legenda:12px; --sh-altura-legenda:16px;
+  --sh-texto-p:14px;       --sh-altura-p:20px;
+  --sh-texto-corpo:16px;   --sh-altura-corpo:24px;
+  --sh-texto-g:18px;       --sh-altura-g:26px;
+  --sh-texto-titulo-p:20px; --sh-altura-titulo-p:28px;
+  --sh-texto-titulo:28px;  --sh-altura-titulo:32px;
+  --sh-texto-display:40px; --sh-altura-display:44px;
+  --sh-texto-valor:56px;   --sh-altura-valor:60px;
+  /* Espaco (base 4) */
+  --sh-esp-1:4px; --sh-esp-2:8px; --sh-esp-3:12px; --sh-esp-4:16px;
+  --sh-esp-5:24px; --sh-esp-6:32px; --sh-esp-7:48px; --sh-esp-8:64px;
+  /* Cantos */
+  --sh-canto-p:8px; --sh-canto-m:12px; --sh-canto-g:18px; --sh-canto-xg:24px; --sh-canto-pilula:999px;
+  /* Toque */
+  --sh-alvo:48px; --sh-alvo-g:56px; --sh-alvo-xg:64px;
+  /* Sombra e movimento */
+  --sh-sombra-1:0 1px 2px rgba(29,27,24,.08), 0 2px 8px rgba(29,27,24,.06);
+  --sh-sombra-2:0 8px 24px rgba(29,27,24,.14);
+  --sh-veu:rgba(29,27,24,.55);
+  --sh-duracao:120ms;
+}
+body{margin:0}
+a{color:#B8430E}a:hover{color:#8A300A}
+p,h1,h2,h3{margin:0}
+.disp{font-family:var(--sh-fonte-display);font-weight:800;letter-spacing:-.02em}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--sh-fonte-mono)}
+.rot{font:600 12px/16px var(--sh-fonte-ui);letter-spacing:.08em;text-transform:uppercase;color:var(--sh-tinta-3)}
+.sec{font:500 14px/20px var(--sh-fonte-ui);color:var(--sh-tinta-3)}
+.btn{min-height:48px;padding:0 20px;border-radius:12px;border:0;font:600 16px/20px var(--sh-fonte-ui);display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;box-sizing:border-box;color:var(--sh-tinta);text-decoration:none}
+.btn-pri{background:var(--sh-acafrao);color:var(--sh-tinta)}
+.btn-pri-p{background:var(--sh-acafrao-forte);color:var(--sh-tinta)}
+.btn-sec{background:var(--sh-superficie);border:1.5px solid var(--sh-tinta)}
+.btn-esc{background:var(--sh-tinta);color:var(--sh-papel)}
+.btn-fan{background:transparent}
+.btn-perigo{background:var(--sh-erro);color:#FFFFFF}
+.btn-off{background:var(--sh-desabilitado);color:var(--sh-tinta-3);cursor:not-allowed}
+.btn-g{min-height:56px;font-size:18px}
+.btn-xg{min-height:64px;font-size:20px;border-radius:18px}
+.btn-ico{width:48px;padding:0}
+.foco{outline:3px solid var(--sh-foco);outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 12px;font:600 13px/18px var(--sh-fonte-ui);white-space:nowrap}
+.chip-ok{background:var(--sh-sucesso-fundo);color:var(--sh-sucesso-texto)}
+.chip-aviso{background:var(--sh-aviso-fundo);color:var(--sh-aviso-texto)}
+.chip-erro{background:var(--sh-erro-fundo);color:var(--sh-erro-texto)}
+.chip-escuro{background:#36322C;color:#F2ECE1}
+.campo{display:flex;flex-direction:column;gap:6px}
+.campo label{font:600 14px/20px var(--sh-fonte-ui);color:var(--sh-tinta)}
+.inp{height:56px;width:100%;border:1.5px solid var(--sh-linha-campo);border-radius:12px;padding:0 16px;font:500 18px/24px var(--sh-fonte-ui);color:var(--sh-tinta);background:var(--sh-superficie);box-sizing:border-box}
+.inp-foco{border-color:var(--sh-tinta);box-shadow:0 0 0 3px var(--sh-acafrao)}
+.inp-erro{border-color:var(--sh-erro);border-width:2px}
+.inp-off{background:var(--sh-desabilitado);color:var(--sh-tinta-3);border-color:var(--sh-linha)}
+.ajuda{font:500 13px/18px var(--sh-fonte-ui);color:var(--sh-tinta-3)}
+.ajuda-erro{display:flex;gap:6px;align-items:center;font:600 13px/18px var(--sh-fonte-ui);color:var(--sh-erro-texto)}
+.aviso{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:18px;border:1.5px solid}
+.aviso-t{font:700 16px/22px var(--sh-fonte-ui)}
+.aviso-d{font:500 14px/20px var(--sh-fonte-ui)}
+.av-ok{background:var(--sh-sucesso-fundo);color:var(--sh-sucesso-texto);border-color:var(--sh-sucesso-borda)}
+.av-aviso{background:var(--sh-aviso-fundo);color:var(--sh-aviso-texto);border-color:var(--sh-aviso-borda)}
+.av-erro{background:var(--sh-erro-fundo);color:var(--sh-erro-texto);border-color:var(--sh-erro-borda)}
+.av-neutro{background:var(--sh-superficie-2);color:var(--sh-tinta);border-color:var(--sh-linha)}
+.cartao{background:var(--sh-superficie);border:1px solid var(--sh-linha);border-radius:18px;box-sizing:border-box}
+.topo{display:flex;align-items:center;gap:12px;background:var(--sh-tinta);color:var(--sh-papel);box-sizing:border-box}
+.topo-sub{font:500 13px/18px var(--sh-fonte-ui);color:#D9D2C5}
+.topo-btn{width:48px;height:48px;border-radius:14px;border:1px solid #5A5348;background:transparent;color:var(--sh-papel);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex:none;box-sizing:border-box}
+.nm{min-height:72px;box-sizing:border-box;background:var(--sh-superficie);border:1px solid var(--sh-linha);border-radius:18px;display:flex;align-items:center;gap:12px;padding:0 14px;font:600 17px/22px var(--sh-fonte-ui);color:var(--sh-tinta);text-align:left;cursor:pointer}
+.avt{width:40px;height:40px;border-radius:50%;background:var(--sh-acafrao);color:var(--sh-tinta);display:inline-flex;align-items:center;justify-content:center;font:700 15px/1 var(--sh-fonte-ui);flex:none}
+.seg{display:flex;background:var(--sh-superficie-2);border-radius:14px;padding:4px;gap:4px}
+.seg button{flex:1;min-height:48px;border:0;border-radius:10px;background:transparent;font:600 15px/20px var(--sh-fonte-ui);color:var(--sh-tinta-2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 10px}
+.seg .on{background:var(--sh-superficie);color:var(--sh-tinta);box-shadow:var(--sh-sombra-1)}
+.passo{display:inline-flex;align-items:center;border:1.5px solid var(--sh-linha-campo);border-radius:14px;background:var(--sh-superficie);overflow:hidden}
+.passo button{width:48px;height:48px;border:0;background:transparent;display:inline-flex;align-items:center;justify-content:center;color:var(--sh-tinta);cursor:pointer;padding:0}
+.passo span{min-width:40px;text-align:center;font:700 18px/24px var(--sh-fonte-ui)}
+.mesa{box-sizing:border-box;border-radius:14px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:8px 10px;cursor:pointer;text-align:left;font-family:var(--sh-fonte-ui);color:var(--sh-tinta)}
+.mesa-livre{background:var(--sh-superficie);border:1.5px dashed var(--sh-linha-campo)}
+.mesa-oc{background:var(--sh-acafrao-suave);border:2px solid var(--sh-acafrao-forte)}
+.mesa-conta{background:var(--sh-tinta);border:2px solid var(--sh-tinta);color:var(--sh-papel)}
+.mn{font:800 22px/24px var(--sh-fonte-display);letter-spacing:-.02em}
+.ms{font:600 12px/16px var(--sh-fonte-ui)}
+.pag{min-height:64px;border-radius:16px;border:1.5px solid var(--sh-linha-campo);background:var(--sh-superficie);display:flex;align-items:center;gap:10px;padding:0 14px;font:600 16px/20px var(--sh-fonte-ui);color:var(--sh-tinta);cursor:pointer;text-align:left;box-sizing:border-box}
+.tecla{min-height:64px;border:1px solid var(--sh-linha);border-radius:16px;background:var(--sh-superficie);font:800 28px/1 var(--sh-fonte-display);color:var(--sh-tinta);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.pin{width:20px;height:20px;border-radius:50%;border:2px solid var(--sh-tinta);box-sizing:border-box}
+.pin-on{background:var(--sh-tinta)}
+.pag-on{border:2.5px solid var(--sh-tinta);background:var(--sh-acafrao-suave)}
+
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; background: var(--sh-papel); color: var(--sh-tinta); font-family: var(--sh-fonte-ui); display: flex; flex-direction: column; overflow: hidden; position: relative">
+<div class="topo" style="height: 72px; padding: 0 24px; gap: 16px; flex: none"><svg width="40" height="40" viewBox="0 0 100 100" aria-hidden="true" style="flex: none"><rect width="100" height="100" rx="24" fill="#F4A81D"/><path fill="#1D1B18" d="M50 16C53 40 60 47 84 50C60 53 53 60 50 84C47 60 40 53 16 50C40 47 47 40 50 16Z"/><path fill="#1D1B18" d="M76 14C77 21 79 23 86 24C79 25 77 27 76 34C75 27 73 25 66 24C73 23 75 21 76 14Z"/></svg><div><p class="disp" style="font-size: 24px; line-height: 28px">Mesas</p><p class="topo-sub">1º turno · aberto às 11:02</p></div><button class="btn" style="background: #36322C; color: var(--sh-papel); margin-left: 16px; padding: 0 14px 0 6px"><span class="avt" style="width: 36px; height: 36px">AN</span>Ana · trocar</button><div style="margin-left: auto; display: flex; gap: 8px"><span class="chip chip-ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><path d="M12 19.5v.01"/></svg>Internet ok</span><span class="chip chip-ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>SEFAZ ok</span></div><button class="topo-btn" aria-label="Abrir Gestão"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></button></div><div style="padding: 20px 32px 16px; display: flex; align-items: center; gap: 16px">
+  <div class="seg" style="width: 600px"><button class="on">Todas 60</button><button>Livres 44</button><button>Ocupadas 14</button><button><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h5"/></svg>Conta pedida 2</button></div>
+  <div style="flex: 1"></div>
+  <div style="position: relative; width: 220px"><label for="irm" style="position: absolute; left: -9999px">Ir para a mesa</label><input id="irm" class="inp" style="height: 48px; padding-left: 44px; font-size: 16px" placeholder="Ir para a mesa nº"><span style="position: absolute; left: 14px; top: 12px; color: var(--sh-tinta-3)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></span></div>
+  <button class="btn btn-esc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11h18v9H3zM4 11l2-6h12l2 6M9 20v-5h6v5"/></svg>Balcão · 3 pedidos</button>
+</div>
+<div style="padding: 0 32px 24px; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 12px"><sc-for list="{{ mesas }}" as="m" hint-placeholder-count="60"><sc-if value="{{ m.livre }}" hint-placeholder-val="{{ true }}"><button class="mesa mesa-livre" style="width: 100%; height: 92px"><span class="mn">{{ m.num }}</span><span class="ms">livre</span></button></sc-if><sc-if value="{{ m.ocupada }}" hint-placeholder-val="{{ false }}"><button class="mesa mesa-oc" style="width: 100%; height: 92px"><span class="mn">{{ m.num }}</span><span class="ms num">{{ m.tempo }}<br>{{ m.valor }}</span></button></sc-if><sc-if value="{{ m.conta }}" hint-placeholder-val="{{ false }}"><button class="mesa mesa-conta" style="width: 100%; height: 92px"><span class="mn">{{ m.num }}</span><span class="ms">conta pedida<br>{{ m.valor }}</span></button></sc-if></sc-for></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const n = 60;
+    const oc = {3:[38,84],5:[12,46],8:[5,0],12:[41,156],14:[22,97],19:[9,18],22:[30,154],26:[14,62],28:[48,190],31:[3,0],35:[26,88],40:[71,240],44:[17,73],51:[33,121]};
+    const conta = {7:[55,212],17:[67,301]};
+    const mesas = [];
+    for (let i = 1; i <= n; i++) {
+      const o = oc[i], c = conta[i];
+      mesas.push({ num: String(i).padStart(2, '0'), livre: !o && !c, ocupada: !!o, conta: !!c,
+        tempo: o ? o[0] + ' min' : (c ? c[0] + ' min' : ''),
+        valor: o ? (o[1] ? 'R$ ' + o[1] : 'sem itens') : (c ? 'R$ ' + c[1] : '') });
+    }
+    return { mesas };
+  }
+}
+</script>
+</body>
+</html>

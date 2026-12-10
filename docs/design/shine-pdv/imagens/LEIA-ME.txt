@@ -1,0 +1,1 @@
+Opcional: exporte do canvas Shine PDV (Compartilhar › Exportar) os PNGs das pranchas e salve aqui com o mesmo nome dos arquivos de referencia-html/telas (ex.: T4-Mesas-375.png).
