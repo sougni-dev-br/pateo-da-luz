@@ -86,7 +86,7 @@ async function conferirCartao(tx: Tx, clientId: string, cartao: number, config: 
   return mesmoPedido;
 }
 
-export async function abrirComanda(dados: { clientId: string; mesaId?: string; cartao?: number; pessoas: number; sessaoId?: string }, autor: Autor) {
+export async function abrirComanda(dados: { clientId: string; mesaId?: string; cartao?: number; pessoas?: number; sessaoId?: string }, autor: Autor) {
   const sessaoDoAutor = autor.sessao;
   if (!sessaoDoAutor) throw conflito("Entre num terminal antes de atender.");
   if (dados.sessaoId && dados.sessaoId !== sessaoDoAutor.id) throw conflito("A sessão informada não é a deste terminal. Recarregue o PDV.");
@@ -117,9 +117,11 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; c
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pdv-comanda-balcao'))`;
         numero = await proximoNumeroAvulso(tx);
       }
+      const pessoas = dados.pessoas ?? 1;
+      const pessoasInformadas = dados.pessoas !== undefined || (!dados.mesaId && !dados.cartao);
       const criada = await tx.pdvComanda.create({
         data: {
-          clientId: dados.clientId, mesaId: dados.mesaId ?? null, cartao: dados.cartao ?? null, numero, pessoas: dados.pessoas, abertaPorId: autor.userId,
+          clientId: dados.clientId, mesaId: dados.mesaId ?? null, cartao: dados.cartao ?? null, numero, pessoas, pessoasInformadas, abertaPorId: autor.userId,
           pedidos: {
             create: {
               // O pedido herda o clientId da comanda: o reenvio da abertura nunca cria um segundo pedido.
@@ -132,7 +134,7 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; c
       });
       await registrarEvento(tx, autor, {
         chave: chaveDoEvento(dados.clientId), tipo: "CONTA_ABERTA", turnoId: turno.id, comandaId: criada.id, pedidoId: criada.pedidos[0]?.id,
-        depois: { mesa: dados.mesaId ? numero : null, comanda: numero, pessoas: dados.pessoas, ...(dados.cartao ? { cartao: dados.cartao } : {}) },
+        depois: { mesa: dados.mesaId ? numero : null, comanda: numero, pessoas, ...(dados.cartao ? { cartao: dados.cartao } : {}) },
       });
       return criada;
     }),
@@ -177,7 +179,7 @@ export async function alterarPessoas(comandaId: string, dados: { clientId: strin
   if (ja) return ja;
   const pedidoId = await gravarUmaVez(chaveDoEvento(dados.clientId), () => prisma.$transaction(async (tx) => {
     const pedido = await pedidoAbertoDaComanda(tx, comandaId);
-    await tx.pdvComanda.update({ where: { id: comandaId }, data: { pessoas: dados.pessoas } });
+    await tx.pdvComanda.update({ where: { id: comandaId }, data: { pessoas: dados.pessoas, pessoasInformadas: true } });
     await registrarEvento(tx, autor, {
       chave: chaveDoEvento(dados.clientId), tipo: "PESSOAS", turnoId: pedido.turnoId, pedidoId: pedido.id, comandaId,
       antes: { pessoas: pedido.comanda.pessoas }, depois: { pessoas: dados.pessoas },
@@ -242,7 +244,11 @@ export async function juntarComandas(destinoId: string, dados: { clientId: strin
     await recalcular(tx, destino.id);
     await tx.pdvPedido.update({ where: { id: origem.id }, data: { status: "CANCELADO", fechadoEm: new Date(), fechadoPorId: autor.userId } });
     await tx.pdvComanda.update({ where: { id: origem.comandaId }, data: { status: "FECHADA", juntadaEmId: destinoId } });
-    await tx.pdvComanda.update({ where: { id: destinoId }, data: { pessoas: destino.comanda.pessoas + origem.comanda.pessoas, status: "ABERTA" } });
+    await tx.pdvComanda.update({ where: { id: destinoId }, data: {
+      pessoas: destino.comanda.pessoas + origem.comanda.pessoas, status: "ABERTA",
+      // A soma com um padrão não informado não é número de clientes: a tela pergunta de novo.
+      pessoasInformadas: destino.comanda.pessoasInformadas && origem.comanda.pessoasInformadas,
+    } });
     await registrarAjuste(tx, {
       clientId: dados.clientId, tipo: "JUNCAO", pedidoId: destino.id, turnoId: destino.turnoId, motivo: dados.motivo,
       detalhe: { origemComanda: origem.comandaId, origemPedido: origem.id, itensMovidos: origem.itens.length },

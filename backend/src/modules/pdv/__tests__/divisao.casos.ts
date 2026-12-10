@@ -60,7 +60,8 @@ export function casosDaDivisao(como: Como, ids: Record<string, string>, supervis
       // Reenvio com o mesmo clientId: a mesma divisão, sem outra.
       await dividir(pedido, 3, clientId).expect(200);
       expect(await prisma.pdvDivisao.count({ where: { pedidoId: pedido } })).toBe(1);
-      expect((await prisma.pdvComanda.findFirstOrThrow({ where: { pedidos: { some: { id: pedido } } } })).pessoas).toBe(3);
+      // Conta de balcão: vale 1 pessoa (informada); partes não são clientes.
+      expect((await prisma.pdvComanda.findFirstOrThrow({ where: { pedidos: { some: { id: pedido } } } })).pessoas).toBe(1);
 
       // Conta congelada: nada de item novo, desconto, pagamento sem parte nem dividir de novo.
       await c().post(`/pdv/pedidos/${pedido}/itens`, { itens: [{ clientId: uid(), produtoId: ids.suco, quantidade: 1 }] }).expect(409);

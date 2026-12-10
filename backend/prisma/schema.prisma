@@ -5855,6 +5855,8 @@ model PdvComanda {
   cartao      Int?
   status      PdvComandaStatus @default(ABERTA)
   pessoas     Int              @default(1)
+  /// Alguém disse quantas são (ou é balcão, que conta 1). Sem isso, `pessoas` é só o padrão e não entra em clientes.
+  pessoasInformadas Boolean     @default(false)
   abertaEm    DateTime         @default(now())
   abertaPorId String
   /// Junção: comanda que absorveu esta.

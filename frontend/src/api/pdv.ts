@@ -96,7 +96,7 @@ export type ParteDaConta = {
 export type DivisaoDaConta = { pessoas: number; concluidas: number; partes: ParteDaConta[] };
 export type Pedido = {
   id: string; status: "ABERTO" | "AGUARDANDO_NOTA" | "DIVIDIDA" | "FECHADO" | "CANCELADO";
-  comanda: { id: string; numero: number; cartao?: number | null; status: string; pessoas: number; mesa: { id: string; numero: number; nome: string | null } | null };
+  comanda: { id: string; numero: number; cartao?: number | null; status: string; pessoas: number; pessoasInformadas: boolean; mesa: { id: string; numero: number; nome: string | null } | null };
   turno: { id: string; numero: number };
   itens: ItemDoPedido[]; pagamentos: PagamentoDoPedido[];
   taxaServicoPercentual: string; taxaServicoRemovida: boolean;
