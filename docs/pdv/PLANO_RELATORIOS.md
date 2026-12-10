@@ -217,7 +217,7 @@ O momento certo é **antes do piloto**: hoje não há venda real no PDV novo, en
 
 ## 7. Entregas, em PRs pequenos e nesta ordem
 
-Todos empilhados sobre `feat/pdv-modos-de-venda`, sem merge e sem deploy sem a sua autorização. A correção da junção (§2.1) já está em andamento e não é um PR desta fila; o PR 5 parte dela.
+Todos empilhados sobre `feat/pdv-modos-de-venda`, sem merge e sem deploy sem a sua autorização. A correção da junção (§2.1) já está em andamento e não é um PR desta fila; o PR 4 parte dela.
 
 | PR | Entrega | Migration | Depende de |
 |---|---|---|---|
