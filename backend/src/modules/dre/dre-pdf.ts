@@ -284,7 +284,10 @@ export function createDrePdf(data: DreSummary, extras?: { operationalUncatCount?
 
   // Code: DRE-YYYY-MM
   const fromDate = new Date(data.period.from);
-  const code = `DRE-${fromDate.getFullYear()}-${String(fromDate.getMonth() + 1).padStart(2, "0")}`;
+  const mesInicial = String(fromDate.getMonth() + 1).padStart(2, "0");
+  const mesFinal = String(new Date(data.period.to).getMonth() + 1).padStart(2, "0");
+  // Trimestre, semestre e ano não podem se identificar como um mês só.
+  const code = `DRE-${fromDate.getFullYear()}-${mesInicial}${mesFinal === mesInicial ? "" : `a${mesFinal}`}`;
 
   // Status
   const hasInventory = data.cmv.hasInventoryData ?? false;

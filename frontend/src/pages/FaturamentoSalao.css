@@ -32,6 +32,7 @@
 .fatsalao-status { display: grid; gap: 8px; }
 .fatsalao-status:empty { display: none; }
 .fatsalao-status code { font-size: 12px; }
+.fatsalao-conciliacao { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 
 .fatsalao-abas {
   display: flex;

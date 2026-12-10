@@ -5,6 +5,7 @@ import { Notice, useNotice } from "../components/Notice";
 import { Button, Money, PanelEyebrow, StatusBadge } from "../design-system";
 import { hasPermission } from "../lib/permissions";
 import { hojeLocalIso } from "../lib/datas";
+import { totalDoTurno, TurnoCaixa, turnoDoLancamento, turnoVazio } from "./cash-turno";
 
 function today() {
   return hojeLocalIso();
@@ -25,14 +26,7 @@ type CashProps = {
   onOpenRevenue?: () => void;
 };
 
-type ShiftFields = {
-  cash: string;
-  pix: string;
-  card: string;
-  ticket: string;
-  service: string;
-  tcs: string;
-};
+type ShiftFields = TurnoCaixa;
 
 type SalonMeta = {
   description: string;
@@ -66,7 +60,7 @@ const deliveryPlatforms: Array<{ key: DeliveryPlatformKey; label: string; source
   { key: "outrosDelivery", label: "Outros", sourcePlatform: "OutrosDelivery", origem: "manual" }
 ];
 
-const emptyShift = (): ShiftFields => ({ cash: "", pix: "", card: "", ticket: "", service: "", tcs: "" });
+const emptyShift = turnoVazio;
 const emptyMeta = (): SalonMeta => ({ description: "", repiqueAmount: "", discounts: "0", platformFees: "0", notes: "" });
 const emptyDelivery = (): Record<DeliveryPlatformKey, { orders: string; earnings: string }> => ({
   food99: { orders: "", earnings: "" },
@@ -76,9 +70,7 @@ const emptyDelivery = (): Record<DeliveryPlatformKey, { orders: string; earnings
   outrosDelivery: { orders: "", earnings: "" }
 });
 
-function shiftTotal(shift: ShiftFields) {
-  return nv(shift.cash) + nv(shift.pix) + nv(shift.card) + nv(shift.ticket) + nv(shift.service) + nv(shift.tcs);
-}
+const shiftTotal = totalDoTurno;
 
 function CashStatusCard({ label, status, detail, icon, tone }: { label: string; status: string; detail: string; icon: JSX.Element; tone: string }) {
   return (
@@ -105,7 +97,7 @@ function ShiftCard({
   disabled: boolean;
 }) {
   const total = shiftTotal(shift);
-  const set = (key: keyof ShiftFields) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...shift, [key]: e.target.value });
+  const set = (key: Exclude<keyof ShiftFields, "cartaoSeparado">) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...shift, [key]: e.target.value });
   return (
     <div className="cash-shift-card">
       <div className="cash-shift-header">
@@ -115,7 +107,17 @@ function ShiftCard({
       <div className="form-grid cash-shift-grid">
         <label>Dinheiro<input type="number" min="0" step="0.01" inputMode="decimal" value={shift.cash} onChange={set("cash")} disabled={disabled} /></label>
         <label>Pix<input type="number" min="0" step="0.01" inputMode="decimal" value={shift.pix} onChange={set("pix")} disabled={disabled} /></label>
-        <label>Cartão<input type="number" min="0" step="0.01" inputMode="decimal" value={shift.card} onChange={set("card")} disabled={disabled} /></label>
+        {shift.cartaoSeparado ? (
+          <>
+            <label>Crédito<input type="number" min="0" step="0.01" inputMode="decimal" value={shift.credit} onChange={set("credit")} disabled={disabled} /></label>
+            <label>Débito<input type="number" min="0" step="0.01" inputMode="decimal" value={shift.debit} onChange={set("debit")} disabled={disabled} /></label>
+          </>
+        ) : (
+          <label title="Dia anterior à separação entre crédito e débito">
+            Cartão (crédito + débito)
+            <input type="number" min="0" step="0.01" inputMode="decimal" value={shift.card} onChange={set("card")} disabled={disabled} />
+          </label>
+        )}
         <label>Ticket<input type="number" min="0" step="0.01" inputMode="decimal" value={shift.ticket} onChange={set("ticket")} disabled={disabled} /></label>
         <label>Serviço<input type="number" min="0" step="0.01" inputMode="decimal" value={shift.service} onChange={set("service")} disabled={disabled} /></label>
         <label>TC's<input type="number" min="0" step="0.01" inputMode="decimal" value={shift.tcs} onChange={set("tcs")} disabled={disabled} /></label>
@@ -211,22 +213,8 @@ export function Cash({ user, entryId, onOpenRevenue }: CashProps) {
           setDelivery(emptyDelivery());
           setDailyStatus({ salon: true, delivery: false });
           // Load per-shift fields if available, else zeroes
-          setShift1({
-            cash: String(entry.shift1Cash ?? ""),
-            pix: String(entry.shift1Pix ?? ""),
-            card: String(entry.shift1Card ?? ""),
-            ticket: String(entry.shift1Ticket ?? ""),
-            service: String(entry.shift1Service ?? ""),
-            tcs: String(entry.shift1Tcs ?? "")
-          });
-          setShift2({
-            cash: String(entry.shift2Cash ?? ""),
-            pix: String(entry.shift2Pix ?? ""),
-            card: String(entry.shift2Card ?? ""),
-            ticket: String(entry.shift2Ticket ?? ""),
-            service: String(entry.shift2Service ?? ""),
-            tcs: String(entry.shift2Tcs ?? "")
-          });
+          setShift1(turnoDoLancamento(entry, 1));
+          setShift2(turnoDoLancamento(entry, 2));
           setMeta({
             description: entry.description ?? "",
             repiqueAmount: String(entry.repiqueAmount ?? ""),
