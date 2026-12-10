@@ -588,7 +588,18 @@ export async function importExtrato(opts: {
     );
   }
   const titulosGerados = titulosAtualizados + titulosNovos;
+  const totalLiquido = Math.round(parsed.funcionarios.reduce((a, f) => a + f.liquido, 0) * 100) / 100;
+  // O PDF, o texto e o holerite de cada pessoa vão para o banco (o disco do servidor é efêmero).
+  const detalhes = lerDetalhesExtrato(texto);
+  const rh = await guardarExtrato({
+    parsed, detalhes, buffer: opts.buffer, texto,
+    sha256: opts.sha256 ?? crypto.createHash("sha256").update(opts.buffer).digest("hex"),
+    fileName: opts.fileName, storagePath: opts.storagePath ?? null, companyId, userId: opts.userId, totalLiquido,
+    employeePorCpf: byCpf,
+  });
+  await preencherAdmissaoCarteira(detalhes, byCpf, opts.userId);
   // 13º: quem tem salário combinado recebe a diferença SOMADA ao título do extrato (um título só).
+  // Roda depois de guardar: a soma lê as rubricas deste extrato (média declarada) e a data de registro recém-preenchida.
   if (decimo) {
     try {
       const soma = await sincronizarCombinadoDoDecimo(competenceYear, opts.userId);
@@ -600,17 +611,6 @@ export async function importExtrato(opts: {
       avisosDaImportacao.push(`Não foi possível somar o valor a mais (salário combinado ou período sem registro) ao 13º: ${safeErrorMessage(err, "Erro desconhecido.")}. Gere a parcela na tela do 13º para somar.`);
     }
   }
-
-  const totalLiquido = Math.round(parsed.funcionarios.reduce((a, f) => a + f.liquido, 0) * 100) / 100;
-  // O PDF, o texto e o holerite de cada pessoa vão para o banco (o disco do servidor é efêmero).
-  const detalhes = lerDetalhesExtrato(texto);
-  const rh = await guardarExtrato({
-    parsed, detalhes, buffer: opts.buffer, texto,
-    sha256: opts.sha256 ?? crypto.createHash("sha256").update(opts.buffer).digest("hex"),
-    fileName: opts.fileName, storagePath: opts.storagePath ?? null, companyId, userId: opts.userId, totalLiquido,
-    employeePorCpf: byCpf,
-  });
-  await preencherAdmissaoCarteira(detalhes, byCpf, opts.userId);
   const avisosDoPdf = await avisosDoExtrato({
     detalhes, calculo: parsed.calculo, competenceYear, competenceMonth, incluirDadosPessoais: opts.incluirDadosPessoais ?? false,
   });
