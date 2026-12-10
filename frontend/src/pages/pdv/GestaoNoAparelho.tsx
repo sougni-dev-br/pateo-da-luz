@@ -195,24 +195,35 @@ function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: Ro
   );
 }
 
-/** Sem turno: abrir (com liberação, se houver dia anterior por conferir). Com turno: o Turno do caixa do ERP, sem o que é só do ERP. */
+/** Sem turno: abrir (com liberação, se houver dia anterior por conferir) e tratar o que ficou. Com turno: o Turno do caixa do ERP, sem o que é só do ERP. */
 function TurnoNaGestao({ aoAbrirCaixa }: { aoAbrirCaixa?: () => void }) {
   const quem = useEuNoPdv();
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  // Uma vez na tela, o turno anterior fica: conferido o último caixa, ainda falta imprimir o fechamento.
+  const [verAnteriores, setVerAnteriores] = useState(false);
+  const [, setParametros] = useSearchParams();
 
   const carregar = useCallback(async () => {
     setErro(null);
     try {
-      setEstado(await pdv.estado());
+      const lido = await pdv.estado();
+      if (lido.turnosEmConferencia.length > 0) setVerAnteriores(true);
+      setEstado(lido);
     } catch (falha) {
       setErro(mensagemDe(falha));
     }
   }, []);
   useEffect(() => { void carregar(); }, [carregar]);
+  // O Turno do caixa guarda a aba no endereço: aqui ele abre sempre no turno.
+  useEffect(() => { if (aoAbrirCaixa) setParametros({ aba: "turno" }, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (erro) return <Alert tone="error">{erro} <Button size="sm" variant="secondary" onClick={() => void carregar()}>Tentar de novo</Button></Alert>;
   if (!estado || quem.carregando) return <p className="pdv-muted">Carregando…</p>;
-  if (!estado.turno) return <AberturaDoTurno estado={estado} podeAbrir={quem.pode("pdv-turno", "create")} aoAbrir={aoAbrirCaixa ?? (() => void carregar())} noAparelho />;
-  return <TurnoDoCaixa noAparelho />;
+  if (estado.turno) return <TurnoDoCaixa noAparelho />;
+  const abertura = <AberturaDoTurno estado={estado} podeAbrir={quem.pode("pdv-turno", "create")} aoAbrir={aoAbrirCaixa ?? (() => void carregar())} noAparelho />;
+  // Vendas encerradas não terminam o turno: contar, conferir e imprimir o fechamento continuam aqui, com ou sem turno novo.
+  if (verAnteriores) return <><TurnoDoCaixa noAparelho aoMudar={() => void carregar()} />{abertura}</>;
+  if (!estado.turnosFechados?.length) return abertura;
+  return <>{abertura}<p className="pdvt-anteriores"><Button size="sm" variant="secondary" onClick={() => setVerAnteriores(true)}>Imprimir fechamento anterior</Button></p></>;
 }

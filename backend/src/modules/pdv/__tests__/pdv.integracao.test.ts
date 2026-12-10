@@ -42,6 +42,7 @@ import { ponteErp } from "../erp/ponte-erp.js";
 import { aplicar, planejar } from "../a1/papeis.js";
 import { casosDaDivisao } from "./divisao.casos.js";
 import { casosDosModosDeVenda } from "./modos.casos.js";
+import { casosDoFechamento } from "./fechamento.casos.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
 // O app de teste faz o papel do app.ts: quem monta o servidor registra a ponte (A3).
@@ -683,6 +684,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   casosDaDivisao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
   // O que a casa usa para abrir conta: mesa, comanda numerada e balcão.
   casosDosModosDeVenda(como, ids);
+  casosDoFechamento(como, ids);
   // Comandas de produção por ambiente (Cozinha, Bar…), com a impressora de teste.
   casosDaProducao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
 

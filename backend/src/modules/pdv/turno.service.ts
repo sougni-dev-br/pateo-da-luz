@@ -31,12 +31,14 @@ export const turnoAberto = (db: Tx | typeof prisma = prisma) => db.turnoCaixa.fi
 export type DonoDaSessao = { userId: string } | { aparelhoId: string };
 
 export async function estado(dono: DonoDaSessao, sessaoPedida: string | null = null) {
-  const [turno, config, terminais, emConferencia, pontosCaixa] = await Promise.all([
+  const [turno, config, terminais, emConferencia, pontosCaixa, fechados] = await Promise.all([
     turnoAberto(),
     configuracao(),
     prisma.pdvTerminal.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true, tipo: true } }),
     prisma.turnoCaixa.findMany({ where: { status: "EM_CONFERENCIA" }, orderBy: [{ dataOperacional: "asc" }, { numero: "asc" }], select: { id: true, numero: true, dataOperacional: true } }),
     prisma.pdvPontoCaixa.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
+    // Os dois últimos já fechados: o comprovante do caixa se imprime depois da conferência, que fecha o turno.
+    prisma.turnoCaixa.findMany({ where: { status: "FECHADO", fechadoEm: { not: null }, caixas: { some: {} } }, orderBy: { fechadoEm: "desc" }, take: 2, select: { id: true, numero: true, dataOperacional: true } }),
   ]);
   // A mesma pessoa pode ter sessão em mais de um terminal (celular e PC). Só vale a que este aparelho informou:
   // sem ela, a tela pede o terminal (escolher o mesmo terminal devolve a sessão que já estava aberta nele).
@@ -50,6 +52,7 @@ export async function estado(dono: DonoDaSessao, sessaoPedida: string | null = n
     hoje: diaEmSaoPaulo(),
     turno: turno && { id: turno.id, numero: turno.numero, dataOperacional: diaDaColuna(turno.dataOperacional), modoCaixa: turno.modoCaixa, abertoEm: turno.abertoEm },
     turnosEmConferencia: emConferencia.map((t) => ({ id: t.id, numero: t.numero, dataOperacional: diaDaColuna(t.dataOperacional) })),
+    turnosFechados: fechados.map((t) => ({ id: t.id, numero: t.numero, dataOperacional: diaDaColuna(t.dataOperacional) })),
     modoCaixa: config.modoCaixa,
     pontosCaixa,
     sessao,

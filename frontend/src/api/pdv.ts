@@ -20,6 +20,8 @@ export type EstadoPdv = {
   turno: { id: string; numero: number; dataOperacional: string; modoCaixa: ModoCaixa; abertoEm: string } | null;
   /** Vendas encerradas, caixas por conferir. */
   turnosEmConferencia: Array<{ id: string; numero: number; dataOperacional: string }>;
+  /** Os últimos fechados, para reimprimir o fechamento. */
+  turnosFechados?: Array<{ id: string; numero: number; dataOperacional: string }>;
   modoCaixa: ModoCaixa;
   pontosCaixa: Array<{ id: string; nome: string }>;
   sessao: { id: string; terminalId: string; abertaEm: string; terminal: { nome: string; tipo: string } } | null;
@@ -167,9 +169,9 @@ export type CaixaDoTurno = {
   entreguePor: string | null; conferidoEm: string | null; conferidoPorId: string | null; conferidoPor: string | null;
   justificativaDiferenca: string | null; observacao: string | null; legado: boolean; meu: boolean;
   /** Só de caixa entregue ou conferido e para quem confere. */
-  conferencia: { contagens: ContagemConferida[]; movimentos: Array<Movimento & { acimaDoEsperado: boolean }> } | null;
+  conferencia: { recebido?: Partial<Record<Forma, string>>; contagens: ContagemConferida[]; movimentos: Array<Movimento & { acimaDoEsperado: boolean }> } | null;
 };
-export type CaixasDoTurno = { turno: { id: string; modoCaixa: ModoCaixa; status: StatusDoTurno }; podeConferir: boolean; caixas: CaixaDoTurno[] };
+export type CaixasDoTurno = { turno: { id: string; modoCaixa: ModoCaixa; status: StatusDoTurno; numero?: number; dataOperacional?: string }; podeConferir: boolean; caixas: CaixaDoTurno[] };
 export type Contagem = { forma: Forma; contado: string };
 export type AbrirTurno = {
   numero: 1 | 2; fundos?: Array<{ pontoCaixaId: string; fundoTroco: string }>; observacao?: string;
