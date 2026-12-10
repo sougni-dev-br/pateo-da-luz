@@ -2,7 +2,6 @@
 // aqui. Dentro do ERP vale `ponte-erp`; no servidor da loja (A3), sem ERP, vale `ponte-vazia`. Nenhum outro arquivo
 // de pdv/ importa de security/, avisos/ ou notifications/, nem lê tabelas do ERP (o teste de fronteira garante).
 import type { ChavePdv, MapaDePermissoes } from "../permissoes.js";
-import { ponteErp } from "./ponte-erp.js";
 
 /** Pessoa do ERP como o PDV a vê: só o que a grade, os nomes e as regras usam. */
 export type UsuarioErp = { id: string; nome: string; ativo: boolean };
@@ -72,12 +71,18 @@ export interface PonteErp {
   enviarWhatsApp(destino: string, texto: string): Promise<ResultadoDoEnvio>;
 }
 
-let atual: PonteErp = ponteErp;
+let atual: PonteErp | null = null;
 
-/** A ponte em uso. */
-export const ponte = (): PonteErp => atual;
+/**
+ * A ponte em uso. Quem monta o servidor a registra (app.ts: a do ERP; loja-app.ts: a vazia). Sem registro é erro, e
+ * não a ponte vazia: o ERP rodaria sem empresa no emitente e sem cópia no AuditLog, sem nenhum aviso.
+ */
+export function ponte(): PonteErp {
+  if (!atual) throw new Error("Ponte do PDV não registrada: chame usarPonte() ao montar o servidor.");
+  return atual;
+}
 
-/** Troca a ponte (servidor da loja e testes). Sem argumento, volta à ponte do ERP. */
-export function usarPonte(outra?: PonteErp) {
-  atual = outra ?? ponteErp;
+/** Registra a ponte (na subida do servidor e nos testes). null desfaz o registro. */
+export function usarPonte(outra: PonteErp | null) {
+  atual = outra;
 }

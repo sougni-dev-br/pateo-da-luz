@@ -27,6 +27,8 @@ import { buffetPlatesRouter } from "./modules/buffet-plates/buffet-plates.routes
 import { eventsRouter } from "./modules/events/eventos.routes.js";
 import { calendarioRouter } from "./modules/calendar/calendario.routes.js";
 import { pdvRouter } from "./modules/pdv/pdv.routes.js";
+import { usarPonte } from "./modules/pdv/erp/ponte.js";
+import { ponteErp } from "./modules/pdv/erp/ponte-erp.js";
 import { pdvAparelhoRouter } from "./modules/pdv/pdv.acesso.js";
 import { lousaPublicaRouter } from "./modules/calendar/lousa-publica.routes.js";
 import { dreRouter } from "./modules/dre/dre.routes.js";
@@ -70,6 +72,9 @@ import { jsonSafe } from "./shared/utils/json-safe.js";
 import { normalizarBarrasDuplas } from "./shared/middleware/normalizar-barras.js";
 
 export const app = express();
+
+// Dentro do ERP o PDV usa as contas, os avisos e a trilha do ERP (o servidor da loja usa a ponte vazia).
+usarPonte(ponteErp);
 
 // PRIMEIRO de todos, antes do CORS, dos roteadores publicos e do portao de acesso: "//" no meio
 // do caminho nao pode fazer o portao e o roteador enxergarem caminhos diferentes.
