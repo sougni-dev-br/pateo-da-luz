@@ -42,7 +42,8 @@ export function parcelaDaLinha(l: Decimo13Linha, n: Parcela13): ParcelaDaLinha {
   }
   const lancado = p.lancado != null;
   const mudou = lancado && !p.paga && p.devido != null && Math.abs((p.lancado ?? 0) - p.devido) >= 0.01;
-  const somaNoTitulo = n === 1 && Boolean(l.somaNoExtrato && l.viaExtrato && p.gerar && !p.existe && !lancado);
+  const viaDaParcela = n === 1 ? l.viaExtrato : l.viaExtrato2;
+  const somaNoTitulo = Boolean(l.somaNoExtrato && viaDaParcela && p.gerar && !p.existe && !lancado);
   return {
     somaNoTitulo,
     valor: p.lancado ?? p.devido ?? 0,

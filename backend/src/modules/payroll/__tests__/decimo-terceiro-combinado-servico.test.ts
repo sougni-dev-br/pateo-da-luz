@@ -59,7 +59,7 @@ beforeEach(() => {
   db.tipPeriod.findMany.mockResolvedValue([]);
   db.decimoTerceiroVariavel.findMany.mockResolvedValue([]);
   db.gorjetaIntegralInformada.findMany.mockResolvedValue([]);
-  db.rhExtractPessoa.findMany.mockResolvedValue([]);
+  db.rhExtractPessoa.findMany.mockReset().mockResolvedValue([]);
   db.dRECategory.findFirst.mockResolvedValue({ id: "dre1" });
   db.payrollItem.createMany.mockResolvedValue({ count: 1 });
   db.payrollItem.updateMany.mockResolvedValue({ count: 1 });
@@ -183,34 +183,36 @@ describe("gerar", () => {
 });
 
 // Banco de mentira COM estado: a soma grava e a prévia seguinte já enxerga o que foi gravado.
-function montaComEstado(inicial: Record<string, unknown>) {
+function montaComEstado(inicial: Record<string, unknown>, segunda?: Record<string, unknown>) {
   const estado = { ...inicial };
+  const estado2 = segunda ? { ...segunda } : null;
+  const todos = () => [estado, ...(estado2 ? [estado2] : [])];
   db.employee.findMany.mockResolvedValue([clt]);
   db.tipPeriod.findMany.mockResolvedValue([{ competenceMonth: 11, periodEnd: new Date("2026-11-30T00:00:00Z") }]);
   db.payrollItem.findMany.mockImplementation(async (q: { where: { paymentDate?: unknown } }) => {
-    const pago = estado.paymentDate != null;
-    if (q.where.paymentDate === null) return pago ? [] : [{ ...estado, employee: { firstName: "Ana", lastName: "Silva" } }];
-    return [{ ...estado }];
+    if (q.where.paymentDate === null) return todos().filter((i) => i.paymentDate == null).map((i) => ({ ...i, employee: { firstName: "Ana", lastName: "Silva" } }));
+    return todos().map((i) => ({ ...i }));
   });
   db.payrollItem.updateMany.mockImplementation(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-    if (where.id !== estado.id) return { count: 0 };
-    Object.assign(estado, data);
+    const alvo = todos().find((i) => i.id === where.id);
+    if (!alvo) return { count: 0 };
+    Object.assign(alvo, data);
     return { count: 1 };
   });
-  return estado;
+  return Object.assign(estado, { segunda: estado2 }) as Record<string, unknown> & { segunda: Record<string, unknown> | null };
 }
+const itemSegunda = () => itemExtrato({ id: "x2", periodLabel: "13º Salário - 2ª parcela (extrato)", amount: 900, details: { liquido: 900 } });
 
 describe("2ª parcela: a soma da 1ª vem ANTES (reauditoria)", () => {
   test("1ª somada com valor antigo e cálculo mudado: sincroniza a 1ª e só então gera a 2ª, fechando o total", async () => {
     // 1ª carrega 100 de diferença; o cálculo de hoje dá 562,50 (total 1.250).
-    const estado = montaComEstado(itemExtrato({ amount: 2100, details: { liquido: 2000, ...valorComCombinado(2000, 100).detalhes } }));
+    const estado = montaComEstado(itemExtrato({ amount: 2100, details: { liquido: 2000, ...valorComCombinado(2000, 100).detalhes } }), itemSegunda());
     const r = await gerarDecimoTerceiroSR(2026, "u1", 2);
     expect(estado.amount).toBe(2562.5); // a 1ª foi atualizada para o cálculo de hoje
-    expect(r.somadas).toBe(1);
-    const criada = db.payrollItem.createMany.mock.calls[0][0].data[0];
-    expect(criada.periodLabel).toBe("13º Salário - 2ª parcela (combinado)");
-    // 1ª (562,50) + 2ª (687,50) = 1.250: nem a mais, nem a menos.
-    expect(criada.amount).toBe(687.5);
+    expect(r.somadas).toBe(2);
+    // 1ª (562,50) + 2ª (687,50) = 1.250: nem a mais, nem a menos. A 2ª entra no título do extrato da 2ª (um título só).
+    expect(estado.segunda!.amount).toBe(900 + 687.5);
+    expect(db.payrollItem.createMany).not.toHaveBeenCalled();
   });
 
   test("título ajustado à mão: a soma avisa e a 2ª NÃO é gerada (a 1ª diferença ficaria sem pagar)", async () => {
@@ -222,9 +224,10 @@ describe("2ª parcela: a soma da 1ª vem ANTES (reauditoria)", () => {
   });
 
   test("1ª somada e paga: a 2ª usa o que a 1ª pagou", async () => {
-    montaComEstado(itemExtrato({ amount: 2500, paymentDate: new Date("2026-11-28T00:00:00Z"), paidAmount: 2500, details: { liquido: 2000, ...valorComCombinado(2000, 500).detalhes } }));
+    const estado = montaComEstado(itemExtrato({ amount: 2500, paymentDate: new Date("2026-11-28T00:00:00Z"), paidAmount: 2500, details: { liquido: 2000, ...valorComCombinado(2000, 500).detalhes } }), itemSegunda());
     await gerarDecimoTerceiroSR(2026, "u1", 2);
-    expect(db.payrollItem.createMany.mock.calls[0][0].data[0].amount).toBe(750);
+    expect(estado.segunda!.amount).toBe(900 + 750);
+    expect(db.payrollItem.createMany).not.toHaveBeenCalled();
   });
 });
 
@@ -293,7 +296,11 @@ describe("soma órfã e CANCELED na lista CLT (terceira auditoria)", () => {
 // ── Diferença da gorjeta integral no 13º (decisão do Eli, 18/11/2026) ──────────────────────────────────────────
 // Extrato do 13º FICTÍCIO: a rubrica "MEDIA VALOR" paga 100,00 na 1ª parcela (12 avos) → gorjeta declarada de 200,00 por mês.
 // O sistema lê a rubrica guardada de cada pessoa (o texto do extrato é guardado sem o CPF, então não dá para casar por ele).
-const declarada = (...valores: Array<number | null>) => db.rhExtractPessoa.findMany.mockResolvedValue(
+// Só o extrato da 1ª (o da 2ª é outro cálculo e, nestes testes, não foi importado).
+const extratoDa1a = (linhas: unknown[]) => db.rhExtractPessoa.findMany.mockImplementation(
+  async (q: { where: { rhExtract: { calculo: string } } }) => (q.where.rhExtract.calculo === "DECIMO_TERCEIRO" ? linhas : []),
+);
+const declarada = (...valores: Array<number | null>) => extratoDa1a(
   valores.map((v) => ({ employeeId: "e1", rubricas: v == null ? [] : [{ valor: v, referencia: 12 }] })),
 );
 
@@ -418,7 +425,7 @@ describe("diferença da gorjeta — salvaguardas", () => {
 
   test("rubrica de outra pessoa não conta para ele", async () => {
     monta([itemExtrato()]);
-    db.rhExtractPessoa.findMany.mockResolvedValue([{ employeeId: "outra", rubricas: [{ valor: 999, referencia: 12 }] }, { employeeId: "e1", rubricas: [{ valor: 100, referencia: 12 }] }]);
+    extratoDa1a([{ employeeId: "outra", rubricas: [{ valor: 999, referencia: 12 }] }, { employeeId: "e1", rubricas: [{ valor: 100, referencia: 12 }] }]);
     apuracao({ 8: 1000, 9: 1200, 10: 800 });
     expect((await comb()).calculo!.parcela1).toBe(962.5);
   });

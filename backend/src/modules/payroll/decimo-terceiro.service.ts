@@ -20,7 +20,7 @@ import { type ResultadoSoma, somarCombinadoAoExtrato } from "./decimo-terceiro-c
 import { type LinhaDecimo13Clt, montarLinhasClt } from "./decimo-terceiro-clt.js";
 import {
   calcularDecimoTerceiroSR, decidirParcela, fimSemRegistro, inicioDoDecimo, primeiraParaAcerto, ROTULO_13_COMBINADO_PARCELA_1, ROTULO_13_COMBINADO_PARCELA_2,
-  ROTULO_13_EXTRATO_PARCELA_1, ROTULO_13_PARCELA_1, ROTULO_13_PARCELA_2, segundaParcela, type Decimo13SR,
+  ROTULO_13_EXTRATO_PARCELA_1, ROTULO_13_EXTRATO_PARCELA_2, ROTULO_13_PARCELA_1, ROTULO_13_PARCELA_2, segundaParcela, type Decimo13SR,
 } from "./decimo-terceiro-sr.js";
 import { informadasDoAno } from "./gorjeta-integral-informada.service.js";
 import { round2 } from "./vt-calc.js";
@@ -56,6 +56,8 @@ export type LinhaDecimo13 = {
   informadas: Array<VariavelInformada & { conta: boolean }>;
   // Meses (1 a 11) do período da pessoa em que falta a variável para a média: a tela lista e deixa informar o valor.
   mesesFaltando: MesFaltando[];
+  // A 2ª parcela vai somada ao título do extrato da 2ª (13º integral), como a 1ª.
+  viaExtrato2?: boolean; complementoDescricao2?: string | null;
   // SEM_REGISTRO: o 13º inteiro (ou o período sem registro). COMBINADO: só a diferença entre o salário
   // combinado e o registrado de quem é CLT (o registrado vem do extrato da contabilidade).
   origem: "SEM_REGISTRO" | "COMBINADO";
@@ -87,7 +89,7 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 const mmaaaa = (mes: number, ano: number) => `${String(mes).padStart(2, "0")}/${ano}`;
 const ROTULOS_SR = { p1: ROTULO_13_PARCELA_1, p2: ROTULO_13_PARCELA_2 };
 const ROTULOS_COMBINADO = { p1: ROTULO_13_COMBINADO_PARCELA_1, p2: ROTULO_13_COMBINADO_PARCELA_2 };
-const TODOS_OS_ROTULOS = [ROTULOS_SR.p1, ROTULOS_SR.p2, ROTULOS_COMBINADO.p1, ROTULOS_COMBINADO.p2, ROTULO_13_EXTRATO_PARCELA_1];
+const TODOS_OS_ROTULOS = [ROTULOS_SR.p1, ROTULOS_SR.p2, ROTULOS_COMBINADO.p1, ROTULOS_COMBINADO.p2, ROTULO_13_EXTRATO_PARCELA_1, ROTULO_13_EXTRATO_PARCELA_2];
 
 // `apurados`: os meses que entram na média — fechados, ou abertos mas já encerrados (dados provisórios).
 // Mês em andamento (período que ainda não terminou) fica de fora até fechar: valor parcial puxaria a média para baixo.
@@ -164,6 +166,31 @@ export async function mediaDeclaradaDoExtrato(ano: number, employeeIds: string[]
   return out;
 }
 
+// Gorjeta declarada no extrato da 2ª parcela (13º integral): rubrica "MEDIA VALOR 13o" ou "MEDIA GORJETA 13o" (o valor é o do
+// 13º inteiro nos avos; a média mensal = valor × 12 ÷ avos). Sem o extrato da 2ª, o cálculo usa a média da 1ª.
+export async function mediaDeclaradaIntegralDoExtrato(ano: number, employeeIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const pessoas = await prisma.rhExtractPessoa.findMany({
+    where: { employeeId: { in: employeeIds }, rhExtract: { calculo: "DECIMO_TERCEIRO_2", competenceYear: ano } },
+    select: {
+      employeeId: true,
+      rubricas: { where: { tipo: "P", OR: [{ descricao: { startsWith: "MEDIA VALOR 13", mode: "insensitive" } }, { descricao: { startsWith: "MEDIA GORJETA 13", mode: "insensitive" } }] }, select: { valor: true, referencia: true } },
+    },
+  });
+  for (const p of pessoas) {
+    if (!p.employeeId) continue;
+    for (const r of p.rubricas) {
+      const avos = Number(r.referencia ?? 0);
+      const valor = Number(r.valor);
+      if (!Number.isFinite(valor) || !(avos > 0)) continue;
+      const mensal = round2((valor * 12) / avos);
+      // Mais de um extrato: vale a MAIOR declarada (a que menos soma).
+      out.set(p.employeeId, Math.max(out.get(p.employeeId) ?? 0, mensal));
+    }
+  }
+  return out;
+}
+
 // Avisos sobre a base da média: mês sem apuração, em andamento ou ainda não fechado.
 function avisosDaBase(ano: number, status: Map<number, string>, apurados: Set<number>): string[] {
   const abertos: string[] = [];
@@ -208,6 +235,10 @@ function parcelasDaLinha(
     p2: { ...parcelaLinha(i2, p2?.valor ?? null), excesso: p2?.excesso ?? 0 },
     acerto: calculo && p2 && pagoNa2 != null ? round2(p2.valor - pagoNa2 - p2.excesso) : null,
   };
+}
+
+function avisarExcesso(avisos: string[], nome: string, excesso: number) {
+  if (excesso > 0) avisos.push(`${nome}: a 1ª parcela passou do 13º calculado em ${reaisBr(excesso)}: nada a somar na 2ª; confira.`);
 }
 
 // 1ª parcela da diferença do combinado: vai SOMADA ao título do 13º que veio do extrato (um título só, como no
@@ -263,15 +294,45 @@ function resolverViaExtrato(
   return r;
 }
 
-// Soma (ou desfaz a soma) da diferença do combinado nos títulos do extrato em aberto. Chamado ao gerar a
-// 1ª parcela e ao importar o extrato do 13º.
+// A 1ª parcela da linha já está resolvida (somada, lançada ou sem nada a fazer)? A 2ª só se soma depois disso.
+const primeiraResolvida = (l: LinhaDecimo13) => !(l.p1.aguardaExtrato || l.p1.conferir || (l.viaExtrato && l.p1.gerar));
+
+// Soma (ou desfaz a soma) do valor a mais (salário combinado ou período sem registro) nos títulos do extrato em aberto, das
+// duas parcelas. Chamado ao gerar a parcela e ao importar o extrato do 13º.
 export async function sincronizarCombinadoDoDecimo(ano: number, userId: string, previaPronta?: PreviaDecimo13): Promise<ResultadoSoma> {
-  const previa = previaPronta ?? await listarDecimoTerceiroSR(ano);
-  const complementos = new Map<string, { valor: number; descricao: string }>();
+  let previa = previaPronta ?? await listarDecimoTerceiroSR(ano);
+  const primeira = new Map<string, { valor: number; descricao: string }>();
   for (const l of previa.linhas) {
-    if (l.somaNoExtrato && l.viaExtrato && l.calculo) complementos.set(l.employeeId, { valor: l.calculo.parcela1, descricao: l.complementoDescricao ?? DESCRICAO_COMBINADO });
+    if (l.somaNoExtrato && l.viaExtrato && l.calculo) primeira.set(l.employeeId, { valor: l.calculo.parcela1, descricao: l.complementoDescricao ?? DESCRICAO_COMBINADO });
   }
-  return somarCombinadoAoExtrato(ano, complementos, userId);
+  const um = await somarCombinadoAoExtrato(ano, primeira, userId);
+  // A 2ª é o acerto do que a 1ª carrega: relê se a 1ª mudou.
+  if (um.alterados.length > 0) previa = await listarDecimoTerceiroSR(ano);
+  const segunda = new Map<string, { valor: number; descricao: string }>();
+  const manter = new Set<string>();
+  // O extrato da 2ª já foi importado? (alguém tem o título dele). Quem ficar sem a soma precisa ser avisado, nunca calado.
+  const importado2 = previa.linhas.some((l) => l.viaExtrato2);
+  const avisos2: string[] = [];
+  for (const l of previa.linhas) {
+    if (!l.somaNoExtrato) continue;
+    const falta = l.calculo ? l.p2.devido ?? 0 : 0;
+    const pendente = importado2 && falta > 0 && !l.p2.somadaAoExtrato && !l.p2.existe;
+    // Sem novembro fechado a média da 2ª ainda não está pronta: nada é somado nem desfeito.
+    if (!previa.novembroFechado) {
+      manter.add(l.employeeId);
+      if (pendente) avisos2.push(`${l.nome}: a gorjeta de novembro ainda não está fechada: o valor a mais da 2ª parcela NÃO foi somado. Feche a apuração e gere a 2ª parcela.`);
+      continue;
+    }
+    if (!primeiraResolvida(l)) {
+      manter.add(l.employeeId);
+      if (pendente) avisos2.push(`${l.nome}: a 1ª parcela não está resolvida no sistema (sem título, ou pago com valor diferente do extrato): ${reaisBr(falta)} da 2ª NÃO foram somados. Confira e acerte à mão.`);
+      continue;
+    }
+    if (l.viaExtrato2 && falta > 0) segunda.set(l.employeeId, { valor: falta, descricao: l.complementoDescricao2 ?? DESCRICAO_COMBINADO });
+    else if (pendente && l.p2.aguardaExtrato) avisos2.push(`${l.nome}: não está no extrato da 2ª parcela (ou veio com líquido zero): ${reaisBr(falta)} ainda sem título. Confira com a contabilidade.`);
+  }
+  const dois = await somarCombinadoAoExtrato(ano, segunda, userId, 2, manter);
+  return { alterados: [...um.alterados, ...dois.alterados], avisos: [...um.avisos, ...dois.avisos, ...avisos2] };
 }
 
 export async function listarDecimoTerceiroSR(ano: number): Promise<PreviaDecimo13> {
@@ -302,7 +363,7 @@ export async function listarDecimoTerceiroSR(ano: number): Promise<PreviaDecimo1
   const itemDe = (id: string, rotulo: string) => existentes.find((x) => x.employeeId === id && x.periodLabel === rotulo);
   // Quem já tem o 13º do extrato da contabilidade (CLT) e não é pré-registro não é gerado aqui:
   // o extrato já o inclui por inteiro e gerar de novo pagaria duas vezes.
-  const comExtrato = new Set(existentes.filter((x) => x.periodLabel === ROTULO_13_EXTRATO_PARCELA_1 && !x.deletedAt).map((x) => x.employeeId));
+  const comExtrato = new Set(existentes.filter((x) => (x.periodLabel === ROTULO_13_EXTRATO_PARCELA_1 || x.periodLabel === ROTULO_13_EXTRATO_PARCELA_2) && !x.deletedAt).map((x) => x.employeeId));
   const variaveis = await variaveisDoAno(ano);
   // Afastamento sem remuneração (pedido da pessoa) da escala: dia não trabalhado, entra na regra dos 15 dias.
   const afastados = new Map<string, Set<string>>();
@@ -357,6 +418,13 @@ export async function listarDecimoTerceiroSR(ano: number): Promise<PreviaDecimo1
     const viaPre = somaNoExtrato && calculo
       ? resolverViaExtrato(extratoPre, parcelasSr.p1, calculo.parcela1, nomeDe(e), avisosCombinado, { sujeito: "o 13º do período sem registro", pago: "pago", lancar: "lançá-lo" })
       : null;
+    let viaPre2: { p1: ParcelaLinha; viaExtrato: boolean } | null = null;
+    if (somaNoExtrato && calculo) {
+      const lido2 = itemDe(e.id, ROTULO_13_EXTRATO_PARCELA_2);
+      const extratoPre2 = lido2 && String(lido2.status ?? "") === "CANCELED" ? undefined : lido2;
+      viaPre2 = resolverViaExtrato(extratoPre2, parcelasSr.p2, parcelasSr.p2.devido ?? 0, nomeDe(e), avisosCombinado, { sujeito: "o 13º do período sem registro", pago: "pago", lancar: "lançá-lo" });
+      avisarExcesso(avisosCombinado, nomeDe(e), parcelasSr.p2.excesso);
+    }
     const dataBr = (d: string) => d.split("-").reverse().join("/");
     const periodoMeses = calculo
       ? mesesDoPeriodo13({ ano, inicio: inicioDoDecimo(e.admissionDate, e.decimoTerceiroInicio), desligamento: e.terminationDate, ate: fim, diasAfastados: afastados.get(e.id) })
@@ -364,6 +432,7 @@ export async function listarDecimoTerceiroSR(ano: number): Promise<PreviaDecimo1
     linhas.push({
       employeeId: e.id, nome: nomeDe(e), setor: e.sector, calculo, motivoSemCalculo,
       ...parcelasSr, ...(viaPre ? { p1: viaPre.p1 } : {}),
+      ...(viaPre2 ? { p2: { ...viaPre2.p1, excesso: parcelasSr.p2.excesso }, viaExtrato2: viaPre2.viaExtrato } : {}),
       preRegistro, semRegistroAte: fim ? iso(fim) : null, registroEm: preRegistro && e.admissaoCarteira ? iso(e.admissaoCarteira) : null,
       informadas: (variaveis.informadas.get(e.id) ?? []).map((i) => ({ ...i, conta: periodoMeses.includes(i.mes) })),
       mesesFaltando: calculo ? mesesSemVariavel({
@@ -376,12 +445,16 @@ export async function listarDecimoTerceiroSR(ano: number): Promise<PreviaDecimo1
       complementoDescricao: somaNoExtrato && calculo
         ? `13º do período sem registro, 1ª parcela (${calculo.avosParcela1} ${calculo.avosParcela1 === 1 ? "avo" : "avos"}, de ${dataBr(calculo.desde)} a ${fim ? dataBr(iso(fim)) : "—"})`
         : null,
+      complementoDescricao2: somaNoExtrato && calculo
+        ? `13º do período sem registro, 2ª parcela (${calculo.avos} ${calculo.avos === 1 ? "avo" : "avos"}, de ${dataBr(calculo.desde)} a ${fim ? dataBr(iso(fim)) : "—"})`
+        : null,
     });
   }
   // CLT com salário combinado: a diferença acima do registrado (o registrado vem do extrato).
   const comCombinado = emps.filter((e) => vigentes.get(e.id)?.modality === "CLT" && vigentes.get(e.id)?.salarioCombinado != null);
   const historicoCombinado = comCombinado.length > 0 ? await carregarHistorico(comCombinado.map((e) => e.id)) : new Map();
   const declaradas = comCombinado.length > 0 ? await mediaDeclaradaDoExtrato(ano, comCombinado.map((e) => e.id)) : new Map<string, MediaValorExtrato>();
+  const declaradasIntegral = comCombinado.length > 0 ? await mediaDeclaradaIntegralDoExtrato(ano, comCombinado.map((e) => e.id)) : new Map<string, number>();
   // Gorjeta informada à mão (tabela única, preenchida pelo modal de férias) preenche meses sem apuração. Retrocompatível: sem linha
   // na tabela, vale o que ficou guardado no título FERIAS (do mais antigo ao mais novo).
   const informadasDaTabelaPorPessoa = comCombinado.length > 0 ? await informadasDoAno(comCombinado.map((e) => e.id), ano) : new Map();
@@ -415,8 +488,9 @@ export async function listarDecimoTerceiroSR(ano: number): Promise<PreviaDecimo1
     if (!declarada && extrato && [...integralPorMes.values()].some((v) => v > 0)) {
       avisosCombinado.push(`${nomeDe(e)}: o extrato do 13º não trouxe a média de valores (gorjeta declarada) dele; a diferença da gorjeta integral não foi somada. Reimporte o extrato do 13º.`);
     }
-    // Limite conhecido: o extrato da 2ª parcela ainda não é lido; a 2ª usa a mesma média declarada da 1ª.
-    if (declarada && !avisosCombinado.some((a) => a.includes("gorjeta integral na 2ª parcela"))) {
+    const declaradaFinal = declaradasIntegral.get(e.id);
+    // Sem o extrato da 2ª parcela, a 2ª usa a mesma média declarada da 1ª.
+    if (declarada && declaradaFinal == null && !avisosCombinado.some((a) => a.includes("gorjeta integral na 2ª parcela"))) {
       avisosCombinado.push("A diferença da gorjeta integral na 2ª parcela assume a mesma média declarada do extrato da 1ª: confira com o extrato da 2ª parcela da contabilidade antes de pagar.");
     }
     // A diferença do SALÁRIO conta os avos desde o início do combinado; a da GORJETA conta o ano todo (desde a admissão), como o extrato.
@@ -429,7 +503,7 @@ export async function listarDecimoTerceiroSR(ano: number): Promise<PreviaDecimo1
     const dagorjeta = declarada
       ? diferencaDaGorjeta({
         ano, inicio: inicioDoDecimo(e.admissionDate, e.decimoTerceiroInicio), diasAfastados: afastados.get(e.id),
-        integralPorMes, declaradaMensal: mediaDeclaradaMensal(declarada), mesesApurados: mesesApuradosDif,
+        integralPorMes, declaradaMensal: mediaDeclaradaMensal(declarada), mesesApurados: mesesApuradosDif, declaradaFinal,
       })
       : null;
     const calculo = dagorjeta && (dagorjeta.parcela1 > 0 || dagorjeta.total > 0) ? somarGorjeta(doSalario, dagorjeta) : doSalario;
@@ -442,21 +516,28 @@ export async function listarDecimoTerceiroSR(ano: number): Promise<PreviaDecimo1
     const primeiraSomada = primeiraSomadaDoExtrato(extrato);
     const proprias = parcelasDaLinha(itemDe, e.id, ROTULOS_COMBINADO, calculo, primeiraSomada);
     const p1 = resolverViaExtrato(extrato, proprias.p1, calculo.parcela1, nomeDe(e), avisosCombinado, { sujeito: "a diferença do salário combinado", pago: "paga", lancar: "lançá-la" });
+    const lido2 = itemDe(e.id, ROTULO_13_EXTRATO_PARCELA_2);
+    const extrato2 = lido2 && String(lido2.status ?? "") === "CANCELED" ? undefined : lido2;
+    const p2 = resolverViaExtrato(extrato2, proprias.p2, proprias.p2.devido ?? 0, nomeDe(e), avisosCombinado, { sujeito: "a diferença do salário combinado", pago: "paga", lancar: "lançá-la" });
+    avisarExcesso(avisosCombinado, nomeDe(e), proprias.p2.excesso);
     linhas.push({
       employeeId: e.id, nome: nomeDe(e), setor: e.sector, calculo, motivoSemCalculo: null,
-      ...proprias, p1: p1.p1,
+      ...proprias, p1: p1.p1, p2: { ...p2.p1, excesso: proprias.p2.excesso }, viaExtrato2: p2.viaExtrato,
       preRegistro: false, semRegistroAte: null, registroEm: null, informadas: [], mesesFaltando: [], origem: "COMBINADO", rotulos: ROTULOS_COMBINADO, viaExtrato: p1.viaExtrato, primeiraSomada,
       somaNoExtrato: true, complementoDescricao: calculo.mediaParcela1 > 0 || calculo.mediaFinal > 0 ? DESCRICAO_COMBINADO_E_GORJETA : DESCRICAO_COMBINADO,
+      complementoDescricao2: calculo.mediaParcela1 > 0 || calculo.mediaFinal > 0 ? DESCRICAO_COMBINADO_E_GORJETA : DESCRICAO_COMBINADO,
     });
   }
   const comSomaViva = new Set(linhas.filter((l) => l.somaNoExtrato && l.viaExtrato).map((l) => l.employeeId));
+  const comSomaViva2 = new Set(linhas.filter((l) => l.somaNoExtrato && (l.viaExtrato2 || !primeiraResolvida(l))).map((l) => l.employeeId));
   const extratosEmAberto = await prisma.payrollItem.findMany({
-    where: { type: "DECIMO_TERCEIRO", competenceYear: ano, periodLabel: ROTULO_13_EXTRATO_PARCELA_1, deletedAt: null, status: { not: "CANCELED" } },
-    select: { employeeId: true, details: true, paymentDate: true, deletedAt: true, status: true },
+    where: { type: "DECIMO_TERCEIRO", competenceYear: ano, periodLabel: { in: [ROTULO_13_EXTRATO_PARCELA_1, ROTULO_13_EXTRATO_PARCELA_2] }, deletedAt: null, status: { not: "CANCELED" } },
+    select: { employeeId: true, periodLabel: true, details: true, paymentDate: true, deletedAt: true, status: true },
   });
-  const orfas = extratosEmAberto.filter((x) => !x.paymentDate && !x.deletedAt && String(x.status ?? "") !== "CANCELED" && foiSomado(x.details) && !comSomaViva.has(x.employeeId));
+  const orfas = extratosEmAberto.filter((x) => !x.paymentDate && !x.deletedAt && String(x.status ?? "") !== "CANCELED" && foiSomado(x.details)
+    && !(x.periodLabel === ROTULO_13_EXTRATO_PARCELA_2 ? comSomaViva2 : comSomaViva).has(x.employeeId));
   if (orfas.length > 0) {
-    avisosCombinado.push(`${orfas.length} título(s) do 13º do extrato ainda carregam um valor somado (diferença de salário combinado ou 13º do período sem registro) que não vale mais: lance a 1ª parcela para desfazer a soma antes de pagar.`);
+    avisosCombinado.push(`${orfas.length} título(s) do 13º do extrato ainda carregam um valor somado (diferença de salário combinado ou 13º do período sem registro) que não vale mais: gere a parcela para desfazer a soma antes de pagar.`);
   }
   const avisos = [...avisosDaBase(ano, variaveis.status, variaveis.apurados), ...avisosCombinado];
   return { ano, linhas, novembroFechado: variaveis.status.get(11) === "CLOSED", avisos, somasOrfas: orfas.length };
@@ -541,6 +622,8 @@ export async function gerarDecimoTerceiroSR(ano: number, userId: string, parcela
         avisos.push(`${l.nome}: a 1ª parcela (${l.complementoDescricao ?? DESCRICAO_COMBINADO}) ainda não está resolvida no título do extrato do 13º (aguarda o extrato ou o título foi ajustado à mão); a 2ª só é gerada depois.`);
         continue;
       }
+      // A 2ª que vai somada ao título do extrato da 2ª (ou o aguarda) não vira lançamento próprio.
+      if (l.somaNoExtrato && parcela === 2 && (l.viaExtrato2 || l.p2.aguardaExtrato || l.p2.conferir || l.p2.somadaAoExtrato)) continue;
       const rotulo = parcela === 1 ? l.rotulos.p1 : l.rotulos.p2;
       // Trava a pessoa e relê dentro da transação: dois "Gerar" juntos não se atropelam.
       await travarFolhaDaPessoa(tx, l.employeeId);

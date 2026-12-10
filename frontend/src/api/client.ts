@@ -8890,7 +8890,7 @@ export type ExtratoPreviewItem = {
   matched: boolean; employeeId: string | null; employeeName: string | null; isActive: boolean | null;
 };
 /** Folha do mês ou adiantamento do dia 20: o mesmo "Extrato Mensal" da contabilidade. */
-export type CalculoExtrato = "MENSAL" | "ADIANTAMENTO" | "DECIMO_TERCEIRO";
+export type CalculoExtrato = "MENSAL" | "ADIANTAMENTO" | "DECIMO_TERCEIRO" | "DECIMO_TERCEIRO_2";
 export type PrevisaoImportacaoRh = {
   novos: number; atualizar: number; zerados: number; desligados: number; excluidosAMao: number; jaPagos: number; comOutroRotulo: number;
 };
@@ -11245,6 +11245,8 @@ export type Decimo13Linha = {
   complementoDescricao?: string | null;
   /** Com soma no extrato: a 1ª parcela ainda vai ser somada a um título em aberto (ao lançar). */
   viaExtrato?: boolean;
+  // A 2ª parcela vai somada ao título do extrato da 2ª (13º integral).
+  viaExtrato2?: boolean;
 };
 export type Decimo13MesFaltando = { mes: number; motivo: "SEM_APURACAO" | "SEM_LANCAMENTO" | "EM_ANDAMENTO" };
 export type Decimo13VariavelInformada = { mes: number; valor: number; motivo: string; /** Dentro do período de 13º da pessoa (fora dele, não entra na média). Ausente = conta. */ conta?: boolean };

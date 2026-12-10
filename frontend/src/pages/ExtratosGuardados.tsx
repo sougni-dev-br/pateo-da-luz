@@ -149,7 +149,7 @@ export function ExtratosGuardados({ recarregar = 0, onErro }: Props) {
                   <Table.Td style={{ whiteSpace: "nowrap" }}>
                     {MESES[e.competenceMonth]}/{e.competenceYear}{" "}
                     <StatusBadge tone={e.calculo === "MENSAL" ? "neutral" : "warning"}>
-                      {e.calculo === "DECIMO_TERCEIRO" ? "13º salário" : e.calculo === "ADIANTAMENTO" ? "Adiantamento" : "Folha do mês"}
+                      {e.calculo === "DECIMO_TERCEIRO" ? "13º 1ª parcela" : e.calculo === "DECIMO_TERCEIRO_2" ? "13º 2ª parcela" : e.calculo === "ADIANTAMENTO" ? "Adiantamento" : "Folha do mês"}
                     </StatusBadge>
                   </Table.Td>
                   <Table.Td>{e.empresa || "—"}</Table.Td>

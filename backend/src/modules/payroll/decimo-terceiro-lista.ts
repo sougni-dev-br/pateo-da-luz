@@ -18,6 +18,8 @@ export type LinhaPreviaLista13 = {
   employeeId: string; origem: "SEM_REGISTRO" | "COMBINADO"; viaExtrato: boolean;
   // A 1ª parcela da linha vai somada ao título do extrato (combinado, ou período sem registro de quem foi registrado depois).
   somaNoExtrato?: boolean;
+  // A 2ª parcela da linha vai somada ao título do extrato da 2ª.
+  viaExtrato2?: boolean;
   calculo: { vencimento1: string; vencimento2: string } | null;
   // 1ª parcela da linha (a 2ª da diferença só entra na lista com a 1ª resolvida no título do extrato).
   p1?: { gerar: boolean; aguardaExtrato?: boolean; conferir?: boolean };
@@ -57,10 +59,15 @@ export function montarListaDecimo13(
 ): ListaDecimo13 {
   // Quem tem a diferença do combinado por somar ao título do extrato (gerar a parcela atualiza o título).
   const somaExtrato = (l: LinhaPreviaLista13) => l.origem === "COMBINADO" || l.somaNoExtrato === true;
-  const faltaSomar = new Map<string, number>(parcela === 1 ? previa.filter((l) => somaExtrato(l) && l.viaExtrato && l.p.gerar).map((l): [string, number] => [l.employeeId, l.p.devido ?? 0]) : []);
+  const via = (l: LinhaPreviaLista13) => (parcela === 1 ? l.viaExtrato : l.viaExtrato2 === true);
+  const primeiraPendente = (l: LinhaPreviaLista13) => Boolean(l.p1?.aguardaExtrato || l.p1?.conferir || (l.viaExtrato && l.p1?.gerar));
+  const faltaSomar = new Map<string, number>(previa.filter((l) => somaExtrato(l) && via(l) && l.p.gerar && !(parcela === 2 && primeiraPendente(l)))
+    .map((l): [string, number] => [l.employeeId, l.p.devido ?? 0]));
   // (a soma de devido 0 também conta: o título volta ao líquido do extrato)
   // Quem tem o cálculo de hoje diferente do título em aberto (sem registro).
-  const desatualizado = new Map(previa.filter((l) => l.origem === "SEM_REGISTRO" && !(parcela === 1 && l.viaExtrato) && l.p.existe && l.p.gerar).map((l) => [l.employeeId, l.p.devido ?? 0]));
+  const desatualizado = new Map(previa.filter((l) => l.origem === "SEM_REGISTRO" && !via(l) && l.p.existe && l.p.gerar).map((l) => [l.employeeId, l.p.devido ?? 0]));
+
+  const semSoma = new Set(previa.filter((l) => somaExtrato(l) && primeiraPendente(l) && (l.p.devido ?? 0) > 0).map((l) => l.employeeId));
 
   const dosItens = itens
     .filter((i) => familia13(i.periodLabel).parcela === parcela)
@@ -93,6 +100,9 @@ export function montarListaDecimo13(
         avisos.push("Só a diferença do salário combinado (o 13º do registrado está no título do extrato).");
       }
       const hoje = !pago && semRegistro ? desatualizado.get(i.employeeId) : undefined;
+      if (parcela === 2 && !pago && origemDoRotulo === "EXTRATO" && semSoma.has(i.employeeId) && !foiSomado(i.details)) {
+        avisos.push("Valor a mais da 2ª ainda não somado a este título (a 1ª não está resolvida): confira antes de pagar.");
+      }
       if (hoje != null) avisos.push(`O cálculo de hoje dá ${reais(hoje)}: lançar de novo atualiza o título.`);
       if (pago && valorPago != null && Math.abs(valorPago - valor) >= 0.005) avisos.push(`Pago ${reais(valorPago)} (título de ${reais(valor)}).`);
       return {
@@ -109,7 +119,7 @@ export function montarListaDecimo13(
     .filter((l) => l.p.gerar && !l.p.existe && l.p.lancado == null && (l.p.devido ?? 0) > 0 && l.calculo
       && (somaExtrato(l)
         // Soma no título do extrato: só vira linha própria se o extrato já foi pago sem a soma; a 2ª só com a 1ª resolvida.
-        ? (parcela === 1 ? (!l.viaExtrato && !l.p.aguardaExtrato) : !(l.p1?.aguardaExtrato || l.p1?.conferir || (l.viaExtrato && l.p1?.gerar)))
+        ? (!via(l) && !l.p.aguardaExtrato && (parcela === 1 || !primeiraPendente(l)))
         : l.origem === "SEM_REGISTRO"))
     .map((l): LinhaPagamentoMeio => {
       const pessoa = pessoas.get(l.employeeId);
@@ -129,9 +139,7 @@ export function montarListaDecimo13(
     return { pessoas: doTipoS.length, total: round2(doTipoS.reduce((a, l) => a + (s === "PAGO" ? l.valorPago ?? l.valor : l.valor), 0)) };
   };
   const avisos: string[] = [];
-  const aguardandoExtrato = parcela === 1
-    ? previa.filter((l) => somaExtrato(l) && l.p.aguardaExtrato).map((l) => pessoas.get(l.employeeId)?.nome ?? "—")
-    : [];
+  const aguardandoExtrato = previa.filter((l) => somaExtrato(l) && l.p.aguardaExtrato).map((l) => pessoas.get(l.employeeId)?.nome ?? "—");
   if (aguardandoExtrato.length > 0) {
     avisos.push(`${aguardandoExtrato.length} pessoa(s) com valor a somar ao título do extrato (salário combinado ou período sem registro) aguardam o extrato do 13º (Retorno do RH): o valor entra no título quando o extrato é importado.`);
   }

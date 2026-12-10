@@ -93,7 +93,8 @@ describe("montarListaDecimo13 — achados da auditoria", () => {
   test("aguardando extrato: os nomes vão na lista para o PDF não sair como lançado", () => {
     const previa: LinhaPreviaLista13[] = [{ employeeId: "comb", origem: "COMBINADO", viaExtrato: false, calculo: venc, p: { ...nada, devido: 573, aguardaExtrato: true } }];
     expect(montarListaDecimo13(2026, 1, [], previa, pessoas).aguardandoExtrato).toEqual(["Caio Lima"]);
-    expect(montarListaDecimo13(2026, 2, [], previa, pessoas).aguardandoExtrato).toEqual([]);
+    // A 2ª também vai somada ao título do extrato da 2ª: quem o aguarda entra na lista de nomes.
+    expect(montarListaDecimo13(2026, 2, [], previa, pessoas).aguardandoExtrato).toEqual(["Caio Lima"]);
   });
 });
 

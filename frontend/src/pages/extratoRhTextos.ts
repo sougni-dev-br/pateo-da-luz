@@ -7,9 +7,11 @@ const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", curr
 const mmaaaa = (mes: number, ano: number) => `${String(mes).padStart(2, "0")}/${ano}`;
 const tipo = (calculo: ExtratoPreview["calculo"], n: number) =>
   calculo === "DECIMO_TERCEIRO" ? "13º (1ª parcela)"
+    : calculo === "DECIMO_TERCEIRO_2" ? "13º (2ª parcela)"
     : calculo === "ADIANTAMENTO" ? (n === 1 ? "adiantamento" : "adiantamentos") : (n === 1 ? "salário" : "salários");
 const venceEm = (calculo: ExtratoPreview["calculo"]) =>
   calculo === "DECIMO_TERCEIRO" ? " com vencimento no último dia do mês (30/11)"
+    : calculo === "DECIMO_TERCEIRO_2" ? " com vencimento até 20/12 (antecipado se cair no fim de semana)"
     : calculo === "ADIANTAMENTO" ? " com vencimento no dia 20" : " com vencimento no dia 5 do mês seguinte";
 
 type Previa = Pick<ExtratoPreview, "calculo" | "competenceMonth" | "competenceYear" | "items" | "matchedCount" | "totalLiquido" | "lancamentosExistentes"> & {
@@ -35,7 +37,7 @@ function semLancamento(p: NonNullable<Previa["previsao"]>, comp: string): string
 export function textoBotaoImportar(p: Previa, importando: boolean): string {
   if (soAtualiza(p)) return importando ? "Atualizando…" : "Atualizar e guardar o extrato";
   if (importando) return "Lançando…";
-  if (p.calculo === "DECIMO_TERCEIRO") return "Lançar 13º no Contas a Pagar";
+  if (p.calculo === "DECIMO_TERCEIRO" || p.calculo === "DECIMO_TERCEIRO_2") return "Lançar 13º no Contas a Pagar";
   return p.calculo === "ADIANTAMENTO" ? "Lançar adiantamentos no Contas a Pagar" : "Lançar salários no Contas a Pagar";
 }
 

@@ -206,7 +206,7 @@ tipConferenciaRouter.post("/periods/:year/:month/extratos", async (request, resp
   try { lido = await parseExtratoMensal(buffer); } catch (err) {
     return response.status(422).json({ message: "Não foi possível ler o PDF do extrato. " + safeErrorMessage(err, "Erro desconhecido.") });
   }
-  if (lido.calculo === "DECIMO_TERCEIRO") {
+  if (lido.calculo === "DECIMO_TERCEIRO" || lido.calculo === "DECIMO_TERCEIRO_2") {
     return response.status(422).json({ message: "Este é o extrato do 13º salário. A conferência da gorjeta usa o extrato da folha do mês; o do 13º sobe em RH → Retorno do RH." });
   }
   if (lido.calculo === "ADIANTAMENTO") {

@@ -5,7 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { auditLog } from "../security/security-utils.js";
 import { complementoSomado, DESCRICAO_COMBINADO, descricaoSomada, foiSomado, liquidoDoExtrato, semMarcasDoCombinado, valorComCombinado } from "./decimo-terceiro-combinado.js";
-import { ROTULO_13_EXTRATO_PARCELA_1 } from "./decimo-terceiro-sr.js";
+import { ROTULO_13_EXTRATO_PARCELA_1, ROTULO_13_EXTRATO_PARCELA_2 } from "./decimo-terceiro-sr.js";
 import { round2 } from "./vt-calc.js";
 
 const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -15,17 +15,22 @@ export type ResultadoSoma = { alterados: SomaAoExtrato[]; avisos: string[] };
 // O que somar ao título de uma pessoa e como isso se chama na explicação. Número puro = diferença do salário combinado.
 export type ComplementoDoExtrato = { valor: number; descricao: string };
 
-// `complementos`: o que cada pessoa com combinado deve somar na 1ª parcela (employeeId → valor).
+// `complementos`: o que cada pessoa deve somar na parcela (employeeId → valor).
 // Quem já foi somado e não tem mais diferença volta ao líquido do extrato.
+// `manter`: pessoas cujo título não deve ser tocado agora (ex.: 2ª parcela com a 1ª ainda sem resolver).
 export async function somarCombinadoAoExtrato(
   ano: number, complementos: ReadonlyMap<string, number | ComplementoDoExtrato>, userId: string,
+  parcela: 1 | 2 = 1, manter: ReadonlySet<string> = new Set(),
 ): Promise<ResultadoSoma> {
   const resultado: ResultadoSoma = { alterados: [], avisos: [] };
+  const rotulo = parcela === 1 ? ROTULO_13_EXTRATO_PARCELA_1 : ROTULO_13_EXTRATO_PARCELA_2;
   const itens = await prisma.payrollItem.findMany({
-    where: { type: "DECIMO_TERCEIRO", competenceYear: ano, periodLabel: ROTULO_13_EXTRATO_PARCELA_1, deletedAt: null, paymentDate: null, status: { not: "CANCELED" } },
-    select: { id: true, employeeId: true, amount: true, details: true, employee: { select: { firstName: true, lastName: true } } },
+    where: { type: "DECIMO_TERCEIRO", competenceYear: ano, periodLabel: rotulo, deletedAt: null, paymentDate: null, status: { not: "CANCELED" } },
+    select: { id: true, employeeId: true, periodLabel: true, amount: true, details: true, employee: { select: { firstName: true, lastName: true } } },
   });
   for (const i of itens) {
+    // Só o título desta parcela (o da outra nunca é tocado aqui).
+    if (manter.has(i.employeeId) || (i.periodLabel && i.periodLabel !== rotulo)) continue;
     const pedido = complementos.get(i.employeeId);
     const complemento = pedido == null ? 0 : typeof pedido === "number" ? pedido : pedido.valor;
     const descricao = pedido != null && typeof pedido !== "number" ? pedido.descricao : DESCRICAO_COMBINADO;
