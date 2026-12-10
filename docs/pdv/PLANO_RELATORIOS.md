@@ -12,7 +12,7 @@ Base conferida no código: branch `feat/pdv-modos-de-venda` (commit `e65765ca`).
   3. **Se o item é do Bar ou da Cozinha.** Hoje só dá para saber nos produtos que imprimem comanda.
   4. **NSU e código de autorização do cartão.** O banco tem os campos, mas a tela não pergunta.
   5. **Qual maquininha**, se a casa tiver mais de uma da mesma credenciadora.
-- **Há um erro no resumo de hoje:** juntar duas contas é contado como conta cancelada.
+- **Há um erro no resumo:** juntar duas contas é contado como conta cancelada. **Já está em correção**, fora deste plano.
 - **O painel é o de dentro do PDV da loja.** Ver de casa depende da cópia na nuvem (fase A4), que não faz parte deste plano.
 - **Não há histórico do Agile aqui.** Os relatórios começam no dia em que o PDV novo começar a vender.
 
@@ -29,9 +29,11 @@ Base conferida no código: branch `feat/pdv-modos-de-venda` (commit `e65765ca`).
 
 Um dia já encerrado só muda se uma NFC-e for cancelada depois do turno fechado. O relatório sempre lê o banco na hora; não há total guardado.
 
-### 2.1 Correção da junção de contas
+### 2.1 Correção da junção de contas (já em andamento)
 
 `juntarComandas` (`comanda.service.ts`) grava o pedido de origem como `CANCELADO`, e `dadosDoTurno` (`resumo.texto.ts`) conta todo `CANCELADO` como "conta cancelada".
+
+Em 10/12 outra sessão assumiu esta correção em `feat/pdv-modos-de-venda`; ela não foi conferida aqui. O que os relatórios precisam que ela garanta:
 
 - **Correção:** a contagem de canceladas ignora pedido cuja comanda tem `juntadaEmId`.
 - **Sem migration** e vale também para o que já está gravado.
@@ -215,24 +217,23 @@ O momento certo é **antes do piloto**: hoje não há venda real no PDV novo, en
 
 ## 7. Entregas, em PRs pequenos e nesta ordem
 
-Todos empilhados sobre `feat/pdv-modos-de-venda`, sem merge e sem deploy sem a sua autorização.
+Todos empilhados sobre `feat/pdv-modos-de-venda`, sem merge e sem deploy sem a sua autorização. A correção da junção (§2.1) já está em andamento e não é um PR desta fila; o PR 5 parte dela.
 
 | PR | Entrega | Migration | Depende de |
 |---|---|---|---|
-| 1 | Correção da junção no resumo do turno e do dia, com teste | não | — |
-| 2 | Gravar grupo e setor no item; cadastro de setor no grupo | **sim** | P7 |
-| 3 | Pessoas: perguntar, marcar como informado, divisão não sobrescrever | **sim** | P3 |
-| 4 | Pagamento: pedir NSU/autorização e, se for o caso, a maquininha | só com maquininha | P5, P6 |
-| 5 | Cálculo único dos números no servidor + permissão `pdv-relatorios`; o resumo do turno/dia passa a usar o mesmo cálculo | **sim** | P1, P2 |
-| 6 | **Painel do dia** | não | 2, 5 |
-| 7 | Vendas (dia, horário, forma) | não | 5 |
-| 8 | Produtos, grupos, Top 10, quase não vendem | não | 2, 5, P8 |
-| 9 | Pagamentos e CSV; cancelamentos e descontos | não | 4, 5 |
-| 10 | Atendentes | não | 3, 5, P4, P9 |
+| 1 | Gravar grupo e setor no item; cadastro de setor no grupo | **sim** | P7 |
+| 2 | Pessoas: perguntar, marcar como informado, divisão não sobrescrever | **sim** | P3 |
+| 3 | Pagamento: pedir NSU/autorização e, se for o caso, a maquininha | só com maquininha | P5, P6 |
+| 4 | Cálculo único dos números no servidor + permissão `pdv-relatorios`; o resumo do turno/dia passa a usar o mesmo cálculo | **sim** | P1, P2 |
+| 5 | **Painel do dia** | não | 1, 4 |
+| 6 | Vendas (dia, horário, forma) | não | 4 |
+| 7 | Produtos, grupos, Top 10, quase não vendem | não | 1, 4, P8 |
+| 8 | Pagamentos e CSV; cancelamentos e descontos | não | 3, 4 |
+| 9 | Atendentes | não | 2, 4, P4, P9 |
 
-- PRs 1 a 4 mudam o que é **gravado** e vêm antes do piloto. Os de tela podem sair depois, sem perder dado.
+- PRs 1 a 3 mudam o que é **gravado** e vêm antes do piloto. Os de tela podem sair depois, sem perder dado.
 - Cada PR: testes primeiro (com banco de teste), revisão independente, conferência local e como desfazer na descrição.
-- Prova de que os números batem, do PR 5 em diante: um dia fictício com desconto, cancelamento, junção, transferência, conta dividida, troco e sangria, em que **total cobrado = soma das formas** e o painel é igual ao resumo do turno.
+- Prova de que os números batem, do PR 4 em diante: um dia fictício com desconto, cancelamento, junção, transferência, conta dividida, troco e sangria, em que **total cobrado = soma das formas** e o painel é igual ao resumo do turno.
 
 ## 8. Riscos
 
@@ -242,8 +243,8 @@ Todos empilhados sobre `feat/pdv-modos-de-venda`, sem merge e sem deploy sem a s
 | Aparelho compartilhado: a ação sai no nome de quem se identificou antes (janela de 90 s) | Dizer isso na tela de Atendentes; conferir o terminal na trilha antes de cobrar alguém |
 | Relatório por atendente virar cobrança injusta (turno ou praça diferentes) | Comparar no mesmo turno, exigir volume mínimo, sempre abrir as ações |
 | Número do PDV diferente do Agile | Antes do piloto, comparar um dia lado a lado e fechar a definição de bruto e líquido (P1, P2) |
-| Número do painel diferente do resumo do WhatsApp | Um cálculo só (PR 5) e teste que compara os dois |
-| Gestor no aparelho conferido por senha a cada atualização do painel | Atualizar só quando algo muda, com intervalo mínimo; medir no PR 6 |
+| Número do painel diferente do resumo do WhatsApp | Um cálculo só (PR 4) e teste que compara os dois |
+| Gestor no aparelho conferido por senha a cada atualização do painel | Atualizar só quando algo muda, com intervalo mínimo; medir no PR 5 |
 | Consulta de 1 ano pesar no computador da loja | Limite de período; medir com volume fictício antes de criar índice ou total guardado |
 | Dado sensível (pagamentos, desempenho) em aparelho do salão | Permissão `aprovar`, gestão com senha, nada em cache no aparelho |
 | A pilha de PRs fora da `main` cresce | Decidir quando as fases anteriores entram |
