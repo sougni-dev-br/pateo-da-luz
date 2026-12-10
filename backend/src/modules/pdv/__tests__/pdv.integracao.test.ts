@@ -678,7 +678,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   }, 30_000);
 
   // Fase 2 (c): NFC-e no fechamento, com o turno 2 aberto e os cadastros fiscais da Fase 2 (a).
-  casosDeEmissao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
+  casosDeEmissao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }), { ap: (t) => ap(t), operadorId: USUARIOS.caixa.id, senha: SENHA_CAIXA });
   casosDaDivisao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
   // Comandas de produção por ambiente (Cozinha, Bar…), com a impressora de teste.
   casosDaProducao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
@@ -794,7 +794,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     ids.aparelhoSalao = registro.id;
 
     aparelho.celular = (await ap().post("/parear", { codigo: await gerarCodigo(ids.celular), nome: "Celular do atendente" }).expect(201)).body.token;
-    const pareados = await prisma.pdvEvento.findMany({ where: { tipo: "APARELHO_PAREADO" } });
+    const pareados = await prisma.pdvEvento.findMany({ where: { tipo: "APARELHO_PAREADO", terminalId: { in: [ids.salao, ids.celular] } } });
     expect(pareados).toHaveLength(2);
     expect(pareados.every((e) => e.operadorId === USUARIOS.gerente.id)).toBe(true);
   });

@@ -93,6 +93,9 @@ main.sh-atendimento.pdv { min-height: 100dvh; padding: 0 0 env(safe-area-inset-b
 /* No aparelho a barra da conta encosta no pé da tela, mesmo com poucos produtos. */
 .sh-atendimento > .pdv-lancamento { flex: 1; margin-inline: 0; padding-inline: var(--sh-esp-3); }
 .sh-atendimento .sh-barra-conta { margin-top: auto; }
+/* O Caixa usa 100% da largura: com a margem lateral acima ele passaria da tela no celular. */
+.sh-atendimento.pdv > .pdvt-caixa { width: min(760px, 100% - 2 * var(--sh-esp-3)); margin-inline: auto; }
+.sh-atendimento.pdv > .pdvt-caixa--largo { width: min(1080px, 100% - 2 * var(--sh-esp-3)); max-width: none; }
 .sh-venda .pdv-item-linha button { min-width: var(--sh-alvo); min-height: var(--sh-alvo); }
 .sh-venda .pdv-busca input { min-height: var(--sh-alvo); }
 

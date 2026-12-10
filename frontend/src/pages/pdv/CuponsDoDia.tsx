@@ -71,8 +71,8 @@ export function ondeFoi(c: Pick<CupomDoDia, "mesa" | "comanda" | "parte">): stri
  * Abre no dia operacional do turno aberto: depois da meia-noite o turno ainda é do dia anterior.
  * Com o fiscal (aprovar), cancela o cupom em até 30 minutos ou, depois, registra a ocorrência; sempre com supervisor.
  */
-export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = false, podeCancelar = false }: {
-  diaDoTurno?: string | null; podeReenviar?: boolean; podeBaixarXml?: boolean; podeCancelar?: boolean;
+export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = false, podeCancelar = false, identificando = false }: {
+  diaDoTurno?: string | null; podeReenviar?: boolean; podeBaixarXml?: boolean; podeCancelar?: boolean; identificando?: boolean;
 }) {
   const [dia, setDia] = useState(() => diaDoTurno ?? hojeEmSaoPaulo());
   const [dados, setDados] = useState<Dados | null>(null);
@@ -296,7 +296,7 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
         </div>
       )}
       {portal}
-      <PinDeSupervisor pedido={autorizacao} aoFechar={() => setAutorizacao(null)} />
+      <PinDeSupervisor pedido={autorizacao} aoFechar={() => setAutorizacao(null)} oculto={identificando} />
     </div>
   );
 }

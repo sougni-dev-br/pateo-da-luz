@@ -11,7 +11,7 @@ import { campoDaResposta, FalhaDeComunicacao, type Transporte } from "../../fisc
 import { recuperarNotasPendentes } from "../../fiscal/emissao/emissao.service.js";
 import { numerosSemExplicacao } from "../cupons.service.js";
 import { lerZip } from "../../fiscal/__tests__/zip.leitor.js";
-import { casosDeCancelamento } from "./cancelamento.casos.js";
+import { casosDeCancelamento, type NoAparelho } from "./cancelamento.casos.js";
 import { casosDeContingencia } from "./contingencia.casos.js";
 import { casosDeCancelamentoDeParte } from "./cancelamento-parte.casos.js";
 
@@ -30,7 +30,7 @@ const denegar: Transporte = async ({ acao, envelope }) => {
   return soap(`<retEnviNFe xmlns="${NS}" versao="4.00"><tpAmb>2</tpAmb><cStat>104</cStat><xMotivo>Lote processado</xMotivo>${prot}</retEnviNFe>`);
 };
 
-export function casosDeEmissao(como: Como, ids: Record<string, string>, supervisor: () => { supervisorId: string; pin: string }) {
+export function casosDeEmissao(como: Como, ids: Record<string, string>, supervisor: () => { supervisorId: string; pin: string }, aparelho: NoAparelho) {
   let modo: ModoSimulado = "autorizar";
   const sefaz = criarSefazSimulada(() => modo);
 
@@ -335,7 +335,7 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
     expect(await prisma.fiscalNumeracao.count({ where: { serie: 987 } })).toBe(0);
   });
 
-  casosDeCancelamento({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, supervisor, sefaz });
+  casosDeCancelamento({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, supervisor, sefaz, aparelho });
   casosDeContingencia({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, sefaz, supervisor });
   casosDeCancelamentoDeParte({ como, contaAberta, modo: (m) => { modo = m; }, supervisor, sefaz });
 

@@ -459,6 +459,8 @@
 
 /* ── Caixa › Cupons ─────────────────────────────────────────────────────────────── */
 .pdv-cupons { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+/* A resposta da SEFAZ traz a chave de 44 dígitos sem espaço: quebra em vez de passar da tela. */
+.pdv-cupons li { overflow-wrap: anywhere; }
 .pdv-cupons-totais { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-4); font-variant-numeric: tabular-nums; }
 .pdv-cupons-totais strong { font-size: var(--fs-lg); }
 .pdv-cupons-alerta { color: var(--danger); font-weight: var(--fw-semibold); }

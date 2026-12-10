@@ -21,13 +21,14 @@ export type PedidoDeAutorizacao = {
   executar: (autorizacao: Autorizacao, motivo: string) => Promise<string | null>;
 };
 
-type Props = { pedido: PedidoDeAutorizacao | null; aoFechar: () => void };
+/** `oculto`: no aparelho, enquanto pede a identificação de novo; o diálogo sai da frente guardando o motivo, nunca a senha. */
+type Props = { pedido: PedidoDeAutorizacao | null; aoFechar: () => void; oculto?: boolean };
 
 const TECLAS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const TAMANHO = 6;
 
 /** O PIN fica só neste diálogo, em memória, e é apagado ao fechar ou ao errar. Nunca vai para storage nem para log. */
-export function PinDeSupervisor({ pedido, aoFechar }: Props) {
+export function PinDeSupervisor({ pedido, aoFechar, oculto = false }: Props) {
   const [supervisores, setSupervisores] = useState<Supervisor[] | null>(null);
   const [supervisorId, setSupervisorId] = useState("");
   const [pin, setPin] = useState("");
@@ -53,10 +54,17 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
       setPin("");
       setMotivo("");
       setErro(null);
+      setSupervisores(null);
       return;
     }
+    // Quem se identificar em seguida pode ser outra pessoa: a senha digitada não fica esperando.
+    if (oculto) {
+      setPin("");
+      return;
+    }
+    // Também ao voltar da identificação: a lista pode ter falhado por ela ter vencido.
     let ativo = true;
-    setSupervisores(null);
+    setErro(null);
     pdv.supervisores()
       .then((lista) => {
         if (!ativo) return;
@@ -65,7 +73,7 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
       })
       .catch((e: Error) => ativo && setErro(e.message));
     return () => { ativo = false; };
-  }, [aberto]);
+  }, [aberto, oculto]);
 
   const digitar = (tecla: string) => setPin((atual) => (atual.length < TAMANHO ? atual + tecla : atual));
   const apagar = () => setPin((atual) => atual.slice(0, -1));
@@ -90,7 +98,7 @@ export function PinDeSupervisor({ pedido, aoFechar }: Props) {
   };
 
   return (
-    <Dialog open={aberto} onOpenChange={(abrir) => !abrir && !enviando && aoFechar()} title={pedido?.titulo ?? "Autorização"} description={pedido?.resumo} size="sm">
+    <Dialog open={aberto && !oculto} onOpenChange={(abrir) => !abrir && !enviando && aoFechar()} title={pedido?.titulo ?? "Autorização"} description={pedido?.resumo} size="sm">
       <div className="pdv-pin" onKeyDown={aoTeclar}>
         {supervisores === null && !erro && <p className="pdv-muted">Carregando supervisores…</p>}
         {supervisores?.length === 0 && (

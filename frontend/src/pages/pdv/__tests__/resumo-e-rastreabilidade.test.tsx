@@ -119,6 +119,12 @@ describe("histórico da conta e rastreabilidade", () => {
     await waitFor(() => expect(pdv.baixarTrilha).toHaveBeenCalledWith({ dia, tipo: "SANGRIA" }));
   });
 
+  test("no aparelho a rastreabilidade não oferece CSV (o download é do ERP)", async () => {
+    render(<Rastreabilidade semCsv />);
+    expect(await screen.findByText("2× Prato executivo")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Baixar CSV" })).toBeNull();
+  });
+
   test("resumos e rastreabilidade abrem no dia operacional do turno aberto", async () => {
     const { unmount } = render(<ResumosEnviados podeReenviar={false} diaDoTurno="2026-12-07" />);
     await waitFor(() => expect(pdv.opcoesDaTrilha).toHaveBeenCalledWith("2026-12-07"));

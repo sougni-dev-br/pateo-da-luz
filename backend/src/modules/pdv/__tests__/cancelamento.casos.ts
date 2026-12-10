@@ -18,7 +18,11 @@ type Contexto = {
   modo: (m: ModoSimulado) => void;
   supervisor: () => { supervisorId: string; pin: string };
   sefaz: ReturnType<typeof criarSefazSimulada>;
+  aparelho: NoAparelho;
 };
+
+/** O aparelho pareado e quem se identifica nele (uma pessoa que cancela, mas não é o supervisor). */
+export type NoAparelho = { ap: (token?: string) => Cliente; operadorId: string; senha: string };
 
 const uid = () => randomUUID();
 const JUSTIFICATIVA = "Cliente desistiu depois do fechamento";
@@ -32,7 +36,7 @@ const procCancelado = (chave: string, xJust: string) =>
   + `<tpEvento>110111</tpEvento><dhRegEvento>2026-12-08T12:00:00-03:00</dhRegEvento><nProt>135260099999999</nProt></infEvento></retEvento></procEventoNFe>`;
 
 export function casosDeCancelamento(ctx: Contexto) {
-  const { como, contaPaga, fechar, modo, supervisor, sefaz } = ctx;
+  const { como, contaPaga, fechar, modo, supervisor, sefaz, aparelho } = ctx;
   const notaDa = (pedido: string) => prisma.notaFiscal.findFirstOrThrow({ where: { pedidoId: pedido, estado: { in: ["AUTORIZADA", "CANCELADA"] } } });
   // Quem cancela é o caixa (com pdv-fiscal aprovar no teste); o supervisor é o gerente (ninguém autoriza a si mesmo).
   const cancelar = (quem: "gerente" | "caixa" | "leitor" | "estoque", notaId: string, extra: object = {}) =>
@@ -129,6 +133,41 @@ export function casosDeCancelamento(ctx: Contexto) {
     // Ocorrência só se inclui.
     await expect(prisma.fiscalOcorrencia.update({ where: { id: ocorrencia.id }, data: { motivo: "outro motivo" } })).rejects.toThrow();
     await expect(prisma.fiscalOcorrencia.delete({ where: { id: ocorrencia.id } })).rejects.toThrow();
+  });
+
+  test("A3 (d) no aparelho: a pessoa identificada lista os cupons, cancela com a senha de outra e registra a ocorrência", async () => {
+    const terminal = (await como("gerente").post("/pdv/cadastros/terminais", { nome: "Tablet do cancelamento", tipo: "CAIXA" }).expect(201)).body.id;
+    const codigo = (await como("gerente").post(`/pdv/cadastros/terminais/${terminal}/pareamento`).expect(201)).body.codigo;
+    const token = (await aparelho.ap().post("/parear", { codigo }).expect(201)).body.token;
+    const eu = () => aparelho.ap(token);
+    const noAparelho = await notaNova();
+    const vencida = await notaNova({ vencida: true });
+    const pedir = (extra: object = {}) => ({ clientId: uid(), justificativa: JUSTIFICATIVA, autorizacao: supervisor(), ...extra });
+
+    // Sem se identificar, nada.
+    await eu().post(`/fiscal/notas/${noAparelho.nota.id}/cancelar`, pedir()).expect(428);
+    await eu().post("/identificar", { operadorId: aparelho.operadorId, senha: aparelho.senha }).expect(200);
+    expect((await eu().get("/pessoa").expect(200)).body.permissoes["pdv-fiscal"].approve).toBe(true);
+
+    const { dataOperacional } = await prisma.pdvPedido.findUniqueOrThrow({ where: { id: noAparelho.pedido }, select: { dataOperacional: true } });
+    const lista = await eu().get(`/turno/cupons?dia=${dataOperacional.toISOString().slice(0, 10)}`).expect(200);
+    expect(lista.body.cupons.map((c: { id: string }) => c.id)).toContain(noAparelho.nota.id);
+    await eu().get("/turno/cupons/pendencias").expect(200);
+    await eu().get(`/turno/cupons/${noAparelho.nota.id}/danfe`).expect(200);
+    expect((await eu().get("/supervisores").expect(200)).body.map((s: { id: string }) => s.id)).toContain(supervisor().supervisorId);
+
+    // Quem opera não autoriza o próprio cancelamento.
+    await eu().post(`/fiscal/notas/${noAparelho.nota.id}/cancelar`, pedir({ autorizacao: { supervisorId: aparelho.operadorId, pin: aparelho.senha } })).expect(403);
+    expect((await eu().post(`/fiscal/notas/${noAparelho.nota.id}/cancelar`, pedir()).expect(200)).body.situacao).toBe("CANCELADA");
+    const cancelada = await prisma.notaFiscal.findUniqueOrThrow({ where: { id: noAparelho.nota.id } });
+    expect(cancelada).toMatchObject({ canceladaPorId: aparelho.operadorId, cancelamentoSupervisorId: supervisor().supervisorId });
+
+    await eu().post(`/fiscal/notas/${vencida.nota.id}/ocorrencia`, { clientId: uid(), motivo: "Cliente pediu depois", autorizacao: supervisor() }).expect(201);
+    // A substituição existe no aparelho e a regra é a mesma: sem tentativa anterior, o serviço recusa.
+    expect((await eu().post(`/fiscal/notas/${vencida.nota.id}/cancelar-substituicao`, { autorizacao: supervisor() })).status).toBeOneOf([404, 409]);
+    // O que não é da A3 (d) continua fora do aparelho: XML e o resto do fiscal.
+    await eu().get(`/fiscal/notas/${vencida.nota.id}/xml`).expect(404);
+    await eu().get("/turno/rastreabilidade?dia=2026-12-08").expect((r) => expect(r.status).toBeOneOf([403, 404]));
   });
 
   test("cancelamento (e): depois dos 30 min o PDV não cancela; registra a ocorrência para o contador", async () => {

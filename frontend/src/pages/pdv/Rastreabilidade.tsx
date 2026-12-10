@@ -8,7 +8,7 @@ import { useAcao } from "./useAcao";
 
 /** Consulta da trilha do PDV: o que aconteceu, quando, quem fez e de onde. Só leitura; exporta CSV. */
 /** Abre no dia operacional do turno aberto (depois da meia-noite ainda é o dia anterior); sem turno, hoje. */
-export function Rastreabilidade({ diaDoTurno }: { diaDoTurno?: string | null }) {
+export function Rastreabilidade({ diaDoTurno, semCsv = false }: { diaDoTurno?: string | null; semCsv?: boolean }) {
   const [filtro, setFiltro] = useState<FiltroDaTrilha>(() => ({ dia: diaDoTurno ?? hojeEmSaoPaulo() }));
   const [opcoes, setOpcoes] = useState<OpcoesDaTrilha | null>(null);
   const [eventos, setEventos] = useState<EventoDaTrilha[] | null>(null);
@@ -69,8 +69,10 @@ export function Rastreabilidade({ diaDoTurno }: { diaDoTurno?: string | null }) 
           options={opcoes?.terminais.map((t) => ({ value: t.id, label: t.nome })) ?? []} />
         <Select label="Ação" value={filtro.tipo ?? ""} placeholder="Todas" onChange={(e) => mudar("tipo", e.target.value)}
           options={opcoes?.tipos.map((t) => ({ value: t.tipo, label: t.acao })) ?? []} />
-        <Button variant="secondary" leadingIcon={<Download size={14} aria-hidden />} disabled={ocupado || !diaValido || !eventos?.length}
-          onClick={() => void rodar(() => pdv.baixarTrilha(filtro))}>Baixar CSV</Button>
+        {!semCsv && (
+          <Button variant="secondary" leadingIcon={<Download size={14} aria-hidden />} disabled={ocupado || !diaValido || !eventos?.length}
+            onClick={() => void rodar(() => pdv.baixarTrilha(filtro))}>Baixar CSV</Button>
+        )}
       </div>
       {erro && <Alert tone="error">{erro}</Alert>}
       {!diaValido && <Alert tone="info">Escolha o dia.</Alert>}

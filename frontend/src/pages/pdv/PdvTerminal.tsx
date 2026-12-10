@@ -3,11 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent, type
 
 import {
   aparelhoPdv, esquecerAparelho, EVENTO_APARELHO_INVALIDO, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, tokenDoAparelho, usarAparelho,
-  type CaixasDoTurno as ListaDeCaixas, type EstadoPdv, type EuDoAparelho, type Identificado, type SenhaPorCodigo,
+  type EstadoPdv, type EuDoAparelho, type Identificado, type SenhaPorCodigo,
 } from "../../api/pdv";
 import { Alert, Button, TextField } from "../../design-system";
 import { BarraTopo, iniciais } from "../../ui";
-import { CaixasDoTurno, Movimento } from "./CaixasDoTurno";
+import { CaixaNoAparelho } from "./CaixaNoAparelho";
 import { GestaoNoAparelho } from "./GestaoNoAparelho";
 import { GradeDeIdentificacao } from "./GradeDeIdentificacao";
 import { CaixaIndisponivel, InicioDoAparelho } from "./InicioDoAparelho";
@@ -173,44 +173,12 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
       {erro && <Alert tone="error">{erro}</Alert>}
       {quem.senhaPorCodigo && <AvisoDeSenhaPorCodigo key={quem.operadorId} aviso={quem.senhaPorCodigo} aoFechar={() => setQuem({ ...quem, senhaPorCodigo: null })} />}
       {noCaixa && estado.turno
-        ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} />
+        ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} diaDoTurno={estado.turno.dataOperacional} identificando={Boolean(pedeIdentificacao)} />
         : estado.sessao && (contaAberta
         ? <Lancamento pedidoId={contaAberta} configuracao={estado.configuracao} aoVoltar={() => setContaAberta(null)} aoTrocarDeConta={setContaAberta} acoesDoTopo={quemLanca} />
         : <MapaDeMesas key={quem.operadorId} sessaoId={estado.sessao.id} podeVender aoAbrirConta={setContaAberta} />)}
       {grade}
     </main>
-  );
-}
-
-/**
- * Caixa no aparelho: abrir o próprio caixa (por pessoa), sangria e suprimento, entrega às cegas e conferência,
- * sempre como a pessoa identificada. Abrir e encerrar o turno ficam no ERP. Quem pode o quê decide o servidor.
- */
-function CaixaNoAparelho({ turnoId, euId }: { turnoId: string; euId: string }) {
-  const [lista, setLista] = useState<ListaDeCaixas | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-
-  const carregar = useCallback(async () => {
-    setErro(null);
-    try {
-      setLista(await pdv.caixas(turnoId));
-    } catch (falha) {
-      setErro(falha instanceof Error ? falha.message : "Não foi possível carregar os caixas.");
-    }
-  }, [turnoId]);
-  useEffect(() => { void carregar(); }, [carregar]);
-
-  if (!lista) {
-    return erro
-      ? <Alert tone="error">{erro} <Button size="sm" variant="secondary" onClick={() => void carregar()}>Tentar de novo</Button></Alert>
-      : <p className="pdv-muted">Carregando os caixas…</p>;
-  }
-  return (
-    <div className="pdvt-caixa">
-      {erro && <Alert tone="error">{erro}</Alert>}
-      <CaixasDoTurno lista={lista} euId={euId} podeEntregar pedeSenha aoMudar={() => void carregar()} />
-      {lista.turno.status === "ABERTO" && <Movimento turnoId={turnoId} caixas={lista} aoSalvar={() => void carregar()} />}
-    </div>
   );
 }
 
