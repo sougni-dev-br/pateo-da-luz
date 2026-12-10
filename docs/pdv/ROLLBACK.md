@@ -1042,3 +1042,24 @@ ALTER TABLE "PdvPagamento" DROP COLUMN "maquininhaId";
 DROP TABLE "PdvMaquininha";
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261231090000_pdv_maquininhas';
 ```
+
+## Permissão dos relatórios (`20270101090000_pdv_relatorios_permissao`)
+
+Só alarga a restrição das duas tabelas de permissão para aceitar a chave `pdv-relatorios`; nenhuma linha muda. Voltar o
+código não exige mexer no banco: o código antigo ignora as linhas da chave nova.
+
+Para desfazer a restrição, apague antes as permissões já dadas com essa chave (faça `pg_dump` antes):
+
+```sql
+BEGIN;
+DELETE FROM "PdvPapelPermissao" WHERE "chave" = 'pdv-relatorios';
+DELETE FROM "PdvPessoaPermissao" WHERE "chave" = 'pdv-relatorios';
+ALTER TABLE "PdvPapelPermissao" DROP CONSTRAINT "PdvPapelPermissao_chave_check";
+ALTER TABLE "PdvPapelPermissao" ADD CONSTRAINT "PdvPapelPermissao_chave_check"
+  CHECK ("chave" IN ('pdv', 'pdv-turno', 'pdv-supervisao', 'pdv-cadastros', 'pdv-fiscal'));
+ALTER TABLE "PdvPessoaPermissao" DROP CONSTRAINT "PdvPessoaPermissao_chave_check";
+ALTER TABLE "PdvPessoaPermissao" ADD CONSTRAINT "PdvPessoaPermissao_chave_check"
+  CHECK ("chave" IN ('pdv', 'pdv-turno', 'pdv-supervisao', 'pdv-cadastros', 'pdv-fiscal'));
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20270101090000_pdv_relatorios_permissao';
+COMMIT;
+```

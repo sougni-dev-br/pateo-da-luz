@@ -518,10 +518,10 @@ export const pdv = {
 };
 
 // ── Pessoas e papéis do PDV (fase A1) ─────────────────────────────────────────
-export const CHAVES_PDV = ["pdv", "pdv-turno", "pdv-supervisao", "pdv-cadastros", "pdv-fiscal"] as const;
+export const CHAVES_PDV = ["pdv", "pdv-turno", "pdv-supervisao", "pdv-cadastros", "pdv-fiscal", "pdv-relatorios"] as const;
 export type ChavePdv = (typeof CHAVES_PDV)[number];
 export const ROTULO_CHAVE: Record<ChavePdv, string> = {
-  pdv: "Vender", "pdv-turno": "Turno do caixa", "pdv-supervisao": "Supervisão", "pdv-cadastros": "Cadastros", "pdv-fiscal": "Fiscal",
+  pdv: "Vender", "pdv-turno": "Turno do caixa", "pdv-supervisao": "Supervisão", "pdv-cadastros": "Cadastros", "pdv-fiscal": "Fiscal", "pdv-relatorios": "Relatórios",
 };
 export const ACOES_PDV = ["view", "create", "edit", "delete", "approve", "admin"] as const;
 export type AcaoPdv = (typeof ACOES_PDV)[number];

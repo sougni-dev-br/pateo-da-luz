@@ -8,6 +8,7 @@ import { dataDaColuna, diaDaColuna, diaEmSaoPaulo } from "../../shared/fuso-sp.j
 import { pessoas as pessoasPorId } from "./pessoas.service.js";
 import { abrirCaixasFixos, fecharTurnoSeConferido } from "./caixa.service.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
+import { numerosDo } from "./relatorios/numeros.js";
 import { aposAbrirTurno, aposFecharTurno } from "./resumo.service.js";
 import { conflito, ErroDoPdv, invalido, naoEncontrado, sessaoEhDoAutor, type Autor, type SessaoDoAutor } from "./pdv.erros.js";
 import { conferirSenha, temPermissao } from "./senha.service.js";
@@ -193,31 +194,26 @@ export async function encerrarVendas(turnoId: string, dados: { observacao?: stri
 export async function resumoDoTurno(turnoId: string, autor: Autor) {
   const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId }, include: { movimentos: { orderBy: { em: "asc" } } } });
   if (!turno) throw naoEncontrado("Turno");
-  const [fechados, abertos, caixasAbertos, pode] = await Promise.all([
-    prisma.pdvPedido.aggregate({ where: { turnoId, status: "FECHADO" }, _sum: { total: true }, _count: true }),
-    prisma.pdvPedido.count({ where: { turnoId, status: { in: ["ABERTO", "AGUARDANDO_NOTA", "DIVIDIDA"] } } }),
+  const [numeros, caixasAbertos, pode] = await Promise.all([
+    numerosDo({ turnoId }),
     prisma.pdvCaixa.count({ where: { turnoId, status: "ABERTO" } }),
     temPermissao(autor.userId, "pdv-turno", "approve"),
   ]);
   // Com caixa aberto, quem não confere não vê total vendido nem sangrias: com um ponto só, dariam para estimar o esperado.
   const valoresOcultos = !pode && caixasAbertos > 0;
-  let porForma: { vendasPorForma: Record<string, string>; troco: string } | null = null;
-  if (pode && caixasAbertos === 0) {
-    const pagamentos = await prisma.pdvPagamento.groupBy({ by: ["forma"], where: { status: "APROVADO", pedido: { turnoId } }, _sum: { valor: true, trocoValor: true } });
-    porForma = {
-      vendasPorForma: Object.fromEntries(pagamentos.map((l) => [l.forma, comoTexto(l._sum.valor ?? 0)])),
-      troco: comoTexto(somar(ZERO, ...pagamentos.map((l) => l._sum.trocoValor ?? 0))),
-    };
-  }
+  const porForma = pode && caixasAbertos === 0 ? {
+    vendasPorForma: Object.fromEntries(numeros.formas.map((f) => [f.forma, comoTexto(f.recebido)])),
+    troco: comoTexto(somar(ZERO, ...numeros.formas.map((f) => f.troco))),
+  } : null;
   return {
     turno: {
       id: turno.id, numero: turno.numero, status: turno.status, modoCaixa: turno.modoCaixa, dataOperacional: diaDaColuna(turno.dataOperacional),
       abertoEm: turno.abertoEm, fechadoEm: turno.fechadoEm, liberadoComDiaAberto: turno.liberadoComDiaAbertoPorId !== null, motivoLiberacao: turno.motivoLiberacao,
     },
     valoresOcultos,
-    totalVendido: valoresOcultos ? null : comoTexto(fechados._sum.total ?? 0),
-    pedidosFechados: fechados._count,
-    pedidosAbertos: abertos,
+    totalVendido: valoresOcultos ? null : comoTexto(numeros.vendas.total),
+    pedidosFechados: numeros.contas,
+    pedidosAbertos: numeros.emAberto.contas,
     caixasAbertos,
     porForma,
     movimentos: valoresOcultos ? [] : turno.movimentos.map((m) => ({ id: m.id, caixaId: m.caixaId, tipo: m.tipo, valor: comoTexto(m.valor), motivo: m.motivo, em: m.em })),

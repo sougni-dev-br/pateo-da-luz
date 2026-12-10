@@ -46,6 +46,7 @@ import { casosDoGrupoESetorNoItem } from "./grupo-setor.casos.js";
 import { casosDasPessoasNaMesa } from "./pessoas-na-mesa.casos.js";
 import { casosDasMaquininhas } from "./maquininhas.casos.js";
 import { casosDoFechamento } from "./fechamento.casos.js";
+import { casosDosNumeros } from "./numeros.casos.js";
 import { casosDeMotivosECortesia } from "./motivos-cortesia.casos.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
@@ -695,6 +696,8 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   casosDasMaquininhas(como, ids);
   casosDoFechamento(como, ids);
   casosDeMotivosECortesia(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
+  // Relatórios (PR 4): o cálculo do painel e a permissão.
+  casosDosNumeros(como, ids, { leitorId: USUARIOS.leitor.id }, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
   // Comandas de produção por ambiente (Cozinha, Bar…), com a impressora de teste.
   casosDaProducao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
 
@@ -1014,7 +1017,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   }, 60_000);
 
   // A1 (f): gestão no aparelho e código de cadastro de senha, com o 2º turno ainda aberto.
-  casosDaGestaoNoAparelho(como, ap, { gerenteId: USUARIOS.gerente.id, caixaId: USUARIOS.caixa.id, pin: PIN, gerarCodigo });
+  casosDaGestaoNoAparelho(como, ap, { gerenteId: USUARIOS.gerente.id, caixaId: USUARIOS.caixa.id, senhaCaixa: SENHA_CAIXA, pin: PIN, gerarCodigo });
   casosDoServidorDaLoja(como, { gerenteId: USUARIOS.gerente.id, pin: PIN, gerarCodigo });
 
   test("aparelho revogado volta ao pareamento na próxima requisição", async () => {

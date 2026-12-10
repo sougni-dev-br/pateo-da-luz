@@ -7,7 +7,7 @@ const contexto = (method: string, path: string) => resolvePermissionContext({ me
 
 describe("permissões do PDV", () => {
   test("os cinco módulos estão no catálogo", () => {
-    for (const id of ["pdv", "pdv-turno", "pdv-supervisao", "pdv-cadastros", "pdv-fiscal"]) expect(isMenuId(id)).toBe(true);
+    for (const id of ["pdv", "pdv-turno", "pdv-supervisao", "pdv-cadastros", "pdv-fiscal", "pdv-relatorios"]) expect(isMenuId(id)).toBe(true);
   });
 
   test.each([
@@ -41,6 +41,7 @@ describe("permissões do PDV", () => {
     ["POST", "/pdv/cadastros/produtos", "pdv-cadastros", "create"],
     ["PUT", "/pdv/cadastros/produtos/abc", "pdv-cadastros", "edit"],
     ["PUT", "/pdv/cadastros/configuracao", "pdv-cadastros", "admin"],
+    ["GET", "/pdv/relatorios/painel", "pdv-relatorios", "view"],
     ["GET", "/pdv/fiscal/cadastros", "pdv-fiscal", "view"],
     ["GET", "/pdv/fiscal/produtos", "pdv-fiscal", "view"],
     ["PUT", "/pdv/fiscal/produtos/abc", "pdv-fiscal", "edit"],

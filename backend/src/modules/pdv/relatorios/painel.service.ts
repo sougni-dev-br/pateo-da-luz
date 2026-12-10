@@ -1,0 +1,68 @@
+// O painel do dia (docs/pdv/PLANO_RELATORIOS.md §4 e §5): os números do cálculo único, em texto, com o que a pessoa
+// pode ver. Com caixa aberto, quem não confere caixa não recebe valor de venda: daria o esperado a quem vai contar.
+import { comoTexto, somar, ZERO, type Dinheiro } from "../../../shared/dinheiro.js";
+import { prisma } from "../../../config/database.js";
+import type { Autor } from "../pdv.erros.js";
+import { temPermissao } from "../pessoas.service.js";
+import { caixasOnde } from "../resumo.texto.js";
+import { numerosDo, turnosDoRecorte, type Numeros, type Soma, type TipoDeConta } from "./numeros.js";
+
+export type FiltroDoPainel = { de: string; ate?: string; turno?: number; tipo?: TipoDeConta };
+
+const soma = (s: Soma) => ({ linhas: s.linhas, unidades: s.unidades.toString(), valor: comoTexto(s.valor) });
+const valorEContas = (v: { valor: Dinheiro; contas: number }) => ({ valor: comoTexto(v.valor), contas: v.contas });
+
+function emTexto(n: Numeros, ocultar: boolean) {
+  // O que revela quanto se vendeu. Descontos, cortesias e cancelamentos continuam à vista.
+  const venda = (valor: Dinheiro | null) => (ocultar || valor === null ? null : comoTexto(valor));
+  return {
+    vendas: {
+      bruto: venda(n.vendas.bruto), liquido: venda(n.vendas.liquido), taxaServico: venda(n.vendas.taxaServico), total: venda(n.vendas.total),
+      descontos: valorEContas(n.vendas.descontos), acrescimos: valorEContas(n.vendas.acrescimos),
+      cortesias: { valor: comoTexto(n.vendas.cortesias.valor), itens: n.vendas.cortesias.itens },
+      taxaRemovida: { valor: venda(n.vendas.taxaRemovida.valor), contas: n.vendas.taxaRemovida.contas },
+    },
+    contas: n.contas, clientes: n.clientes, clientesInformados: n.clientesInformados,
+    ticketConta: venda(n.ticketConta), ticketCliente: venda(n.ticketCliente),
+    cancelamentos: {
+      itens: soma(n.cancelamentos.itens), perdas: soma(n.cancelamentos.perdas),
+      contasPagas: { contas: n.cancelamentos.contasPagas.contas, ...soma(n.cancelamentos.contasPagas) },
+      valor: comoTexto(n.cancelamentos.valor), contas: n.cancelamentos.contas,
+    },
+    formas: ocultar ? [] : n.formas.map((f) => ({ forma: f.forma, valor: comoTexto(f.valor) })),
+    setores: n.setores.map((s) => ({ setor: s.setor, unidades: s.unidades.toString(), valor: venda(s.valor) })),
+    emAberto: { contas: n.emAberto.contas, valor: venda(n.emAberto.valor) },
+  };
+}
+
+/** Diferença dos caixas entregues; a do caixa aberto ainda não foi contada. */
+async function diferencaDeCaixa(filtro: Required<Pick<FiltroDoPainel, "de" | "ate">> & FiltroDoPainel) {
+  const caixas = await caixasOnde({ turno: turnosDoRecorte(filtro) });
+  const entregues = caixas.filter((c) => c.status !== "ABERTO");
+  return {
+    total: comoTexto(somar(ZERO, ...entregues.map((c) => c.diferenca))),
+    naoContados: caixas.length - entregues.length,
+    caixas: caixas.map((c) => ({
+      nome: c.nome, turno: c.turno, dia: c.dia,
+      diferenca: c.status === "ABERTO" ? null : comoTexto(c.diferenca),
+      justificativa: c.justificativa,
+    })),
+  };
+}
+
+export async function painel(filtro: FiltroDoPainel, autor: Autor) {
+  const recorte = { ...filtro, ate: filtro.ate ?? filtro.de };
+  const [numeros, abertos, confere, detalha] = await Promise.all([
+    numerosDo(recorte),
+    prisma.pdvCaixa.count({ where: { status: "ABERTO", turno: turnosDoRecorte(recorte) } }),
+    temPermissao(autor.userId, "pdv-turno", "approve"),
+    temPermissao(autor.userId, "pdv-relatorios", "approve"),
+  ]);
+  const valoresOcultos = !confere && abertos > 0;
+  return {
+    periodo: { de: recorte.de, ate: recorte.ate, turno: recorte.turno ?? null, tipo: recorte.tipo ?? null },
+    valoresOcultos,
+    ...emTexto(numeros, valoresOcultos),
+    diferencaDeCaixa: detalha ? await diferencaDeCaixa(recorte) : null,
+  };
+}

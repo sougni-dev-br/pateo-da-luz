@@ -1,0 +1,246 @@
+// Relatórios, PR 4 (docs/pdv/PLANO_RELATORIOS.md §2, §3 e §5): um cálculo só para o painel e para o resumo do turno,
+// e a permissão pdv-relatorios. Roda DENTRO de pdv.integracao.test.ts, com o turno e o caixa abertos.
+// O dia de teste já tem contas dos outros casos: os valores do roteiro são conferidos pela diferença antes/depois.
+import { randomUUID } from "node:crypto";
+
+import { beforeAll, describe, expect, test } from "vitest";
+import type { Test } from "supertest";
+
+import { prisma } from "../../../config/database.js";
+import { diaDaColuna } from "../../../shared/fuso-sp.js";
+import { dadosDoTurno } from "../resumo.texto.js";
+
+type Cliente = { get: (rota: string) => Test; post: (rota: string, corpo?: object) => Test; put: (rota: string, corpo: object) => Test };
+type Como = (quem: "gerente" | "caixa" | "leitor" | "estoque" | null) => Cliente;
+type Conta = { id: string; comanda: { id: string }; turno: { id: string } };
+type Soma = { linhas: number; unidades: string; valor: string };
+export type Painel = {
+  valoresOcultos: boolean;
+  vendas: {
+    bruto: string | null; liquido: string | null; taxaServico: string | null; total: string | null; acrescimos: { valor: string; contas: number };
+    descontos: { valor: string; contas: number }; cortesias: { valor: string; itens: number }; taxaRemovida: { valor: string | null; contas: number };
+  };
+  contas: number; clientes: number; clientesInformados: { contas: number; pessoas: number };
+  ticketConta: string | null; ticketCliente: string | null;
+  cancelamentos: { itens: Soma; perdas: Soma; contasPagas: Soma & { contas: number }; valor: string; contas: number };
+  formas: Array<{ forma: string; valor: string }>;
+  setores: Array<{ setor: "BAR" | "COZINHA" | "OUTROS" | null; unidades: string; valor: string | null }>;
+  emAberto: { contas: number; valor: string | null };
+  diferencaDeCaixa: null | { total: string; naoContados: number; caixas: Array<{ nome: string; diferenca: string | null }> };
+};
+
+const uid = () => randomUUID();
+const SO_VER = { ver: true, criar: false, editar: false, excluir: false, aprovar: false, administrar: false };
+const centavos = (v: string | null | undefined) => Math.round(Number(v ?? 0) * 100);
+
+export function casosDosNumeros(como: Como, ids: Record<string, string>, pessoas: { leitorId: string }, supervisor: () => { supervisorId: string; pin: string }) {
+  describe("números do painel e permissão dos relatórios", () => {
+    const c = () => como("caixa");
+    const g = () => como("gerente");
+    const marca = uid().slice(0, 6);
+    let sessao = "";
+    let bebida = "";
+    let prato = "";
+    let dia = "";
+
+    const painel = async (extra = "", quem: "gerente" | "caixa" | "leitor" = "gerente") =>
+      (await como(quem).get(`/pdv/relatorios/painel?de=${dia}${extra}`).expect(200)).body as Painel;
+    const abrir = async () => (await c().post("/pdv/comandas", { clientId: uid(), sessaoId: sessao }).expect(201)).body as Conta;
+    const lancar = async (conta: Conta, ...itens: Array<[string, number]>) => (await c().post(`/pdv/pedidos/${conta.id}/itens`, {
+      itens: itens.map(([produtoId, quantidade]) => ({ clientId: uid(), produtoId, quantidade: String(quantidade) })),
+    }).expect(201)).body as { itens: Array<{ id: string; produtoId: string }> };
+    const pagar = (conta: Conta, forma: string, valor: string, extra: object = {}) =>
+      c().post(`/pdv/pedidos/${conta.id}/pagamentos`, { clientId: uid(), forma, valor, ...extra }).expect(201);
+    const fechar = (conta: Conta) => c().post(`/pdv/pedidos/${conta.id}/fechar`, { clientId: uid() }).expect(200);
+    const motivo = (texto: string) => ({ clientId: uid(), motivo: texto, autorizacao: supervisor() });
+    const permitir = async (pessoaId: string, linha: typeof SO_VER) => {
+      await prisma.pdvPessoaPermissao.upsert({
+        where: { pessoaId_chave: { pessoaId, chave: "pdv-relatorios" } },
+        update: linha, create: { pessoaId, chave: "pdv-relatorios", ...linha },
+      });
+    };
+
+    beforeAll(async () => {
+      sessao = (await c().post("/pdv/sessoes", { terminalId: ids.terminal }).expect(201)).body.id;
+      const produto = async (nome: string, setor: string, precoBase: string) => {
+        const categoriaId = (await g().post("/pdv/cadastros/categorias", { nome: `${nome} ${marca}`, setor }).expect(201)).body.id;
+        return (await g().post("/pdv/cadastros/produtos", { nome: `${nome} ${marca}`, categoriaId, precoBase }).expect(201)).body.id as string;
+      };
+      bebida = await produto("Bebida", "BAR", "10.00");
+      prato = await produto("Refeição", "COZINHA", "20.00");
+      const turno = await prisma.turnoCaixa.findFirstOrThrow({ where: { status: "ABERTO" }, select: { dataOperacional: true } });
+      dia = diaDaColuna(turno.dataOperacional);
+    });
+
+    test("um dia com desconto, cortesia, troco, junção, divisão e cancelamento: os números fecham", async () => {
+      const antes = await painel();
+
+      // A: cortesia na bebida, 10% de desconto e dinheiro com troco.
+      const a = await abrir();
+      const itensA = (await lancar(a, [prato, 1], [bebida, 1])).itens;
+      await c().post(`/pdv/itens/${itensA.find((i) => i.produtoId === bebida)!.id}/cortesia`, { ...motivo("aniversário"), cortesia: true }).expect(200);
+      await c().post(`/pdv/pedidos/${a.id}/desconto`, { ...motivo("cliente frequente"), tipo: "PERCENTUAL", valor: "10" }).expect(200);
+      await pagar(a, "DINHEIRO", "50.00");
+      await fechar(a);
+
+      // B: três pessoas informadas, um item cancelado, sem a taxa e com acréscimo.
+      const b = await abrir();
+      await c().post(`/pdv/comandas/${b.comanda.id}/pessoas`, { clientId: uid(), pessoas: 3 }).expect(200);
+      const itensB = (await lancar(b, [prato, 2], [bebida, 1])).itens;
+      await c().post(`/pdv/itens/${itensB.find((i) => i.produtoId === bebida)!.id}/cancelar`, motivo("pediu errado")).expect(200);
+      await c().post(`/pdv/pedidos/${b.id}/taxa`, { ...motivo("reclamou do atendimento"), removida: true }).expect(200);
+      await c().post(`/pdv/pedidos/${b.id}/acrescimo`, { clientId: uid(), valor: "3.90", motivo: "embalagem" }).expect(200);
+      await pagar(b, "DEBITO", "43.90");
+      await fechar(b);
+
+      // C e D: duas contas juntadas numa só.
+      const [cc, d] = [await abrir(), await abrir()];
+      await lancar(cc, [bebida, 1]);
+      await lancar(d, [prato, 1]);
+      await g().post(`/pdv/comandas/${cc.comanda.id}/juntar`, { clientId: uid(), origemId: d.comanda.id, motivo: "mesmo cliente" }).expect(200);
+      await pagar(cc, "PIX_ESTATICO", "33.00");
+      await fechar(cc);
+
+      // G: dividida em duas partes; vale uma conta.
+      const gg = await abrir();
+      await lancar(gg, [prato, 1]);
+      const partes = (await c().post(`/pdv/pedidos/${gg.id}/dividir`, { clientId: uid(), pessoas: 2 }).expect(200)).body.divisao.partes as Array<{ id: string; total: string }>;
+      for (const parte of partes) {
+        await pagar(gg, "PIX_ESTATICO", parte.total, { parteId: parte.id });
+        await c().post(`/pdv/pedidos/${gg.id}/partes/${parte.id}/fechar`, { clientId: uid() }).expect(200);
+      }
+
+      // E fica aberta; F é cancelada antes de pagar.
+      const e = await abrir();
+      await lancar(e, [prato, 1]);
+      const f = await abrir();
+      await lancar(f, [prato, 1]);
+      await c().post(`/pdv/pedidos/${f.id}/cancelar`, motivo("cliente desistiu")).expect(200);
+
+      const depois = await painel();
+      const delta = (ler: (p: Painel) => string | number | null) => centavos(String(ler(depois))) - centavos(String(ler(antes)));
+      const conta = (ler: (p: Painel) => number) => ler(depois) - ler(antes);
+
+      expect(delta((p) => p.vendas.bruto)).toBe(12000);
+      expect(delta((p) => p.vendas.cortesias.valor)).toBe(1000);
+      expect(delta((p) => p.vendas.descontos.valor)).toBe(200);
+      expect(delta((p) => p.vendas.acrescimos.valor)).toBe(390);
+      expect(delta((p) => p.vendas.liquido)).toBe(11190);
+      expect(delta((p) => p.vendas.taxaServico)).toBe(700);
+      expect(delta((p) => p.vendas.taxaRemovida.valor)).toBe(400);
+      expect(delta((p) => p.vendas.total)).toBe(11890);
+      expect(conta((p) => p.vendas.taxaRemovida.contas)).toBe(1);
+      expect(conta((p) => p.vendas.descontos.contas)).toBe(1);
+      expect(conta((p) => p.vendas.cortesias.itens)).toBe(1);
+
+      expect(conta((p) => p.contas)).toBe(4);
+      // Balcão conta como informado (P3): A 1, B 3, a junção soma 2 e a dividida segue 1.
+      expect(conta((p) => p.clientesInformados.contas)).toBe(4);
+      expect(conta((p) => p.clientesInformados.pessoas)).toBe(7);
+      expect(conta((p) => p.clientes)).toBe(7);
+
+      expect(conta((p) => p.cancelamentos.itens.linhas)).toBe(2);
+      expect(delta((p) => p.cancelamentos.itens.valor)).toBe(3000);
+      expect(delta((p) => p.cancelamentos.valor)).toBe(3000);
+      expect(conta((p) => p.cancelamentos.contas)).toBe(1);
+
+      expect(conta((p) => p.emAberto.contas)).toBe(1);
+      expect(delta((p) => p.emAberto.valor)).toBe(2200);
+
+      const forma = (p: Painel, nome: string) => centavos(p.formas.find((x) => x.forma === nome)?.valor);
+      expect(forma(depois, "DINHEIRO") - forma(antes, "DINHEIRO")).toBe(2000);
+      expect(forma(depois, "DEBITO") - forma(antes, "DEBITO")).toBe(4390);
+      expect(forma(depois, "PIX_ESTATICO") - forma(antes, "PIX_ESTATICO")).toBe(5500);
+
+      const setor = (p: Painel, nome: string) => p.setores.find((x) => x.setor === nome);
+      expect(centavos(setor(depois, "BAR")?.valor) - centavos(setor(antes, "BAR")?.valor)).toBe(1000);
+      expect(centavos(setor(depois, "COZINHA")?.valor) - centavos(setor(antes, "COZINHA")?.valor)).toBe(10190);
+      expect(Number(setor(depois, "BAR")!.unidades) - Number(setor(antes, "BAR")?.unidades ?? 0)).toBe(2);
+
+      // No dia inteiro: o total cobrado é a soma das formas e os setores somam o líquido.
+      const { vendas } = depois;
+      expect(depois.formas.reduce((s, x) => s + centavos(x.valor), 0)).toBe(centavos(vendas.total));
+      expect(depois.setores.reduce((s, x) => s + centavos(x.valor), 0)).toBe(centavos(vendas.liquido));
+      expect(centavos(vendas.liquido) + centavos(vendas.taxaServico)).toBe(centavos(vendas.total));
+      expect(centavos(vendas.bruto) - centavos(vendas.descontos.valor) - centavos(vendas.cortesias.valor) + centavos(vendas.acrescimos.valor)).toBe(centavos(vendas.liquido));
+      expect(centavos(depois.ticketConta)).toBe(Math.round(centavos(vendas.liquido) / depois.contas));
+    });
+
+    test("o resumo do turno usa o mesmo cálculo do painel", async () => {
+      const turno = await prisma.turnoCaixa.findFirstOrThrow({ where: { status: "ABERTO" } });
+      const [doPainel, doResumo, daTela] = await Promise.all([
+        painel(`&turno=${turno.numero}`),
+        dadosDoTurno(turno.id),
+        g().get(`/pdv/turno/${turno.id}/resumo`).expect(200),
+      ]);
+      expect(doResumo.vendido.toFixed(2)).toBe(doPainel.vendas.total);
+      expect(daTela.body.totalVendido).toBe(doPainel.vendas.total);
+      expect(doResumo.contas).toBe(doPainel.contas);
+      expect(daTela.body.pedidosFechados).toBe(doPainel.contas);
+      expect(daTela.body.pedidosAbertos).toBe(doPainel.emAberto.contas);
+      expect(doResumo.taxaServico.toFixed(2)).toBe(doPainel.vendas.taxaServico);
+      expect(doResumo.cortesias.valor.toFixed(2)).toBe(doPainel.vendas.cortesias.valor);
+      expect(doResumo.descontos.valor.toFixed(2)).toBe(doPainel.vendas.descontos.valor);
+      expect(doResumo.contasCanceladas).toBe(doPainel.cancelamentos.contas);
+      expect(doResumo.itensCancelados).toBe(doPainel.cancelamentos.itens.linhas + doPainel.cancelamentos.perdas.linhas);
+      expect(Object.fromEntries(doResumo.porForma.map(([forma, valor]) => [forma, valor.toFixed(2)])))
+        .toEqual(Object.fromEntries(doPainel.formas.map((x) => [x.forma, x.valor])));
+    });
+
+    test("conta cancelada depois de paga sai das vendas e entra nos cancelamentos", async () => {
+      const conta = await abrir();
+      await lancar(conta, [prato, 1]);
+      await pagar(conta, "PIX_ESTATICO", "22.00");
+      await fechar(conta);
+      const antes = await painel();
+      // Como o cancelamento da NFC-e deixa a conta: cancelada, itens ativos e o ajuste na trilha.
+      await prisma.pdvPedido.update({ where: { id: conta.id }, data: { status: "CANCELADO" } });
+      await prisma.pdvAjusteAuditoria.create({ data: { clientId: uid(), tipo: "CANCELAMENTO_NOTA", pedidoId: conta.id, turnoId: conta.turno.id, motivo: "nota cancelada", usuarioId: supervisor().supervisorId, operadorId: supervisor().supervisorId } });
+      const depois = await painel();
+      expect(depois.contas - antes.contas).toBe(-1);
+      expect(centavos(depois.vendas.bruto) - centavos(antes.vendas.bruto)).toBe(-2000);
+      expect(depois.cancelamentos.contasPagas.contas - antes.cancelamentos.contasPagas.contas).toBe(1);
+      expect(centavos(depois.cancelamentos.contasPagas.valor) - centavos(antes.cancelamentos.contasPagas.valor)).toBe(2000);
+      expect(centavos(depois.cancelamentos.valor) - centavos(antes.cancelamentos.valor)).toBe(2000);
+    });
+
+    test("filtros: tipo da conta, turno sem venda e período inválido", async () => {
+      const [todos, mesas, comandas, balcao] = await Promise.all([painel(), painel("&tipo=MESA"), painel("&tipo=COMANDA"), painel("&tipo=BALCAO")]);
+      expect(mesas.contas + comandas.contas + balcao.contas).toBe(todos.contas);
+      expect(centavos(mesas.vendas.total) + centavos(comandas.vendas.total) + centavos(balcao.vendas.total)).toBe(centavos(todos.vendas.total));
+      const vazio = (await g().get("/pdv/relatorios/painel?de=2000-01-01&ate=2000-01-31").expect(200)).body as Painel;
+      expect(vazio).toMatchObject({ contas: 0, ticketConta: null, ticketCliente: null, formas: [], setores: [] });
+      await g().get("/pdv/relatorios/painel").expect(400);
+      await g().get(`/pdv/relatorios/painel?de=${dia}&ate=2000-01-01`).expect(400);
+      await g().get("/pdv/relatorios/painel?de=2024-01-01&ate=2025-06-01").expect(400);
+      await g().get(`/pdv/relatorios/painel?de=${dia}&tipo=OUTRO`).expect(400);
+    });
+
+    test("permissão: sem ela não entra; só ver não vê a diferença de caixa nem os valores com caixa aberto", async () => {
+      // O usuário do estoque não tem nada no PDV (nem vira pessoa na instalação).
+      await como("estoque").get(`/pdv/relatorios/painel?de=${dia}`).expect(403);
+
+      await permitir(pessoas.leitorId, SO_VER);
+      const restrito = await painel("", "leitor");
+      expect(restrito.valoresOcultos).toBe(true);
+      expect(restrito.diferencaDeCaixa).toBeNull();
+      expect(restrito.vendas).toMatchObject({ bruto: null, liquido: null, taxaServico: null, total: null });
+      expect(restrito.formas).toEqual([]);
+      // 10% do que ficou sem taxa também daria a venda.
+      expect(restrito.vendas.taxaRemovida.valor).toBeNull();
+      expect(restrito.vendas.taxaRemovida.contas).toBeGreaterThan(0);
+      expect(restrito.emAberto.valor).toBeNull();
+      expect(restrito.ticketConta).toBeNull();
+      expect(restrito.setores.every((s) => s.valor === null)).toBe(true);
+      expect(restrito.contas).toBeGreaterThan(0);
+      // Período sem caixa aberto: nada a esconder.
+      const passado = (await como("leitor").get("/pdv/relatorios/painel?de=2000-01-01").expect(200)).body as Painel;
+      expect(passado.valoresOcultos).toBe(false);
+
+      const completo = await painel();
+      expect(completo.valoresOcultos).toBe(false);
+      expect(completo.diferencaDeCaixa).toMatchObject({ naoContados: expect.any(Number), total: expect.any(String) });
+      expect(completo.diferencaDeCaixa!.naoContados).toBeGreaterThan(0);
+    });
+  });
+}

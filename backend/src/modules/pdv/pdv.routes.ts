@@ -43,6 +43,7 @@ import { consultarTrilha, historicoDaConta, opcoesDaTrilha, trilhaEmCsv } from "
 import {
   configuracaoDoResumo, enviarResumoDoDia, enviarTeste, enviosDoTurno, reenviarResumoDoTurno, salvarDestinatario, salvarLimiteDeAlerta,
 } from "./resumo.service.js";
+import { painel } from "./relatorios/painel.service.js";
 import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 import { copiarTrilhaAoTerminar } from "./trilha.service.js";
 import { avisarAoTerminar, fluxoDeMudancas } from "./aovivo.js";
@@ -311,6 +312,9 @@ export function registrarGestao(router: Router) {
   router.post("/turno/:id/encerrar", escrita(s.encerrarVendasSchema, (d, a, r) => encerrarVendas(p(r), d, a)));
 
   registrarCupons(router);
+
+  // ── Relatórios (pdv-relatorios) ─────────────────────────────────────────────
+  router.get("/relatorios/painel", consulta(s.filtroDoPainelSchema, (d, a) => painel(d, a)));
 
   // ── Rastreabilidade (pdv-turno ver) ─────────────────────────────────────────
   router.get("/turno/rastreabilidade", consulta(s.paginaTrilhaSchema, (d, a) => consultarTrilha(d, a)));

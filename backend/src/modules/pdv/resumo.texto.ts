@@ -1,12 +1,13 @@
 // Texto do resumo do turno e do dia, montado só com tabelas do PDV: sem Agile, sem faturamento do dia.
 // Nunca leva CPF/CNPJ nem senha. O texto não é guardado: cada envio monta de novo a partir do banco.
-import type { PdvFormaPagamento } from "@prisma/client";
+import type { PdvFormaPagamento, Prisma } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { pessoas as pessoasPorId } from "./pessoas.service.js";
 import { somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
 import { dataDaColuna, diaDaColuna, horaEmSaoPaulo } from "../../shared/fuso-sp.js";
 import { naoEncontrado } from "./pdv.erros.js";
+import { numerosDo } from "./relatorios/numeros.js";
 
 export const NOME_DA_FORMA: Record<PdvFormaPagamento, string> = {
   DINHEIRO: "Dinheiro", CREDITO: "Crédito", DEBITO: "Débito", VALE_ALIMENTACAO: "Vale-alimentação",
@@ -49,14 +50,16 @@ async function nomes(ids: Array<string | null>) {
   return (id: string | null) => (id ? mapa.get(id) ?? "Pessoa removida" : null);
 }
 
-async function caixasDoTurno(turnoId: string) {
+/** Caixas com quem entregou e conferiu e os totais das contagens; o painel usa os mesmos. */
+export async function caixasOnde(where: Prisma.PdvCaixaWhereInput) {
   const caixas = await prisma.pdvCaixa.findMany({
-    where: { turnoId }, orderBy: { abertoEm: "asc" },
-    include: { pontoCaixa: { select: { nome: true } }, contagens: true },
+    where, orderBy: { abertoEm: "asc" },
+    include: { pontoCaixa: { select: { nome: true } }, contagens: true, turno: { select: { numero: true, dataOperacional: true } } },
   });
   const nome = await nomes(caixas.flatMap((c) => [c.responsavelId, c.entreguePorId, c.conferidoPorId]));
-  return caixas.map((c): CaixaDoResumo => ({
+  return caixas.map((c) => ({
     nome: c.pontoCaixa?.nome ?? `Caixa de ${nome(c.responsavelId)}`,
+    status: c.status, turno: c.turno.numero, dia: diaDaColuna(c.turno.dataOperacional),
     entreguePor: nome(c.entreguePorId), conferidoPor: nome(c.conferidoPorId),
     esperado: somar(ZERO, ...c.contagens.map((x) => x.esperado)),
     contado: somar(ZERO, ...c.contagens.map((x) => x.contadoConferencia ?? x.contado)),
@@ -92,32 +95,22 @@ export async function dadosDoTurno(turnoId: string): Promise<DadosDoTurno> {
   const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId } });
   if (!turno) throw naoEncontrado("Turno");
   const config = await prisma.pdvConfiguracao.findUnique({ where: { id: "unica" }, select: { limiteAlertaDiferenca: true } });
-  const [fechados, cancelados, itensCancelados, pagamentos, estornos, movimentos, caixas, cortesias] = await Promise.all([
-    prisma.pdvPedido.findMany({ where: { turnoId, status: "FECHADO" }, select: { id: true, total: true, taxaServicoValor: true, descontoValor: true, acrescimoValor: true } }),
-    // A conta juntada a outra sai como CANCELADO, mas ninguém cancelou venda: os itens seguiram para o destino.
-    prisma.pdvPedido.count({ where: { turnoId, status: "CANCELADO", comanda: { juntadaEmId: null } } }),
-    prisma.pdvItemPedido.count({ where: { pedido: { turnoId }, status: { in: ["CANCELADO", "PERDA"] } } }),
-    prisma.pdvPagamento.groupBy({ by: ["forma"], where: { status: "APROVADO", pedido: { turnoId, status: "FECHADO" } }, _sum: { valor: true, trocoValor: true } }),
+  const [numeros, estornos, movimentos, caixas] = await Promise.all([
+    numerosDo({ turnoId }),
     prisma.pdvPagamento.findMany({ where: { status: "CANCELADO", pedido: { turnoId } }, select: { valor: true } }),
     prisma.turnoCaixaMovimento.findMany({ where: { turnoId }, select: { tipo: true, valor: true } }),
-    caixasDoTurno(turnoId),
-    prisma.pdvItemPedido.findMany({ where: { cortesia: true, status: "ATIVO", pedido: { turnoId, status: "FECHADO" } }, select: { pedidoId: true, valorBruto: true } }),
+    caixasOnde({ turnoId }),
   ]);
-  const dadoPorConta = new Map<string, Dinheiro>();
-  for (const c of cortesias) dadoPorConta.set(c.pedidoId, somar(dadoPorConta.get(c.pedidoId) ?? ZERO, c.valorBruto));
-  const soDesconto = fechados.map((p) => p.descontoValor.minus(dadoPorConta.get(p.id) ?? ZERO)).filter((v) => !v.isZero());
+  const { vendas, cancelamentos } = numeros;
   return {
     numero: turno.numero, dia: diaDaColuna(turno.dataOperacional), abertoEm: turno.abertoEm, fechadoEm: turno.fechadoEm,
-    vendido: somar(ZERO, ...fechados.map((p) => p.total)), contas: fechados.length,
-    // Dinheiro sai líquido do troco: é o que ficou na gaveta.
-    porForma: pagamentos
-      .map((l): [PdvFormaPagamento, Dinheiro] => [l.forma, (l._sum.valor ?? ZERO).minus(l._sum.trocoValor ?? ZERO)])
-      .sort((a, b) => b[1].comparedTo(a[1])),
-    taxaServico: somar(ZERO, ...fechados.map((p) => p.taxaServicoValor)),
-    descontos: total(soDesconto),
-    cortesias: total(cortesias.map((c) => c.valorBruto)),
-    acrescimos: total(fechados.filter((p) => !p.acrescimoValor.isZero()).map((p) => p.acrescimoValor)),
-    itensCancelados, contasCanceladas: cancelados,
+    vendido: vendas.total, contas: numeros.contas,
+    porForma: numeros.formas.map((f): [PdvFormaPagamento, Dinheiro] => [f.forma, f.valor]),
+    taxaServico: vendas.taxaServico,
+    descontos: { qtd: vendas.descontos.contas, valor: vendas.descontos.valor },
+    cortesias: { qtd: vendas.cortesias.itens, valor: vendas.cortesias.valor },
+    acrescimos: { qtd: vendas.acrescimos.contas, valor: vendas.acrescimos.valor },
+    itensCancelados: cancelamentos.itens.linhas + cancelamentos.perdas.linhas, contasCanceladas: cancelamentos.contas,
     estornos: total(estornos.map((e) => e.valor)),
     sangrias: total(movimentos.filter((m) => m.tipo === "SANGRIA").map((m) => m.valor)),
     suprimentos: total(movimentos.filter((m) => m.tipo === "SUPRIMENTO").map((m) => m.valor)),

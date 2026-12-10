@@ -13,7 +13,7 @@ vi.mock("../../../api/pdv", async (original) => ({
     eu: vi.fn(async () => {
       const acoes = { view: true, create: true, edit: true, delete: false, approve: false, admin: false };
       const nada = { ...acoes, view: false, create: false, edit: false };
-      return { pessoa: { id: "p1", nome: "Pessoa de teste" }, papel: null, contaDoErpId: "u1", permissoes: { pdv: nada, "pdv-turno": nada, "pdv-supervisao": nada, "pdv-cadastros": acoes, "pdv-fiscal": nada } };
+      return { pessoa: { id: "p1", nome: "Pessoa de teste" }, papel: null, contaDoErpId: "u1", permissoes: { pdv: nada, "pdv-turno": nada, "pdv-supervisao": nada, "pdv-cadastros": acoes, "pdv-fiscal": nada, "pdv-relatorios": nada } };
     }),
   },
 }));

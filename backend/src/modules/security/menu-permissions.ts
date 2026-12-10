@@ -102,7 +102,8 @@ export const menuCatalog = [
   { id: "pdv-turno", label: "PDV: turno do caixa (abrir, sangria, fechar)", group: "PDV" },
   { id: "pdv-supervisao", label: "PDV: supervisão (PIN para cancelar e dar desconto)", group: "PDV" },
   { id: "pdv-cadastros", label: "PDV: cadastros (produtos, mesas, preços, terminais)", group: "PDV" },
-  { id: "pdv-fiscal", label: "PDV: fiscal (emitente, certificado, cadastro fiscal, notas)", group: "PDV" }
+  { id: "pdv-fiscal", label: "PDV: fiscal (emitente, certificado, cadastro fiscal, notas)", group: "PDV" },
+  { id: "pdv-relatorios", label: "PDV: relatórios (painel de vendas e caixa)", group: "PDV" }
 ] as const;
 
 export type MenuId = (typeof menuCatalog)[number]["id"];
@@ -518,6 +519,7 @@ function menuFromRequest(request: Request): MenuId | null {
   if (/^\/pdv\/cadastros(\/|$)/.test(path)) return "pdv-cadastros";
   if (/^\/pdv\/fiscal(\/|$)/.test(path)) return "pdv-fiscal";
   if (/^\/pdv\/supervisao(\/|$)/.test(path)) return "pdv-supervisao";
+  if (/^\/pdv\/relatorios(\/|$)/.test(path)) return "pdv-relatorios";
   if (/^\/pdv(\/|$)/.test(path)) return "pdv";
   if (path.startsWith("/supplier-cycles")) return "supplier-cycles";
   if (path.startsWith("/reimbursements")) return "reimbursements";
