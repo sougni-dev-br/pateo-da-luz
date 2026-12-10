@@ -30,7 +30,8 @@ describe("onde foi o cupom", () => {
   test("mesa, parte da conta dividida e balcão", () => {
     expect(ondeFoi({ mesa: 12, comanda: 40, parte: null })).toBe("Mesa 12");
     expect(ondeFoi({ mesa: 12, comanda: 40, parte: 2 })).toBe("Mesa 12 · pessoa 2");
-    expect(ondeFoi({ mesa: null, comanda: 7, parte: null })).toBe("Balcão (comanda 7)");
+    expect(ondeFoi({ mesa: null, comanda: 7, parte: null })).toBe("Balcão · nº 7");
+    expect(ondeFoi({ mesa: null, comanda: 27, cartao: 27, parte: null })).toBe("Comanda 27");
   });
 });
 

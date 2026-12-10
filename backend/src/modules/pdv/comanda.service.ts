@@ -6,13 +6,14 @@ import { chaveDoEvento, eventoJaRegistrado, gravarUmaVez, registrarEvento } from
 import { conflito, idempotente, invalido, naoEncontrado, sessaoEhDoAutor, type Autor } from "./pdv.erros.js";
 import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, travarTurnoAberto, type Tx } from "./pedido.base.js";
 import { avisarMudancaDeMesa, imprimirEmSegundoPlano } from "./producao/producao.service.js";
-import { configuracao, turnoAberto } from "./turno.service.js";
+import { configuracao, modosDeVenda, turnoAberto } from "./turno.service.js";
 
 const ABERTAS = ["ABERTA", "CONTA_PEDIDA"] as const;
 
 /** Status de cada mesa vem das comandas abertas: livre, ocupada ou conta pedida. */
 export async function mapa() {
-  const [mesas, comandas] = await Promise.all([
+  const [config, mesas, comandas] = await Promise.all([
+    configuracao(),
     prisma.pdvMesa.findMany({ where: { ativa: true }, orderBy: { numero: "asc" } }),
     prisma.pdvComanda.findMany({
       where: { status: { in: [...ABERTAS] } },
@@ -39,23 +40,53 @@ export async function mapa() {
       const status = daMesa.length === 0 ? "LIVRE" : daMesa.some((c) => c.status === "CONTA_PEDIDA") ? "CONTA_PEDIDA" : "OCUPADA";
       return { id: m.id, numero: m.numero, nome: m.nome, capacidade: m.capacidade, status, comandas: daMesa };
     }),
-    avulsas: comandas.filter((c) => !c.mesaId).map(visao),
+    avulsas: comandas.filter((c) => !c.mesaId && c.cartao === null).map(visao),
+    cartoes: comandas.filter((c) => c.cartao !== null).sort((a, b) => a.numero - b.numero).map(visao),
+    modos: modosDeVenda(config),
   };
 }
 
 /** Reabrindo uma conta de balcão: o número dela, ou o próximo livre se outra comanda aberta já o usa. */
-export async function numeroLivreNoBalcao(tx: Tx, numero: number) {
+async function numeroLivreNoBalcao(tx: Tx, numero: number) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pdv-comanda-balcao'))`;
-  const emUso = await tx.pdvComanda.count({ where: { mesaId: null, numero, status: { in: [...ABERTAS] } } });
+  const emUso = await tx.pdvComanda.count({ where: { mesaId: null, cartao: null, numero, status: { in: [...ABERTAS] } } });
   return emUso > 0 ? proximoNumeroAvulso(tx) : numero;
 }
 
 async function proximoNumeroAvulso(tx: Tx) {
-  const ultima = await tx.pdvComanda.aggregate({ where: { mesaId: null, status: { in: [...ABERTAS] } }, _max: { numero: true } });
+  const ultima = await tx.pdvComanda.aggregate({ where: { mesaId: null, cartao: null, status: { in: [...ABERTAS] } }, _max: { numero: true } });
   return (ultima._max.numero ?? 0) + 1;
 }
 
-export async function abrirComanda(dados: { clientId: string; mesaId?: string; pessoas: number; sessaoId?: string }, autor: Autor) {
+/**
+ * O que muda ao reabrir uma conta fechada (cupom cancelado). Balcão e cartão podem ter sido reusados nesse meio tempo:
+ * a conta de um cartão que já está com outro cliente volta como balcão (o número dele fica na trilha da abertura).
+ */
+export async function dadosParaReabrir(tx: Tx, comanda: { mesaId: string | null; numero: number; cartao: number | null }) {
+  if (comanda.mesaId) return {};
+  if (comanda.cartao === null) return { numero: await numeroLivreNoBalcao(tx, comanda.numero) };
+  if ((await comandasAbertasDoCartao(tx, comanda.cartao)) === 0) return {};
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pdv-comanda-balcao'))`;
+  return { cartao: null, numero: await proximoNumeroAvulso(tx) };
+}
+
+/** Com a trava do cartão: dois aparelhos no mesmo cartão ao mesmo tempo, o segundo espera e vê o primeiro. */
+async function comandasAbertasDoCartao(tx: Tx, cartao: number) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pdv-comanda-cartao'), ${cartao}::int)`;
+  return tx.pdvComanda.count({ where: { cartao, status: { in: [...ABERTAS] } } });
+}
+
+/** Cada forma de abrir conta só vale com o modo ligado; o que já está aberto continua sendo atendido. */
+/** Devolve a comanda do próprio pedido quando o reenvio chegou antes de o primeiro terminar. */
+async function conferirCartao(tx: Tx, clientId: string, cartao: number, config: { comandaDe: number; comandaAte: number }) {
+  if (cartao < config.comandaDe || cartao > config.comandaAte) throw invalido(`As comandas vão de ${config.comandaDe} a ${config.comandaAte}.`);
+  if ((await comandasAbertasDoCartao(tx, cartao)) === 0) return null;
+  const mesmoPedido = await tx.pdvComanda.findUnique({ where: { clientId } });
+  if (!mesmoPedido) throw conflito(`A comanda ${cartao} já está aberta.`);
+  return mesmoPedido;
+}
+
+export async function abrirComanda(dados: { clientId: string; mesaId?: string; cartao?: number; pessoas: number; sessaoId?: string }, autor: Autor) {
   const sessaoDoAutor = autor.sessao;
   if (!sessaoDoAutor) throw conflito("Entre num terminal antes de atender.");
   if (dados.sessaoId && dados.sessaoId !== sessaoDoAutor.id) throw conflito("A sessão informada não é a deste terminal. Recarregue o PDV.");
@@ -68,20 +99,27 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; p
       const sessao = await tx.pdvSessao.findUnique({ where: { id: sessaoDoAutor.id } });
       if (!sessao || sessao.fechadaEm || sessao.turnoId !== turno.id) throw conflito("Sua sessão no terminal não está aberta. Entre no terminal de novo.");
       if (!sessaoEhDoAutor(sessao, autor)) throw conflito("Esta sessão é de outro operador.");
+      const config = await configuracao(tx);
       let numero: number;
       if (dados.mesaId) {
+        if (!config.usaMesas) throw conflito("O restaurante não usa mesas.");
         const mesa = await tx.pdvMesa.findUnique({ where: { id: dados.mesaId } });
         if (!mesa?.ativa) throw naoEncontrado("Mesa");
         numero = mesa.numero;
+      } else if (dados.cartao) {
+        if (!config.usaComandas) throw conflito("O restaurante não usa comanda numerada.");
+        const jaAberta = await conferirCartao(tx, dados.clientId, dados.cartao, config);
+        if (jaAberta) return jaAberta;
+        numero = dados.cartao;
       } else {
+        if (!config.usaBalcao) throw conflito("O restaurante não usa venda de balcão.");
         // Dois caixas abrindo balcão ao mesmo tempo não pegam o mesmo número.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pdv-comanda-balcao'))`;
         numero = await proximoNumeroAvulso(tx);
       }
-      const config = await configuracao(tx);
       const criada = await tx.pdvComanda.create({
         data: {
-          clientId: dados.clientId, mesaId: dados.mesaId ?? null, numero, pessoas: dados.pessoas, abertaPorId: autor.userId,
+          clientId: dados.clientId, mesaId: dados.mesaId ?? null, cartao: dados.cartao ?? null, numero, pessoas: dados.pessoas, abertaPorId: autor.userId,
           pedidos: {
             create: {
               // O pedido herda o clientId da comanda: o reenvio da abertura nunca cria um segundo pedido.
@@ -94,7 +132,7 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; p
       });
       await registrarEvento(tx, autor, {
         chave: chaveDoEvento(dados.clientId), tipo: "CONTA_ABERTA", turnoId: turno.id, comandaId: criada.id, pedidoId: criada.pedidos[0]?.id,
-        depois: { mesa: dados.mesaId ? numero : null, comanda: numero, pessoas: dados.pessoas },
+        depois: { mesa: dados.mesaId ? numero : null, comanda: numero, pessoas: dados.pessoas, ...(dados.cartao ? { cartao: dados.cartao } : {}) },
       });
       return criada;
     }),
@@ -157,6 +195,8 @@ export async function transferirMesa(comandaId: string, dados: { clientId: strin
     const pedido = await pedidoAbertoDaComanda(tx, comandaId);
     const mesa = await tx.pdvMesa.findUnique({ where: { id: dados.mesaId } });
     if (!mesa?.ativa) throw naoEncontrado("Mesa");
+    if (pedido.comanda.cartao !== null) throw invalido("Comanda numerada não muda de mesa: o cliente segue com o número dele.");
+    if (!(await configuracao(tx)).usaMesas) throw conflito("O restaurante não usa mesas.");
     if (pedido.comanda.mesaId === mesa.id) throw invalido("A comanda já está nesta mesa.");
     await tx.pdvComanda.update({ where: { id: comandaId }, data: { mesaId: mesa.id, numero: mesa.numero } });
     const naNovaMesa = { ...pedido, comanda: { ...pedido.comanda, numero: mesa.numero, mesa } };

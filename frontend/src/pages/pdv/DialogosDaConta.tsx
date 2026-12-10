@@ -192,7 +192,7 @@ function DialogoDestino({ dialogo, pedido, aoFechar, aoAtualizar }: Comum & { di
     void rodar(async () => setMapa(await pdv.mapa()));
   }, [dialogo, rodar, setErro]);
 
-  const comandas = mapa ? [...mapa.mesas.flatMap((m) => m.comandas.map((c) => ({ ...c, rotulo: `Mesa ${m.numero} · comanda ${c.numero}` }))), ...mapa.avulsas.map((c) => ({ ...c, rotulo: `Balcão · comanda ${c.numero}` }))]
+  const comandas = mapa ? [...mapa.mesas.flatMap((m) => m.comandas.map((c) => ({ ...c, rotulo: `Mesa ${m.numero}` }))), ...(mapa.cartoes ?? []).map((c) => ({ ...c, rotulo: `Comanda ${c.numero}` })), ...mapa.avulsas.map((c) => ({ ...c, rotulo: `Balcão · nº ${c.numero}` }))]
     .filter((c) => c.id !== pedido.comanda.id && c.pedidoId) : [];
   const opcoes = tipo === "mesa"
     ? (mapa?.mesas ?? []).filter((m) => m.status === "LIVRE").map((m) => ({ id: m.id, rotulo: `Mesa ${m.numero}${m.nome ? ` (${m.nome})` : ""}` }))

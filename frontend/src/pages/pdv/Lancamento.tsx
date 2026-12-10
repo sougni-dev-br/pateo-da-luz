@@ -14,6 +14,7 @@ import { Rascunho, valorDaLinha, type LinhaDoRascunho } from "./Rascunho";
 import { tentar, useAcao } from "./useAcao";
 import { useAoVivo } from "./useAoVivo";
 import { AvisoDaProducao } from "./AvisoDaProducao";
+import { ondeEsta } from "./ondeEsta";
 import "./venda.css";
 
 type Props = {
@@ -195,13 +196,13 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
       ? (
         <div className="sh sh-venda">
           <Aviso tom="erro" titulo={erro} />
-          <Botao variante="secundario" onClick={aoVoltar}>Voltar às mesas</Botao>
+          <Botao variante="secundario" onClick={aoVoltar}>Voltar</Botao>
         </div>
       )
       : <p className="sh sh-venda sh-carregando">Carregando a conta…</p>;
   }
 
-  const titulo = pedido.comanda.mesa ? `Mesa ${pedido.comanda.mesa.numero}` : `Balcão · comanda ${pedido.comanda.numero}`;
+  const titulo = ondeEsta({ mesa: pedido.comanda.mesa?.numero ?? null, cartao: pedido.comanda.cartao, numero: pedido.comanda.numero });
   const naoEnviados = pedido.itens.filter((i) => i.status === "ATIVO" && !i.enviadoProducaoEm).map((i) => i.id);
   const temPagamento = pedido.pagamentos.some((p) => p.status === "APROVADO");
 
@@ -287,7 +288,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
                   <Botao variante="secundario" icone={<UserRound size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "consumidor" })}>
                     {pedido.consumidorFinal ? `${pedido.consumidorTipo} final ${pedido.consumidorFinal}` : "CPF/CNPJ"}
                   </Botao>
-                  {pedido.comanda.mesa && <Botao variante="secundario" icone={<Repeat size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "mesa" })}>Mudar de mesa</Botao>}
+                  {pedido.comanda.mesa && configuracao.modos?.usaMesas !== false && <Botao variante="secundario" icone={<Repeat size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "mesa" })}>Mudar de mesa</Botao>}
                   <Botao variante="secundario" icone={<Merge size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "juntar" })} disabled={temPagamento}>Juntar contas</Botao>
                   <Botao variante="perigo" icone={<Ban size={18} aria-hidden />} onClick={() => cancelarConta()} disabled={temPagamento}
                     title={temPagamento ? "Estorne os pagamentos antes de cancelar" : undefined}>Cancelar conta</Botao>
@@ -306,7 +307,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
     <div className="sh sh-venda pdv-lancamento">
       <BarraTopo
         titulo={titulo} subtitulo={`${status} · ${pedido.comanda.pessoas} ${pedido.comanda.pessoas === 1 ? "pessoa" : "pessoas"}`}
-        aoVoltar={aoVoltar} atalhoVoltar="F3" textoVoltar={<>Mesas <span aria-hidden>(F3)</span></>}
+        aoVoltar={aoVoltar} atalhoVoltar="F3" textoVoltar={<>{configuracao.modos?.usaMesas === false ? "Contas" : "Mesas"} <span aria-hidden>(F3)</span></>}
         acoes={acoesDoTopo}
       />
 

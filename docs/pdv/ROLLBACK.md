@@ -969,3 +969,18 @@ foi salvo pela gestão do aparelho (emitente, certificado, CSC, credenciadoras) 
 editar como antes.
 
 Reverta este PR antes do (g), se os dois forem revertidos.
+
+## Modos de venda: mesa, comanda numerada e balcão (`20261227090000_pdv_modos_de_venda`)
+
+Só acrescenta colunas em `PdvConfiguracao` e `PdvComanda`, três `CHECK` e um índice único parcial. Para voltar o código,
+não é preciso mexer no banco. Para remover também as colunas (antes, feche as comandas numeradas abertas):
+
+```sql
+DROP INDEX IF EXISTS "PdvComanda_cartao_aberto";
+ALTER TABLE "PdvComanda" DROP CONSTRAINT IF EXISTS "PdvComanda_cartao_sem_mesa", DROP COLUMN IF EXISTS "cartao";
+ALTER TABLE "PdvConfiguracao"
+  DROP CONSTRAINT IF EXISTS "PdvConfiguracao_algum_modo",
+  DROP CONSTRAINT IF EXISTS "PdvConfiguracao_faixa_das_comandas",
+  DROP COLUMN IF EXISTS "usaMesas", DROP COLUMN IF EXISTS "usaComandas", DROP COLUMN IF EXISTS "usaBalcao",
+  DROP COLUMN IF EXISTS "comandaDe", DROP COLUMN IF EXISTS "comandaAte";
+```

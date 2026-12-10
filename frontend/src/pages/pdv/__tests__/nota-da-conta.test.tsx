@@ -61,7 +61,7 @@ describe("tela de pagamento com NFC-e", () => {
     const { aoFechar } = abrir(conta("FECHADO", nota({ estado: "AUTORIZADA", cStat: 100 })));
     expect(screen.getByText(/NFC-e nº 12 \(série 1\) autorizada em homologação, sem valor fiscal/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Imprimir cupom fiscal/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Voltar às mesas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
     expect(aoFechar).toHaveBeenCalled();
   });
 

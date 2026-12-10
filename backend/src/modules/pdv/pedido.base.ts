@@ -155,7 +155,7 @@ export function serializarPedido(pedido: PedidoCompleto) {
   return {
     id: pedido.id,
     status: pedido.status,
-    comanda: { id: pedido.comanda.id, numero: pedido.comanda.numero, status: pedido.comanda.status, pessoas: pedido.comanda.pessoas, mesa: pedido.comanda.mesa && { id: pedido.comanda.mesa.id, numero: pedido.comanda.mesa.numero, nome: pedido.comanda.mesa.nome } },
+    comanda: { id: pedido.comanda.id, numero: pedido.comanda.numero, cartao: pedido.comanda.cartao, status: pedido.comanda.status, pessoas: pedido.comanda.pessoas, mesa: pedido.comanda.mesa && { id: pedido.comanda.mesa.id, numero: pedido.comanda.mesa.numero, nome: pedido.comanda.mesa.nome } },
     turno: { id: pedido.turno.id, numero: pedido.turno.numero },
     itens: pedido.itens.map((i) => ({
       id: i.id, produtoId: i.produtoId, codigo: i.codigoVendido, descricao: i.descricaoVendida, unidade: i.unidade,

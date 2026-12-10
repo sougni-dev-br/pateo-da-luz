@@ -15,6 +15,8 @@ export type DadosDaComanda = {
   tipo: "PRODUCAO" | "CANCELAMENTO" | "TRANSFERENCIA";
   ambiente: string;
   mesa: number | null;
+  /** Número da comanda do cliente, quando a conta é por comanda numerada. */
+  cartao?: number | null;
   comanda: number;
   quem: string | null;
   em: Date;
@@ -55,7 +57,8 @@ export function quebrar(texto: string, largura = COLUNAS, recuo = ""): string[] 
   return linhas;
 }
 
-export const ondeEsta = (mesa: number | null, comanda: number) => (mesa !== null ? `MESA ${mesa}` : `BALCAO ${comanda}`);
+export const ondeEsta = (mesa: number | null, comanda: number, cartao: number | null = null) =>
+  mesa !== null ? `MESA ${mesa}` : cartao !== null ? `COMANDA ${cartao}` : `BALCAO ${comanda}`;
 
 const TITULO = {
   PRODUCAO: { texto: "PRODUCAO" },
@@ -64,7 +67,7 @@ const TITULO = {
 } as const;
 
 export function montarComanda(d: DadosDaComanda): ConteudoDaComanda {
-  const onde = ondeEsta(d.mesa, d.comanda);
+  const onde = ondeEsta(d.mesa, d.comanda, d.cartao);
   const linhas: LinhaDaComanda[] = [
     { texto: d.ambiente.toUpperCase(), grande: true },
     { ...TITULO[d.tipo] },

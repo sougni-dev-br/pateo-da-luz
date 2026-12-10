@@ -9,6 +9,7 @@ import { PendenciasFiscais } from "./PendenciasFiscais";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { hojeEmSaoPaulo } from "./ResumosEnviados";
 import { mensagemDe, useAcao } from "./useAcao";
+import { ondeEsta } from "./ondeEsta";
 
 export const ESTADO_DO_CUPOM: Record<CupomDoDia["estado"], string> = {
   AUTORIZADA: "Autorizada",
@@ -60,9 +61,9 @@ function resultadoDoCancelamento(r: { estornados: number; caixaEntregue: boolean
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
 
-/** "Mesa 12 · pessoa 2" ou "Balcão (comanda 7)". */
-export function ondeFoi(c: Pick<CupomDoDia, "mesa" | "comanda" | "parte">): string {
-  const local = c.mesa !== null ? `Mesa ${c.mesa}` : `Balcão (comanda ${c.comanda})`;
+/** "Mesa 12 · pessoa 2", "Comanda 27" ou "Balcão · nº 7". */
+export function ondeFoi(c: Pick<CupomDoDia, "mesa" | "comanda" | "cartao" | "parte">): string {
+  const local = ondeEsta({ mesa: c.mesa, cartao: c.cartao, numero: c.comanda });
   return c.parte !== null ? `${local} · pessoa ${c.parte}` : local;
 }
 

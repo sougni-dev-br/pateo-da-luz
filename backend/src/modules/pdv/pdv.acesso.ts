@@ -3,6 +3,7 @@
 // exige uma pessoa identificada com nome e senha do PDV, e a permissão conferida é a DESSA pessoa, a cada ação.
 import { Router, type NextFunction, type Request, type Response } from "express";
 
+import { configuracao, modosDeVenda } from "./turno.service.js";
 import { eu, liberaRota, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES } from "./pessoas.service.js";
 import { autenticarAparelho, parear, type AparelhoAutenticado } from "./aparelho.service.js";
 import { autorDoAparelho, gestoresDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
@@ -88,6 +89,8 @@ pdvAparelhoRouter.get("/eu", async (request, response) => {
     turnoAberto: Boolean(sessao) || Boolean(ocupado),
     ocupado,
     identificacao,
+    // O menu do aparelho mostra só o que a casa usa.
+    modos: modosDeVenda(await configuracao()),
     // Sem turno só aparece quem tem um código de primeira senha valendo: é assim que o primeiro gestor entra.
     pessoas: sessao ? await pessoasDaGrade() : (await pessoasDaGrade()).filter((p) => p.cadastrarSenha),
     // Para a gestão no aparelho (nome e senha a cada ação), que vale também sem turno aberto.

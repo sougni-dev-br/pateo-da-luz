@@ -386,7 +386,7 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
           {erro && <Aviso tom="erro" titulo={erro} />}
           <div className="pdv-linha-campos">
             <Botao tamanho="g" cheio onClick={() => void imprimirCupom()} disabled={ocupado} icone={<Printer size={16} aria-hidden />}>Imprimir cupom fiscal</Botao>
-            <Botao variante="secundario" onClick={aoFechar}>Voltar às mesas</Botao>
+            <Botao variante="secundario" onClick={aoFechar}>Voltar</Botao>
           </div>
         </div>
       )}

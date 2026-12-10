@@ -40,7 +40,7 @@ function buscar(dia: string) {
           consumidorDocumento: true,
           consumidorTipo: true,
           turno: { select: { numero: true, status: true } },
-          comanda: { select: { numero: true, mesa: { select: { numero: true } } } },
+          comanda: { select: { numero: true, cartao: true, mesa: { select: { numero: true } } } },
         },
       },
     },
@@ -100,6 +100,7 @@ export async function cuponsDoDia(dia: string) {
       turno: n.pedido.turno.numero,
       mesa: n.pedido.comanda.mesa?.numero ?? null,
       comanda: n.pedido.comanda.numero,
+      cartao: n.pedido.comanda.cartao,
       parte: n.parte?.ordem ?? null,
       consumidor: n.parte
         ? consumidor(n.parte.consumidorDocumento, n.parte.consumidorTipo)
