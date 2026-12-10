@@ -1,0 +1,21 @@
+.sh-mesa {
+  min-width: 0;
+  min-height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sh-esp-1);
+  padding: var(--sh-esp-2) 10px;
+  border-radius: var(--sh-canto-m);
+  color: var(--sh-tinta);
+  text-align: left;
+  font-family: var(--sh-fonte-ui);
+  cursor: pointer;
+}
+.sh-mesa--livre { background: var(--sh-superficie); border: 1.5px dashed var(--sh-linha-campo); }
+.sh-mesa--ocupada { background: var(--sh-acafrao-suave); border: 2px solid var(--sh-acafrao-forte); }
+.sh-mesa--conta { background: var(--sh-tinta); border: 2px solid var(--sh-tinta); color: var(--sh-papel); }
+.sh-mesa__numero { font: 800 22px / 24px var(--sh-fonte-display); letter-spacing: -0.02em; }
+.sh-mesa__detalhe { display: flex; flex-direction: column; min-width: 0; max-width: 100%; font: 600 var(--sh-texto-legenda) / var(--sh-altura-legenda) var(--sh-fonte-ui); overflow-wrap: anywhere; }
+.sh-mesa__detalhe svg { vertical-align: -2px; }

@@ -1,0 +1,21 @@
+.sh-seletor { margin: 0; padding: 0; border: 0; min-width: 0; }
+.sh-seletor legend { padding: 0; margin-bottom: 6px; font: 600 var(--sh-texto-p) / var(--sh-altura-p) var(--sh-fonte-ui); }
+.sh-seletor__opcoes { display: flex; gap: var(--sh-esp-1); padding: var(--sh-esp-1); border-radius: var(--sh-canto-m); background: var(--sh-superficie-2); }
+.sh-seletor__opcoes button {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--sh-alvo);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--sh-canto-p);
+  background: transparent;
+  color: var(--sh-tinta-2);
+  font: 600 15px / 20px var(--sh-fonte-ui);
+  cursor: pointer;
+}
+.sh-seletor__opcoes button[aria-pressed="true"] { background: var(--sh-superficie); color: var(--sh-tinta); box-shadow: var(--sh-sombra-1); }
+.sh-seletor__opcoes button:disabled { color: var(--sh-tinta-3); cursor: not-allowed; }

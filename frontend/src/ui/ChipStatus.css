@@ -1,0 +1,12 @@
+.sh-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px var(--sh-esp-3);
+  border-radius: var(--sh-canto-pilula);
+  font: 600 13px / 18px var(--sh-fonte-ui);
+  white-space: nowrap;
+}
+.sh-chip--ok { background: var(--sh-sucesso-fundo); color: var(--sh-sucesso-texto); }
+.sh-chip--aviso { background: var(--sh-aviso-fundo); color: var(--sh-aviso-texto); }
+.sh-chip--erro { background: var(--sh-erro-fundo); color: var(--sh-erro-texto); }

@@ -1,0 +1,6 @@
+.sh-simbolo { flex: none; }
+.sh-simbolo rect { fill: var(--sh-acafrao); }
+.sh-simbolo path { fill: var(--sh-tinta); }
+.sh-logotipo { display: inline-flex; align-items: center; gap: var(--sh-esp-3); color: var(--sh-tinta); }
+.sh-logotipo__nome { font-family: var(--sh-fonte-display); font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
+.sh-logotipo__selo { padding: 6px var(--sh-esp-2); border-radius: var(--sh-canto-p); background: var(--sh-tinta); color: var(--sh-papel); font: 700 var(--sh-texto-p) / 1 var(--sh-fonte-ui); letter-spacing: 0.06em; }

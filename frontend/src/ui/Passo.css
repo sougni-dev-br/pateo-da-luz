@@ -1,0 +1,17 @@
+.sh-passo { display: inline-flex; align-items: center; border: 1.5px solid var(--sh-linha-campo); border-radius: var(--sh-canto-m); background: var(--sh-superficie); overflow: hidden; }
+.sh-passo button {
+  width: var(--sh-alvo);
+  height: var(--sh-alvo);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sh-tinta);
+  cursor: pointer;
+}
+.sh-passo button:disabled { color: var(--sh-tinta-3); cursor: not-allowed; }
+/* O corte da borda esconderia o contorno de foco: ele vai para dentro. */
+.sh .sh-passo button:focus-visible, .sh-passo button:focus-visible { outline-offset: -3px; }
+.sh-passo output { min-width: 40px; text-align: center; font: 700 var(--sh-texto-g) / 24px var(--sh-fonte-ui); }

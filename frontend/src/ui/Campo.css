@@ -1,0 +1,36 @@
+.sh-campo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sh-campo label { font: 600 var(--sh-texto-p) / var(--sh-altura-p) var(--sh-fonte-ui); color: var(--sh-tinta); }
+.sh-campo input {
+  width: 100%;
+  height: var(--sh-alvo-g);
+  padding: 0 var(--sh-esp-4);
+  border: 1.5px solid var(--sh-linha-campo);
+  border-radius: var(--sh-canto-m);
+  background: var(--sh-superficie);
+  color: var(--sh-tinta);
+  font: 500 var(--sh-texto-g) / 24px var(--sh-fonte-ui);
+  font-variant-numeric: tabular-nums;
+}
+/* Foco em campo: borda tinta mais anel açafrão (no lugar do contorno dos botões). */
+.sh .sh-campo input:focus-visible,
+.sh-campo input:focus-visible {
+  outline: none;
+  border-color: var(--sh-tinta);
+  box-shadow: 0 0 0 3px var(--sh-acafrao);
+}
+.sh-campo input[aria-invalid="true"] { border: 2px solid var(--sh-erro); }
+.sh-campo input:disabled { background: var(--sh-desabilitado); color: var(--sh-tinta-3); border-color: var(--sh-linha); }
+.sh-campo__ajuda,
+.sh-campo__erro {
+  margin: 0;
+  font: 500 13px / 18px var(--sh-fonte-ui);
+  color: var(--sh-tinta-3);
+}
+.sh-campo__erro { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--sh-erro-texto); }
+.sh-campo--codigo input {
+  height: 72px;
+  font: 600 var(--sh-texto-titulo) / 1 var(--sh-fonte-mono);
+  letter-spacing: 0.14em;
+  text-align: center;
+  text-transform: uppercase;
+}

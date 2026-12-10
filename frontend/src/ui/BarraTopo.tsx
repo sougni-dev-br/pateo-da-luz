@@ -1,0 +1,39 @@
+import { ArrowLeft } from "lucide-react";
+import { type ReactNode } from "react";
+import "./base";
+import { Simbolo } from "./Marca";
+import "./BarraTopo.css";
+
+/** Início: símbolo, título e ações. Contexto (com `aoVoltar`): voltar, título, subtítulo, chips e ações. */
+export function BarraTopo({ titulo, subtitulo, aoVoltar, rotuloVoltar = "Voltar", chips, acoes }: {
+  titulo: string;
+  subtitulo?: ReactNode;
+  aoVoltar?: () => void;
+  rotuloVoltar?: string;
+  chips?: ReactNode;
+  acoes?: ReactNode;
+}) {
+  return (
+    <header className="sh-topo">
+      {aoVoltar
+        ? <button type="button" className="sh-topo__botao" aria-label={rotuloVoltar} onClick={aoVoltar}><ArrowLeft size={22} aria-hidden /></button>
+        : <Simbolo />}
+      <div className="sh-topo__titulos">
+        <h1 className="sh-topo__titulo">{titulo}</h1>
+        {subtitulo && <p className="sh-topo__sub">{subtitulo}</p>}
+      </div>
+      {chips && <div className="sh-topo__chips">{chips}</div>}
+      {acoes && <div className="sh-topo__acoes">{acoes}</div>}
+    </header>
+  );
+}
+
+/** Com `texto`, o texto é o nome do botão; sem ele, `rotulo` vira o aria-label do ícone. */
+export function BotaoDoTopo({ rotulo, icone, texto, aoClicar }: { rotulo: string; icone: ReactNode; texto?: string; aoClicar: () => void }) {
+  return (
+    <button type="button" className="sh-topo__botao" aria-label={texto ? undefined : rotulo} onClick={aoClicar}>
+      {icone}
+      {texto}
+    </button>
+  );
+}

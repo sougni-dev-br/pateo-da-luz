@@ -1,0 +1,23 @@
+.sh-pontos { display: flex; flex-direction: column; align-items: center; gap: var(--sh-esp-2); }
+.sh-pontos__linha { display: flex; gap: var(--sh-esp-4); }
+.sh-pontos__linha span { width: 20px; height: 20px; border: 2px solid var(--sh-tinta); border-radius: 50%; }
+.sh-pontos__linha span[data-cheio] { background: var(--sh-tinta); }
+.sh-pontos p { margin: 0; font: 500 var(--sh-texto-p) / var(--sh-altura-p) var(--sh-fonte-ui); color: var(--sh-tinta-3); }
+.sh-teclado { display: flex; flex-direction: column; gap: var(--sh-esp-3); }
+.sh-teclado__grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sh-teclado__grade button {
+  min-height: var(--sh-alvo-xg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--sh-linha);
+  border-radius: var(--sh-canto-g);
+  background: var(--sh-superficie);
+  color: var(--sh-tinta);
+  font: 800 var(--sh-texto-titulo) / 1 var(--sh-fonte-display);
+  cursor: pointer;
+}
+.sh-teclado__grade button.sh-teclado__texto { font: 600 var(--sh-texto-corpo) / 20px var(--sh-fonte-ui); }
+.sh-teclado__grade button:active:not(:disabled) { background: var(--sh-superficie-2); }
+.sh-teclado__grade button:disabled { color: var(--sh-tinta-3); cursor: not-allowed; }
