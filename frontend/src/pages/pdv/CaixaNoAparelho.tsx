@@ -14,13 +14,13 @@ const ID = "pdvt-caixa";
  * cupons do dia, com cancelamento e ocorrência, sempre como a pessoa identificada. Abrir e encerrar o turno ficam na
  * gestão. Quem pode o quê decide o servidor; as permissões lidas aqui só escolhem os botões.
  */
-export function CaixaNoAparelho({ turnoId, euId, diaDoTurno, identificando = false }: {
-  turnoId: string; euId: string; diaDoTurno?: string | null; identificando?: boolean;
+export function CaixaNoAparelho({ turnoId, euId, diaDoTurno, identificando = false, abaInicial }: {
+  turnoId: string; euId: string; diaDoTurno?: string | null; identificando?: boolean; abaInicial?: "cupons";
 }) {
   const [lista, setLista] = useState<ListaDeCaixas | null>(null);
   const [eu, setEu] = useState<EuNoPdv | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [aba, setAba] = useState("caixa");
+  const [aba, setAba] = useState<string>(abaInicial ?? "caixa");
 
   const carregar = useCallback(async () => {
     setErro(null);

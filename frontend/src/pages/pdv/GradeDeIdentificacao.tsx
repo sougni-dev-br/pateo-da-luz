@@ -6,7 +6,10 @@ import "./entrada.css";
 
 type Props = {
   pessoas: EuDoAparelho["pessoas"];
-  aoIdentificar: (quem: Identificado) => void;
+  /** Pode recusar (sem permissão para a rotina escolhida): a mensagem aparece aqui. */
+  aoIdentificar: (quem: Identificado) => void | Promise<void>;
+  /** Presente quando a grade cobre a tela toda e é a única saída para o menu. */
+  aoVoltar?: () => void;
   /** Sobre a tela de atendimento (a janela venceu): o rascunho continua lá embaixo. */
   sobreposta?: boolean;
 };
@@ -15,7 +18,7 @@ type Props = {
  * "Quem vai atender?": a pessoa toca no próprio nome e digita a senha do PDV (6 dígitos).
  * A senha fica só aqui, em memória, e é apagada ao errar, ao trocar de nome e ao entrar.
  */
-export function GradeDeIdentificacao({ pessoas, aoIdentificar, sobreposta = false }: Props) {
+export function GradeDeIdentificacao({ pessoas, aoIdentificar, sobreposta = false, aoVoltar }: Props) {
   const [escolhida, setEscolhida] = useState<EuDoAparelho["pessoas"][number] | null>(null);
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -29,7 +32,7 @@ export function GradeDeIdentificacao({ pessoas, aoIdentificar, sobreposta = fals
     setEnviando(true);
     setErro(null);
     try {
-      aoIdentificar(await aparelhoPdv.identificar(escolhida.id, digitada));
+      await aoIdentificar(await aparelhoPdv.identificar(escolhida.id, digitada));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível entrar.");
     } finally {
@@ -64,6 +67,7 @@ export function GradeDeIdentificacao({ pessoas, aoIdentificar, sobreposta = fals
             ))}
           </div>
         )}
+        {aoVoltar && <Botao variante="secundario" onClick={aoVoltar}>Voltar ao menu</Botao>}
       </section>
       <Painel
         aberta={Boolean(escolhida)} aoFechar={() => { if (!enviando) escolher(null); }} titulo={escolhida?.nome ?? ""}

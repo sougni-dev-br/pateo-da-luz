@@ -59,6 +59,33 @@
   .sh-fechado__acoes { margin-top: var(--sh-esp-2); }
 }
 
+/* ── Menu inicial: a marca de um lado, as rotinas do outro ── */
+.sh-menu { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); }
+.sh-menu__marca { display: none; }
+.sh-menu__rotinas { width: min(720px, 100%); justify-self: center; align-self: center; display: flex; flex-direction: column; gap: var(--sh-esp-4); padding: var(--sh-esp-4) var(--sh-esp-4) calc(var(--sh-esp-5) + env(safe-area-inset-bottom)); }
+.sh-menu__rotinas > .sh-quem { padding-inline: 0; }
+.sh-menu__fechado { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sh-esp-2); }
+.sh-menu__fechado p { margin: 0; color: var(--sh-tinta-2); font-weight: 500; }
+.sh .sh-menu__grupo, .sh-menu__grupo { margin: 0 0 var(--sh-esp-2); font-size: var(--sh-texto-p); font-weight: 700; color: var(--sh-tinta-3); }
+.sh-menu__grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sh-esp-3); }
+.sh-menu__rotina {
+  min-height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sh-esp-2); padding: var(--sh-esp-2);
+  border: 1px solid var(--sh-linha); border-radius: var(--sh-canto-g); background: var(--sh-superficie); box-shadow: var(--sh-sombra-1);
+  color: var(--sh-tinta); font: inherit; font-weight: 700; overflow-wrap: anywhere; cursor: pointer;
+}
+.sh-menu__rotina:active { background: var(--sh-superficie-2); }
+.sh-menu__rotina:focus-visible { outline: 3px solid var(--sh-tinta); outline-offset: 2px; }
+.sh-menu__rotina:disabled { opacity: .45; cursor: default; box-shadow: none; }
+
+@media (min-width: 768px) {
+  .sh-menu { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .sh-menu__marca { display: flex; align-items: center; justify-content: center; background: var(--sh-acafrao); color: var(--sh-tinta); }
+  /* No açafrão, o ladrilho do símbolo vira tinta para não sumir no fundo. */
+  .sh-menu__marca .sh-simbolo rect { fill: var(--sh-tinta); }
+  .sh-menu__marca .sh-simbolo path { fill: var(--sh-acafrao); }
+  .sh-menu__grade { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 /* ── Quem vai atender ── */
 .sh-quem { width: min(1080px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: var(--sh-esp-4); padding: var(--sh-esp-5) var(--sh-esp-4) calc(var(--sh-esp-5) + env(safe-area-inset-bottom)); }
 .sh-quem > p { margin: calc(-1 * var(--sh-esp-3)) 0 0; color: var(--sh-tinta-3); font-weight: 500; }

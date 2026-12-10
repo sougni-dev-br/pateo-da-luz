@@ -174,14 +174,14 @@ export function AberturaDoTurno({ estado, podeAbrir, aoAbrir, noAparelho = false
         <p>O turno do PDV é separado do formulário do Caixa Operacional Diário e não grava no faturamento.</p>
         {pendentes.length > 0 && (
           <Aviso tom="aviso" titulo="Há turno de dia anterior por conferir.">
-            {noAparelho ? "Confira os caixas em Gestão › Turno" : <Link to="/pdv/turno">Conferir os caixas</Link>} antes de abrir, ou peça a liberação de quem confere.
+            {noAparelho ? "Confira os caixas em Turno" : <Link to="/pdv/turno">Conferir os caixas</Link>} antes de abrir, ou peça a liberação de quem confere.
           </Aviso>
         )}
         <Seletor
           rotulo="Turno do Caixa Operacional Diário" valor={numero === 1 ? "1" : "2"} aoMudar={(v) => setNumero(v === "1" ? 1 : 2)}
           opcoes={[{ valor: "1", rotulo: "1º turno" }, { valor: "2", rotulo: "2º turno" }]}
         />
-        {semPonto && <Aviso tom="aviso" titulo="Nenhum ponto de caixa ativo.">{noAparelho ? "Cadastre um ponto de caixa em Gestão › Cadastros." : <Link to="/pdv/cadastros?aba=pontos">Cadastrar um ponto de caixa</Link>}</Aviso>}
+        {semPonto && <Aviso tom="aviso" titulo="Nenhum ponto de caixa ativo.">{noAparelho ? "Cadastre um ponto de caixa em Cadastros." : <Link to="/pdv/cadastros?aba=pontos">Cadastrar um ponto de caixa</Link>}</Aviso>}
         {fixo && estado.pontosCaixa.map((ponto, i) => (
           <Campo key={ponto.id} rotulo={estado.pontosCaixa.length === 1 ? "Fundo de troco (R$)" : `Fundo de troco · ${ponto.nome} (R$)`} inputMode="decimal"
             value={fundos[ponto.id] ?? ""} onChange={(e) => setFundos((atual) => ({ ...atual, [ponto.id]: e.target.value }))} placeholder="0,00" autoFocus={i === 0}

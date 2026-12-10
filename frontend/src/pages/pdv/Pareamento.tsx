@@ -7,7 +7,7 @@ import { Aviso, Botao, Campo, CampoCodigo, Logotipo } from "../../ui";
 import "./entrada.css";
 
 const PASSOS = [
-  "Abra a Gestão no computador do caixa.",
+  "No computador do caixa, abra Cadastros.",
   "Toque em Cadastros › Aparelhos e em “Parear em” no terminal.",
   "Digite aqui o código que aparecer na tela."
 ];
@@ -49,7 +49,7 @@ export function Pareamento({ aoParear }: { aoParear: () => void }) {
         <div>
           <h1 className="sh-disp sh-titulo">Parear este aparelho</h1>
           <p className="sh-parear__explica">
-            No computador do caixa, abra Gestão › Cadastros › Aparelhos, gere o código do terminal e digite aqui.
+            No computador do caixa, abra Cadastros › Aparelhos, gere o código do terminal e digite aqui.
             O código vale 10 minutos e serve uma vez só.
           </p>
         </div>

@@ -2,7 +2,13 @@ import { useCallback, useState } from "react";
 
 import { ApiError } from "../../api/client";
 
-export const mensagemDe = (erro: unknown) => (erro instanceof ApiError || erro instanceof Error ? erro.message : "Não foi possível concluir. Tente de novo.");
+// O navegador relata a rede caída em inglês, com um texto diferente em cada um.
+const SEM_REDE = /failed to fetch|load failed|networkerror/i;
+
+export const mensagemDe = (erro: unknown) => {
+  if (erro instanceof TypeError && SEM_REDE.test(erro.message)) return "Sem conexão com o servidor do PDV. Confira a rede e tente de novo.";
+  return erro instanceof ApiError || erro instanceof Error ? erro.message : "Não foi possível concluir. Tente de novo.";
+};
 
 /** Roda uma chamada do PDV uma de cada vez: o botão fica ocupado e o erro aparece na tela, nunca some em silêncio. */
 export function useAcao() {

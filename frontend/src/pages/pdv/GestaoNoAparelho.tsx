@@ -1,11 +1,13 @@
 import { LogOut, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { EVENTO_GESTOR_NEGADO, pdv, usarGestor, type EstadoPdv, type EuDoAparelho } from "../../api/pdv";
 import { Alert, Button } from "../../design-system";
 import { Aviso, BarraTopo, Botao, BotaoAtendente, Painel, TAMANHO_DO_PIN, TecladoPIN } from "../../ui";
 import { CadastrosDoPdv } from "./CadastrosDoPdv";
 import { FiscalDoPdv } from "./fiscal/FiscalDoPdv";
+import { ROTINAS, type RotinaDeGestao } from "./MenuDoAparelho";
 import { AberturaDoTurno } from "./Pdv";
 import { TurnoDoCaixa } from "./TurnoDoCaixa";
 import { mensagemDe } from "./useAcao";
@@ -23,9 +25,11 @@ type Aba = "turno" | "cadastros" | "fiscal";
  * PDV. Nome e senha ficam só em memória e vão em cada chamada; o servidor confere de novo a cada ação. Sair, ficar
  * parado ou ter a senha recusada apaga os dois.
  */
-export function GestaoNoAparelho({ gestores, aoSair, abrirCaixa }: {
+export function GestaoNoAparelho({ gestores, aoSair, abrirCaixa, rotina = "turno" }: {
   gestores: Gestor[];
   aoSair: () => void;
+  /** A rotina escolhida no menu inicial. */
+  rotina?: RotinaDeGestao;
   /** Veio de "Abrir caixa": esta é a tela de início, que fica atrás do PIN; aberto o turno, a gestão fecha. */
   abrirCaixa?: ReactNode;
 }) {
@@ -64,7 +68,7 @@ export function GestaoNoAparelho({ gestores, aoSair, abrirCaixa }: {
   }, [dentro, sair]);
 
   if (!dentro && abrirCaixa) return <>{abrirCaixa}<SenhaParaAbrir gestores={gestores} aoEntrar={setDentro} aoCancelar={sair} /></>;
-  if (!dentro) return <EntradaDoGestor gestores={gestores} aoEntrar={setDentro} aoVoltar={sair} />;
+  if (!dentro) return <EntradaDoGestor titulo={ROTINAS[rotina].rotulo} gestores={gestores} aoEntrar={setDentro} aoVoltar={sair} />;
   if (abrirCaixa) {
     // Veio de "Abrir caixa": só o turno e o fundo de troco, sem as abas da gestão.
     return (
@@ -74,7 +78,7 @@ export function GestaoNoAparelho({ gestores, aoSair, abrirCaixa }: {
       </main>
     );
   }
-  return <PainelDaGestao gestor={dentro} aoSair={sair} />;
+  return <PainelDaGestao gestor={dentro} rotina={rotina} aoSair={sair} />;
 }
 
 /** Escolhe o nome e digita a senha. Só guarda a senha depois de o servidor aceitar. */
@@ -129,15 +133,15 @@ function NomesDosGestores({ gestores, aoEscolher }: { gestores: Gestor[]; aoEsco
   );
 }
 
-function EntradaDoGestor({ gestores, aoEntrar, aoVoltar }: { gestores: Gestor[]; aoEntrar: (gestor: Gestor) => void; aoVoltar: () => void }) {
+function EntradaDoGestor({ titulo, gestores, aoEntrar, aoVoltar }: { titulo: string; gestores: Gestor[]; aoEntrar: (gestor: Gestor) => void; aoVoltar: () => void }) {
   const senha = useSenhaDoGestor(aoEntrar);
   return (
     <main className="sh sh-inicio">
-      <BarraTopo titulo="Gestão do PDV" aoVoltar={aoVoltar} />
+      <BarraTopo titulo={titulo} aoVoltar={aoVoltar} />
       <section className="sh-quem">
         <p>
-          Para abrir o turno e mexer nos cadastros e no fiscal sem o ERP. Só quem administra os cadastros do PDV entra. A senha é pedida de novo
-          a cada ação no servidor e esquecida ao sair, ao apagar a tela ou depois de 90 segundos parado.
+          Só entra quem administra os cadastros do PDV. A senha é conferida a cada ação no servidor e esquecida ao sair, ao apagar a tela ou
+          depois de 90 segundos parado.
         </p>
         <NomesDosGestores gestores={gestores} aoEscolher={senha.escolher} />
       </section>
@@ -161,8 +165,11 @@ function SenhaParaAbrir({ gestores, aoEntrar, aoCancelar }: { gestores: Gestor[]
   );
 }
 
-function PainelDaGestao({ gestor, aoSair }: { gestor: Gestor; aoSair: () => void }) {
-  const [aba, setAba] = useState<Aba>("turno");
+function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: RotinaDeGestao; aoSair: () => void }) {
+  const [aba, setAba] = useState<Aba>(rotina === "rastreabilidade" ? "turno" : rotina);
+  const [, setParametros] = useSearchParams();
+  // O Turno do caixa guarda a aba no endereço: a rotina escolhida no menu decide onde ele abre.
+  useEffect(() => { setParametros({ aba: rotina === "rastreabilidade" ? "rastreabilidade" : "turno" }, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <main className="pdv pdvt-tela">
       <header className="pdv-barra">
