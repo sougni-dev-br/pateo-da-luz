@@ -4,8 +4,8 @@ import { CheckCircle2, Printer, RefreshCw, Split, Undo2 } from "lucide-react";
 import { useState } from "react";
 
 import { ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type Forma, type ParteDaConta, type Pedido } from "../../api/pdv";
-import { Alert, Button, TextField } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
+import { Aviso, Botao, Campo } from "../../ui";
 import { CamposDaForma, PARTES_MAX, SemCupom, detalhesDoPagamento, previaDoPagamento, situacaoDaNotaFiscal, temCupom, textoDaNota, tomDaNota } from "./Fechamento";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
@@ -61,7 +61,7 @@ export function ContaDividida({ pedido, credenciadoras = [], aoAtualizar, aoFech
     <section className="pdv-fechamento" aria-labelledby="pdv-fechamento-titulo">
       <h2 id="pdv-fechamento-titulo">Conta dividida em {divisao.pessoas}</h2>
       <dl className="pdv-resumo-pagamento">
-        <div><dt>Total</dt><dd>{reais(pedido.totais.total)}</dd></div>
+        <div className="sh-total"><dt>Total com serviço</dt><dd>{reais(pedido.totais.total)}</dd></div>
         <div className="pdv-destaque"><dt>Partes fechadas</dt><dd>{divisao.concluidas} de {divisao.pessoas}</dd></div>
       </dl>
 
@@ -88,14 +88,14 @@ export function ContaDividida({ pedido, credenciadoras = [], aoAtualizar, aoFech
           aoProxima={(atualizado) => setEscolhida(atualizado.divisao?.partes.find((p) => p.status === "ABERTA")?.id ?? parte.id)} />
       )}
 
-      {erro && <Alert tone="error">{erro}</Alert>}
+      {erro && <Aviso tom="erro" titulo={erro} />}
       {pedido.status === "DIVIDIDA" && (
         <div className="pdv-linha-campos pdv-acoes-divisao">
           {podeDesfazer && (
-            <Button variant="secondary" onClick={() => void desfazer()} disabled={ocupado} leadingIcon={<Undo2 size={16} aria-hidden />}>Desfazer a divisão</Button>
+            <Botao variante="secundario" onClick={() => void desfazer()} disabled={ocupado} icone={<Undo2 size={16} aria-hidden />}>Desfazer a divisão</Botao>
           )}
           {!podeDesfazer && abertas.length > 0 && !refazendo && (
-            <Button variant="secondary" onClick={() => { setNovasPartes(Math.max(1, abertas.length)); setRefazendo(true); }} leadingIcon={<Split size={16} aria-hidden />}>Dividir de novo o que falta</Button>
+            <Botao variante="secundario" onClick={() => { setNovasPartes(Math.max(1, abertas.length)); setRefazendo(true); }} icone={<Split size={16} aria-hidden />}>Dividir de novo o que falta</Botao>
           )}
         </div>
       )}
@@ -109,8 +109,8 @@ export function ContaDividida({ pedido, credenciadoras = [], aoAtualizar, aoFech
                 <output aria-live="polite">{novasPartes}</output>
                 <button type="button" aria-label="Mais uma parte" disabled={novasPartes >= PARTES_MAX} onClick={() => setNovasPartes((n) => Math.min(PARTES_MAX, n + 1))}>+</button>
               </div>
-              <Button onClick={() => refazer()}>Dividir (pede supervisor)</Button>
-              <Button variant="secondary" onClick={() => setRefazendo(false)}>Cancelar</Button>
+              <Botao tamanho="g" cheio onClick={() => refazer()}>Dividir (pede supervisor)</Botao>
+              <Botao variante="secundario" onClick={() => setRefazendo(false)}>Cancelar</Botao>
             </div>
             <small className="pdv-muted">Uma parte a receber com pagamento precisa ser estornada ou fechada antes.</small>
           </div>
@@ -118,8 +118,8 @@ export function ContaDividida({ pedido, credenciadoras = [], aoAtualizar, aoFech
       )}
       {pedido.status === "FECHADO" && (
         <div className="pdv-form">
-          <Alert tone="success">Conta fechada: todas as partes pagas.</Alert>
-          <Button variant="secondary" onClick={aoFechar}>Voltar às mesas</Button>
+          <Aviso tom="sucesso" titulo="Conta fechada: todas as partes pagas." />
+          <Botao variante="secundario" onClick={aoFechar}>Voltar às mesas</Botao>
         </div>
       )}
       {portal}
@@ -227,64 +227,62 @@ function CartaoDaParte({ pedido, parte, credenciadoras, aoAtualizar, pedirAutori
 
       {aberta && (
         <div className="pdv-linha-campos">
-          <TextField label="CPF ou CNPJ na nota (opcional)" inputMode="numeric" value={documento} maxLength={20}
+          <Campo rotulo="CPF ou CNPJ na nota (opcional)" inputMode="numeric" value={documento} maxLength={20}
             placeholder={parte.consumidorFinal ? `${parte.consumidorTipo ?? "CPF"} final ${parte.consumidorFinal}` : "Só números"}
             onChange={(e) => setDocumento(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && documento.trim()) { e.preventDefault(); void salvarCpf(documento); } }} />
-          <Button variant="secondary" onClick={() => void salvarCpf(documento)} disabled={ocupado || !documento.trim()}>Informar</Button>
-          {parte.consumidorFinal && <Button variant="secondary" onClick={() => void salvarCpf(null)} disabled={ocupado}>Tirar</Button>}
+          <Botao variante="secundario" onClick={() => void salvarCpf(documento)} disabled={ocupado || !documento.trim()}>Informar</Botao>
+          {parte.consumidorFinal && <Botao variante="secundario" onClick={() => void salvarCpf(null)} disabled={ocupado}>Tirar</Botao>}
         </div>
       )}
 
       {aberta && restante > 0 && (
         <>
-          <CamposDaForma nome={`pdv-forma-${parte.id}`} forma={forma} aoForma={setForma} credenciadoras={credenciadoras}
+          <CamposDaForma forma={forma} aoForma={setForma} credenciadoras={credenciadoras}
             bandeira={bandeira} aoBandeira={setBandeira} credenciadoraId={credenciadoraId} aoCredenciadora={setCredenciadoraId}
             descricaoOutro={descricaoOutro} aoDescricao={setDescricaoOutro} />
-          <TextField label="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(restante).replace(".", ",")}
+          <Campo rotulo="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(restante).replace(".", ",")}
             onChange={(e) => setValorTexto(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void pagar(); } }}
-            hint={forma === "DINHEIRO" ? "Em dinheiro, digite o que a pessoa entregou: o troco aparece abaixo." : `A parte: ${reais(restante)}`} />
+            ajuda={forma === "DINHEIRO" ? "Em dinheiro, digite o que a pessoa entregou: o troco aparece abaixo." : `A parte: ${reais(restante)}`} />
           <TecladoNumerico rotulo="valor do pagamento" comVirgula desabilitado={ocupado}
             aoTeclar={(t) => setValorTexto((atual) => teclarNoTexto(atual, t, { decimal: true }))}
             aoApagar={() => setValorTexto((atual) => atual.slice(0, -1))} aoLimpar={() => setValorTexto("")} />
           {previa && !previa.erro && previa.troco > 0 && <p className="pdv-troco-previa" role="status">Troco: <strong>{reais(previa.troco)}</strong></p>}
-          {previa?.erro && <Alert tone="warning">{previa.erro}</Alert>}
-          <Button onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>
+          {previa?.erro && <Aviso tom="aviso" titulo={previa.erro} />}
+          <Botao tamanho="g" cheio onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>
             {ocupado ? "Registrando…" : `Registrar ${ROTULO_FORMA[forma]} de ${reais(Number.isNaN(valor) ? 0 : valor)}`}
-          </Button>
+          </Botao>
         </>
       )}
 
       {aberta && restante === 0 && (
         <>
           <SemCupom marcado={semCupom} aoMudar={setSemCupom} />
-          <Button onClick={() => void fechar()} disabled={ocupado} leadingIcon={<CheckCircle2 size={16} aria-hidden />}>
+          <Botao tamanho="g" cheio onClick={() => void fechar()} disabled={ocupado} icone={<CheckCircle2 size={16} aria-hidden />}>
             {ocupado ? "Fechando…" : `Fechar a parte da pessoa ${parte.ordem}`}
-          </Button>
+          </Botao>
         </>
       )}
 
       {notaPendente && (
         <>
-          <Alert tone={notaPendente.tom}>Parte paga, esperando a nota fiscal. {notaPendente.texto}</Alert>
+          <Aviso tom={notaPendente.tom === "error" ? "erro" : "aviso"} titulo="Parte paga, esperando a nota fiscal.">{notaPendente.texto}</Aviso>
           {notaPendente.podeReenviar && (
-            <Button onClick={() => void reenviar()} disabled={ocupado} leadingIcon={<RefreshCw size={16} aria-hidden />}>
+            <Botao tamanho="g" cheio onClick={() => void reenviar()} disabled={ocupado} icone={<RefreshCw size={16} aria-hidden />}>
               {ocupado ? "Enviando…" : "Reenviar a nota"}
-            </Button>
+            </Botao>
           )}
         </>
       )}
-      {parte.status === "CONCLUIDA" && !notaAutorizada && <Alert tone="success">Parte fechada.</Alert>}
+      {parte.status === "CONCLUIDA" && !notaAutorizada && <Aviso tom="sucesso" titulo="Parte fechada." />}
       {notaAutorizada && (
         <>
-          <Alert tone={tomDaNota(notaAutorizada)}>
-            Parte fechada · {textoDaNota(notaAutorizada)}
-          </Alert>
-          <Button variant="secondary" onClick={() => void imprimirCupom(parte.id)} disabled={ocupado} leadingIcon={<Printer size={16} aria-hidden />}>Imprimir cupom fiscal</Button>
+          <Aviso tom={tomDaNota(notaAutorizada) === "warning" ? "aviso" : "sucesso"} titulo="Parte fechada">{textoDaNota(notaAutorizada)}</Aviso>
+          <Botao variante="secundario" onClick={() => void imprimirCupom(parte.id)} disabled={ocupado} icone={<Printer size={16} aria-hidden />}>Imprimir cupom fiscal</Botao>
         </>
       )}
-      {erro && <Alert tone="error">{erro}</Alert>}
+      {erro && <Aviso tom="erro" titulo={erro} />}
     </div>
   );
 }

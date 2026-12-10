@@ -307,7 +307,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
       {erro && <div ref={avisoRef}><Aviso tom="erro" titulo={erro} /></div>}
       <AvisoDaProducao pedido={pedido} aoAtualizar={atualizar} />
 
-      <div className="pdv-lancamento-corpo">
+      <div className={`pdv-lancamento-corpo${painel === "pagar" ? " sh-pagando" : ""}`}>
         {/* Conta à esquerda e produtos à direita, como no caixa que a equipe já usa. */}
         {!contaEmFolha && <div className="pdv-coluna-conta">{conta}</div>}
         {(!celular || painel === "conta") && (

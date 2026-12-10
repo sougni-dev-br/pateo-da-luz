@@ -1,10 +1,11 @@
-import { CheckCircle2, Printer, RefreshCw, Split, Undo2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Banknote, CheckCircle2, CreditCard, Ellipsis, Printer, QrCode, RefreshCw, ShoppingBasket, Split, Undo2, UtensilsCrossed, WalletCards } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type Forma, type NotaDaConta, type NovoPagamento, type Pedido } from "../../api/pdv";
 import { BANDEIRAS } from "../../api/pdvFiscal";
-import { Alert, Button, Select, TextField } from "../../design-system";
+import { Select, TextField } from "../../design-system";
 import { centavos, dividirIgual, emTexto, ratear, reais, situacaoDoPagamento } from "../../lib/dinheiro";
+import { Aviso, Botao, Campo, FormaPagamentoTile } from "../../ui";
 import { ContaDividida } from "./ContaDividida";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
@@ -94,22 +95,26 @@ export function detalhesDoPagamento(forma: Forma, bandeira: string, credenciador
 }
 
 type CamposDaFormaProps = {
-  nome: string; forma: Forma; aoForma: (f: Forma) => void; credenciadoras: CredenciadoraDoCatalogo[];
+  forma: Forma; aoForma: (f: Forma) => void; credenciadoras: CredenciadoraDoCatalogo[];
   bandeira: string; aoBandeira: (v: string) => void; credenciadoraId: string; aoCredenciadora: (v: string) => void;
   descricaoOutro: string; aoDescricao: (v: string) => void;
 };
 
+const ICONE_DA_FORMA: Record<Forma, ReactNode> = {
+  DINHEIRO: <Banknote size={22} aria-hidden />, CREDITO: <CreditCard size={22} aria-hidden />, DEBITO: <WalletCards size={22} aria-hidden />,
+  PIX_ESTATICO: <QrCode size={22} aria-hidden />, VALE_REFEICAO: <UtensilsCrossed size={22} aria-hidden />,
+  VALE_ALIMENTACAO: <ShoppingBasket size={22} aria-hidden />, OUTRO: <Ellipsis size={22} aria-hidden />,
+};
+
 /** Forma de pagamento e o que a nota pede dela (bandeira e maquininha no cartão; descrição na forma "outro"). */
-export function CamposDaForma({ nome, forma, aoForma, credenciadoras, bandeira, aoBandeira, credenciadoraId, aoCredenciadora, descricaoOutro, aoDescricao }: CamposDaFormaProps) {
+export function CamposDaForma({ forma, aoForma, credenciadoras, bandeira, aoBandeira, credenciadoraId, aoCredenciadora, descricaoOutro, aoDescricao }: CamposDaFormaProps) {
   const padrao = credenciadoras.find((c) => c.padrao);
   return (
     <>
       <fieldset className="pdv-formas">
         <legend>Forma de pagamento</legend>
         {FORMAS.map((f) => (
-          <label key={f} className={forma === f ? "ativo" : ""}>
-            <input type="radio" name={nome} checked={forma === f} onChange={() => aoForma(f)} /> {ROTULO_FORMA[f]}
-          </label>
+          <FormaPagamentoTile key={f} rotulo={ROTULO_FORMA[f]} icone={ICONE_DA_FORMA[f]} selecionada={forma === f} aoEscolher={() => aoForma(f)} />
         ))}
       </fieldset>
       {COM_CARTAO.has(forma) && (
@@ -244,7 +249,7 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
     <section className="pdv-fechamento" aria-labelledby="pdv-fechamento-titulo">
       <h2 id="pdv-fechamento-titulo">Pagamento</h2>
       <dl className="pdv-resumo-pagamento">
-        <div><dt>Total</dt><dd>{reais(pedido.totais.total)}</dd></div>
+        <div className="sh-total"><dt>Total com serviço</dt><dd>{reais(pedido.totais.total)}</dd></div>
         <div><dt>Pago</dt><dd>{reais(pedido.situacao.pago)}</dd></div>
         <div className="pdv-destaque"><dt>Falta</dt><dd>{reais(restante)}</dd></div>
         {centavos(pedido.situacao.troco) > 0 && <div className="pdv-troco"><dt>Troco</dt><dd>{reais(pedido.situacao.troco)}</dd></div>}
@@ -276,9 +281,9 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
                 <output aria-live="polite">{partesDaDivisao}</output>
                 <button type="button" aria-label="Mais uma parte" disabled={partesDaDivisao >= PARTES_MAX} onClick={() => setPartesDaDivisao((p) => Math.min(PARTES_MAX, p + 1))}>+</button>
               </div>
-              <Button variant="secondary" onClick={() => void dividir()} disabled={ocupado} leadingIcon={<Split size={16} aria-hidden />}>
+              <Botao variante="secundario" onClick={() => void dividir()} disabled={ocupado} icone={<Split size={16} aria-hidden />}>
                 {ocupado ? "Dividindo…" : `Dividir em ${partesDaDivisao}`}
-              </Button>
+              </Botao>
             </div>
             <small className="pdv-muted">
               Cerca de {reais(dividirIgual(centavos(pedido.totais.total), partesDaDivisao)[0] ?? 0)} cada, com o serviço. Depois de dividir, a conta não aceita
@@ -326,15 +331,15 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
             </fieldset>
           )}
 
-          <CamposDaForma nome="pdv-forma" forma={forma} aoForma={setForma} credenciadoras={credenciadoras}
+          <CamposDaForma forma={forma} aoForma={setForma} credenciadoras={credenciadoras}
             bandeira={bandeira} aoBandeira={setBandeira} credenciadoraId={credenciadoraId} aoCredenciadora={setCredenciadoraId}
             descricaoOutro={descricaoOutro} aoDescricao={setDescricaoOutro} />
 
           <div className="pdv-linha-campos">
-            <TextField label="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(sugerido).replace(".", ",")} onChange={(e) => setValorTexto(e.target.value)}
+            <Campo rotulo="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(sugerido).replace(".", ",")} onChange={(e) => setValorTexto(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void pagar(); } }}
-              hint={forma === "DINHEIRO" ? "Em dinheiro, digite o que o cliente entregou: o troco aparece abaixo." : `Sugerido: ${reais(sugerido)}`} />
-            <TextField label="Quem paga (opcional)" value={pagador} maxLength={60} placeholder="Ex.: cliente 1" onChange={(e) => setPagador(e.target.value)} />
+              ajuda={forma === "DINHEIRO" ? "Em dinheiro, digite o que o cliente entregou: o troco aparece abaixo." : `Sugerido: ${reais(sugerido)}`} />
+            <Campo rotulo="Quem paga (opcional)" value={pagador} maxLength={60} placeholder="Ex.: cliente 1" onChange={(e) => setPagador(e.target.value)} />
           </div>
           <TecladoNumerico rotulo="valor do pagamento" comVirgula desabilitado={ocupado}
             aoTeclar={(t) => setValorTexto((atual) => teclarNoTexto(atual, t, { decimal: true }))}
@@ -346,44 +351,42 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
               {trocoDaParte > 0 && <> · entregou {reais(entregue)}, a parte é {reais(valor)}</>}
             </p>
           )}
-          {previa?.erro && <Alert tone="warning">{previa.erro}</Alert>}
-          {erro && <Alert tone="error">{erro}</Alert>}
-          <Button onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>
+          {previa?.erro && <Aviso tom="aviso" titulo={previa.erro} />}
+          {erro && <Aviso tom="erro" titulo={erro} />}
+          <Botao tamanho="g" cheio onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>
             {ocupado ? "Registrando…" : `Registrar ${ROTULO_FORMA[forma]} de ${reais(Number.isNaN(valor) ? 0 : valor)}`}
-          </Button>
+          </Botao>
         </div>
       )}
 
       {restante === 0 && pedido.status === "ABERTO" && (
         <div className="pdv-form">
-          {erro && <Alert tone="error">{erro}</Alert>}
+          {erro && <Aviso tom="erro" titulo={erro} />}
           <SemCupom marcado={semCupom} aoMudar={setSemCupom} />
-          <Button onClick={() => void fechar()} disabled={ocupado || ativos.length === 0} leadingIcon={<CheckCircle2 size={16} aria-hidden />}>
+          <Botao tamanho="g" cheio onClick={() => void fechar()} disabled={ocupado || ativos.length === 0} icone={<CheckCircle2 size={16} aria-hidden />}>
             {ocupado ? "Fechando…" : "Fechar a conta"}
-          </Button>
+          </Botao>
         </div>
       )}
       {notaPendente && (
         <div className="pdv-form pdv-nota-pendente" role="status">
-          <Alert tone={notaPendente.tom}>Conta paga, esperando a nota fiscal. {notaPendente.texto}</Alert>
-          {erro && <Alert tone="error">{erro}</Alert>}
+          <Aviso tom={notaPendente.tom === "error" ? "erro" : "aviso"} titulo="Conta paga, esperando a nota fiscal.">{notaPendente.texto}</Aviso>
+          {erro && <Aviso tom="erro" titulo={erro} />}
           {notaPendente.podeReenviar && (
-            <Button onClick={() => void reenviar()} disabled={ocupado} leadingIcon={<RefreshCw size={16} aria-hidden />}>
+            <Botao tamanho="g" cheio onClick={() => void reenviar()} disabled={ocupado} icone={<RefreshCw size={16} aria-hidden />}>
               {ocupado ? "Enviando…" : "Reenviar a nota"}
-            </Button>
+            </Botao>
           )}
         </div>
       )}
-      {pedido.status === "FECHADO" && !notaAutorizada && <Alert tone="success">Conta fechada.</Alert>}
+      {pedido.status === "FECHADO" && !notaAutorizada && <Aviso tom="sucesso" titulo="Conta fechada." />}
       {notaAutorizada && (
         <div className="pdv-form pdv-nota-pendente">
-          <Alert tone={tomDaNota(notaAutorizada)}>
-            Conta fechada · {textoDaNota(notaAutorizada)}
-          </Alert>
-          {erro && <Alert tone="error">{erro}</Alert>}
+          <Aviso tom={tomDaNota(notaAutorizada) === "warning" ? "aviso" : "sucesso"} titulo="Conta fechada">{textoDaNota(notaAutorizada)}</Aviso>
+          {erro && <Aviso tom="erro" titulo={erro} />}
           <div className="pdv-linha-campos">
-            <Button onClick={() => void imprimirCupom()} disabled={ocupado} leadingIcon={<Printer size={16} aria-hidden />}>Imprimir cupom fiscal</Button>
-            <Button variant="secondary" onClick={aoFechar}>Voltar às mesas</Button>
+            <Botao tamanho="g" cheio onClick={() => void imprimirCupom()} disabled={ocupado} icone={<Printer size={16} aria-hidden />}>Imprimir cupom fiscal</Botao>
+            <Botao variante="secundario" onClick={aoFechar}>Voltar às mesas</Botao>
           </div>
         </div>
       )}

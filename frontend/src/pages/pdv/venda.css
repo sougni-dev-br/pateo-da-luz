@@ -95,3 +95,17 @@ main.sh-atendimento.pdv { min-height: 100dvh; padding: 0 0 env(safe-area-inset-b
 .sh-atendimento .sh-barra-conta { margin-top: auto; }
 .sh-venda .pdv-item-linha button { min-width: var(--sh-alvo); min-height: var(--sh-alvo); }
 .sh-venda .pdv-busca input { min-height: var(--sh-alvo); }
+
+/* ── Fechamento (tela 6) ── */
+/* Pagando, a coluna da conta fica com o espaço maior. */
+@media (min-width: 901px) { .sh-venda .pdv-lancamento-corpo.sh-pagando { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
+.sh-venda .pdv-resumo-pagamento .sh-total { grid-column: 1 / -1; flex-basis: 100%; }
+.sh-venda .pdv-resumo-pagamento .sh-total dd { font-family: var(--sh-fonte-display); font-size: var(--sh-texto-valor); font-weight: 800; line-height: 1.1; white-space: nowrap; }
+.sh-venda .pdv-formas { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: var(--sh-esp-2); }
+.sh-venda .pdv-formas legend { margin-bottom: var(--sh-esp-2); }
+.sh-venda .pdv-segmentos label { min-height: var(--sh-alvo); display: inline-flex; align-items: center; }
+.sh-venda .pdv-itens-divisao label { min-height: var(--sh-alvo); }
+.sh-venda .pdv-pagamentos li { grid-template-columns: minmax(0, 1fr) auto var(--sh-alvo); }
+.sh-venda .pdv-parte { min-height: var(--sh-alvo-xg); }
+.sh-venda .pdv-sem-cupom { min-height: var(--sh-alvo); }
+.sh-venda .sh-campo { flex: 1 1 160px; }
