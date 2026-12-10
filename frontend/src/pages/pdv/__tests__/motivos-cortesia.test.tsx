@@ -72,7 +72,7 @@ describe("cortesia", () => {
   });
 
   test("o item marcado aparece como cortesia, separado do desconto, e volta a ser cobrado direto", async () => {
-    await abrir({ pedido: conta({ itens: [{ ...item, cortesia: true }], totais: { subtotal: "30.00", taxaServico: "3.00", desconto: "12.00", cortesia: "10.00", acrescimo: "0.00", total: "21.00" } }) });
+    await abrir({ pedido: conta({ itens: [{ ...item, cortesia: true }], totais: { subtotal: "30.00", taxaServico: "2.00", desconto: "12.00", cortesia: "10.00", acrescimo: "0.00", total: "20.00" } }) });
     expect(screen.getByText(/− R\$\s10,00/)).toBeInTheDocument();
     expect(screen.getByText(/− R\$\s2,00/)).toBeInTheDocument();
     menuDoItem("Tirar a cortesia");
@@ -90,10 +90,10 @@ describe("cancelamento com motivo padronizado", () => {
 });
 
 describe("dividir por item", () => {
-  test("quem ganhou a cortesia paga só o serviço do item", () => {
+  test("quem ganhou a cortesia não paga o item nem o serviço dele", () => {
     const itens = [{ ...item, id: "a", valorBruto: "50.00", cortesia: true }, { ...item, id: "b", valorBruto: "50.00", cortesia: false }];
-    const partes = partesPorItem(conta({ itens, totais: { subtotal: "100.00", taxaServico: "10.00", desconto: "50.00", cortesia: "50.00", acrescimo: "0.00", total: "60.00" } }));
-    expect([partes.get("a"), partes.get("b")]).toEqual([500, 5500]);
+    const partes = partesPorItem(conta({ itens, totais: { subtotal: "100.00", taxaServico: "5.00", desconto: "50.00", cortesia: "50.00", acrescimo: "0.00", total: "55.00" } }));
+    expect([partes.get("a"), partes.get("b")]).toEqual([0, 5500]);
   });
 });
 

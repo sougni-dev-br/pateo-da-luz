@@ -31,8 +31,9 @@ export function descontoAplicado(subtotal: ValorDinheiro, desconto: DescontoInfo
 
 export function calcularTotais(entrada: EntradaTotais): Totais {
   const subtotal = arredondar(somar(...entrada.valoresBrutos));
-  const taxaServico = entrada.taxaServicoRemovida ? ZERO : percentualDe(subtotal, entrada.taxaServicoPercentual);
   const cortesia = arredondar(entrada.cortesia ?? 0);
+  // Item de cortesia não paga serviço; o desconto não muda a base da taxa.
+  const taxaServico = entrada.taxaServicoRemovida ? ZERO : percentualDe(subtotal.minus(cortesia), entrada.taxaServicoPercentual);
   const desconto = cortesia.plus(descontoAplicado(subtotal.minus(cortesia), entrada.desconto));
   const acrescimo = arredondar(entrada.acrescimo);
   const total = arredondar(subtotal.minus(desconto).plus(acrescimo).plus(taxaServico));
@@ -43,16 +44,17 @@ export type Rateio = { desconto: Dinheiro; acrescimo: Dinheiro; taxaServico: Din
 
 /**
  * Reparte desconto, acréscimo e taxa pelos itens na proporção do valor bruto. Cada soma bate com o total.
- * O item de cortesia leva o próprio valor de desconto; o resto do desconto fica só entre os outros.
+ * O item de cortesia leva o próprio valor de desconto e nada de taxa; o resto do desconto e a taxa ficam entre os outros.
  */
 export function ratearPorItens(
   valoresBrutos: ValorDinheiro[], totais: Pick<Totais, "desconto" | "acrescimo" | "taxaServico"> & { cortesia?: ValorDinheiro }, cortesias: boolean[] = [],
 ): Rateio[] {
   const resto = dinheiro(totais.desconto).minus(totais.cortesia ?? 0);
-  const entreOsPagos = ratear(resto, valoresBrutos.map((v, i) => (cortesias[i] ? 0 : v)));
+  const pagos = valoresBrutos.map((v, i) => (cortesias[i] ? 0 : v));
+  const entreOsPagos = ratear(resto, pagos);
   const descontos = valoresBrutos.map((v, i) => (cortesias[i] ? arredondar(v) : entreOsPagos[i]));
   const acrescimos = ratear(totais.acrescimo, valoresBrutos);
-  const taxas = ratear(totais.taxaServico, valoresBrutos);
+  const taxas = ratear(totais.taxaServico, pagos);
   return valoresBrutos.map((_v, i) => ({ desconto: descontos[i], acrescimo: acrescimos[i], taxaServico: taxas[i] }));
 }
 

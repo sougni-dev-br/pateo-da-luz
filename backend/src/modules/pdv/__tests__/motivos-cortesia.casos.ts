@@ -49,21 +49,21 @@ export function casosDeMotivosECortesia(como: Como, ids: Record<string, string>,
       const chave = uid();
       pedido = (await cortesia(item.id, { clientId: chave }).expect(200)).body;
       expect(itemDe(pedido, doce).cortesia).toBe(true);
-      expect(pedido.totais).toMatchObject({ subtotal: "30.00", desconto: "10.00", cortesia: "10.00", taxaServico: "3.00", total: "23.00" });
+      expect(pedido.totais).toMatchObject({ subtotal: "30.00", desconto: "10.00", cortesia: "10.00", taxaServico: "2.00", total: "22.00" });
       await cortesia(item.id, { clientId: chave }).expect(200);
       await cortesia(item.id).expect(409);
 
       pedido = (await c().post(`/pdv/pedidos/${pedido.id}/desconto`, { clientId: uid(), tipo: "PERCENTUAL", valor: "10", motivoId: "motivo_desc_frequente", autorizacao: supervisor() }).expect(200)).body;
-      expect(pedido.totais).toMatchObject({ desconto: "12.00", cortesia: "10.00", total: "21.00" });
+      expect(pedido.totais).toMatchObject({ desconto: "12.00", cortesia: "10.00", total: "20.00" });
       const ajuste = await prisma.pdvAjusteAuditoria.findFirstOrThrow({ where: { pedidoId: pedido.id, tipo: "DESCONTO" } });
       expect(ajuste).toMatchObject({ motivo: "Cliente frequente", motivoId: "motivo_desc_frequente" });
       expect(ajuste.valorDepois?.toFixed(2)).toBe("2.00");
 
       // O teto é o desconto aprovado (R$ 2,00), sem contar a cortesia: a conta cresce e ele não cresce junto.
       pedido = await lancar(pedido.id, almoco);
-      expect(pedido.totais).toMatchObject({ subtotal: "50.00", desconto: "12.00", total: "43.00" });
+      expect(pedido.totais).toMatchObject({ subtotal: "50.00", desconto: "12.00", taxaServico: "4.00", total: "42.00" });
 
-      await c().post(`/pdv/pedidos/${pedido.id}/pagamentos`, { clientId: uid(), forma: "DINHEIRO", valor: "43.00" }).expect(201);
+      await c().post(`/pdv/pedidos/${pedido.id}/pagamentos`, { clientId: uid(), forma: "DINHEIRO", valor: "42.00" }).expect(201);
       await c().post(`/pdv/pedidos/${pedido.id}/fechar`, { clientId: uid() }).expect(200);
       const gravados = await prisma.pdvItemPedido.findMany({ where: { pedidoId: pedido.id }, orderBy: { lancadoEm: "asc" } });
       expect(gravados.map((i) => [i.cortesia, i.descontoRateado.toFixed(2)])).toEqual(expect.arrayContaining([[true, "10.00"], [false, "1.00"]]));
@@ -81,10 +81,17 @@ export function casosDeMotivosECortesia(como: Como, ids: Record<string, string>,
       await cortesia(item.id).expect(200);
       const dividida = (await c().post(`/pdv/pedidos/${pedido.id}/dividir`, { clientId: uid(), pessoas: 2 }).expect(200)).body;
       const soma = dividida.divisao.partes.reduce((s: number, p: { total: string }) => s + Number(p.total), 0);
-      expect(soma).toBeCloseTo(23, 2);
+      expect(soma).toBeCloseTo(22, 2);
       await c().post(`/pdv/pedidos/${pedido.id}/divisao/desfazer`, { clientId: uid() }).expect(200);
       pedido = (await c().post(`/pdv/itens/${item.id}/cortesia`, { clientId: uid(), cortesia: false }).expect(200)).body;
       expect(pedido.totais).toMatchObject({ desconto: "0.00", cortesia: "0.00", total: "33.00" });
+    });
+
+    test("conta toda de cortesia fica em zero, sem taxa, e fecha sem pagamento", async () => {
+      let pedido = await conta(doce);
+      pedido = (await cortesia(itemDe(pedido, doce).id).expect(200)).body;
+      expect(pedido.totais).toMatchObject({ taxaServico: "0.00", total: "0.00" });
+      await c().post(`/pdv/pedidos/${pedido.id}/fechar`, { clientId: uid() }).expect(200);
     });
 
     test("o limite sem senha vale para a conta inteira, não item a item", async () => {
