@@ -6,6 +6,7 @@ import { arredondar, comoTexto } from "../../shared/dinheiro.js";
 import { categoriaExiste, categoriasAtivas, nomesDasCategorias, todasAsCategorias } from "./categorias.service.js";
 import { ponte } from "./erp/ponte.js";
 import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
+import { modosDeVenda } from "./turno.service.js";
 import { auditar } from "./trilha.service.js";
 import { listarAmbientes } from "./producao/producao.service.js";
 
@@ -197,7 +198,10 @@ export async function salvarPontoCaixa(id: string | null, dados: { nome: string;
 }
 
 // ── Configuração ────────────────────────────────────────────────────────────
-type ConfiguracaoEntrada = { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean; modoCaixa?: PdvModoCaixa };
+type ConfiguracaoEntrada = {
+  taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean; modoCaixa?: PdvModoCaixa;
+  usaMesas?: boolean; usaComandas?: boolean; usaBalcao?: boolean; comandaDe?: number; comandaAte?: number;
+};
 
 export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Autor) {
   const antes = await prisma.pdvConfiguracao.findUnique({ where: { id: "unica" } });
@@ -207,6 +211,12 @@ export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Auto
     const emAndamento = await prisma.turnoCaixa.count({ where: { status: { not: "FECHADO" } } });
     if (emAndamento > 0) throw conflito("O modo de caixa só muda sem turno aberto ou em conferência.");
   }
+  const modos = {
+    usaMesas: dados.usaMesas ?? antes.usaMesas, usaComandas: dados.usaComandas ?? antes.usaComandas, usaBalcao: dados.usaBalcao ?? antes.usaBalcao,
+    comandaDe: dados.comandaDe ?? antes.comandaDe, comandaAte: dados.comandaAte ?? antes.comandaAte,
+  };
+  if (!modos.usaMesas && !modos.usaComandas && !modos.usaBalcao) throw invalido("Deixe ligado pelo menos um: mesa, comanda ou balcão.");
+  if (modos.comandaAte < modos.comandaDe) throw invalido("A última comanda não pode ser menor que a primeira.");
   const depois = await prisma.pdvConfiguracao.update({
     where: { id: "unica" },
     data: {
@@ -214,12 +224,13 @@ export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Auto
       descontoMaximoSemSupervisor: arredondar(dados.descontoMaximoSemSupervisor),
       vendaPorPesoAtiva: dados.vendaPorPesoAtiva,
       ...(dados.modoCaixa ? { modoCaixa: dados.modoCaixa } : {}),
+      ...modos,
       atualizadoPorId: autor.userId,
     },
   });
   await auditar(autor, {
     acao: "PDV_CONFIGURACAO_ALTERADA", entidade: "PdvConfiguracao", entidadeId: "unica",
-    antes: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva, modoCaixa: antes.modoCaixa },
+    antes: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva, modoCaixa: antes.modoCaixa, ...modosDeVenda(antes) },
     depois: dados
   });
   return depois;

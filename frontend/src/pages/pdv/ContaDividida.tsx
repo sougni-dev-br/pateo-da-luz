@@ -119,7 +119,7 @@ export function ContaDividida({ pedido, credenciadoras = [], aoAtualizar, aoFech
       {pedido.status === "FECHADO" && (
         <div className="pdv-form">
           <Aviso tom="sucesso" titulo="Conta fechada: todas as partes pagas." />
-          <Botao variante="secundario" onClick={aoFechar}>Voltar às mesas</Botao>
+          <Botao variante="secundario" onClick={aoFechar}>Voltar</Botao>
         </div>
       )}
       {portal}

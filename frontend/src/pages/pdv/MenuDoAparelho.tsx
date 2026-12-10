@@ -1,7 +1,7 @@
 // Tela inicial do aparelho: a marca de um lado e, do outro, as rotinas. Escolher uma pede o nome e a senha.
 import { Armchair, ClipboardList, Clock, FileText, History, Receipt, RefreshCw, ShoppingBag, Wallet, type LucideIcon } from "lucide-react";
 
-import { type EuDoAparelho, type EuNoPdv } from "../../api/pdv";
+import { MODOS_PADRAO, type EuDoAparelho, type EuNoPdv, type ModosDeVenda } from "../../api/pdv";
 import { Aviso, Botao, Logotipo } from "../../ui";
 import { PrimeiroAcesso } from "./GradeDeIdentificacao";
 import { podeNoPdv } from "./useEuNoPdv";
@@ -37,6 +37,11 @@ export const eDeVenda = (rotina: Rotina): rotina is RotinaDeVenda => DE_VENDA.in
 export const podeEntrar = (rotina: RotinaDeVenda, eu: EuNoPdv) =>
   podeNoPdv(eu, rotina === "mesa" || rotina === "balcao" ? "pdv" : "pdv-turno", "view");
 
+/** "Mesa", "Comanda" ou as duas no mesmo teclado. */
+const rotuloDaMesa = (m: ModosDeVenda) => (m.usaMesas && m.usaComandas ? "Mesa e comanda" : m.usaComandas ? "Comanda" : "Mesa");
+const naCasa = (rotina: Rotina, m: ModosDeVenda) =>
+  rotina === "mesa" ? m.usaMesas || m.usaComandas : rotina === "balcao" ? m.usaBalcao : true;
+
 export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
   eu: EuDoAparelho;
   /** Por que a última escolha não entrou (aparelho pessoal já identificado). */
@@ -46,6 +51,7 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
 }) {
   const vendendo = eu.turnoAberto && !eu.ocupado;
   const temGestor = eu.gestores.length > 0;
+  const modos = eu.modos ?? MODOS_PADRAO;
   // Sem turno não há venda, cupons nem rastreabilidade (a tela dela é a do turno); sem gestor com senha, ninguém entra na gestão.
   const disponivel = (rotina: Rotina) => (eDeVenda(rotina) ? vendendo : temGestor && (rotina !== "rastreabilidade" || eu.turnoAberto));
 
@@ -67,8 +73,9 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
           <section key={grupo.titulo} aria-label={grupo.titulo}>
             <h2 className="sh-menu__grupo">{grupo.titulo}</h2>
             <div className="sh-menu__grade">
-              {grupo.rotinas.map((rotina) => {
-                const { rotulo, icone: IconeDaRotina } = ROTINAS[rotina];
+              {grupo.rotinas.filter((rotina) => naCasa(rotina, modos)).map((rotina) => {
+                const { icone: IconeDaRotina } = ROTINAS[rotina];
+                const rotulo = rotina === "mesa" ? rotuloDaMesa(modos) : ROTINAS[rotina].rotulo;
                 return (
                   <button key={rotina} type="button" className="sh-menu__rotina" disabled={!disponivel(rotina)} onClick={() => aoEscolher(rotina)}>
                     <IconeDaRotina size={28} aria-hidden />

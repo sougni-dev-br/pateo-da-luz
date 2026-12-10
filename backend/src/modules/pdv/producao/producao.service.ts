@@ -24,7 +24,7 @@ export type ItemParaComanda = {
   modificadores: Array<{ descricao: string }>;
 };
 
-type PedidoDaComanda = { id: string; comanda: { numero: number; mesa: { numero: number } | null } };
+type PedidoDaComanda = { id: string; comanda: { numero: number; cartao: number | null; mesa: { numero: number } | null } };
 
 /** Rotina: espera antes de tentar de novo, idade máxima de uma comanda (depois disso não serve mais) e limite de tentativas. */
 const ESPERA_ENTRE_TENTATIVAS_MS = 20_000;
@@ -105,7 +105,7 @@ export async function enfileirar(
     const ja = await tx.pdvImpressao.findUnique({ where: { chave }, select: { id: true } });
     if (ja) continue;
     const gravada: ComandaGravada = {
-      tipo: dados.tipo, ambiente: ambiente.nome, mesa: dados.pedido.comanda.mesa?.numero ?? null, comanda: dados.pedido.comanda.numero,
+      tipo: dados.tipo, ambiente: ambiente.nome, mesa: dados.pedido.comanda.mesa?.numero ?? null, comanda: dados.pedido.comanda.numero, cartao: dados.pedido.comanda.cartao,
       quem, em: em.toISOString(), itens: itens.map(itemDaComanda), motivo: dados.motivo ?? null, de: dados.de ?? null,
     };
     const criada = await tx.pdvImpressao.create({
@@ -144,7 +144,7 @@ export async function avisarMudancaDeMesa(
   });
   const avisos = await enfileirar(tx, {
     tipo: "TRANSFERENCIA", chave: dados.chave, pedido: dados.para, itens: enviados.filter((i) => !retirados.has(i.id)), autor: dados.autor,
-    motivo: dados.motivo, de: ondeEsta(dados.de.comanda.mesa?.numero ?? null, dados.de.comanda.numero), ambientePorItem,
+    motivo: dados.motivo, de: ondeEsta(dados.de.comanda.mesa?.numero ?? null, dados.de.comanda.numero, dados.de.comanda.cartao), ambientePorItem,
   });
   return [...refeitos.aImprimir, ...avisos.aImprimir];
 }

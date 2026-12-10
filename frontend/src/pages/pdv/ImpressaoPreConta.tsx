@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import type { PreConta } from "../../api/pdv";
 import { centavos, reais } from "../../lib/dinheiro";
+import { ondeEsta } from "./ondeEsta";
 
 // Pré-conta em bobina de 80 mm. Não é documento fiscal: o rodapé diz isso com todas as letras.
 const CLASSE_IMPRIMINDO = "imprimindo-pre-conta";
@@ -15,7 +16,7 @@ const quantidadeLegivel = (q: string, unidade: string) => {
 export function FolhaDaPreConta({ conta }: { conta: PreConta }) {
   const ativos = conta.itens.filter((i) => i.status === "ATIVO");
   const t = conta.totais;
-  const local = conta.comanda.mesa ? `Mesa ${conta.comanda.mesa.numero}` : `Comanda ${conta.comanda.numero}`;
+  const local = ondeEsta({ mesa: conta.comanda.mesa?.numero ?? null, cartao: conta.comanda.cartao, numero: conta.comanda.numero });
   return (
     <article className="pc-folha">
       <header>

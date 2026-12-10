@@ -5845,6 +5845,8 @@ model PdvComanda {
   mesaId      String?
   mesa        PdvMesa?         @relation(fields: [mesaId], references: [id], onDelete: Restrict)
   numero      Int
+  /// Número do cartão que o cliente carrega. Sem mesa e sem cartão é balcão.
+  cartao      Int?
   status      PdvComandaStatus @default(ABERTA)
   pessoas     Int              @default(1)
   abertaEm    DateTime         @default(now())
@@ -6272,6 +6274,11 @@ model PdvConfiguracao {
   limiteAlertaDiferenca       Decimal      @default(5) @db.Decimal(14, 2)
   /// Liga a emissão de NFC-e no fechamento da conta. Desligado, a conta fecha com documento não fiscal.
   emitirNfce                  Boolean      @default(false)
+  usaMesas                    Boolean      @default(true)
+  usaComandas                 Boolean      @default(false)
+  usaBalcao                   Boolean      @default(true)
+  comandaDe                   Int          @default(1)
+  comandaAte                  Int          @default(300)
   atualizadoEm                DateTime     @updatedAt
   atualizadoPorId             String?
 }

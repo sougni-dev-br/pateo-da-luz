@@ -497,3 +497,7 @@
 /* Comanda de produção que não saiu: uma linha por ambiente, com "Reimprimir" ao lado. */
 .pdv-aviso-producao { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .pdv-aviso-producao li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* O que a casa usa para abrir conta (Cadastros › Configuração). */
+.pdv-modos { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.pdv-modos legend { font-weight: 600; padding: 0; margin-bottom: 4px; }

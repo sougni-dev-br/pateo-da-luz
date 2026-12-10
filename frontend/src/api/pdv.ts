@@ -10,6 +10,11 @@ export const ROTULO_FORMA: Record<Forma, string> = {
 export type ModoTerminal = "PESSOAL" | "COMPARTILHADO";
 export type ModoCaixa = "FIXO" | "POR_PESSOA";
 export type Terminal = { id: string; nome: string; tipo: "CAIXA" | "GARCOM" };
+/** O que a casa usa para abrir conta (o gestor liga em Cadastros). */
+export type ModosDeVenda = { usaMesas: boolean; usaComandas: boolean; usaBalcao: boolean; comandaDe: number; comandaAte: number };
+export const MODOS_PADRAO: ModosDeVenda = { usaMesas: true, usaComandas: false, usaBalcao: true, comandaDe: 1, comandaAte: 300 };
+export type ConfiguracaoDoPdv = { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean };
+
 export type EstadoPdv = {
   hoje: string;
   turno: { id: string; numero: number; dataOperacional: string; modoCaixa: ModoCaixa; abertoEm: string } | null;
@@ -19,14 +24,14 @@ export type EstadoPdv = {
   pontosCaixa: Array<{ id: string; nome: string }>;
   sessao: { id: string; terminalId: string; abertaEm: string; terminal: { nome: string; tipo: string } } | null;
   terminais: Terminal[];
-  configuracao: { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean };
+  configuracao: ConfiguracaoDoPdv & { modos?: ModosDeVenda };
 };
 
 export type CupomDoDia = {
   id: string; chave: string; numero: number; serie: number; homologacao: boolean;
   estado: "AUTORIZADA" | "ENVIADA" | "CONTINGENCIA_PENDENTE" | "REJEITADA" | "DENEGADA" | "CANCELADA" | "SUBSTITUIDA";
   valor: string; emitidaEm: string; autorizadaEm: string | null; motivo: string | null;
-  turno: number; mesa: number | null; comanda: number; parte: number | null;
+  turno: number; mesa: number | null; comanda: number; cartao?: number | null; parte: number | null;
   /** Até quando o PDV cancela a nota (30 min da autorização); null: não cancela por aqui (registra a ocorrência). */
   cancelavelAte: string | null;
   /** Já há pedido de cancelamento registrado para o contador (fora do prazo ou não confirmado na SEFAZ). */
@@ -61,7 +66,8 @@ export type ComandaNoMapa = {
   divisao?: { partes: number; concluidas: number } | null;
 };
 export type MesaNoMapa = { id: string; numero: number; nome: string | null; capacidade: number | null; status: "LIVRE" | "OCUPADA" | "CONTA_PEDIDA"; comandas: ComandaNoMapa[] };
-export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[] };
+/** `avulsas` é o balcão; `cartoes` são as comandas numeradas abertas. */
+export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[]; cartoes?: ComandaNoMapa[]; modos?: ModosDeVenda };
 /** Preferências de tela de quem está operando (valem no ERP e em qualquer aparelho). */
 export type Preferencias = { mostrarMesasLivres: boolean };
 
@@ -90,7 +96,7 @@ export type ParteDaConta = {
 export type DivisaoDaConta = { pessoas: number; concluidas: number; partes: ParteDaConta[] };
 export type Pedido = {
   id: string; status: "ABERTO" | "AGUARDANDO_NOTA" | "DIVIDIDA" | "FECHADO" | "CANCELADO";
-  comanda: { id: string; numero: number; status: string; pessoas: number; mesa: { id: string; numero: number; nome: string | null } | null };
+  comanda: { id: string; numero: number; cartao?: number | null; status: string; pessoas: number; mesa: { id: string; numero: number; nome: string | null } | null };
   turno: { id: string; numero: number };
   itens: ItemDoPedido[]; pagamentos: PagamentoDoPedido[];
   taxaServicoPercentual: string; taxaServicoRemovida: boolean;
@@ -195,7 +201,7 @@ export type CadastrosDoPdv = {
     ativa: boolean; veioDoErp: boolean; produtos: number;
   }>;
   pontosCaixa: Array<{ id: string; nome: string; ativo: boolean }>;
-  configuracao: (EstadoPdv["configuracao"] & { modoCaixa: ModoCaixa }) | null;
+  configuracao: (ConfiguracaoDoPdv & { modoCaixa: ModoCaixa } & Partial<ModosDeVenda>) | null;
 };
 
 /**
@@ -394,7 +400,7 @@ export const pdv = {
   },
 
   /** Abre sem perguntar pessoas: a divisão é decidida no fechamento. */
-  abrirComanda: (dados: { clientId: string; mesaId?: string; pessoas?: number; sessaoId: string }) => post<Pedido>("/pdv/comandas", dados),
+  abrirComanda: (dados: { clientId: string; mesaId?: string; cartao?: number; pessoas?: number; sessaoId: string }) => post<Pedido>("/pdv/comandas", dados),
   // Ações que só registram ou repetem um estado: um clientId por chamada basta (repetir não muda a conta).
   pedirConta: (comandaId: string, clientId = novoClientId()) => post<Pedido>(`/pdv/comandas/${id(comandaId)}/conta`, { clientId }),
   pessoas: (comandaId: string, pessoas: number, clientId = novoClientId()) => post<Pedido>(`/pdv/comandas/${id(comandaId)}/pessoas`, { clientId, pessoas }),
@@ -458,7 +464,7 @@ export const pdv = {
   salvar: (tipo: "produtos" | "categorias" | "mesas" | "modificadores" | "tabelas" | "terminais" | "pontos-caixa" | "ambientes", registroId: string | null, dados: unknown) =>
     chamar(`/pdv/cadastros/${tipo}${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
   mesasEmLote: (dados: { de: number; ate: number; capacidade: number | null }) => post<{ criadas: number; jaExistiam: number }>("/pdv/cadastros/mesas/lote", dados),
-  salvarConfiguracao: (dados: EstadoPdv["configuracao"] & { modoCaixa?: ModoCaixa }) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),
+  salvarConfiguracao: (dados: ConfiguracaoDoPdv & { modoCaixa?: ModoCaixa } & Partial<ModosDeVenda>) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),
 
   /** Quem sou eu no PDV: a pessoa ligada à conta do ERP, o papel e o que ela pode fazer dentro do PDV. */
   eu: () => chamar<EuNoPdv>("/pdv/eu"),
@@ -545,6 +551,7 @@ export type EuDoAparelho = {
   turnoAberto: boolean;
   ocupado: string | null;
   identificacao: Identificado | null;
+  modos?: ModosDeVenda;
   /** `cadastrarSenha`: ainda sem senha, com código do gestor valendo; a entrada pede o código. */
   pessoas: Array<{ id: string; nome: string; bloqueada: boolean; cadastrarSenha?: boolean }>;
   /** Quem pode entrar na gestão do aparelho (também sem turno aberto). */

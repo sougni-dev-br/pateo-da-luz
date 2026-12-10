@@ -17,7 +17,7 @@ import { prisma } from "../../../config/database.js";
 import { ajusteJaFeito, registrarAjuste } from "../../pdv/auditoria.service.js";
 import type { Tx } from "../../pdv/pedido.base.js";
 import { conflito, ErroDoPdv, naoEncontrado, type Autor } from "../../pdv/pdv.erros.js";
-import { numeroLivreNoBalcao } from "../../pdv/comanda.service.js";
+import { dadosParaReabrir } from "../../pdv/comanda.service.js";
 import { validarSupervisor, type Autorizacao } from "../../pdv/supervisao.service.js";
 import { copiarTrilhaParaErp, registrarNaTrilha } from "../../pdv/trilha.service.js";
 import { gerarEventoCancelamento, JustificativaInvalida, justificativaFiscal } from "../nfce/evento.js";
@@ -181,7 +181,7 @@ async function reabrirParte(tx: Tx, nota: NotaFiscal & { parteId: string }, turn
   }
   await tx.pdvParte.update({ where: { id: nota.parteId }, data: { status: "ABERTA", concluidaEm: null, trocoValor: 0 } });
   const pedido = await tx.pdvPedido.findUniqueOrThrow({
-    where: { id: nota.pedidoId }, select: { status: true, comandaId: true, comanda: { select: { mesaId: true, numero: true } } },
+    where: { id: nota.pedidoId }, select: { status: true, comandaId: true, comanda: { select: { mesaId: true, numero: true, cartao: true } } },
   });
   if (pedido.status === "FECHADO") {
     const outrasNotas = await tx.notaFiscal.count({ where: { pedidoId: nota.pedidoId, estado: "AUTORIZADA" } });
@@ -189,9 +189,8 @@ async function reabrirParte(tx: Tx, nota: NotaFiscal & { parteId: string }, turn
       where: { id: nota.pedidoId },
       data: { status: "DIVIDIDA", fechadoEm: null, fechadoPorId: null, trocoValor: 0, ...(outrasNotas === 0 ? { documentoTipo: "NAO_FISCAL" as const } : {}) },
     });
-    // O número de balcão é reaproveitado depois que a conta fecha: se outra comanda o usa agora, esta leva um novo.
-    const numero = pedido.comanda.mesaId ? undefined : await numeroLivreNoBalcao(tx, pedido.comanda.numero);
-    await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { status: "ABERTA", numero } });
+    // Balcão e cartão são reaproveitados depois que a conta fecha.
+    await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { status: "ABERTA", ...(await dadosParaReabrir(tx, pedido.comanda)) } });
   }
   return { parte, reaberta: true };
 }

@@ -15,6 +15,10 @@ import { auditar, registrarNaTrilha } from "./trilha.service.js";
 
 type Tx = Prisma.TransactionClient;
 
+/** O que a casa usa para abrir conta, como as telas recebem. */
+export const modosDeVenda = (c: { usaMesas: boolean; usaComandas: boolean; usaBalcao: boolean; comandaDe: number; comandaAte: number }) =>
+  ({ usaMesas: c.usaMesas, usaComandas: c.usaComandas, usaBalcao: c.usaBalcao, comandaDe: c.comandaDe, comandaAte: c.comandaAte });
+
 export async function configuracao(db: Tx | typeof prisma = prisma) {
   const config = await db.pdvConfiguracao.findUnique({ where: { id: "unica" } });
   if (!config) throw conflito("Configuração do PDV ausente. Rode as migrations.");
@@ -54,6 +58,7 @@ export async function estado(dono: DonoDaSessao, sessaoPedida: string | null = n
       taxaServicoPercentual: comoTexto(config.taxaServicoPercentual),
       descontoMaximoSemSupervisor: comoTexto(config.descontoMaximoSemSupervisor),
       vendaPorPesoAtiva: config.vendaPorPesoAtiva,
+      modos: modosDeVenda(config),
     },
   };
 }

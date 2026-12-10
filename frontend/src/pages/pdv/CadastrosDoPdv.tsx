@@ -2,7 +2,7 @@ import { ArrowLeft, ListPlus, Pencil, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { pdv, type CadastrosDoPdv as Dados } from "../../api/pdv";
+import { MODOS_PADRAO, pdv, type CadastrosDoPdv as Dados } from "../../api/pdv";
 import { Alert, Button, EmptyState, Switch, Tabs, TextField, abaDoPainel, idDoPainel } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import "./pdv.css";
@@ -654,7 +654,11 @@ function FormTerminal({ registro, pontos, aoFechar, aoSalvar }: { registro: Term
 
 function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
   const atual = dados.configuracao ?? { taxaServicoPercentual: "10.00", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false, modoCaixa: "FIXO" as const };
-  const [f, setF] = useState({ taxa: atual.taxaServicoPercentual.replace(".", ","), desconto: atual.descontoMaximoSemSupervisor.replace(".", ","), peso: atual.vendaPorPesoAtiva, modoCaixa: atual.modoCaixa });
+  const m = { ...MODOS_PADRAO, ...dados.configuracao };
+  const [f, setF] = useState({
+    taxa: atual.taxaServicoPercentual.replace(".", ","), desconto: atual.descontoMaximoSemSupervisor.replace(".", ","), peso: atual.vendaPorPesoAtiva, modoCaixa: atual.modoCaixa,
+    mesas: m.usaMesas, comandas: m.usaComandas, balcao: m.usaBalcao, de: String(m.comandaDe), ate: String(m.comandaAte),
+  });
   const [salvo, setSalvo] = useState(false);
   const { ocupado, erro, setErro, rodar } = useAcao();
   async function salvar(e: FormEvent) {
@@ -664,7 +668,13 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
     const desconto = valorParaEnvio(f.desconto);
     if (!taxa || Number(taxa) > 100) return setErro("Taxa de serviço: de 0 a 100%.");
     if (!desconto) return setErro("Desconto sem supervisor inválido.");
-    const ok = await rodar(() => pdv.salvarConfiguracao({ taxaServicoPercentual: taxa, descontoMaximoSemSupervisor: desconto, vendaPorPesoAtiva: f.peso, modoCaixa: f.modoCaixa }));
+    if (!f.mesas && !f.comandas && !f.balcao) return setErro("Deixe ligado pelo menos um: mesa, comanda ou balcão.");
+    const de = Number(f.de), ate = Number(f.ate);
+    if (f.comandas && !(de >= 1 && ate >= de)) return setErro("Informe a numeração das comandas: da primeira até a última.");
+    const ok = await rodar(() => pdv.salvarConfiguracao({
+      taxaServicoPercentual: taxa, descontoMaximoSemSupervisor: desconto, vendaPorPesoAtiva: f.peso, modoCaixa: f.modoCaixa,
+      usaMesas: f.mesas, usaComandas: f.comandas, usaBalcao: f.balcao, ...(f.comandas ? { comandaDe: de, comandaAte: ate } : {}),
+    }));
     if (ok !== null) { setSalvo(true); aoSalvar(); }
   }
   return (
@@ -677,6 +687,19 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
         <TextField label="Desconto sem supervisor até (R$)" inputMode="decimal" value={f.desconto} onChange={(e) => setF({ ...f, desconto: e.target.value })} disabled={!podeEditar} hint="0,00: todo desconto pede a senha do supervisor" />
       </div>
       <label className="pdv-campo pdv-campo-linha"><Switch checked={f.peso} onChange={(peso) => setF({ ...f, peso })} disabled={!podeEditar} label="Venda por quilo" /> <span>Venda por quilo ligada</span></label>
+      <fieldset className="pdv-modos" disabled={!podeEditar}>
+        <legend>O que a casa usa para abrir conta</legend>
+        <label className="pdv-campo pdv-campo-linha"><Switch checked={f.mesas} onChange={(mesas) => setF({ ...f, mesas })} disabled={!podeEditar} label="Mesas" /> <span>Mesas: a conta é pelo número da mesa</span></label>
+        <label className="pdv-campo pdv-campo-linha"><Switch checked={f.comandas} onChange={(comandas) => setF({ ...f, comandas })} disabled={!podeEditar} label="Comandas numeradas" /> <span>Comandas: a conta é pelo número do cartão que o cliente carrega</span></label>
+        <label className="pdv-campo pdv-campo-linha"><Switch checked={f.balcao} onChange={(balcao) => setF({ ...f, balcao })} disabled={!podeEditar} label="Balcão" /> <span>Balcão: venda sem número</span></label>
+        {f.comandas && (
+          <div className="pdv-linha-campos">
+            <TextField label="Primeira comanda" inputMode="numeric" maxLength={4} value={f.de} onChange={(e) => setF({ ...f, de: e.target.value.replace(/\D/g, "") })} />
+            <TextField label="Última comanda" inputMode="numeric" maxLength={4} value={f.ate} onChange={(e) => setF({ ...f, ate: e.target.value.replace(/\D/g, "") })} />
+          </div>
+        )}
+        <p className="pdv-muted">Desligar uma opção não fecha o que está aberto: só impede abrir contas novas por ela.</p>
+      </fieldset>
       <fieldset className="pdv-segmentos" disabled={!podeEditar}>
         <legend>Caixa</legend>
         <label className={f.modoCaixa === "FIXO" ? "ativo" : ""}><input type="radio" name="pdv-modo-caixa" checked={f.modoCaixa === "FIXO"} onChange={() => setF({ ...f, modoCaixa: "FIXO" })} /> Fixo por ponto</label>
