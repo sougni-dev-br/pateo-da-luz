@@ -1,0 +1,33 @@
+.sh-botao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sh-esp-2);
+  min-height: var(--sh-alvo);
+  padding: 0 20px;
+  border: 1.5px solid transparent;
+  border-radius: var(--sh-canto-m);
+  font: 600 var(--sh-texto-corpo) / 20px var(--sh-fonte-ui);
+  color: var(--sh-tinta);
+  cursor: pointer;
+  transition: background-color var(--sh-duracao), transform var(--sh-duracao);
+}
+.sh-botao--g { min-height: var(--sh-alvo-g); font-size: var(--sh-texto-g); }
+.sh-botao--xg { min-height: var(--sh-alvo-xg); font-size: var(--sh-texto-titulo-p); border-radius: var(--sh-canto-g); }
+.sh-botao--cheio { width: 100%; }
+.sh-botao--icone { width: var(--sh-alvo); padding: 0; flex: none; }
+.sh-botao--primario { background: var(--sh-acafrao); }
+.sh-botao--primario:active:not(:disabled) { background: var(--sh-acafrao-forte); }
+.sh-botao--secundario { background: var(--sh-superficie); border-color: var(--sh-tinta); }
+.sh-botao--secundario:active:not(:disabled) { background: var(--sh-superficie-2); }
+.sh-botao--escuro { background: var(--sh-tinta); color: var(--sh-papel); }
+.sh-botao--perigo { background: var(--sh-erro); color: var(--sh-superficie); }
+.sh-botao--fantasma { background: transparent; }
+.sh-botao--fantasma:active:not(:disabled) { background: var(--sh-superficie-2); }
+.sh-botao:active:not(:disabled) { transform: translateY(1px); }
+.sh-botao:disabled {
+  background: var(--sh-desabilitado);
+  border-color: transparent;
+  color: var(--sh-tinta-3);
+  cursor: not-allowed;
+}

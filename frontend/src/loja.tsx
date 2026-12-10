@@ -3,6 +3,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 
 import { TerminalDoPdv } from "./pages/pdv/TerminalDoPdv";
+import "./ui/base";
 import "./styles/tokens/index.css";
 import "./styles/global.css";
 import "./styles/kit.css";

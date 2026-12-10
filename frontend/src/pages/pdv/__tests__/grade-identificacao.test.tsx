@@ -42,7 +42,7 @@ describe("grade de identificação do aparelho", () => {
     fireEvent.click(screen.getByRole("button", { name: /Atendente A/ }));
     teclar("111222");
     expect(await screen.findByText("Nome ou senha não conferem.")).toBeTruthy();
-    expect(screen.getByLabelText("0 de 6 dígitos digitados")).toBeTruthy();
+    expect(screen.getByText("0 de 6 dígitos")).toBeTruthy();
     expect(aoIdentificar).not.toHaveBeenCalled();
   });
 
@@ -61,6 +61,6 @@ describe("grade de identificação do aparelho", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cadastrar senha" }));
     expect(await screen.findByText("Senha cadastrada. Digite-a agora para entrar.")).toBeTruthy();
     expect(aparelhoPdv.usarCodigoSenha).toHaveBeenCalledWith("p3", "ABCD-EF23", "583920");
-    expect(screen.getByLabelText("0 de 6 dígitos digitados")).toBeTruthy();
+    expect(screen.getByText("0 de 6 dígitos")).toBeTruthy();
   });
 });

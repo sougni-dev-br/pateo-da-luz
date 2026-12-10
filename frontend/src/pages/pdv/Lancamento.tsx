@@ -1,25 +1,28 @@
-import { ArrowLeft, Ban, ChefHat, CreditCard, FileText, Merge, Percent, Plus, Printer, Receipt, Repeat, UserRound, Users } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Ban, ChefHat, CreditCard, FileText, Merge, Percent, Plus, Printer, Receipt, Repeat, UserRound, Users } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { novoClientId, pdv, type Catalogo as CatalogoDados, type EstadoPdv, type ItemDoPedido, type Pedido, type ProdutoDoCatalogo } from "../../api/pdv";
-import { Alert, Button } from "../../design-system";
+import { EVENTO_IDENTIFICACAO_NECESSARIA, novoClientId, pdv, type Catalogo as CatalogoDados, type EstadoPdv, type ItemDoPedido, type Pedido, type ProdutoDoCatalogo } from "../../api/pdv";
 import { reais } from "../../lib/dinheiro";
+import { Aviso, BarraTopo, Botao, Folha, useCelular } from "../../ui";
 import { Catalogo } from "./Catalogo";
 import { ContaDoPedido, quantidadeDoItem } from "./ContaDoPedido";
 import { DialogosDaConta, type Dialogo } from "./DialogosDaConta";
 import { Fechamento } from "./Fechamento";
 import { useImpressaoDaPreConta } from "./ImpressaoPreConta";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
-import { Rascunho, type LinhaDoRascunho } from "./Rascunho";
+import { Rascunho, valorDaLinha, type LinhaDoRascunho } from "./Rascunho";
 import { tentar, useAcao } from "./useAcao";
 import { useAoVivo } from "./useAoVivo";
 import { AvisoDaProducao } from "./AvisoDaProducao";
+import "./venda.css";
 
 type Props = {
   pedidoId: string;
   configuracao: EstadoPdv["configuracao"];
   aoVoltar: () => void;
   aoTrocarDeConta: (pedidoId: string) => void;
+  /** Quem está lançando, no aparelho pareado: o botão de trocar fica no topo da conta. */
+  acoesDoTopo?: ReactNode;
 };
 
 /** Teclas do PDV. As de função valem até dentro do campo de busca; as outras, só fora dos campos. Exportada para teste. */
@@ -60,7 +63,14 @@ function motivoSemItens(status: string) {
   return `Esta conta está ${status === "FECHADO" ? "fechada" : "cancelada"}: não aceita itens.`;
 }
 
-export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }: Props) {
+export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, acoesDoTopo }: Props) {
+  const celular = useCelular();
+  // A grade de nomes abre por cima da tela: a folha da conta sai da frente (o rascunho fica).
+  useEffect(() => {
+    const recolher = () => setAbaMobile("produtos");
+    window.addEventListener(EVENTO_IDENTIFICACAO_NECESSARIA, recolher);
+    return () => window.removeEventListener(EVENTO_IDENTIFICACAO_NECESSARIA, recolher);
+  }, []);
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [catalogo, setCatalogo] = useState<CatalogoDados | null>(null);
   const [erroCatalogo, setErroCatalogo] = useState<string | null>(null);
@@ -121,6 +131,8 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
       if (igual) return atual.map((l) => (l === igual ? { ...l, clientId: novoClientId(), quantidade: Math.min(999, l.quantidade + quantidade) } : l));
       return [...atual, { chave: novoClientId(), clientId: novoClientId(), produto, quantidade: produto.tipo === "PESO" ? 0 : Math.min(999, quantidade), modificadorIds: [], observacao: "" }];
     });
+    // O peso é digitado na conta: no celular ela fica recolhida, então abre.
+    if (produto.tipo === "PESO") setAbaMobile("conta");
   }, []);
 
   const lancar = useCallback(async () => {
@@ -132,7 +144,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
       observacao: l.observacao.trim() || undefined,
     }));
     const atualizado = await rodar(() => pdv.lancar(pedido.id, itens));
-    if (atualizado) { setPedido(atualizado); setRascunho([]); buscaRef.current?.focus(); return; }
+    if (atualizado) { setPedido(atualizado); setRascunho([]); setAbaMobile("produtos"); buscaRef.current?.focus(); return; }
     // Falhou: a gravação pode ter chegado ao servidor. Relê a conta para o operador ver o que entrou;
     // reenviar o rascunho igual não duplica (mesmo clientId), e mudar a linha gera um clientId novo.
     void pdv.pedido(pedido.id).then(setPedido).catch(() => undefined);
@@ -180,8 +192,13 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
 
   if (!pedido) {
     return erro
-      ? <Alert tone="error">{erro} <Button size="sm" variant="secondary" onClick={aoVoltar}>Voltar às mesas</Button></Alert>
-      : <p className="pdv-muted">Carregando a conta…</p>;
+      ? (
+        <div className="sh sh-venda">
+          <Aviso tom="erro" titulo={erro} />
+          <Botao variante="secundario" onClick={aoVoltar}>Voltar às mesas</Botao>
+        </div>
+      )
+      : <p className="sh sh-venda sh-carregando">Carregando a conta…</p>;
   }
 
   const titulo = pedido.comanda.mesa ? `Mesa ${pedido.comanda.mesa.numero}` : `Balcão · comanda ${pedido.comanda.numero}`;
@@ -218,81 +235,113 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta }
     if (pessoas !== pedido.comanda.pessoas) void rodar(async () => atualizar(await pdv.pessoas(pedido.comanda.id, pessoas)));
   };
 
-  return (
-    <div className="pdv-lancamento">
-      <header className="pdv-lancamento-topo">
-        <button type="button" className="pdv-link" onClick={aoVoltar} aria-keyshortcuts="F3"><ArrowLeft size={16} aria-hidden /> Mesas <span aria-hidden>(F3)</span></button>
-        <h1>{titulo}</h1>
-        <span className={`pdv-selo pdv-selo-${pedido.status.toLowerCase()}`}>{ROTULO_DO_STATUS[pedido.status] ?? pedido.status}{pedido.status === "ABERTO" && pedido.comanda.status === "CONTA_PEDIDA" ? " · conta pedida" : ""}</span>
+  const status = `${ROTULO_DO_STATUS[pedido.status] ?? pedido.status}${pedido.status === "ABERTO" && pedido.comanda.status === "CONTA_PEDIDA" ? " · conta pedida" : ""}`;
+  const itensAtivos = pedido.itens.filter((item) => item.status === "ATIVO").length;
+  const novos = rascunho.reduce((s, l) => s + valorDaLinha(l, catalogo?.modificadores ?? []), 0);
+  // No celular a conta é uma folha; o pagamento ocupa a tela.
+  const contaEmFolha = celular && painel === "conta";
+
+  const conta = (
+    <>
+      <div className="sh-conta__cabecalho">
+        <p><strong>{itensAtivos} {itensAtivos === 1 ? "item" : "itens"} na conta</strong></p>
         <div className="pdv-contador pdv-contador-pequeno" role="group" aria-label="Pessoas na mesa">
-          <Users size={14} aria-hidden />
+          <Users size={18} aria-hidden />
           <button type="button" aria-label="Menos uma pessoa" onClick={() => mudarPessoas(-1)} disabled={!aberto || ocupado}>−</button>
           <output aria-live="polite">{pedido.comanda.pessoas}</output>
           <button type="button" aria-label="Mais uma pessoa" onClick={() => mudarPessoas(1)} disabled={!aberto || ocupado}>+</button>
         </div>
-      </header>
+      </div>
+      <div className="pdv-conta-abas" role="tablist" aria-label="Conta ou pagamento">
+        <button type="button" role="tab" aria-selected={painel === "conta"} onClick={() => setPainel("conta")}><Receipt size={18} aria-hidden /> Conta</button>
+        <button type="button" role="tab" aria-selected={painel === "pagar"} onClick={() => setPainel("pagar")} disabled={pedido.status === "CANCELADO"}><CreditCard size={18} aria-hidden /> Pagar (F4)</button>
+      </div>
 
-      <nav className="pdv-abas-mobile" aria-label="Seções da conta">
-        <button type="button" aria-pressed={abaMobile === "produtos"} onClick={() => setAbaMobile("produtos")}>Produtos{rascunho.length ? ` (${rascunho.length})` : ""}</button>
-        <button type="button" aria-pressed={abaMobile === "conta"} onClick={() => setAbaMobile("conta")}>Conta · {reais(pedido.totais.total)}</button>
-      </nav>
+      {painel === "conta" ? (
+        <>
+          {aberto && (
+            <Rascunho linhas={rascunho} modificadores={catalogo?.modificadores ?? []} enviando={ocupado}
+              aoMudar={(id, mudanca) => setRascunho((atual) => atual.map((l) => (l.chave === id ? { ...l, ...mudanca, clientId: novoClientId() } : l)))}
+              aoRemover={(id) => setRascunho((atual) => atual.filter((l) => l.chave !== id))}
+              aoLancar={() => void lancar()} />
+          )}
+          <ContaDoPedido pedido={pedido} editavel={Boolean(aberto)}
+            aoCancelarItem={cancelarItem}
+            aoTransferirItem={(item) => setDialogo({ tipo: "item", itemId: item.id, descricao: `${quantidadeDoItem(item)} ${item.descricao}` })}
+            aoObservar={(item) => setDialogo({ tipo: "observacao", itemId: item.id, descricao: item.descricao, atual: item.observacao ?? "" })} />
+          {aberto && (
+            <div className="pdv-acoes-conta">
+              <Botao variante="secundario" icone={<ChefHat size={18} aria-hidden />} disabled={ocupado || naoEnviados.length === 0}
+                onClick={() => void rodar(async () => setPedido(await pdv.enviar(pedido.id, naoEnviados)))}>
+                Enviar para produção{naoEnviados.length ? ` (${naoEnviados.length})` : ""}
+              </Botao>
+              <Botao variante="secundario" icone={<Printer size={18} aria-hidden />} onClick={() => void preConta()} disabled={ocupado}>Pré-conta (F2)</Botao>
+              <Botao variante="secundario" icone={<FileText size={18} aria-hidden />} disabled={ocupado || pedido.comanda.status === "CONTA_PEDIDA"}
+                onClick={() => void rodar(async () => setPedido(await pdv.pedirConta(pedido.comanda.id)))}>Pedir a conta</Botao>
+              <details className="sh-mais">
+                <summary>Mais ações</summary>
+                <div>
+                  <Botao variante="secundario" icone={<Percent size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "desconto" })}>Desconto</Botao>
+                  <Botao variante="secundario" icone={<Plus size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "acrescimo" })}>Acréscimo</Botao>
+                  <Botao variante="secundario" onClick={() => alternarTaxa()} disabled={ocupado}>{pedido.taxaServicoRemovida ? "Reaplicar serviço" : "Remover serviço"}</Botao>
+                  <Botao variante="secundario" icone={<UserRound size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "consumidor" })}>
+                    {pedido.consumidorFinal ? `${pedido.consumidorTipo} final ${pedido.consumidorFinal}` : "CPF/CNPJ"}
+                  </Botao>
+                  {pedido.comanda.mesa && <Botao variante="secundario" icone={<Repeat size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "mesa" })}>Mudar de mesa</Botao>}
+                  <Botao variante="secundario" icone={<Merge size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "juntar" })} disabled={temPagamento}>Juntar contas</Botao>
+                  <Botao variante="perigo" icone={<Ban size={18} aria-hidden />} onClick={() => cancelarConta()} disabled={temPagamento}
+                    title={temPagamento ? "Estorne os pagamentos antes de cancelar" : undefined}>Cancelar conta</Botao>
+                </div>
+              </details>
+            </div>
+          )}
+        </>
+      ) : (
+        <Fechamento pedido={pedido} credenciadoras={catalogo?.credenciadoras ?? []} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} aoFechar={aoVoltar} />
+      )}
+    </>
+  );
 
-      {erro && <div ref={avisoRef}><Alert tone="error">{erro}</Alert></div>}
+  return (
+    <div className="sh sh-venda pdv-lancamento">
+      <BarraTopo
+        titulo={titulo} subtitulo={`${status} · ${pedido.comanda.pessoas} ${pedido.comanda.pessoas === 1 ? "pessoa" : "pessoas"}`}
+        aoVoltar={aoVoltar} atalhoVoltar="F3" textoVoltar={<>Mesas <span aria-hidden>(F3)</span></>}
+        acoes={acoesDoTopo}
+      />
+
+      {erro && <div ref={avisoRef}><Aviso tom="erro" titulo={erro} /></div>}
       <AvisoDaProducao pedido={pedido} aoAtualizar={atualizar} />
 
-      <div className="pdv-lancamento-corpo">
+      <div className={`pdv-lancamento-corpo${painel === "pagar" ? " sh-pagando" : ""}`}>
         {/* Conta à esquerda e produtos à direita, como no caixa que a equipe já usa. */}
-        <div className={`pdv-coluna-conta${abaMobile === "conta" ? " ativa" : ""}`}>
-          <div className="pdv-conta-abas" role="tablist" aria-label="Conta ou pagamento">
-            <button type="button" role="tab" aria-selected={painel === "conta"} onClick={() => setPainel("conta")}><Receipt size={15} aria-hidden /> Conta</button>
-            <button type="button" role="tab" aria-selected={painel === "pagar"} onClick={() => setPainel("pagar")} disabled={pedido.status === "CANCELADO"}><CreditCard size={15} aria-hidden /> Pagar (F4)</button>
-          </div>
-
-          {painel === "conta" ? (
-            <>
-              <ContaDoPedido pedido={pedido} editavel={Boolean(aberto)}
-                aoCancelarItem={cancelarItem}
-                aoTransferirItem={(item) => setDialogo({ tipo: "item", itemId: item.id, descricao: `${quantidadeDoItem(item)} ${item.descricao}` })}
-                aoObservar={(item) => setDialogo({ tipo: "observacao", itemId: item.id, descricao: item.descricao, atual: item.observacao ?? "" })} />
-              {aberto && (
-                <div className="pdv-acoes-conta">
-                  <Button size="sm" variant="secondary" leadingIcon={<ChefHat size={14} aria-hidden />} disabled={ocupado || naoEnviados.length === 0}
-                    onClick={() => void rodar(async () => setPedido(await pdv.enviar(pedido.id, naoEnviados)))}>
-                    Enviar para produção{naoEnviados.length ? ` (${naoEnviados.length})` : ""}
-                  </Button>
-                  <Button size="sm" variant="secondary" leadingIcon={<Printer size={14} aria-hidden />} onClick={() => void preConta()} disabled={ocupado}>Pré-conta (F2)</Button>
-                  <Button size="sm" variant="secondary" leadingIcon={<FileText size={14} aria-hidden />} disabled={ocupado || pedido.comanda.status === "CONTA_PEDIDA"}
-                    onClick={() => void rodar(async () => setPedido(await pdv.pedirConta(pedido.comanda.id)))}>Pedir a conta</Button>
-                  <Button size="sm" variant="secondary" leadingIcon={<Percent size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "desconto" })}>Desconto</Button>
-                  <Button size="sm" variant="secondary" leadingIcon={<Plus size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "acrescimo" })}>Acréscimo</Button>
-                  <Button size="sm" variant="secondary" onClick={() => alternarTaxa()} disabled={ocupado}>{pedido.taxaServicoRemovida ? "Reaplicar serviço" : "Remover serviço"}</Button>
-                  <Button size="sm" variant="secondary" leadingIcon={<UserRound size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "consumidor" })}>
-                    {pedido.consumidorFinal ? `${pedido.consumidorTipo} final ${pedido.consumidorFinal}` : "CPF/CNPJ"}
-                  </Button>
-                  {pedido.comanda.mesa && <Button size="sm" variant="secondary" leadingIcon={<Repeat size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "mesa" })}>Mudar de mesa</Button>}
-                  <Button size="sm" variant="secondary" leadingIcon={<Merge size={14} aria-hidden />} onClick={() => setDialogo({ tipo: "juntar" })} disabled={temPagamento}>Juntar contas</Button>
-                  <Button size="sm" variant="danger" leadingIcon={<Ban size={14} aria-hidden />} onClick={() => cancelarConta()} disabled={temPagamento}
-                    title={temPagamento ? "Estorne os pagamentos antes de cancelar" : undefined}>Cancelar conta</Button>
-                </div>
-              )}
-            </>
-          ) : (
-            <Fechamento pedido={pedido} credenciadoras={catalogo?.credenciadoras ?? []} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} aoFechar={aoVoltar} />
-          )}
-        </div>
-        <div className={`pdv-coluna-produtos${abaMobile === "produtos" ? " ativa" : ""}`}>
-          {aberto ? (
-            <>
+        {!contaEmFolha && <div className="pdv-coluna-conta">{conta}</div>}
+        {(!celular || painel === "conta") && (
+          <div className="pdv-coluna-produtos">
+            {aberto ? (
               <Catalogo ref={buscaRef} catalogo={catalogo} erro={erroCatalogo} desabilitado={ocupado} aoEscolher={escolher} aoEnterVazio={() => void lancar()} />
-              <Rascunho linhas={rascunho} modificadores={catalogo?.modificadores ?? []} enviando={ocupado}
-                aoMudar={(id, mudanca) => setRascunho((atual) => atual.map((l) => (l.chave === id ? { ...l, ...mudanca, clientId: novoClientId() } : l)))}
-                aoRemover={(id) => setRascunho((atual) => atual.filter((l) => l.chave !== id))}
-                aoLancar={() => void lancar()} />
-            </>
-          ) : <Alert tone="info">{motivoSemItens(pedido.status)}</Alert>}
-        </div>
-
+            ) : <Aviso tom="aviso" titulo={motivoSemItens(pedido.status)} />}
+          </div>
+        )}
       </div>
+
+      {contaEmFolha && (
+        <>
+          <div className="sh-barra-conta">
+            <p>
+              <span>{itensAtivos} {itensAtivos === 1 ? "item" : "itens"} na conta{rascunho.length ? ` · ${rascunho.length} a lançar` : ""}</span>
+              <strong className="sh-num">{reais(pedido.totais.total)}{novos ? ` + ${reais(novos)}` : ""}</strong>
+            </p>
+            <Botao tamanho="g" onClick={() => setAbaMobile("conta")}>Ver conta</Botao>
+          </div>
+          <Folha aberta={abaMobile === "conta"} aoFechar={() => setAbaMobile("produtos")} titulo={`Conta · ${titulo}`}>
+            <div className="sh-venda sh-conta">
+              {erro && <Aviso tom="erro" titulo={erro} />}
+              {conta}
+            </div>
+          </Folha>
+        </>
+      )}
 
       <DialogosDaConta dialogo={dialogo} configuracao={configuracao} pedido={pedido} aoFechar={() => setDialogo(null)} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} />
       <PinDeSupervisor pedido={autorizacao} aoFechar={() => setAutorizacao(null)} />

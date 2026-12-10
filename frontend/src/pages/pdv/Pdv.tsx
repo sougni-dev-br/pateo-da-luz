@@ -14,6 +14,8 @@ import { tentar, useAcao } from "./useAcao";
 import { AvisoDoEu } from "./AvisoDoEu";
 import { useEuNoPdv } from "./useEuNoPdv";
 import { useTelaCheia } from "./useTelaCheia";
+import { Aviso, Botao, Campo, Seletor } from "../../ui";
+import "./entrada.css";
 
 /** Caminho de volta à tela inicial nas telas de carregamento, abertura do turno e escolha do terminal. */
 const VOLTAR_AO_INICIO = <Link className="pdv-link pdv-link-discreto" to="/pdv"><House size={16} aria-hidden /> Início do PDV</Link>;
@@ -127,8 +129,8 @@ export function AberturaDoTurno({ estado, podeAbrir, aoAbrir, noAparelho = false
 
   if (!podeAbrir) {
     return (
-      <div className="pdv">
-        <EmptyState title="O caixa ainda não foi aberto" description="Peça a quem abre o turno do caixa no PDV para abrir o turno antes de começar a vender." />
+      <div className="sh sh-abertura">
+        <Aviso tom="aviso" titulo="O caixa ainda não foi aberto">Peça a quem abre o turno do caixa no PDV para abrir o turno antes de começar a vender.</Aviso>
       </div>
     );
   }
@@ -166,33 +168,29 @@ export function AberturaDoTurno({ estado, podeAbrir, aoAbrir, noAparelho = false
 
   const semPonto = fixo && estado.pontosCaixa.length === 0;
   return (
-    <div className="pdv pdv-centro">
-      <form className="pdv-cartao pdv-abertura" onSubmit={abrir}>
-        <h1>Abrir o caixa</h1>
-        <p className="pdv-muted">O turno do PDV é separado do formulário do Caixa Operacional Diário e não grava no faturamento.</p>
+    <div className="sh sh-abertura">
+      <form onSubmit={abrir}>
+        <h1 className="sh-disp sh-titulo">Abrir o caixa</h1>
+        <p>O turno do PDV é separado do formulário do Caixa Operacional Diário e não grava no faturamento.</p>
         {pendentes.length > 0 && (
-          <Alert tone="warning">
-            Há turno de dia anterior por conferir. {noAparelho ? "Confira os caixas na aba Turno" : <Link to="/pdv/turno">Conferir os caixas</Link>} antes de abrir, ou peça a liberação de quem confere.
-          </Alert>
+          <Aviso tom="aviso" titulo="Há turno de dia anterior por conferir.">
+            {noAparelho ? "Confira os caixas em Gestão › Turno" : <Link to="/pdv/turno">Conferir os caixas</Link>} antes de abrir, ou peça a liberação de quem confere.
+          </Aviso>
         )}
-        <fieldset className="pdv-segmentos">
-          <legend>Turno</legend>
-          {([1, 2] as const).map((n) => (
-            <label key={n} className={numero === n ? "ativo" : ""}>
-              <input type="radio" name="turno" checked={numero === n} onChange={() => setNumero(n)} /> {n}º turno
-            </label>
-          ))}
-        </fieldset>
-        {semPonto && <Alert tone="warning">Nenhum ponto de caixa ativo. {noAparelho ? "Cadastre um ponto de caixa na aba Cadastros." : <Link to="/pdv/cadastros?aba=pontos">Cadastrar um ponto de caixa</Link>}</Alert>}
+        <Seletor
+          rotulo="Turno do Caixa Operacional Diário" valor={numero === 1 ? "1" : "2"} aoMudar={(v) => setNumero(v === "1" ? 1 : 2)}
+          opcoes={[{ valor: "1", rotulo: "1º turno" }, { valor: "2", rotulo: "2º turno" }]}
+        />
+        {semPonto && <Aviso tom="aviso" titulo="Nenhum ponto de caixa ativo.">{noAparelho ? "Cadastre um ponto de caixa em Gestão › Cadastros." : <Link to="/pdv/cadastros?aba=pontos">Cadastrar um ponto de caixa</Link>}</Aviso>}
         {fixo && estado.pontosCaixa.map((ponto, i) => (
-          <TextField key={ponto.id} label={estado.pontosCaixa.length === 1 ? "Fundo de troco (R$)" : `Fundo de troco · ${ponto.nome} (R$)`} inputMode="decimal"
+          <Campo key={ponto.id} rotulo={estado.pontosCaixa.length === 1 ? "Fundo de troco (R$)" : `Fundo de troco · ${ponto.nome} (R$)`} inputMode="decimal"
             value={fundos[ponto.id] ?? ""} onChange={(e) => setFundos((atual) => ({ ...atual, [ponto.id]: e.target.value }))} placeholder="0,00" autoFocus={i === 0}
-            hint={fundos[ponto.id] && !Number.isNaN(centavos(fundos[ponto.id])) ? reais(centavos(fundos[ponto.id])) : "Dinheiro na gaveta antes da primeira venda"} />
+            ajuda={fundos[ponto.id] && !Number.isNaN(centavos(fundos[ponto.id])) ? reais(centavos(fundos[ponto.id])) : "Dinheiro na gaveta antes da primeira venda"} />
         ))}
-        {!fixo && <p className="pdv-muted">Caixa por pessoa: depois de abrir o turno, cada pessoa abre o próprio caixa, com o próprio fundo, em Turno do caixa.</p>}
-        {erro && <Alert tone="error">{erro}</Alert>}
-        <Button type="submit" disabled={ocupado || semPonto}>{ocupado ? "Abrindo…" : "Abrir o turno"}</Button>
-        {pendentes.length > 0 && <Button type="button" variant="secondary" disabled={ocupado || semPonto} onClick={pedirLiberacao}>Abrir com liberação</Button>}
+        {!fixo && <p>Caixa por pessoa: depois de abrir o turno, cada pessoa abre o próprio caixa, com o próprio fundo, em Turno do caixa.</p>}
+        {erro && <Aviso tom="erro" titulo={erro} />}
+        <Botao type="submit" tamanho="xg" cheio disabled={ocupado || semPonto}>{ocupado ? "Abrindo…" : `Abrir caixa do ${numero}º turno`}</Botao>
+        {pendentes.length > 0 && <Botao variante="secundario" cheio disabled={ocupado || semPonto} onClick={pedirLiberacao}>Abrir com liberação</Botao>}
       </form>
       <PinDeSupervisor pedido={liberando} aoFechar={() => setLiberando(null)} />
     </div>

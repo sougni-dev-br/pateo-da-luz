@@ -1,14 +1,16 @@
-import { LogOut, ShieldCheck, UserRound } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { LogOut, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { EVENTO_GESTOR_NEGADO, pdv, usarGestor, type EstadoPdv, type EuDoAparelho } from "../../api/pdv";
-import { Alert, Button, TextField } from "../../design-system";
+import { Alert, Button } from "../../design-system";
+import { Aviso, BarraTopo, Botao, BotaoAtendente, Painel, TAMANHO_DO_PIN, TecladoPIN } from "../../ui";
 import { CadastrosDoPdv } from "./CadastrosDoPdv";
 import { FiscalDoPdv } from "./fiscal/FiscalDoPdv";
 import { AberturaDoTurno } from "./Pdv";
 import { TurnoDoCaixa } from "./TurnoDoCaixa";
 import { mensagemDe } from "./useAcao";
 import { useEuNoPdv } from "./useEuNoPdv";
+import "./entrada.css";
 
 /** Parado tanto tempo, a gestão fecha sozinha e apaga nome e senha da memória. Tela apagada ou em segundo plano: na hora. */
 export const GESTAO_PARADA_MS = 90 * 1000;
@@ -21,7 +23,12 @@ type Aba = "turno" | "cadastros" | "fiscal";
  * PDV. Nome e senha ficam só em memória e vão em cada chamada; o servidor confere de novo a cada ação. Sair, ficar
  * parado ou ter a senha recusada apaga os dois.
  */
-export function GestaoNoAparelho({ gestores, aoSair }: { gestores: Gestor[]; aoSair: () => void }) {
+export function GestaoNoAparelho({ gestores, aoSair, abrirCaixa }: {
+  gestores: Gestor[];
+  aoSair: () => void;
+  /** Veio de "Abrir caixa": esta é a tela de início, que fica atrás do PIN; aberto o turno, a gestão fecha. */
+  abrirCaixa?: ReactNode;
+}) {
   const [dentro, setDentro] = useState<Gestor | null>(null);
 
   const sair = useCallback(() => {
@@ -56,19 +63,31 @@ export function GestaoNoAparelho({ gestores, aoSair }: { gestores: Gestor[]; aoS
     };
   }, [dentro, sair]);
 
+  if (!dentro && abrirCaixa) return <>{abrirCaixa}<SenhaParaAbrir gestores={gestores} aoEntrar={setDentro} aoCancelar={sair} /></>;
   if (!dentro) return <EntradaDoGestor gestores={gestores} aoEntrar={setDentro} aoVoltar={sair} />;
+  if (abrirCaixa) {
+    // Veio de "Abrir caixa": só o turno e o fundo de troco, sem as abas da gestão.
+    return (
+      <main className="sh sh-inicio">
+        <BarraTopo titulo="Abrir caixa" subtitulo={dentro.nome} aoVoltar={sair} />
+        <TurnoNaGestao aoAbrirCaixa={sair} />
+      </main>
+    );
+  }
   return <PainelDaGestao gestor={dentro} aoSair={sair} />;
 }
 
-function EntradaDoGestor({ gestores, aoEntrar, aoVoltar }: { gestores: Gestor[]; aoEntrar: (gestor: Gestor) => void; aoVoltar: () => void }) {
+/** Escolhe o nome e digita a senha. Só guarda a senha depois de o servidor aceitar. */
+function useSenhaDoGestor(aoEntrar: (gestor: Gestor) => void) {
   const [escolhido, setEscolhido] = useState<Gestor | null>(null);
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
-  async function entrar(e: FormEvent) {
-    e.preventDefault();
-    if (!escolhido) return;
+  const escolher = (gestor: Gestor | null) => { setEscolhido(gestor); setSenha(""); setErro(null); };
+
+  async function entrar() {
+    if (!escolhido || senha.length !== TAMANHO_DO_PIN || enviando) return;
     setEnviando(true);
     setErro(null);
     usarGestor({ id: escolhido.id, senha });
@@ -84,36 +103,61 @@ function EntradaDoGestor({ gestores, aoEntrar, aoVoltar }: { gestores: Gestor[];
     }
   }
 
+  return { escolhido, escolher, senha, setSenha, erro, enviando, entrar };
+}
+
+function PainelDaSenha({ senha, rotulo }: { senha: ReturnType<typeof useSenhaDoGestor>; rotulo: string }) {
+  const { escolhido, escolher, erro, enviando } = senha;
+  if (!escolhido) return null;
   return (
-    <main className="pdv pdv-centro pdvt-tela">
-      <section className="pdv-cartao pdv-abertura" aria-labelledby="pdvt-gestao-titulo">
-        <h1 id="pdvt-gestao-titulo">Gestão do PDV</h1>
-        <p className="pdv-muted">
+    <div className="sh-senha">
+      {erro && <Aviso tom="erro" titulo={erro} />}
+      <TecladoPIN valor={senha.senha} aoMudar={senha.setSenha} aoConfirmar={() => void senha.entrar()} ocupado={enviando} rotuloConfirmar={enviando ? "Entrando…" : rotulo} />
+      <Botao variante="secundario" cheio onClick={() => escolher(null)} disabled={enviando}>Não sou {escolhido.nome}</Botao>
+    </div>
+  );
+}
+
+const SEM_GESTOR = "Ninguém com senha do PDV administra os cadastros. Peça a quem usa o ERP para dar essa permissão.";
+
+function NomesDosGestores({ gestores, aoEscolher }: { gestores: Gestor[]; aoEscolher: (gestor: Gestor) => void }) {
+  if (gestores.length === 0) return <Aviso tom="aviso" titulo={SEM_GESTOR} />;
+  return (
+    <div className="sh-senha__nomes">
+      {gestores.map((g) => <BotaoAtendente key={g.id} nome={g.nome} onClick={() => aoEscolher(g)} />)}
+    </div>
+  );
+}
+
+function EntradaDoGestor({ gestores, aoEntrar, aoVoltar }: { gestores: Gestor[]; aoEntrar: (gestor: Gestor) => void; aoVoltar: () => void }) {
+  const senha = useSenhaDoGestor(aoEntrar);
+  return (
+    <main className="sh sh-inicio">
+      <BarraTopo titulo="Gestão do PDV" aoVoltar={aoVoltar} />
+      <section className="sh-quem">
+        <p>
           Para abrir o turno e mexer nos cadastros e no fiscal sem o ERP. Só quem administra os cadastros do PDV entra. A senha é pedida de novo
           a cada ação no servidor e esquecida ao sair, ao apagar a tela ou depois de 90 segundos parado.
         </p>
-        {gestores.length === 0 && <Alert tone="warning">Ninguém com senha do PDV administra os cadastros. Peça a quem usa o ERP para dar essa permissão.</Alert>}
-        {!escolhido ? (
-          <div className="pdvt-nomes">
-            {gestores.map((g) => (
-              <button key={g.id} type="button" className="pdvt-nome" onClick={() => { setEscolhido(g); setErro(null); }}>
-                <UserRound size={22} aria-hidden />
-                <strong>{g.nome}</strong>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <form className="pdv-form" onSubmit={entrar} autoComplete="off">
-            <TextField label={`Senha do PDV de ${escolhido.nome}`} type="password" inputMode="numeric" autoFocus value={senha}
-              onChange={(e) => setSenha(e.target.value.replace(/\D/g, "").slice(0, 6))} />
-            {erro && <Alert tone="error">{erro}</Alert>}
-            <Button type="submit" disabled={enviando || senha.length !== 6}>{enviando ? "Entrando…" : "Entrar na gestão"}</Button>
-            <Button type="button" variant="secondary" onClick={() => { setEscolhido(null); setSenha(""); }}>Não sou {escolhido.nome}</Button>
-          </form>
-        )}
-        <Button variant="secondary" onClick={aoVoltar}>Voltar</Button>
+        <NomesDosGestores gestores={gestores} aoEscolher={senha.escolher} />
       </section>
+      <Painel aberta={Boolean(senha.escolhido)} aoFechar={() => senha.escolher(null)} titulo={senha.escolhido?.nome ?? ""} descricao="Digite a sua senha do PDV.">
+        <PainelDaSenha senha={senha} rotulo="Entrar na gestão" />
+      </Painel>
     </main>
+  );
+}
+
+/** Tela 3b: a senha do gerente por cima do início, para abrir o caixa. */
+function SenhaParaAbrir({ gestores, aoEntrar, aoCancelar }: { gestores: Gestor[]; aoEntrar: (gestor: Gestor) => void; aoCancelar: () => void }) {
+  const senha = useSenhaDoGestor(aoEntrar);
+  const unico = gestores.length === 1 ? gestores[0] : null;
+  const { escolhido, escolher } = senha;
+  useEffect(() => { if (unico && !escolhido) escolher(unico); }, [unico]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Painel aberta aoFechar={aoCancelar} titulo="PIN do gerente" descricao={escolhido ? `Para abrir o caixa, ${escolhido.nome} digita a senha.` : "Quem vai abrir o caixa?"}>
+      {escolhido ? <PainelDaSenha senha={senha} rotulo="Confirmar" /> : <NomesDosGestores gestores={gestores} aoEscolher={escolher} />}
+    </Painel>
   );
 }
 
@@ -145,7 +189,7 @@ function PainelDaGestao({ gestor, aoSair }: { gestor: Gestor; aoSair: () => void
 }
 
 /** Sem turno: abrir (com liberação, se houver dia anterior por conferir). Com turno: o Turno do caixa do ERP, sem o que é só do ERP. */
-function TurnoNaGestao() {
+function TurnoNaGestao({ aoAbrirCaixa }: { aoAbrirCaixa?: () => void }) {
   const quem = useEuNoPdv();
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -162,6 +206,6 @@ function TurnoNaGestao() {
 
   if (erro) return <Alert tone="error">{erro} <Button size="sm" variant="secondary" onClick={() => void carregar()}>Tentar de novo</Button></Alert>;
   if (!estado || quem.carregando) return <p className="pdv-muted">Carregando…</p>;
-  if (!estado.turno) return <AberturaDoTurno estado={estado} podeAbrir={quem.pode("pdv-turno", "create")} aoAbrir={() => void carregar()} noAparelho />;
+  if (!estado.turno) return <AberturaDoTurno estado={estado} podeAbrir={quem.pode("pdv-turno", "create")} aoAbrir={aoAbrirCaixa ?? (() => void carregar())} noAparelho />;
   return <TurnoDoCaixa noAparelho />;
 }

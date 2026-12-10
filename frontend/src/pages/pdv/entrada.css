@@ -1,0 +1,81 @@
+/* Telas de entrada do Shine PDV (parear, início, identificação e senha). */
+.sh .sh-titulo, .sh-titulo { margin: 0; font-size: var(--sh-texto-titulo); line-height: var(--sh-altura-titulo); color: var(--sh-tinta); }
+
+/* ── 1 · Parear ── */
+.sh-parear { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); }
+.sh-parear__guia { display: none; }
+.sh-parear__form {
+  width: min(480px, 100%);
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: calc(var(--sh-esp-6) + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(var(--sh-esp-5) + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
+}
+.sh-parear__explica { margin: var(--sh-esp-2) 0 0; color: var(--sh-tinta-2); font-weight: 500; }
+
+@media (min-width: 768px) {
+  .sh-parear { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .sh-parear__guia { display: flex; flex-direction: column; gap: 40px; padding: 56px 40px; background: var(--sh-acafrao); color: var(--sh-tinta); }
+  /* No açafrão, o ladrilho do símbolo vira tinta para não sumir no fundo. */
+  .sh-parear__guia .sh-simbolo rect { fill: var(--sh-tinta); }
+  .sh-parear__guia .sh-simbolo path { fill: var(--sh-acafrao); }
+  .sh-parear__guia ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 20px; }
+  .sh-parear__guia li { display: flex; gap: var(--sh-esp-4); align-items: center; font-weight: 600; font-size: var(--sh-texto-g); line-height: var(--sh-altura-g); }
+  .sh-parear__guia li span { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--sh-tinta); color: var(--sh-acafrao); font-size: var(--sh-texto-g); }
+  .sh-parear__nota { margin: auto 0 0; font-weight: 600; }
+  .sh-parear__form { align-self: center; }
+  .sh-parear__logo { display: none; }
+}
+
+/* ── 2 e 3 · Início ── */
+.sh-inicio { min-height: 100dvh; display: flex; flex-direction: column; }
+.sh-fechado {
+  width: min(560px, 100%);
+  margin: 0 auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sh-esp-4);
+  padding: var(--sh-esp-5) 20px calc(var(--sh-esp-5) + env(safe-area-inset-bottom));
+}
+.sh-fechado p { margin: 0; color: var(--sh-tinta-2); font-weight: 500; }
+.sh-fechado__icone { width: 72px; height: 72px; display: flex; align-items: center; justify-content: center; border-radius: var(--sh-canto-xg); background: var(--sh-superficie-2); }
+.sh-fechado__acoes { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.sh-fechado .sh-fechado__nota { text-align: center; font-size: var(--sh-texto-p); color: var(--sh-tinta-3); }
+
+@media (min-width: 768px) {
+  .sh-fechado {
+    flex: none;
+    margin: auto;
+    padding: 40px;
+    border: 1px solid var(--sh-linha);
+    border-radius: var(--sh-canto-g);
+    background: var(--sh-superficie);
+    box-shadow: var(--sh-sombra-1);
+  }
+  .sh-fechado__acoes { margin-top: var(--sh-esp-2); }
+}
+
+/* ── Quem vai atender ── */
+.sh-quem { width: min(1080px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: var(--sh-esp-4); padding: var(--sh-esp-5) var(--sh-esp-4) calc(var(--sh-esp-5) + env(safe-area-inset-bottom)); }
+.sh-quem > p { margin: calc(-1 * var(--sh-esp-3)) 0 0; color: var(--sh-tinta-3); font-weight: 500; }
+.sh-quem__grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sh-esp-3); }
+@media (min-width: 768px) {
+  .sh-quem { padding: var(--sh-esp-6); }
+  .sh .sh-quem .sh-titulo { font-size: var(--sh-texto-display); line-height: var(--sh-altura-display); }
+  .sh-quem__grade { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sh-quem__grade .sh-atendente { min-height: 96px; font-size: var(--sh-texto-titulo-p); }
+}
+/* Por cima da conta: a conta continua montada embaixo (o rascunho não se perde). */
+.sh-quem-por-cima { position: fixed; inset: 0; z-index: 50; overflow-y: auto; }
+
+/* ── Senha ── */
+.sh-senha { display: flex; flex-direction: column; gap: var(--sh-esp-3); }
+.sh-senha__nomes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: var(--sh-esp-3); }
+
+/* ── Abertura do turno (também no PDV dentro do ERP) ── */
+.sh-abertura { min-height: 60vh; display: flex; justify-content: center; align-items: flex-start; padding: var(--sh-esp-4); }
+.sh-abertura form { width: min(560px, 100%); display: flex; flex-direction: column; gap: 20px; padding: var(--sh-esp-5); border: 1px solid var(--sh-linha); border-radius: var(--sh-canto-g); background: var(--sh-superficie); box-shadow: var(--sh-sombra-1); }
+.sh-abertura p { margin: 0; color: var(--sh-tinta-2); font-weight: 500; }
+.sh-inicio > .sh-aviso { margin: var(--sh-esp-3) var(--sh-esp-3) 0; }

@@ -13,6 +13,7 @@ import { registrarAtendimento, registrarCaixas, responder, validarId, type Requi
 import * as s from "./pdv.schema.js";
 import { parseBody } from "../../shared/validate-body.js";
 import { conferirSenha, definirSenha } from "./senha.service.js";
+import { situacaoDaLoja } from "./situacao.service.js";
 import { copiarTrilhaAoTerminar } from "./trilha.service.js";
 import { avisarAoTerminar } from "./aovivo.js";
 
@@ -91,6 +92,11 @@ pdvAparelhoRouter.get("/eu", async (request, response) => {
     // Para a gestão no aparelho (nome e senha a cada ação), que vale também sem turno aberto.
     gestores: await gestoresDoAparelho(),
   });
+});
+
+/** Internet, fila de notas e nome do restaurante, para a tela antes de alguém se identificar. Só leitura. */
+pdvAparelhoRouter.get("/situacao", async (_request, response) => {
+  await responder(response, 200, () => situacaoDaLoja());
 });
 
 pdvAparelhoRouter.post("/identificar", async (request, response) => {

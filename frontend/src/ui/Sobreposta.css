@@ -1,0 +1,24 @@
+/* Acima da barra do ERP e da identificação por cima (50); abaixo das janelas de diálogo antigas (100), que abrem a partir da conta. */
+.sh-veu { position: fixed; inset: 0; z-index: 95; background: var(--sh-veu); }
+.sh-sobreposta { position: fixed; z-index: 96; display: flex; flex-direction: column; gap: var(--sh-esp-4); max-height: 92dvh; box-shadow: var(--sh-sombra-2); }
+.sh-sobreposta--folha {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: var(--sh-esp-2) var(--sh-esp-4) calc(var(--sh-esp-5) + env(safe-area-inset-bottom));
+  border-radius: var(--sh-canto-xg) var(--sh-canto-xg) 0 0;
+}
+.sh-sobreposta--janela {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 32px));
+  padding: var(--sh-esp-5);
+  border-radius: var(--sh-canto-xg);
+}
+.sh-sobreposta__puxador { align-self: center; flex: none; width: 40px; height: 5px; border-radius: var(--sh-canto-pilula); background: var(--sh-linha-campo); }
+.sh-sobreposta__topo { display: flex; align-items: flex-start; gap: var(--sh-esp-3); }
+.sh-sobreposta__titulos { flex: 1; min-width: 0; }
+.sh .sh-sobreposta__titulo, .sh-sobreposta__titulo { margin: 0; font-size: 26px; line-height: 30px; }
+.sh-sobreposta__descricao { margin: var(--sh-esp-1) 0 0; font: 500 15px / 20px var(--sh-fonte-ui); color: var(--sh-tinta-2); }
+.sh-sobreposta__corpo { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sh-esp-4); padding: 3px; margin: -3px; }

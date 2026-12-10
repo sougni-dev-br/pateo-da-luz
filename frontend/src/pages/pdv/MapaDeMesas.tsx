@@ -2,13 +2,13 @@ import { Grid3x3, Keyboard, Plus, SlidersHorizontal, Users } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { novoClientId, pdv, type ComandaNoMapa, type Mapa, type MesaNoMapa } from "../../api/pdv";
-import { Dialog } from "../../components/ui/Dialog";
-import { Alert, Button, EmptyState } from "../../design-system";
+import { Aviso, Botao, Campo, MesaTile, Painel, Seletor } from "../../ui";
 import { centavos, reais } from "../../lib/dinheiro";
 import { DialogoDePreferencias, usePreferencias } from "./MinhasPreferencias";
 import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
 import { useAcao } from "./useAcao";
 import { useAoVivo } from "./useAoVivo";
+import "./venda.css";
 
 /** Rede de segurança: o aviso ao vivo é o que atualiza; esta releitura só cobre um aviso perdido. */
 const ATUALIZAR_MS = 60_000;
@@ -38,6 +38,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
   const [vendoPreferencias, setVendoPreferencias] = useState(false);
   // A tela de venda é só o digitador; a grade de mesas (e as comandas de balcão) abre quando a pessoa pede.
   const [vendoMesas, setVendoMesas] = useState(false);
+  const [filtro, setFiltro] = useState<"todas" | "livres" | "ocupadas" | "conta">("todas");
 
   // Abrir a mesa é um toque, sem perguntar pessoas: a divisão (se houver) é decidida no fechamento.
   // A ref abrindo segura o toque duplo. Se a abertura falhar (a rede caiu depois de o servidor gravar), tocar de novo
@@ -106,34 +107,38 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
 
   const ocupado = abertura.ocupado;
   // Espera também a primeira leitura das preferências: quem esconde as livres não vê a grade inteira piscar.
-  if (!mapa || !preferencias.lidas) return erro ? <Alert tone="error">{erro}</Alert> : <p className="pdv-muted">Carregando mesas…</p>;
+  if (!mapa || !preferencias.lidas) return erro ? <div className="sh sh-venda"><Aviso tom="erro" titulo={erro} /></div> : <p className="sh sh-venda sh-carregando">Carregando mesas…</p>;
 
   const livres = mapa.mesas.filter((m) => m.status === "LIVRE").length;
   const abertas = mapa.mesas.length - livres + mapa.avulsas.length;
   const esconderLivres = !preferencias.prefs.mostrarMesasLivres;
-  const visiveis = esconderLivres ? mapa.mesas.filter((m) => m.status !== "LIVRE") : mapa.mesas;
+  const comFiltro = { todas: null, livres: "LIVRE", ocupadas: "OCUPADA", conta: "CONTA_PEDIDA" }[filtro];
+  const semEscondidas = esconderLivres ? mapa.mesas.filter((m) => m.status !== "LIVRE") : mapa.mesas;
+  // Quem escolhe um filtro quer ver aquela situação, mesmo que esconda as livres no dia a dia.
+  const visiveis = comFiltro ? mapa.mesas.filter((m) => m.status === comFiltro) : semEscondidas;
+  const quantas = (status: MesaNoMapa["status"]) => mapa.mesas.filter((m) => m.status === status).length;
   const erros = (
     <>
-      {erro && <Alert tone="error">{erro}</Alert>}
-      {abertura.erro && <Alert tone="error">{abertura.erro}</Alert>}
+      {erro && <Aviso tom="erro" titulo={erro} />}
+      {abertura.erro && <Aviso tom="erro" titulo={abertura.erro} />}
     </>
   );
   const dialogos = (
     <>
       <DialogoDePreferencias aberto={vendoPreferencias} aoFechar={() => setVendoPreferencias(false)} {...preferencias} />
 
-      <Dialog open={escolha !== null} onOpenChange={(a) => !a && setEscolha(null)} title={`Mesa ${escolha?.numero ?? ""}`} description="Esta mesa tem mais de uma comanda aberta." size="sm">
-        <ul className="pdv-lista-simples">
+      <Painel aberta={escolha !== null} aoFechar={() => setEscolha(null)} titulo={`Mesa ${escolha?.numero ?? ""}`} descricao="Esta mesa tem mais de uma comanda aberta.">
+        <ul className="sh-venda sh-comandas">
           {escolha?.comandas.map((c) => <li key={c.id}><CartaoDaComanda comanda={c} aoAbrir={(id) => { setEscolha(null); aoAbrirConta(id); }} /></li>)}
         </ul>
-        {podeVender && escolha && <Button variant="secondary" disabled={ocupado} onClick={() => { const mesa = escolha; setEscolha(null); void abrir(mesa); }}>Abrir outra comanda nesta mesa</Button>}
-      </Dialog>
+        {podeVender && escolha && <Botao variante="secundario" cheio disabled={ocupado} onClick={() => { const mesa = escolha; setEscolha(null); void abrir(mesa); }}>Abrir outra comanda nesta mesa</Botao>}
+      </Painel>
     </>
   );
 
   if (!vendoMesas) {
     return (
-      <section className="pdv-digitador" aria-label="Abrir mesa">
+      <section className="sh sh-venda pdv-digitador" aria-label="Abrir mesa">
         <form className="pdv-digitador-form" aria-label="Abrir pelo número da mesa" onSubmit={(e) => { e.preventDefault(); irParaMesa(); }}>
           <label className="pdv-campo pdv-digitador-campo">
             <span>Mesa nº</span>
@@ -143,14 +148,14 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
           <TecladoNumerico rotulo="número da mesa" okDesabilitado={ocupado}
             aoTeclar={(t) => teclar((atual) => teclarNoTexto(atual, t, { maximo: 3 }))}
             aoApagar={() => teclar((atual) => atual.slice(0, -1))} aoLimpar={() => teclar(() => "")} aoConfirmar={irParaMesa} />
-          {aviso && <Alert tone="warning">{aviso}</Alert>}
+          {aviso && <Aviso tom="aviso" titulo={aviso} />}
         </form>
         {erros}
         <div className="pdv-digitador-atalhos">
-          {podeVender && <Button variant="secondary" leadingIcon={<Plus size={16} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Balcão</Button>}
-          <Button variant="secondary" leadingIcon={<Grid3x3 size={16} aria-hidden />} onClick={() => setVendoMesas(true)}>
+          {podeVender && <Botao variante="secundario" tamanho="g" icone={<Plus size={20} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Balcão</Botao>}
+          <Botao variante="secundario" tamanho="g" icone={<Grid3x3 size={20} aria-hidden />} onClick={() => setVendoMesas(true)}>
             Ver mesas{abertas > 0 ? ` (${abertas} aberta${abertas === 1 ? "" : "s"})` : ""}
-          </Button>
+          </Botao>
         </div>
         {dialogos}
       </section>
@@ -158,24 +163,40 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
   }
 
   return (
-    <section className="pdv-mapa" aria-labelledby="pdv-mapa-titulo">
+    <section className="sh sh-venda pdv-mapa" aria-labelledby="pdv-mapa-titulo">
       <div className="pdv-mapa-topo">
         <div>
-          <h1 id="pdv-mapa-titulo">Mesas</h1>
+          <h1 id="pdv-mapa-titulo" className="sh-disp">Mesas</h1>
           <p className="pdv-muted">{livres} livre{livres === 1 ? "" : "s"} de {mapa.mesas.length}{esconderLivres && livres > 0 ? " · livres escondidas" : ""}</p>
         </div>
         <div className="pdv-acoes">
-          <Button variant="secondary" size="sm" leadingIcon={<Keyboard size={14} aria-hidden />} onClick={() => setVendoMesas(false)}>Teclado</Button>
-          {podeVender && <Button variant="secondary" size="sm" leadingIcon={<SlidersHorizontal size={14} aria-hidden />} onClick={() => setVendoPreferencias(true)}>Preferências</Button>}
-          {podeVender && <Button size="sm" leadingIcon={<Plus size={14} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Comanda de balcão</Button>}
+          <Botao variante="secundario" icone={<Keyboard size={20} aria-hidden />} onClick={() => setVendoMesas(false)}>Teclado</Botao>
+          {podeVender && <Botao variante="secundario" icone={<SlidersHorizontal size={20} aria-hidden />} onClick={() => setVendoPreferencias(true)}>Preferências</Botao>}
+          {podeVender && <Botao variante="escuro" icone={<Plus size={20} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Comanda de balcão</Botao>}
         </div>
       </div>
+      <div className="sh-mapa__filtros">
+        <Seletor
+          rotulo="Mostrar" valor={filtro} aoMudar={setFiltro}
+          opcoes={[
+            { valor: "todas", rotulo: `Todas ${mapa.mesas.length}` },
+            { valor: "livres", rotulo: `Livres ${livres}` },
+            { valor: "ocupadas", rotulo: `Ocupadas ${quantas("OCUPADA")}` },
+            { valor: "conta", rotulo: `Conta pedida ${quantas("CONTA_PEDIDA")}` }
+          ]}
+        />
+        <form className="sh-mapa__ir" onSubmit={(e) => { e.preventDefault(); irParaMesa(); }}>
+          <Campo rotulo="Ir para a mesa" value={numero} inputMode="numeric" maxLength={3} autoComplete="off" placeholder="Nº e Enter"
+            onChange={(e) => { const texto = e.target.value.replace(/\D/g, "").slice(0, 3); teclar(() => texto); }} />
+        </form>
+      </div>
+      {aviso && <Aviso tom="aviso" titulo={aviso} />}
       {erros}
 
       {mapa.mesas.length === 0
-        ? <EmptyState title="Nenhuma mesa cadastrada" description="Cadastre as mesas em PDV › Cadastros. Enquanto isso, use a comanda de balcão." />
+        ? <Aviso tom="aviso" titulo="Nenhuma mesa cadastrada">Cadastre as mesas em PDV › Cadastros. Enquanto isso, use a comanda de balcão.</Aviso>
         : visiveis.length === 0
-          ? <p className="pdv-muted pdv-mesas-escondidas">Nenhuma mesa ocupada agora. As livres estão escondidas nas suas preferências: abra a mesa pelo número, no teclado.</p>
+          ? <p className="pdv-muted pdv-mesas-escondidas">{filtro !== "todas" ? "Nenhuma mesa nesta situação." : "Nenhuma mesa ocupada agora. As livres estão escondidas nas suas preferências: abra a mesa pelo número, no teclado."}</p>
           : (
             <ul className="pdv-mesas">
               {visiveis.map((mesa) => {
@@ -185,18 +206,17 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
                 const dividida = mesa.comandas.find((c) => c.divisao)?.divisao;
                 return (
                   <li key={mesa.id}>
-                    <button type="button" className={`pdv-mesa pdv-mesa-${mesa.status.toLowerCase()}`} onClick={() => tocarMesa(mesa)}
+                    <MesaTile
+                      numero={mesa.numero} onClick={() => tocarMesa(mesa)}
+                      situacao={mesa.status === "LIVRE" ? "livre" : mesa.status === "CONTA_PEDIDA" ? "conta" : "ocupada"}
+                      detalhes={mesa.status === "LIVRE" ? [] : [
+                        ...(dividida ? [rotuloDaDivisao(dividida)] : []),
+                        `${desde ? `${minutosDesde(desde)} · ` : ""}${pessoas} pess.`,
+                        reais(total)
+                      ]}
                       disabled={mesa.status === "LIVRE" && (!podeVender || ocupado)}
-                      aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}`}>
-                      <span className="pdv-mesa-numero">{mesa.numero}</span>
-                      <span className="pdv-mesa-status">{dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}</span>
-                      {mesa.status !== "LIVRE" && (
-                        <>
-                          <strong className="pdv-mesa-total">{reais(total)}</strong>
-                          <span className="pdv-mesa-meta"><Users size={12} aria-hidden /> {pessoas} · {desde ? minutosDesde(desde) : ""}</span>
-                        </>
-                      )}
-                    </button>
+                      aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}`}
+                    />
                   </li>
                 );
               })}
@@ -205,7 +225,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
 
       {mapa.avulsas.length > 0 && (
         <>
-          <h2 className="pdv-subtitulo">Comandas de balcão</h2>
+          <h2 className="pdv-subtitulo sh-disp">Comandas de balcão</h2>
           <ul className="pdv-mesas">
             {mapa.avulsas.map((c) => <li key={c.id}><CartaoDaComanda comanda={c} aoAbrir={aoAbrirConta} /></li>)}
           </ul>

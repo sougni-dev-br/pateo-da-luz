@@ -14,7 +14,14 @@ import { paginaPublicaDe } from "./paginasPublicas";
 // pegar as chamadas do primeiro useEffect (getMe, getMenuFavorites, ...).
 installMockFetch();
 
-const paginaPublica = paginaPublicaDe(window.location.pathname);
+// Vitrine dos componentes do Shine PDV: só no servidor de desenvolvimento (o build não leva o arquivo).
+const Vitrine = import.meta.env.DEV && window.location.pathname === "/dev/componentes"
+  ? React.lazy(() => import("./ui/dev/Vitrine"))
+  : null;
+
+const paginaPublica = Vitrine
+  ? <React.Suspense fallback={null}><Vitrine /></React.Suspense>
+  : paginaPublicaDe(window.location.pathname);
 if (paginaPublica) {
   // O código do link está no endereço: não vai como referência para nenhum outro site.
   const semReferencia = document.createElement("meta");

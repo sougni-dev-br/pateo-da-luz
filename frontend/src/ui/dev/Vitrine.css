@@ -1,0 +1,10 @@
+.sh-vitrine { min-height: 100dvh; display: flex; flex-direction: column; gap: var(--sh-esp-5); padding-bottom: var(--sh-esp-7); }
+.sh-vitrine__secao { display: flex; flex-direction: column; gap: var(--sh-esp-3); padding: 0 var(--sh-esp-4); }
+.sh-vitrine__secao h2 { margin: 0; font: 700 var(--sh-texto-titulo-p) / var(--sh-altura-titulo-p) var(--sh-fonte-ui); }
+.sh-vitrine__linha { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sh-esp-3); }
+.sh-vitrine__linha > .sh-campo,
+.sh-vitrine__linha > .sh-seletor,
+.sh-vitrine__linha > .sh-aviso { flex: 1 1 280px; }
+.sh-vitrine__linha > .sh-forma { flex: 1 1 180px; }
+.sh-vitrine__linha > .sh-atendente { flex: 1 1 160px; }
+.sh-vitrine__linha > .sh-mesa { width: 104px; }

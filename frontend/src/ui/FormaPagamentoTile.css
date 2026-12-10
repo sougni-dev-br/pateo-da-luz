@@ -1,0 +1,19 @@
+.sh-forma {
+  min-width: 0;
+  min-height: var(--sh-alvo-xg);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border: 1.5px solid var(--sh-linha-campo);
+  border-radius: var(--sh-canto-g);
+  background: var(--sh-superficie);
+  color: var(--sh-tinta);
+  font: 600 var(--sh-texto-corpo) / 20px var(--sh-fonte-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.sh-forma > svg { flex: none; }
+.sh-forma__marca { margin-left: auto; }
+.sh-forma[aria-pressed="true"] { border: 2.5px solid var(--sh-tinta); background: var(--sh-acafrao-suave); }
+.sh-forma:disabled { background: var(--sh-desabilitado); color: var(--sh-tinta-3); cursor: not-allowed; }

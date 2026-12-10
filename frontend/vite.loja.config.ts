@@ -17,7 +17,8 @@ export default defineConfig({
   // Fixos, para o .env.production do ERP não apontar as telas da loja para a nuvem.
   define: {
     "import.meta.env.VITE_API_URL": JSON.stringify("/api"),
-    "import.meta.env.VITE_BACKEND_TARGET_URL": JSON.stringify("")
+    "import.meta.env.VITE_BACKEND_TARGET_URL": JSON.stringify(""),
+    "import.meta.env.VITE_PDV_DA_LOJA": JSON.stringify("true")
   },
   css: { postcss: { plugins: [semFolhaDeFora] } },
   build: {

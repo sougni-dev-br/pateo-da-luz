@@ -553,6 +553,15 @@ export type EuDoAparelho = {
 
 const SEM_GESTAO = { gestao: false };
 
+/** Internet, fila de notas em contingência e nome do restaurante, como o servidor vê. */
+export type SituacaoDaLojaNoServidor = {
+  restaurante: string | null;
+  internet: boolean;
+  emiteNota: boolean;
+  notasNaFila: number;
+  notasRecusadas: number;
+};
+
 /** Só o aparelho pareado chama estas. Parear é a única sem token. */
 export const aparelhoPdv = {
   parear: async (codigo: string, nome?: string) => {
@@ -561,6 +570,7 @@ export const aparelhoPdv = {
     return r;
   },
   eu: () => chamarAparelho<EuDoAparelho>("/pdv/eu", {}, SEM_GESTAO),
+  situacao: () => chamarAparelho<SituacaoDaLojaNoServidor>("/pdv/situacao", {}, SEM_GESTAO),
   identificar: (operadorId: string, senha: string) => chamarAparelho<Identificado>("/pdv/identificar", json("POST", { operadorId, senha }), SEM_GESTAO),
   sair: () => chamarAparelho("/pdv/sair", json("POST"), SEM_GESTAO),
   trocarSenha: (atual: string, nova: string) => chamarAparelho("/pdv/senha", json("POST", { atual, nova }), SEM_GESTAO),

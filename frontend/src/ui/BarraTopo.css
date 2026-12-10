@@ -1,0 +1,39 @@
+.sh-topo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sh-esp-3);
+  padding: calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 14px calc(18px + env(safe-area-inset-left));
+  background: var(--sh-tinta);
+  color: var(--sh-papel);
+}
+.sh-topo__titulos { flex: 1; min-width: 0; }
+.sh .sh-topo__titulo, .sh-topo__titulo { margin: 0; font: 700 var(--sh-texto-corpo) / 20px var(--sh-fonte-ui); color: var(--sh-papel); overflow-wrap: anywhere; }
+.sh-topo__sub { margin: 0; font: 500 13px / 18px var(--sh-fonte-ui); color: var(--sh-linha); }
+.sh-topo__chips { display: flex; flex-wrap: wrap; gap: var(--sh-esp-2); }
+.sh-topo__acoes { display: flex; gap: var(--sh-esp-2); }
+.sh-topo__botao {
+  flex: none;
+  min-width: var(--sh-alvo);
+  height: var(--sh-alvo);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sh-esp-2);
+  padding: 0 var(--sh-esp-3);
+  border: 1px solid var(--sh-tinta-3);
+  border-radius: var(--sh-canto-m);
+  background: transparent;
+  color: var(--sh-papel);
+  font: 600 var(--sh-texto-p) / var(--sh-altura-p) var(--sh-fonte-ui);
+  cursor: pointer;
+}
+/* Sobre a barra escura o contorno de foco é claro. */
+.sh .sh-topo__botao:focus-visible, .sh-topo__botao:focus-visible { outline: 3px solid var(--sh-acafrao); outline-offset: 2px; }
+/* No celular só o ícone aparece; o texto continua sendo o nome do botão. */
+@media (max-width: 767px) {
+  .sh-topo__texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* No celular os chips vão para a linha de baixo, para não espremer o nome. */
+@media (max-width: 767px) { .sh-topo__chips { order: 3; width: 100%; } .sh-topo__chips:empty { display: none; } }
