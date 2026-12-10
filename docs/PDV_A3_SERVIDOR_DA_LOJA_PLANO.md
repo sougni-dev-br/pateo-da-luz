@@ -37,6 +37,7 @@ Um computador na loja que roda o PDV sozinho: servidor, telas, banco próprio, i
 ### 3.1 Programa da loja
 
 - Entrada própria (`src/loja.ts`): monta só `/api/pdv-aparelho`, `/api/health` e as telas. Sem `/pdv` (login do ERP), `/auth` ou qualquer rota do ERP.
+- O próprio programa atende o HTTPS, **sem proxy na frente** (com um, toda conexão pareceria vir da própria máquina). Até o PR (g) ele só escuta em `127.0.0.1`.
 - Liga só duas rotinas: recuperação e contingência das notas, e fila de impressão.
 - A ponte se inverte: `ponte.ts` deixa de importar `ponte-erp`; quem o registra é a entrada do ERP. **Sem registro, `ponte()` dá erro** (nunca cai calada na ponte vazia). Um teste sobe o `app.ts` do ERP e confere `temErp`; outro confere que o pacote da loja não contém `security/`, `avisos/`, `notifications/` nem `ponte-erp`.
 - Certificado, senha, CSC e emitente só aceitam conexão da própria máquina (loopback).
@@ -107,7 +108,7 @@ A loja usa **série própria desde a A3, também em homologação**: o emitente 
 | (f) | Segredo do PIN, segundo meio, relógio, backup e restauração | Não |
 | (g) | Instalador, HTTPS, serviço e atualização, com **uma emissão real em homologação na configuração exata da loja** | **Sim** (mini-PC e roteador) |
 
-Cada um: testes primeiro, revisão independente, conferência local, `ROLLBACK.md`, PR sem deploy.
+Cada um: testes primeiro, revisão independente, conferência local, como desfazer na descrição do PR, PR sem deploy.
 A conferência de (a) a (c) é um teste de ponta a ponta num banco vazio: migrar, instalar, parear, vender, emitir na SEFAZ simulada e fechar o turno. Ele roda fora do modo de produção, que recusa a simulada; por isso a conferência real é a do (g).
 
 ## 5. Riscos

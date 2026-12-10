@@ -36,7 +36,7 @@ export function casosDaTrilha(como: Como, gerenteId: string) {
 
   afterEach(async () => {
     await aguardarCopiaDaTrilha();
-    usarPonte();
+    usarPonte(ponteErp);
   });
 
   test("A1 (e): a ação de gestão grava na PdvAuditoria e copia no AuditLog com o MESMO id (D-A1-13)", async () => {
@@ -72,7 +72,7 @@ export function casosDaTrilha(como: Como, gerenteId: string) {
     expect(linha?.copiadaParaErpEm).toBeNull();
     expect(await prisma.auditLog.findUnique({ where: { id: linha!.id } })).toBeNull();
 
-    usarPonte();
+    usarPonte(ponteErp);
     await copiarTrilhaParaErp();
     expect((await prisma.pdvAuditoria.findUnique({ where: { id: linha!.id } }))?.copiadaParaErpEm).toBeInstanceOf(Date);
     expect(await prisma.auditLog.findUnique({ where: { id: linha!.id }, select: { action: true } })).toEqual({ action: "PDV_PESSOA_CRIADA" });
@@ -94,7 +94,7 @@ export function casosDaTrilha(como: Como, gerenteId: string) {
     expect(semErp?.copiadaParaErpEm).toBeNull();
     expect(await prisma.auditLog.findUnique({ where: { id: semErp!.id } })).toBeNull();
     // A linha pendente fica para quando houver ERP (aqui, a ponte do ERP volta e copia).
-    usarPonte();
+    usarPonte(ponteErp);
     await copiarTrilhaParaErp();
     expect(await prisma.auditLog.count({ where: { id: semErp!.id } })).toBe(1);
   });

@@ -13,6 +13,7 @@ import { decifrar } from "../../fiscal/cifra.js";
 import { emitenteSchema } from "../../fiscal/fiscal.schema.js";
 import { usarPonte } from "../erp/ponte.js";
 import { ponteVazia } from "../erp/ponte-vazia.js";
+import { ponteErp } from "../erp/ponte-erp.js";
 
 type Resposta = Test;
 type Cliente = {
@@ -93,7 +94,7 @@ export function casosFiscais(como: Como, ids: Record<string, string>) {
       expect(semErp.companyId).toBeNull();
       expect((await prisma.fiscalEmitente.findUniqueOrThrow({ where: { id: "unico" } })).empresaErpId).toBeNull();
     } finally {
-      usarPonte();
+      usarPonte(ponteErp);
     }
     await g.put("/pdv/fiscal/emitente", emitente(ids.empresa)).expect(200);
     process.env.FISCAL_PRODUCAO_LIBERADA = "sim";

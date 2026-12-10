@@ -1,6 +1,6 @@
 // A ponte com o ERP (A1, PRs (b) e (d)): a troca de ponte vale para o PDV inteiro, a ponte vazia responde "não há ERP",
 // o desligamento no ERP chega pela ponte e a ordem do catálogo, agora feita no PDV, é a mesma do ORDER BY que lia a categoria do ERP.
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { ordenarPorCategoria } from "../catalogo.service.js";
 import { ponte, usarPonte, type PonteErp } from "../erp/ponte.js";
@@ -8,18 +8,19 @@ import { ponteErp } from "../erp/ponte-erp.js";
 import { SEM_ERP, ponteVazia } from "../erp/ponte-vazia.js";
 import { ativoEfetivo } from "../pessoas.service.js";
 
-afterEach(() => usarPonte());
+beforeEach(() => usarPonte(ponteErp));
 
 describe("escolha da ponte", () => {
-  it("dentro do ERP, a ponte padrão é a do ERP", () => {
+  it("registrada a do ERP, ela responde que há ERP", () => {
+    usarPonte(ponteErp);
     expect(ponte()).toBe(ponteErp);
     expect(ponte().temErp).toBe(true);
   });
 
-  it("usarPonte troca para todos e, sem argumento, volta à do ERP", () => {
+  it("usarPonte troca para todos", () => {
     usarPonte(ponteVazia);
     expect(ponte()).toBe(ponteVazia);
-    usarPonte();
+    usarPonte(ponteErp);
     expect(ponte()).toBe(ponteErp);
   });
 

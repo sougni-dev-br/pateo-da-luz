@@ -6,6 +6,11 @@
 // Imprime contagens e ids de pessoa; nunca senha ou hash.
 import { prisma } from "../src/config/database.js";
 import { aplicar, conferir, planejar } from "../src/modules/pdv/a1/papeis.js";
+import { usarPonte } from "../src/modules/pdv/erp/ponte.js";
+import { ponteErp } from "../src/modules/pdv/erp/ponte-erp.js";
+
+// Os papéis saem dos perfis do ERP.
+usarPonte(ponteErp);
 
 async function main() {
   const gravar = process.argv.includes("--aplicar");

@@ -18,6 +18,11 @@ const URL_TESTE = vi.hoisted(() => {
 
 import { prisma } from "../../../../config/database.js";
 import { aplicar, conferir, efetivoNoPdv, planejar } from "../papeis.js";
+import { usarPonte } from "../../erp/ponte.js";
+import { ponteErp } from "../../erp/ponte-erp.js";
+
+// Os papéis saem dos perfis do ERP (como no script).
+usarPonte(ponteErp);
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const marca = randomUUID().slice(0, 8);

@@ -36,9 +36,15 @@ import { casosDaProducao } from "./producao.casos.js";
 import { casosDePessoas, type Conta } from "./pessoas.casos.js";
 import { casosDaTrilha } from "./trilha.casos.js";
 import { casosDaGestaoNoAparelho } from "./gestao.casos.js";
+import { casosDoServidorDaLoja } from "./loja.casos.js";
+import { usarPonte } from "../erp/ponte.js";
+import { ponteErp } from "../erp/ponte-erp.js";
 import { aplicar, planejar } from "../a1/papeis.js";
 import { casosDaDivisao } from "./divisao.casos.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
+
+// O app de teste faz o papel do app.ts: quem monta o servidor registra a ponte (A3).
+usarPonte(ponteErp);
 
 const app = express();
 app.use(express.json());
@@ -994,6 +1000,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
 
   // A1 (f): gestão no aparelho e código de cadastro de senha, com o 2º turno ainda aberto.
   casosDaGestaoNoAparelho(como, ap, { gerenteId: USUARIOS.gerente.id, caixaId: USUARIOS.caixa.id, pin: PIN, gerarCodigo });
+  casosDoServidorDaLoja(como, { gerenteId: USUARIOS.gerente.id, pin: PIN, gerarCodigo });
 
   test("aparelho revogado volta ao pareamento na próxima requisição", async () => {
     const celular = await prisma.pdvAparelho.findFirstOrThrow({ where: { terminalId: ids.celular } });
