@@ -1,4 +1,4 @@
-import { ArrowLeft, LogOut, UserRound, Wallet } from "lucide-react";
+import { ArrowLeft, LogOut, Repeat, Wallet } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import {
@@ -6,6 +6,7 @@ import {
   type CaixasDoTurno as ListaDeCaixas, type EstadoPdv, type EuDoAparelho, type Identificado, type SenhaPorCodigo,
 } from "../../api/pdv";
 import { Alert, Button, TextField } from "../../design-system";
+import { BarraTopo, iniciais } from "../../ui";
 import { CaixasDoTurno, Movimento } from "./CaixasDoTurno";
 import { GestaoNoAparelho } from "./GestaoNoAparelho";
 import { GradeDeIdentificacao } from "./GradeDeIdentificacao";
@@ -15,6 +16,7 @@ import { MapaDeMesas } from "./MapaDeMesas";
 import { Pareamento } from "./Pareamento";
 import "./pdv.css";
 import "./pdv-terminal.css";
+import "./venda.css";
 
 /**
  * /pdv-terminal: o PDV do aparelho pareado, fora do login do ERP (decisão D7). O aparelho fica logado (só o
@@ -137,34 +139,40 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
     );
   }
 
+  const quemLanca = (
+    <button type="button" className="sh-topo__botao" onClick={() => void sair()}
+      aria-label={`${compartilhado ? "Trocar" : "Sair"}: lançando como ${quem.nome}`}>
+      <span className="sh-quem-lanca__sigla" aria-hidden>{iniciais(quem.nome)}</span>
+      <span className="sh-quem-lanca__nome">{quem.nome}</span>
+      {compartilhado ? <Repeat size={18} aria-hidden /> : <LogOut size={18} aria-hidden />}
+    </button>
+  );
+  const naConta = !noCaixa && Boolean(estado.sessao && contaAberta);
+
   return (
-    <main className="pdv pdvt-tela">
-      <header className="pdv-barra">
-        <div className="pdv-barra-info">
-          <strong>{estado.turno ? `${estado.turno.numero}º turno` : "Sem turno"}</strong>
-          <span>{eu.terminal.nome}</span>
-        </div>
-        {estado.turno && (
-          <Button size="sm" variant="secondary" aria-pressed={noCaixa}
-            leadingIcon={noCaixa ? <ArrowLeft size={16} aria-hidden /> : <Wallet size={16} aria-hidden />}
-            onClick={() => setNoCaixa((v) => !v)}>
-            {noCaixa ? "Voltar às mesas" : "Caixa"}
-          </Button>
-        )}
-        <div className="pdvt-chip" role="status">
-          <UserRound size={16} aria-hidden />
-          <span>Lançando como <strong>{quem.nome}</strong></span>
-          <button type="button" className="pdv-link" onClick={() => void sair()}>
-            {compartilhado ? "trocar" : <><LogOut size={14} aria-hidden /> sair</>}
-          </button>
-        </div>
-      </header>
+    <main className="pdv sh sh-venda sh-atendimento">
+      {!naConta && (
+        <BarraTopo
+          titulo={estado.turno ? `${estado.turno.numero}º turno` : "Sem turno"} subtitulo={eu.terminal.nome}
+          acoes={(
+            <>
+              {quemLanca}
+              {estado.turno && (
+                <button type="button" className="sh-topo__botao" aria-pressed={noCaixa} onClick={() => setNoCaixa((v) => !v)}>
+                  {noCaixa ? <ArrowLeft size={20} aria-hidden /> : <Wallet size={20} aria-hidden />}
+                  <span className="sh-topo__texto">{noCaixa ? "Voltar às mesas" : "Caixa"}</span>
+                </button>
+              )}
+            </>
+          )}
+        />
+      )}
       {erro && <Alert tone="error">{erro}</Alert>}
       {quem.senhaPorCodigo && <AvisoDeSenhaPorCodigo key={quem.operadorId} aviso={quem.senhaPorCodigo} aoFechar={() => setQuem({ ...quem, senhaPorCodigo: null })} />}
       {noCaixa && estado.turno
         ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} />
         : estado.sessao && (contaAberta
-        ? <Lancamento pedidoId={contaAberta} configuracao={estado.configuracao} aoVoltar={() => setContaAberta(null)} aoTrocarDeConta={setContaAberta} />
+        ? <Lancamento pedidoId={contaAberta} configuracao={estado.configuracao} aoVoltar={() => setContaAberta(null)} aoTrocarDeConta={setContaAberta} acoesDoTopo={quemLanca} />
         : <MapaDeMesas key={quem.operadorId} sessaoId={estado.sessao.id} podeVender aoAbrirConta={setContaAberta} />)}
       {grade}
     </main>

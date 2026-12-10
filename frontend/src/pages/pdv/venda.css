@@ -1,0 +1,97 @@
+/* Telas de venda do Shine PDV (mesas, lançamento e conta).
+   O que já usa as variáveis do ERP (catálogo, conta, rascunho) passa a usar as do Faísca só dentro de .sh-venda. */
+.sh-venda {
+  --ink: var(--sh-tinta);
+  --text: var(--sh-tinta);
+  --text-muted: var(--sh-tinta-3);
+  --muted: var(--sh-tinta-3);
+  --paper: var(--sh-superficie);
+  --paper-soft: var(--sh-superficie-2);
+  --surface: var(--sh-superficie);
+  --bg: var(--sh-papel);
+  --line: var(--sh-linha);
+  --line-strong: var(--sh-linha-campo);
+  --row-hover: var(--sh-superficie-2);
+  --gold: var(--sh-acafrao-forte);
+  --gold-tint: var(--sh-acafrao-suave);
+  --success: var(--sh-sucesso);
+  --danger: var(--sh-erro);
+  --radius-sm: var(--sh-canto-p);
+  --radius-md: var(--sh-canto-m);
+  --radius-lg: var(--sh-canto-g);
+  --radius-pill: var(--sh-canto-pilula);
+  --shadow-sm: var(--sh-sombra-1);
+  --font-mono: var(--sh-fonte-mono);
+  --focus-ring: 0 0 0 3px var(--sh-foco);
+  font-family: var(--sh-fonte-ui);
+}
+.sh-venda h1, .sh-venda h2 { font-family: var(--sh-fonte-display); letter-spacing: -0.02em; }
+.sh-venda input { font-family: var(--sh-fonte-ui); }
+.sh-carregando { padding: var(--sh-esp-5); color: var(--sh-tinta-3); }
+
+/* ── Atendimento no aparelho ── */
+main.sh-atendimento.pdv { min-height: 100dvh; padding: 0 0 env(safe-area-inset-bottom); gap: var(--sh-esp-3); }
+.sh-atendimento > :not(.sh-topo):not(.sh-quem-por-cima) { margin-inline: var(--sh-esp-3); }
+.sh-atendimento > .pdv-digitador { padding-bottom: var(--sh-esp-4); }
+.sh-quem-lanca__sigla { flex: none; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--sh-acafrao); color: var(--sh-tinta); font-weight: 700; font-size: var(--sh-texto-p); }
+.sh-quem-lanca__nome { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* No celular o nome fica só na inicial: o título do turno e da mesa precisa do espaço. */
+@media (max-width: 767px) { .sh-quem-lanca__nome { display: none; } }
+
+/* ── Mesas ── */
+.sh-venda .pdv-mesas { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--sh-esp-2); }
+.sh-venda .pdv-mesas > li { display: grid; min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 92px; }
+.sh-venda .sh-mesa:disabled { cursor: not-allowed; opacity: 0.6; }
+.sh-mapa__filtros { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sh-esp-3); }
+.sh-mapa__ir { width: min(220px, 100%); }
+.sh-comandas { list-style: none; margin: 0 0 var(--sh-esp-3); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--sh-esp-2); }
+.sh-comandas .pdv-mesa { width: 100%; }
+
+/* ── Teclado de "Mesa nº" ── */
+.sh-venda.pdv-digitador .pdv-teclado button { font-family: var(--sh-fonte-display); font-weight: 800; border-color: var(--sh-linha); border-radius: var(--sh-canto-m); }
+.sh-venda.pdv-digitador .pdv-teclado .pdv-teclado-ok { background: var(--sh-acafrao); border-color: var(--sh-acafrao); color: var(--sh-tinta); }
+.sh-venda.pdv-digitador .pdv-digitador-campo input { border: 1.5px solid var(--sh-linha-campo); border-radius: var(--sh-canto-m); background: var(--sh-superficie); color: var(--sh-tinta); }
+
+/* ── Lançamento: conta à esquerda, produtos à direita ── */
+.sh-venda.pdv-lancamento > .sh-topo { margin-inline: calc(-1 * var(--sh-esp-3)); }
+.sh-venda .pdv-lancamento-corpo { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--sh-esp-4); }
+.sh-venda .pdv-coluna-produtos, .sh-venda .pdv-coluna-conta { display: flex; }
+.sh-venda .pdv-grupo { min-height: var(--sh-alvo-xg); }
+.sh-venda .pdv-grupos-trilha button, .sh-venda .pdv-grupos-seta { min-height: var(--sh-alvo); }
+.sh-venda .pdv-produto { min-height: 88px; }
+.sh-venda .pdv-busca { border-color: var(--sh-linha-campo); min-height: var(--sh-alvo-g); }
+.sh-venda .pdv-contador button { width: var(--sh-alvo); height: var(--sh-alvo); color: var(--sh-tinta); }
+.sh-venda .pdv-icone { min-width: var(--sh-alvo); min-height: var(--sh-alvo); }
+.sh-venda .pdv-conta-abas button { min-height: var(--sh-alvo); }
+.sh-venda .pdv-item-linha { grid-template-columns: auto minmax(0, 1fr) auto var(--sh-alvo); }
+.sh-venda .pdv-link { min-height: var(--sh-alvo); color: var(--sh-tinta); }
+.sh-venda .pdv-modificadores button { min-height: var(--sh-alvo); }
+.sh-venda .ds-obs-abrir, .sh-venda .ds-obs-fechar, .sh-venda .ds-obs-campo { min-height: var(--sh-alvo); }
+.sh-venda .ds-obs-fechar { min-width: var(--sh-alvo); }
+.sh-venda .pdv-rascunho-rodape button { min-height: var(--sh-alvo-g); flex: 1; background: var(--sh-acafrao); border-color: var(--sh-acafrao); color: var(--sh-tinta); }
+.sh-venda .pdv-total { font-family: var(--sh-fonte-display); font-size: var(--sh-texto-titulo-p); }
+.sh-venda .pdv-acoes-conta > .sh-botao { flex: 1 1 calc(50% - 6px); }
+.sh-conta__cabecalho { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sh-esp-2); }
+.sh-conta__cabecalho p { margin: 0; }
+.sh-mais { width: 100%; }
+.sh-mais summary { min-height: var(--sh-alvo); display: flex; align-items: center; justify-content: center; border: 1px solid var(--sh-linha-campo); border-radius: var(--sh-canto-m); font-weight: 600; cursor: pointer; }
+.sh-mais > div { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
+.sh-mais > div > .sh-botao { flex: 1 1 calc(50% - 6px); }
+
+@media (max-width: 900px) {
+  .sh-venda .pdv-lancamento-corpo { grid-template-columns: minmax(0, 1fr); }
+  .sh-venda .pdv-coluna-conta { position: static; max-height: none; }
+}
+
+/* ── Celular: barra da conta embaixo; a conta abre numa folha ── */
+.sh-barra-conta { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: var(--sh-esp-3); margin-inline: calc(-1 * var(--sh-esp-3)); padding: var(--sh-esp-3) var(--sh-esp-3) calc(var(--sh-esp-3) + env(safe-area-inset-bottom)); border-top: 1px solid var(--sh-linha); background: var(--sh-superficie); box-shadow: var(--sh-sombra-2); }
+.sh-barra-conta p { margin: 0; display: flex; flex-direction: column; min-width: 0; }
+.sh-barra-conta span { font-size: var(--sh-texto-p); color: var(--sh-tinta-3); }
+.sh-barra-conta strong { font-size: var(--sh-texto-titulo-p); }
+.sh-conta { display: flex; flex-direction: column; gap: var(--sh-esp-3); }
+
+/* No aparelho a barra da conta encosta no pé da tela, mesmo com poucos produtos. */
+.sh-atendimento > .pdv-lancamento { flex: 1; margin-inline: 0; padding-inline: var(--sh-esp-3); }
+.sh-atendimento .sh-barra-conta { margin-top: auto; }
+.sh-venda .pdv-item-linha button { min-width: var(--sh-alvo); min-height: var(--sh-alvo); }
+.sh-venda .pdv-busca input { min-height: var(--sh-alvo); }
