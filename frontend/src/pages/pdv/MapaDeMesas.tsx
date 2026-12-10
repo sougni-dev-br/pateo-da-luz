@@ -1,5 +1,5 @@
 import { Grid3x3, Keyboard, Plus, SlidersHorizontal, Users } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { novoClientId, pdv, type ComandaNoMapa, type Mapa, type MesaNoMapa } from "../../api/pdv";
 import { Aviso, Botao, Campo, MesaTile, Painel, Seletor } from "../../ui";
@@ -22,9 +22,13 @@ export function minutosDesde(iso: string, agora = Date.now()) {
   return minutos < 60 ? `${minutos} min` : `${Math.floor(minutos / 60)}h${String(minutos % 60).padStart(2, "0")}`;
 }
 
-type Props = { sessaoId: string; podeVender: boolean; aoAbrirConta: (pedidoId: string) => void };
+type Props = {
+  sessaoId: string; podeVender: boolean; aoAbrirConta: (pedidoId: string) => void;
+  /** Veio da rotina Balcão: abre a venda de balcão na entrada, uma vez só. `balcao` lembra a que este aparelho abriu. */
+  abrirBalcao?: boolean; aoTomarBalcao?: () => void; balcao?: MutableRefObject<string | null>;
+};
 
-export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
+export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = false, aoTomarBalcao, balcao }: Props) {
   const [mapa, setMapa] = useState<Mapa | null>(null);
   const [escolha, setEscolha] = useState<MesaNoMapa | null>(null);
   const [numero, setNumero] = useState("");
@@ -54,6 +58,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
     if (!pedido) return;
     tentativa.current = null;
     aoAbrirConta(pedido.id);
+    return pedido.id;
   };
 
   // As preferências vêm junto: no aparelho compartilhado, quem opera pode ter mudado desde a última vez.
@@ -73,6 +78,16 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
     const minha = ++leituras.current;
     void pdv.mapa().then((m) => { if (minha === leituras.current) setMapa(m); }).catch(() => undefined);
   });
+
+  // Espera o mapa para retomar a venda vazia em vez de abrir outra. O pedido é tomado antes de ir ao servidor,
+  // para uma remontagem no meio do caminho não abrir a segunda.
+  useEffect(() => {
+    if (!abrirBalcao || !podeVender || !mapa) return;
+    aoTomarBalcao?.();
+    const vazia = balcao?.current ? mapa.avulsas.find((c) => c.pedidoId === balcao.current && c.itens === 0) : undefined;
+    if (vazia) return aoAbrirConta(vazia.pedidoId!);
+    void abrir(null).then((id) => { if (id && balcao) balcao.current = id; });
+  }, [abrirBalcao, mapa]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tocarMesa = (mesa: MesaNoMapa) => {
     const comPedido = mesa.comandas.filter((c) => c.pedidoId);

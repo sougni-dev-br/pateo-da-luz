@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { aparelhoPdv } from "../../../api/pdv";
 import { GradeDeIdentificacao } from "../GradeDeIdentificacao";
-import { CaixaIndisponivel } from "../InicioDoAparelho";
+import { MenuDoAparelho } from "../MenuDoAparelho";
 
 vi.mock("../../../api/pdv", async (original) => ({
   ...(await original<typeof import("../../../api/pdv")>()),
@@ -76,7 +76,7 @@ describe("primeiro acesso com o caixa fechado (loja recém-instalada)", () => {
   test("quem tem código cadastra a senha antes de existir turno, e a tela se atualiza", async () => {
     vi.mocked(aparelhoPdv.usarCodigoSenha).mockResolvedValue({ ok: true, nome: "Gestora Fictícia" });
     const aoAtualizar = vi.fn();
-    render(<CaixaIndisponivel eu={eu} aoAbrirCaixa={vi.fn()} aoAtualizar={aoAtualizar} />);
+    render(<MenuDoAparelho eu={eu} aoEscolher={vi.fn()} aoAtualizar={aoAtualizar} />);
     expect(screen.getByRole("heading", { name: "Primeiro acesso" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Gestora Fictícia/ }));
     fireEvent.change(screen.getByLabelText("Código do gestor"), { target: { value: "abcdef23" } });
@@ -88,7 +88,7 @@ describe("primeiro acesso com o caixa fechado (loja recém-instalada)", () => {
   });
 
   test("sem código valendo, não há primeiro acesso", () => {
-    render(<CaixaIndisponivel eu={{ ...eu, pessoas: [] }} aoAbrirCaixa={vi.fn()} aoAtualizar={vi.fn()} />);
+    render(<MenuDoAparelho eu={{ ...eu, pessoas: [] }} aoEscolher={vi.fn()} aoAtualizar={vi.fn()} />);
     expect(screen.queryByRole("heading", { name: "Primeiro acesso" })).toBeNull();
   });
 });

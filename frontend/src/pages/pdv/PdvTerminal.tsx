@@ -1,5 +1,5 @@
-import { ArrowLeft, LogOut, Repeat, Wallet } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent, type ReactNode } from "react";
+import { LayoutGrid, LogOut, Repeat } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MutableRefObject } from "react";
 
 import {
   aparelhoPdv, esquecerAparelho, EVENTO_APARELHO_INVALIDO, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, tokenDoAparelho, usarAparelho,
@@ -10,9 +10,10 @@ import { BarraTopo, iniciais } from "../../ui";
 import { CaixaNoAparelho } from "./CaixaNoAparelho";
 import { GestaoNoAparelho } from "./GestaoNoAparelho";
 import { GradeDeIdentificacao } from "./GradeDeIdentificacao";
-import { CaixaIndisponivel, InicioDoAparelho } from "./InicioDoAparelho";
+import { InicioDoAparelho } from "./InicioDoAparelho";
 import { Lancamento } from "./Lancamento";
 import { MapaDeMesas } from "./MapaDeMesas";
+import { eDeVenda, MenuDoAparelho, podeEntrar, ROTINAS, type Rotina, type RotinaDeGestao, type RotinaDeVenda } from "./MenuDoAparelho";
 import { Pareamento } from "./Pareamento";
 import "./pdv.css";
 import "./pdv-terminal.css";
@@ -47,7 +48,12 @@ export default function PdvTerminal() {
 function AparelhoPareado() {
   const [eu, setEu] = useState<EuDoAparelho | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [naGestao, setNaGestao] = useState<"painel" | "abrir-caixa" | null>(null);
+  const [naGestao, setNaGestao] = useState<RotinaDeGestao | "abrir-caixa" | null>(null);
+  // A rotina escolhida no menu; `quem` chega depois do nome e da senha.
+  const [escolha, setEscolha] = useState<{ rotina: RotinaDeVenda; quem: Identificado | null } | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  // A última venda de balcão que este aparelho abriu pela rotina: se ficou vazia, é retomada.
+  const balcao = useRef<string | null>(null);
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -67,31 +73,73 @@ function AparelhoPareado() {
     );
   }
 
-  const sairDaGestao = () => { setNaGestao(null); void carregar(); };
-  if (naGestao === "painel") return <GestaoNoAparelho gestores={eu.gestores} aoSair={sairDaGestao} />;
-  const comInicio = (conteudo: ReactNode) => <InicioDoAparelho eu={eu} aoAbrirGestao={() => setNaGestao("painel")}>{conteudo}</InicioDoAparelho>;
+  const aoMenu = () => { setEscolha(null); setNaGestao(null); setAviso(null); void carregar(); };
+  const comInicio = (conteudo: JSX.Element, aoVoltar?: () => void) => <InicioDoAparelho eu={eu} aoVoltar={aoVoltar}>{conteudo}</InicioDoAparelho>;
+  const menu = comInicio(<MenuDoAparelho eu={eu} aviso={aviso} aoEscolher={(rotina) => void escolher(rotina)} aoAtualizar={() => void carregar()} />);
 
-  if (eu.ocupado || !eu.turnoAberto) {
-    const inicio = comInicio(<CaixaIndisponivel eu={eu} aoAbrirCaixa={() => setNaGestao("abrir-caixa")} aoAtualizar={() => void carregar()} />);
-    // Abrir o caixa: primeiro a senha do gerente (por cima do início), depois o turno e o fundo de troco.
-    return naGestao ? <GestaoNoAparelho gestores={eu.gestores} aoSair={sairDaGestao} abrirCaixa={inicio} /> : inicio;
+  async function escolher(rotina: Rotina) {
+    setAviso(null);
+    if (!eDeVenda(rotina)) return setNaGestao(rotina === "turno" && !eu!.turnoAberto ? "abrir-caixa" : rotina);
+    // Aparelho pessoal já identificado não repete a senha; no compartilhado, cada entrada pede de novo.
+    const quem = eu!.terminal.modo === "PESSOAL" ? eu!.identificacao : null;
+    if (!quem) return setEscolha({ rotina, quem: null });
+    try {
+      await exigirPermissao(rotina, quem);
+      setEscolha({ rotina, quem });
+    } catch (falha) {
+      if (falha instanceof SemPermissao) return setAviso(falha.message);
+      // O servidor já não reconhece a identificação guardada: pede nome e senha de novo.
+      setEscolha({ rotina, quem: null });
+      void carregar();
+    }
   }
 
-  if (!eu.identificacao) {
-    return comInicio(<GradeDeIdentificacao pessoas={eu.pessoas} aoIdentificar={(quem) => setEu({ ...eu, identificacao: quem })} />);
+  async function identificado(rotina: RotinaDeVenda, quem: Identificado) {
+    await entrarNaRotina(rotina, quem);
+    setEscolha({ rotina, quem });
   }
-  return <Atendimento eu={eu} identificado={eu.identificacao} aoTrocar={() => void carregar()} />;
+
+  if (naGestao === "abrir-caixa") return <GestaoNoAparelho gestores={eu.gestores} aoSair={aoMenu} abrirCaixa={menu} />;
+  if (naGestao) return <GestaoNoAparelho gestores={eu.gestores} aoSair={aoMenu} rotina={naGestao} />;
+  if (!escolha || eu.ocupado || !eu.turnoAberto) return menu;
+  const { rotina, quem } = escolha;
+  if (!quem) {
+    return comInicio(<GradeDeIdentificacao pessoas={eu.pessoas} aoIdentificar={(novo) => identificado(rotina, novo)} />, aoMenu);
+  }
+  return <Atendimento eu={eu} identificado={quem} rotina={rotina} aoMenu={aoMenu} balcao={balcao} />;
+}
+
+class SemPermissao extends Error {}
+
+async function exigirPermissao(rotina: RotinaDeVenda, quem: Identificado) {
+  const pessoa = await aparelhoPdv.pessoa();
+  if (!podeEntrar(rotina, pessoa)) throw new SemPermissao(`${quem.nome} não tem permissão para ${ROTINAS[rotina].rotulo}.`);
+}
+
+/** Depois da senha: entra só quem tem permissão para a rotina; quem não tem tem a identificação encerrada. */
+async function entrarNaRotina(rotina: RotinaDeVenda, quem: Identificado) {
+  try {
+    await exigirPermissao(rotina, quem);
+  } catch (falha) {
+    await aparelhoPdv.sair().catch(() => undefined);
+    throw falha;
+  }
 }
 
 /** O mesmo mapa e a mesma conta do PDV do ERP, com o chip de quem está lançando. */
-function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identificado: Identificado; aoTrocar: () => void }) {
+function Atendimento({ eu, identificado, rotina, aoMenu, balcao }: {
+  eu: EuDoAparelho; identificado: Identificado; rotina: RotinaDeVenda; aoMenu: () => void; balcao: MutableRefObject<string | null>;
+}) {
   const [quem, setQuem] = useState(identificado);
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
   const [contaAberta, setContaAberta] = useState<string | null>(null);
   const [pedeIdentificacao, setPedeIdentificacao] = useState(false);
   const [pessoas, setPessoas] = useState(eu.pessoas);
   const [erro, setErro] = useState<string | null>(null);
-  const [noCaixa, setNoCaixa] = useState(false);
+  // Caixa e Cupons só se alcançam pelo menu: dentro da venda não há atalho que pule a conferência da permissão.
+  const noCaixa = rotina === "caixa" || rotina === "cupons";
+  // Balcão abre a venda uma vez, na entrada; voltar ao mapa não abre outra.
+  const [abrirBalcao, setAbrirBalcao] = useState(rotina === "balcao");
   const situacao = useSituacaoDaLoja();
   const compartilhado = eu.terminal.modo === "COMPARTILHADO";
 
@@ -122,11 +170,21 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
       // Sem rede, a identificação vence sozinha (janela ou turno); a tela pede o nome de novo de qualquer jeito.
     }
     if (compartilhado) setPedeIdentificacao(true);
-    else aoTrocar();
+    else aoMenu();
+  }
+
+  /** No compartilhado, voltar ao menu encerra a identificação: a próxima rotina pede a senha de novo. */
+  async function irAoMenu() {
+    if (compartilhado) await aparelhoPdv.sair().catch(() => undefined);
+    aoMenu();
   }
 
   const grade = pedeIdentificacao && (
-    <GradeDeIdentificacao sobreposta pessoas={pessoas} aoIdentificar={(novo) => { setQuem(novo); setPedeIdentificacao(false); }} />
+    <GradeDeIdentificacao sobreposta pessoas={pessoas} aoVoltar={() => void irAoMenu()} aoIdentificar={async (novo) => {
+      await entrarNaRotina(rotina, novo);
+      setQuem(novo);
+      setPedeIdentificacao(false);
+    }} />
   );
 
   // Sem estado ainda (falhou ou a identificação venceu no meio): a grade aparece por cima e há como tentar de novo.
@@ -159,13 +217,11 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
           chips={<ChipsDaLoja situacao={situacao} soProblemas />}
           acoes={(
             <>
+              <button type="button" className="sh-topo__botao" onClick={() => void irAoMenu()}>
+                <LayoutGrid size={20} aria-hidden />
+                <span className="sh-topo__texto">Menu</span>
+              </button>
               {quemLanca}
-              {estado.turno && (
-                <button type="button" className="sh-topo__botao" aria-pressed={noCaixa} onClick={() => setNoCaixa((v) => !v)}>
-                  {noCaixa ? <ArrowLeft size={20} aria-hidden /> : <Wallet size={20} aria-hidden />}
-                  <span className="sh-topo__texto">{noCaixa ? "Voltar às mesas" : "Caixa"}</span>
-                </button>
-              )}
             </>
           )}
         />
@@ -173,10 +229,11 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
       {erro && <Alert tone="error">{erro}</Alert>}
       {quem.senhaPorCodigo && <AvisoDeSenhaPorCodigo key={quem.operadorId} aviso={quem.senhaPorCodigo} aoFechar={() => setQuem({ ...quem, senhaPorCodigo: null })} />}
       {noCaixa && estado.turno
-        ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} diaDoTurno={estado.turno.dataOperacional} identificando={Boolean(pedeIdentificacao)} />
+        ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} diaDoTurno={estado.turno.dataOperacional} identificando={Boolean(pedeIdentificacao)} abaInicial={rotina === "cupons" ? "cupons" : undefined} />
         : estado.sessao && (contaAberta
         ? <Lancamento pedidoId={contaAberta} configuracao={estado.configuracao} aoVoltar={() => setContaAberta(null)} aoTrocarDeConta={setContaAberta} acoesDoTopo={quemLanca} />
-        : <MapaDeMesas key={quem.operadorId} sessaoId={estado.sessao.id} podeVender aoAbrirConta={setContaAberta} />)}
+        : <MapaDeMesas key={quem.operadorId} sessaoId={estado.sessao.id} podeVender aoAbrirConta={setContaAberta}
+            abrirBalcao={abrirBalcao} aoTomarBalcao={() => setAbrirBalcao(false)} balcao={balcao} />)}
       {grade}
     </main>
   );

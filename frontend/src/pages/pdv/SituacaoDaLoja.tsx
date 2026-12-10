@@ -59,7 +59,7 @@ export function AvisoDaLoja({ situacao }: { situacao: SituacaoDaLojaNoServidor |
       )}
       {notasRecusadas > 0 && (
         <Aviso tom="erro" titulo={`${notas(notasRecusadas)} em contingência ${notasRecusadas === 1 ? "recusada" : "recusadas"} pela SEFAZ`}>
-          Peça ao gestor para abrir a Gestão › Cupons.
+          Abra Cupons no menu e chame o gestor.
         </Aviso>
       )}
     </>

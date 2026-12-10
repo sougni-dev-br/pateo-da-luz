@@ -1,0 +1,86 @@
+// Tela inicial do aparelho: a marca de um lado e, do outro, as rotinas. Escolher uma pede o nome e a senha.
+import { Armchair, ClipboardList, Clock, FileText, History, Receipt, RefreshCw, ShoppingBag, Wallet, type LucideIcon } from "lucide-react";
+
+import { type EuDoAparelho, type EuNoPdv } from "../../api/pdv";
+import { Aviso, Botao, Logotipo } from "../../ui";
+import { PrimeiroAcesso } from "./GradeDeIdentificacao";
+import { podeNoPdv } from "./useEuNoPdv";
+import "./entrada.css";
+
+export type RotinaDeVenda = "mesa" | "balcao" | "caixa" | "cupons";
+export type RotinaDeGestao = "turno" | "cadastros" | "fiscal" | "rastreabilidade";
+export type Rotina = RotinaDeVenda | RotinaDeGestao;
+
+type Definicao = { rotulo: string; icone: LucideIcon };
+
+export const ROTINAS: Record<Rotina, Definicao> = {
+  mesa: { rotulo: "Mesa", icone: Armchair },
+  balcao: { rotulo: "Balcão", icone: ShoppingBag },
+  caixa: { rotulo: "Caixa", icone: Wallet },
+  cupons: { rotulo: "Cupons", icone: Receipt },
+  turno: { rotulo: "Turno", icone: Clock },
+  cadastros: { rotulo: "Cadastros", icone: ClipboardList },
+  fiscal: { rotulo: "Fiscal", icone: FileText },
+  rastreabilidade: { rotulo: "Rastreabilidade", icone: History },
+};
+
+const GRUPOS: { titulo: string; rotinas: Rotina[] }[] = [
+  { titulo: "Venda", rotinas: ["mesa", "balcao"] },
+  { titulo: "Caixa e turno", rotinas: ["caixa", "cupons", "turno"] },
+  { titulo: "Gestão", rotinas: ["cadastros", "fiscal", "rastreabilidade"] },
+];
+
+const DE_VENDA: Rotina[] = ["mesa", "balcao", "caixa", "cupons"];
+export const eDeVenda = (rotina: Rotina): rotina is RotinaDeVenda => DE_VENDA.includes(rotina);
+
+/** O que a pessoa precisa para entrar numa rotina de venda. A gestão só lista quem administra os cadastros. */
+export const podeEntrar = (rotina: RotinaDeVenda, eu: EuNoPdv) =>
+  podeNoPdv(eu, rotina === "mesa" || rotina === "balcao" ? "pdv" : "pdv-turno", "view");
+
+export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
+  eu: EuDoAparelho;
+  /** Por que a última escolha não entrou (aparelho pessoal já identificado). */
+  aviso?: string | null;
+  aoEscolher: (rotina: Rotina) => void;
+  aoAtualizar: () => void;
+}) {
+  const vendendo = eu.turnoAberto && !eu.ocupado;
+  const temGestor = eu.gestores.length > 0;
+  // Sem turno não há venda, cupons nem rastreabilidade (a tela dela é a do turno); sem gestor com senha, ninguém entra na gestão.
+  const disponivel = (rotina: Rotina) => (eDeVenda(rotina) ? vendendo : temGestor && (rotina !== "rastreabilidade" || eu.turnoAberto));
+
+  return (
+    <div className="sh-menu">
+      <div className="sh-menu__marca"><Logotipo tamanho={72} /></div>
+      <div className="sh-menu__rotinas">
+        {aviso && <Aviso tom="erro" titulo={aviso} />}
+        {!vendendo && (
+          <section className="sh-menu__fechado">
+            <h1 className="sh-disp sh-titulo">{eu.ocupado ? "Terminal ocupado" : "Caixa fechado"}</h1>
+            {eu.ocupado
+              ? <Aviso tom="aviso" titulo={eu.ocupado} />
+              : <p>{temGestor ? "Toque em Turno para abrir o caixa. O gerente confirma com a senha dele." : "O caixa ainda não foi aberto. Peça ao gestor para abrir o turno."}</p>}
+            <Botao variante="secundario" icone={<RefreshCw size={20} aria-hidden />} onClick={aoAtualizar}>Atualizar</Botao>
+          </section>
+        )}
+        {GRUPOS.map((grupo) => (
+          <section key={grupo.titulo} aria-label={grupo.titulo}>
+            <h2 className="sh-menu__grupo">{grupo.titulo}</h2>
+            <div className="sh-menu__grade">
+              {grupo.rotinas.map((rotina) => {
+                const { rotulo, icone: IconeDaRotina } = ROTINAS[rotina];
+                return (
+                  <button key={rotina} type="button" className="sh-menu__rotina" disabled={!disponivel(rotina)} onClick={() => aoEscolher(rotina)}>
+                    <IconeDaRotina size={28} aria-hidden />
+                    <span>{rotulo}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+        {!vendendo && <PrimeiroAcesso pessoas={eu.pessoas.filter((p) => p.cadastrarSenha)} aoCadastrar={aoAtualizar} />}
+      </div>
+    </div>
+  );
+}
