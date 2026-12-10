@@ -17,6 +17,16 @@ export const ROTULO_13_PARCELA_2 = "13º Salário - 2ª parcela";
 // 1ª parcela que vem do extrato da contabilidade (CLT). Rótulo próprio: quem foi registrado depois
 // tem as duas coisas (o extrato e o período sem registro) e a chave única inclui o rótulo.
 export const ROTULO_13_EXTRATO_PARCELA_1 = "13º Salário - 1ª parcela (extrato)";
+export const ROTULO_13_EXTRATO_PARCELA_2 = "13º Salário - 2ª parcela (extrato)";
+
+// A 2ª parcela é paga até 20/12; caindo no sábado ou domingo, o pagamento é antecipado para a sexta.
+export function vencimentoParcela2(ano: number): string {
+  const d = new Date(Date.UTC(ano, PARCELA_2_DIA.mes - 1, PARCELA_2_DIA.dia));
+  const semana = d.getUTCDay();
+  if (semana === 6) d.setUTCDate(d.getUTCDate() - 1);
+  else if (semana === 0) d.setUTCDate(d.getUTCDate() - 2);
+  return d.toISOString().slice(0, 10);
+}
 
 // Início da contagem de avos do 13º: o início real, ou o recomeço (decimoTerceiroInicio) quando for mais recente.
 export function inicioDoDecimo(admissionDate: Date | null, decimoTerceiroInicio: Date | null | undefined): Date | null {
@@ -145,7 +155,7 @@ export function calcularDecimoTerceiroSR(e: EntradaAvosEMedias & { salarioBase: 
   return {
     ano: e.ano, avos, avosParcela1: avosPrimeira, desde, salario, mediaParcela1: round2(media1), mediaFinal: round2(mediaFinal), parcela1, total, parcela2,
     vencimento1: iso(e.ano, PARCELA_1_DIA.mes, PARCELA_1_DIA.dia),
-    vencimento2: iso(e.ano, PARCELA_2_DIA.mes, PARCELA_2_DIA.dia),
+    vencimento2: vencimentoParcela2(e.ano),
     memoria: `1ª: (S ${br(salario)} + média ${br(round2(media1))}) ÷ 12 × ${plural(avosPrimeira)} ÷ 2 = ${br(parcela1)} · `
       + `13º: (S ${br(salario)} + média ${br(round2(mediaFinal))}) ÷ 12 × ${plural(avos)} = ${br(total)} · 2ª = ${br(parcela2)} (desde ${desde.split("-").reverse().join("/")})`,
   };

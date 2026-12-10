@@ -58,15 +58,21 @@ export function mesesSemGorjetaInformada(e: { ano: number; inicio: Date | null; 
 export function diferencaDaGorjeta(e: {
   ano: number; inicio: Date | null; diasAfastados?: ReadonlySet<string>;
   integralPorMes: ReadonlyMap<number, number>; declaradaMensal: number; mesesApurados: ReadonlySet<number>;
+  // Média declarada do extrato da 2ª parcela (13º integral). Vale para o total; sem ela, usa a da 1ª.
+  declaradaFinal?: number;
 }): DiferencaDaGorjeta | null {
   const base = avosEMedias({
     ano: e.ano, inicio: e.inicio, desligamento: null, diasAfastados: e.diasAfastados, mesesApurados: e.mesesApurados,
     variaveis: variaveisDaDiferencaDaGorjeta(e.integralPorMes, e.declaradaMensal, e.mesesApurados),
   });
   if (!base) return null;
+  const final = e.declaradaFinal == null ? base : avosEMedias({
+    ano: e.ano, inicio: e.inicio, desligamento: null, diasAfastados: e.diasAfastados, mesesApurados: e.mesesApurados,
+    variaveis: variaveisDaDiferencaDaGorjeta(e.integralPorMes, e.declaradaFinal, e.mesesApurados),
+  }) ?? base;
   return {
-    avos: base.avos, avosParcela1: base.avosParcela1, mediaParcela1: round2(base.media1), mediaFinal: round2(base.mediaFinal),
-    parcela1: round2(base.media1 / 12 * base.avosParcela1 / 2), total: round2(base.mediaFinal / 12 * base.avos),
+    avos: base.avos, avosParcela1: base.avosParcela1, mediaParcela1: round2(base.media1), mediaFinal: round2(final.mediaFinal),
+    parcela1: round2(base.media1 / 12 * base.avosParcela1 / 2), total: round2(final.mediaFinal / 12 * final.avos),
   };
 }
 

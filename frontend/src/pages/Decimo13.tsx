@@ -279,14 +279,14 @@ export function Decimo13() {
                             <strong>{nomeProprio(l.nome)}</strong>
                             {l.setor ? <span className="folha-nota">{l.setor}</span> : null}
                             {l.origem === "COMBINADO" ? (
-                              <span className="folha-nota">{l.p1.somadaAoExtrato && parcela === 1 ? "já somada ao título do extrato abaixo (não pague de novo)" : "o 13º do registrado vem do extrato da contabilidade"}</span>
+                              <span className="folha-nota">{(parcela === 1 ? l.p1 : l.p2).somadaAoExtrato ? "já somada ao título do extrato abaixo (não pague de novo)" : "o 13º do registrado vem do extrato da contabilidade"}</span>
                             ) : null}
                             {l.preRegistro && l.semRegistroAte && l.registroEm ? (
                               <span className="folha-nota">sem registro até {fmtData(l.semRegistroAte)} · registrado em {fmtData(l.registroEm)}</span>
                             ) : null}
-                            {l.somaNoExtrato && l.origem !== "COMBINADO" && parcela === 1 ? (
-                              <span className="folha-nota">{l.p1.somadaAoExtrato ? "já somada ao título do extrato abaixo (não pague de novo)"
-                                : l.p1.aguardaExtrato ? "aguarda o extrato do 13º para somar ao título" : null}</span>
+                            {l.somaNoExtrato && l.origem !== "COMBINADO" ? (
+                              <span className="folha-nota">{(parcela === 1 ? l.p1 : l.p2).somadaAoExtrato ? "já somada ao título do extrato abaixo (não pague de novo)"
+                                : (parcela === 1 ? l.p1 : l.p2).aguardaExtrato ? "aguarda o extrato do 13º para somar ao título" : null}</span>
                             ) : null}
                             {l.origem === "COMBINADO" ? null : (
                               <VariavelInformada linha={l} ano={year} podeEditar={canEdit} aoMudar={carregar} aoErro={(message) => setNotice({ tone: "error", message })} />
@@ -336,9 +336,11 @@ export function Decimo13() {
                           <Table.Td colSpan={3} style={{ color: "var(--muted)" }}>
                             {p.situacao === "AGUARDANDO_EXTRATO" ? "" : "valor do extrato"}
                             {(() => {
-                              const sr = parcela === 1 ? porPessoa.get(l.employeeId) : undefined;
-                              if (!sr?.somaNoExtrato || !sr.viaExtrato || !sr.p1.gerar || !sr.calculo) return null;
-                              return <span className="folha-nota">ao lançar: + {brl(sr.calculo.parcela1)} {sr.origem === "COMBINADO" ? "da diferença do combinado" : "do período sem registro"} → título de {brl(p.valor + sr.calculo.parcela1)}</span>;
+                              const sr = porPessoa.get(l.employeeId);
+                              const daParcela = sr ? (parcela === 1 ? sr.p1 : sr.p2) : undefined;
+                              const via = parcela === 1 ? sr?.viaExtrato : sr?.viaExtrato2;
+                              if (!sr?.somaNoExtrato || !via || !daParcela?.gerar || !daParcela.devido) return null;
+                              return <span className="folha-nota">ao lançar: + {brl(daParcela.devido)} {sr.origem === "COMBINADO" ? "da diferença do combinado" : "do período sem registro"} → título de {brl(p.valor + daParcela.devido)}</span>;
                             })()}
                           </Table.Td>
                           <Table.Td align="right" className="num" style={{ fontWeight: 600 }}>{p.situacao === "AGUARDANDO_EXTRATO" ? <span style={{ color: "var(--muted)" }}>—</span> : <Money value={p.valor} />}</Table.Td>

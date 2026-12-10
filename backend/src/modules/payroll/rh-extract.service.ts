@@ -7,7 +7,7 @@ import { PDFParse } from "pdf-parse";
 import { prisma } from "../../config/database.js";
 import { FOLHA_CATEGORY } from "./payroll.service.js";
 import { lerMediaValor13, type MediaValorExtrato } from "./decimo-terceiro-gorjeta-combinado.js";
-import { ROTULO_13_EXTRATO_PARCELA_1 } from "./decimo-terceiro-sr.js";
+import { ROTULO_13_EXTRATO_PARCELA_1, ROTULO_13_EXTRATO_PARCELA_2, familia13, vencimentoParcela2 } from "./decimo-terceiro-sr.js";
 import { sincronizarCombinadoDoDecimo } from "./decimo-terceiro.service.js";
 import { assertPeriodWritableForDate } from "../cmv-real/cmv-real.service.js";
 import { lerDetalhesExtrato } from "./rh-extract-detalhes.js";
@@ -33,16 +33,21 @@ export type ExtratoFuncionario = {
 };
 
 // O mesmo "Extrato Mensal" da contabilidade sai em três cálculos: a folha do mês
-// (líquido já sem o adiantamento), o adiantamento do dia 20 ("Cálculo: Adiantamento") e a
-// 1ª parcela do 13º ("Cálculo: 13o Adiantamento"). A 2ª parcela do 13º ainda não é lida.
-export type CalculoExtrato = "MENSAL" | "ADIANTAMENTO" | "DECIMO_TERCEIRO";
+// (líquido já sem o adiantamento), o adiantamento do dia 20 ("Cálculo: Adiantamento"), a
+// 1ª parcela do 13º ("Cálculo: 13o Adiantamento") e a 2ª ("Cálculo: 13o Integral").
+export type CalculoExtrato = "MENSAL" | "ADIANTAMENTO" | "DECIMO_TERCEIRO" | "DECIMO_TERCEIRO_2";
+
+// 1 ou 2 para os extratos do 13º; null para os demais.
+export const parcelaDoExtrato = (calculo: CalculoExtrato): 1 | 2 | null =>
+  calculo === "DECIMO_TERCEIRO" ? 1 : calculo === "DECIMO_TERCEIRO_2" ? 2 : null;
 
 // Qual cálculo o extrato é. "13o Adiantamento" NÃO pode cair em MENSAL: viraria o salário do
-// mês. Qualquer outro "Cálculo: 13..." (2ª parcela) é recusado até haver um exemplo para ler.
+// mês. Qualquer outro "Cálculo: 13..." é recusado até haver um exemplo para ler.
 export function calculoDoTexto(txt: string): CalculoExtrato {
   if (/C[áa]lculo:[ \t]*13/i.test(txt)) {
     if (/C[áa]lculo:[ \t]*13[ \t]*[oº°]?[ \t]*Adiantamento/i.test(txt)) return "DECIMO_TERCEIRO";
-    throw new Error("Extrato de 13º que não é o adiantamento (1ª parcela): este tipo ainda não é lido pelo sistema, nada foi importado.");
+    if (/C[áa]lculo:[ \t]*13[ \t]*[oº°]?[ \t]*Integral/i.test(txt)) return "DECIMO_TERCEIRO_2";
+    throw new Error("Extrato de 13º que não é o adiantamento (1ª parcela) nem o integral (2ª parcela): este tipo ainda não é lido pelo sistema, nada foi importado.");
   }
   return /C[áa]lculo:[ \t]*Adiantamento/i.test(txt) ? "ADIANTAMENTO" : "MENSAL";
 }
@@ -103,7 +108,7 @@ export function lerTextoExtrato(txt: string): ExtratoParsed {
       null;
     // Na folha do mês é o desconto (DESC.ADIANT.SALARIAL); no extrato do adiantamento é o
     // provento (980 ADIANTAMENTO SALARIAL), sem o troco do arredondamento.
-    const adiant = calculo === "DECIMO_TERCEIRO" ? null
+    const adiant = parcelaDoExtrato(calculo) != null ? null
       : calculo === "ADIANTAMENTO"
       ? body.match(/ADIANTAMENTO SALARIAL\s+P\s+(\d{1,3}(?:\.\d{3})*,\d{2})/)?.[1] ?? null
       : body.match(/DESC\.ADIANT\.SALARIAL\s+(\d{1,3}(?:\.\d{3})*,\d{2})/)?.[1] ?? null;
@@ -197,12 +202,13 @@ const ddmmEmSaoPaulo = (d: Date) =>
   new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" }).format(d);
 
 export function avisoExcluidoAMao(nome: string, calculo: CalculoExtrato, mmaaaa: string, deletedAt: Date): string {
-  const tipo = calculo === "ADIANTAMENTO" ? "Adiantamento" : calculo === "DECIMO_TERCEIRO" ? "13º" : "Salário";
+  const tipo = calculo === "ADIANTAMENTO" ? "Adiantamento" : parcelaDoExtrato(calculo) != null ? "13º" : "Salário";
   return `Lançamento de ${nome} (${tipo} ${mmaaaa}) foi excluído à mão em ${ddmmEmSaoPaulo(deletedAt)} e não foi recriado; se precisar, restaure pela Folha.`;
 }
 
 function chaveDoExtrato(calculo: CalculoExtrato, mmaaaa: string) {
-  if (calculo === "DECIMO_TERCEIRO") return { type: "DECIMO_TERCEIRO" as const, periodLabel: ROTULO_13_EXTRATO_PARCELA_1 };
+  const parcela = parcelaDoExtrato(calculo);
+  if (parcela != null) return { type: "DECIMO_TERCEIRO" as const, periodLabel: parcela === 1 ? ROTULO_13_EXTRATO_PARCELA_1 : ROTULO_13_EXTRATO_PARCELA_2 };
   return calculo === "ADIANTAMENTO"
     ? { type: "ADIANTAMENTO" as const, periodLabel: `Adiantamento ${mmaaaa}` }
     : { type: "SALARIO" as const, periodLabel: `Extrato ${mmaaaa}` };
@@ -210,7 +216,7 @@ function chaveDoExtrato(calculo: CalculoExtrato, mmaaaa: string) {
 
 // Como o tipo aparece nos avisos da importação.
 const nomeDoLancamento = (calculo: CalculoExtrato) =>
-  calculo === "DECIMO_TERCEIRO" ? "13º (1ª parcela)" : calculo === "ADIANTAMENTO" ? "adiantamento" : "salário";
+  parcelaDoExtrato(calculo) != null ? `13º (${parcelaDoExtrato(calculo)}ª parcela)` : calculo === "ADIANTAMENTO" ? "adiantamento" : "salário";
 
 // Quantas pessoas do extrato já têm o lançamento dele no Contas a Pagar. Reimportar
 // atualiza esses (o upsert casa pela chave), não duplica — a tela precisa dizer isso.
@@ -402,12 +408,13 @@ export async function importExtrato(opts: {
 
   const settings = await prisma.payrollSettings.findUnique({ where: { id: "singleton" } });
   const adiantamento = parsed.calculo === "ADIANTAMENTO";
-  const decimo = parsed.calculo === "DECIMO_TERCEIRO";
+  const parcela13 = parcelaDoExtrato(parsed.calculo);
+  const decimo = parcela13 != null;
   const nomeLanc = nomeDoLancamento(parsed.calculo);
   let dueDate: Date;
   if (decimo) {
-    // 1ª parcela do 13º vence no último dia da competência (30/11).
-    dueDate = new Date(Date.UTC(competenceYear, competenceMonth, 0));
+    // 1ª parcela vence no último dia da competência (30/11); a 2ª até 20/12 (antecipada se cair no fim de semana).
+    dueDate = parcela13 === 2 ? new Date(`${vencimentoParcela2(competenceYear)}T00:00:00.000Z`) : new Date(Date.UTC(competenceYear, competenceMonth, 0));
   } else if (adiantamento) {
     // Adiantamento vence no próprio mês da competência, no dia do adiantamento (20).
     const dia = opts.dueDay ?? settings?.advanceDueDay ?? 20;
@@ -428,7 +435,7 @@ export async function importExtrato(opts: {
   const { type: tipo, periodLabel } = chaveDoExtrato(parsed.calculo, mmaaaa);
   const details = (f: ExtratoFuncionario) => ({
     calculo: parsed.calculo, liquido: f.liquido, gorjeta: f.gorjeta, adiantamento: f.adiantamento, empresa: parsed.empresa,
-    ...(decimo ? { decimoTerceiro: true, parcela: 1 } : {}),
+    ...(decimo ? { decimoTerceiro: true, parcela: parcela13 } : {}),
   });
 
   // Salário combinado vigente na competência (folha do mês): o SALARIO vai pelo valor integral.
@@ -543,10 +550,12 @@ export async function importExtrato(opts: {
     if (decimo) {
       const semRegistro = await prisma.payrollItem.findMany({
         where: { employeeId: empId, type: "DECIMO_TERCEIRO", competenceYear, deletedAt: null, NOT: { periodLabel: chaveUnica.periodLabel } },
-        select: { details: true },
+        select: { details: true, periodLabel: true },
       });
+      // Só o lançamento da MESMA parcela fora do extrato conta (o extrato da outra parcela é o esperado).
+      const daParcela = semRegistro.filter((i) => familia13(i.periodLabel).parcela === parcela13 && familia13(i.periodLabel).origem !== "EXTRATO");
       // A diferença do salário combinado é 13º de outra parte do salário (o extrato cobre só o registrado): não é duplicidade.
-      if (semRegistro.some((i) => (i.details as { preRegistro?: unknown; combinado?: unknown } | null)?.preRegistro !== true
+      if (daParcela.some((i) => (i.details as { preRegistro?: unknown; combinado?: unknown } | null)?.preRegistro !== true
         && (i.details as { combinado?: unknown } | null)?.combinado !== true)) {
         avisosDaImportacao.push(`${f.nome}: já tem 13º lançado como sem registro (ano inteiro) e também está neste extrato da contabilidade. Confira para não pagar duas vezes.`);
       }
@@ -588,7 +597,7 @@ export async function importExtrato(opts: {
       }
       avisosDaImportacao.push(...soma.avisos);
     } catch (err) {
-      avisosDaImportacao.push(`Não foi possível somar o valor a mais (salário combinado ou período sem registro) ao 13º: ${safeErrorMessage(err, "Erro desconhecido.")}. Gere a 1ª parcela na tela do 13º para somar.`);
+      avisosDaImportacao.push(`Não foi possível somar o valor a mais (salário combinado ou período sem registro) ao 13º: ${safeErrorMessage(err, "Erro desconhecido.")}. Gere a parcela na tela do 13º para somar.`);
     }
   }
 

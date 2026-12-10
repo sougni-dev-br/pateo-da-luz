@@ -29,7 +29,7 @@ vi.mock("../cadastro-historico.service.js", () => ({
 
 import { prisma } from "../../../config/database.js";
 import { ROTULO_13_EXTRATO_PARCELA_1, ROTULO_13_PARCELA_1 } from "../decimo-terceiro-sr.js";
-import { gerarDecimoTerceiroSR, listarDecimoTerceiroSR } from "../decimo-terceiro.service.js";
+import { gerarDecimoTerceiroSR, listarDecimoTerceiroSR, sincronizarCombinadoDoDecimo } from "../decimo-terceiro.service.js";
 import { montarListaDecimo13 } from "../decimo-terceiro-lista.js";
 import { composicaoParaTela } from "../salario-combinado-folha.js";
 
@@ -41,7 +41,8 @@ const pessoa = {
   id: "e1", firstName: "Bia", lastName: "Souza", sector: "Cozinha", modality: "CLT", baseSalary: 2400, salarioCombinado: null,
   admissionDate: new Date("2026-01-01T00:00:00Z"), admissaoCarteira: new Date("2026-07-01T00:00:00Z"), decimoTerceiroInicio: null, terminationDate: null,
 };
-const itemExtrato = (over: Record<string, unknown> = {}) => ({
+const itemSegunda = (over: Record<string, unknown> = {}) => itemExtrato({ id: "x2", periodLabel: "13º Salário - 2ª parcela (extrato)", amount: 700, details: { liquido: 700 }, ...over });
+const itemExtrato = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   id: "x1", employeeId: "e1", periodLabel: ROTULO_13_EXTRATO_PARCELA_1, amount: 500, paidAmount: null, paymentDate: null, deletedAt: null, deletedById: null,
   status: "PENDING", details: { liquido: 500 }, employee: { firstName: "Bia", lastName: "Souza" }, ...over,
 });
@@ -164,9 +165,9 @@ describe("gerar a 1ª parcela: um título só, com a explicação", () => {
 });
 
 describe("2ª parcela", () => {
-  test("gerar a 2ª soma antes a 1ª ao título do extrato; a 2ª sai como o total menos a 1ª (nada a mais)", async () => {
+  test("gerar a 2ª soma antes a 1ª ao título do extrato; a 2ª entra no título do extrato da 2ª (nada a mais)", async () => {
     fechaNovembro();
-    monta([itemExtrato()]);
+    monta([itemExtrato(), itemSegunda()]);
     const antes = await linhaPre();
     expect(antes.viaExtrato).toBe(true);
     const p1 = antes.calculo!.parcela1;
@@ -174,11 +175,9 @@ describe("2ª parcela", () => {
     await gerarDecimoTerceiroSR(2026, "u1", 2);
     // 1ª somada ao título do extrato (um título só)…
     expect(Number(itens[0].amount)).toBe(Math.round((500 + p1) * 100) / 100);
-    // …e a 2ª criada à parte pelo resto: 1ª + 2ª = o 13º completo do período sem registro.
-    expect(db.payrollItem.createMany).toHaveBeenCalledTimes(1);
-    const criada = db.payrollItem.createMany.mock.calls[0][0].data[0];
-    expect(criada.periodLabel).toBe("13º Salário - 2ª parcela");
-    expect(Math.round((p1 + Number(criada.amount)) * 100) / 100).toBe(total);
+    // …e o resto somado ao título do extrato da 2ª: 1ª + 2ª = o 13º completo do período sem registro.
+    expect(Number(itens[1].amount)).toBe(Math.round((700 + total - p1) * 100) / 100);
+    expect(db.payrollItem.createMany).not.toHaveBeenCalled();
   });
 
   test("sem o título do extrato (aguarda), a 2ª também não é gerada", async () => {
@@ -283,9 +282,9 @@ describe("auditoria de valores: nunca pagar duas vezes", () => {
     expect(Number(itens[0].amount)).toBe(500);
   });
 
-  test("lista da 2ª parcela: depois de a 1ª ser paga dentro do título, sai UMA linha 'a lançar' com o resto do 13º", async () => {
+  test("lista da 2ª parcela: depois de a 1ª ser paga dentro do título, sai UMA linha (o título do extrato da 2ª + o resto)", async () => {
     fechaNovembro();
-    monta([itemExtrato()]);
+    monta([itemExtrato(), itemSegunda()]);
     await gerarDecimoTerceiroSR(2026, "u1", 1);
     itens[0].paymentDate = new Date("2026-11-30T00:00:00Z");
     itens[0].paidAmount = itens[0].amount;
@@ -294,13 +293,13 @@ describe("auditoria de valores: nunca pagar duas vezes", () => {
     const lista = montarListaDecimo13(
       2026, 2,
       itens.map((t) => ({ id: String(t.id), employeeId: "e1", periodLabel: String(t.periodLabel), amount: Number(t.amount), paidAmount: t.paidAmount == null ? null : Number(t.paidAmount), paymentDate: (t.paymentDate as Date | null) ?? null, dueDate: new Date("2026-11-30T00:00:00Z"), details: t.details })) as never,
-      previa.linhas.map((x) => ({ employeeId: x.employeeId, origem: x.origem, viaExtrato: x.viaExtrato, somaNoExtrato: x.somaNoExtrato, calculo: x.calculo, p1: x.p1, p: x.p2 })),
+      previa.linhas.map((x) => ({ employeeId: x.employeeId, origem: x.origem, viaExtrato: x.viaExtrato, viaExtrato2: x.viaExtrato2, somaNoExtrato: x.somaNoExtrato, calculo: x.calculo, p1: x.p1, p: x.p2 })),
       pessoas as never,
     );
     expect(lista.linhas).toHaveLength(1);
-    expect(lista.linhas[0].situacao).toBe("A_LANCAR");
-    expect(lista.linhas[0].valor).toBe(l.p2.devido);
-    expect(Math.round((l.primeiraSomada! + lista.linhas[0].valor) * 100) / 100).toBe(l.calculo!.total);
+    expect(lista.linhas[0].situacao).toBe("LANCADO");
+    expect(lista.linhas[0].valor).toBe(Math.round((700 + l.p2.devido!) * 100) / 100);
+    expect(Math.round((l.primeiraSomada! + l.p2.devido!) * 100) / 100).toBe(l.calculo!.total);
   });
 
   test("título do extrato ajustado à mão: a lista mostra o valor REAL do título e manda conferir (não inventa soma)", async () => {
@@ -315,5 +314,35 @@ describe("auditoria de valores: nunca pagar duas vezes", () => {
     expect(lista.linhas).toHaveLength(1);
     expect(lista.linhas[0].valor).toBe(650);
     expect(lista.linhas[0].aviso).toContain("ajustado à mão");
+  });
+});
+
+describe("2ª parcela: quem fica sem a soma é avisado (nunca em silêncio)", () => {
+  const segunda = (over: Record<string, unknown> = {}) => itemSegunda(over);
+
+  test("com o extrato da 2ª importado e novembro aberto: não soma e avisa", async () => {
+    monta([itemExtrato(), segunda()]);
+    const r = await sincronizarCombinadoDoDecimo(2026, "u1");
+    expect(Number(itens[1].amount)).toBe(700);
+    expect(r.avisos.join(" ")).toContain("novembro ainda não está fechada");
+  });
+
+  test("sem título da 1ª (1ª nunca importada para a pessoa): não soma e avisa", async () => {
+    fechaNovembro();
+    monta([segunda()]);
+    const r = await sincronizarCombinadoDoDecimo(2026, "u1");
+    expect(Number(itens[0].amount)).toBe(700);
+    expect(r.avisos.join(" ")).toContain("a 1ª parcela não está resolvida");
+  });
+
+  test("novembro fechado e 1ª somada: soma no título da 2ª sem aviso de pendência, e repetir não soma de novo", async () => {
+    fechaNovembro();
+    monta([itemExtrato(), segunda()]);
+    await sincronizarCombinadoDoDecimo(2026, "u1");
+    const valor = Number(itens[1].amount);
+    expect(valor).toBeGreaterThan(700);
+    const r = await sincronizarCombinadoDoDecimo(2026, "u1");
+    expect(Number(itens[1].amount)).toBe(valor);
+    expect(r.avisos.join(" ")).not.toContain("NÃO foi");
   });
 });
