@@ -34,3 +34,6 @@
 @media (max-width: 767px) {
   .sh-topo__texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+
+/* No celular os chips vão para a linha de baixo, para não espremer o nome. */
+@media (max-width: 767px) { .sh-topo__chips { order: 3; width: 100%; } .sh-topo__chips:empty { display: none; } }

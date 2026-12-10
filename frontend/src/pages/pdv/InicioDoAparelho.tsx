@@ -4,16 +4,21 @@ import { type ReactNode } from "react";
 
 import { type EuDoAparelho } from "../../api/pdv";
 import { Aviso, BarraTopo, Botao, BotaoDoTopo } from "../../ui";
+import { AvisoDaLoja, ChipsDaLoja, useSituacaoDaLoja } from "./SituacaoDaLoja";
 import "./entrada.css";
 
 export function InicioDoAparelho({ eu, aoAbrirGestao, children }: { eu: EuDoAparelho; aoAbrirGestao: () => void; children: ReactNode }) {
+  const situacao = useSituacaoDaLoja();
+  const caixa = eu.turnoAberto ? "Caixa aberto" : "Caixa fechado";
   return (
     <main className="sh sh-inicio">
       <BarraTopo
-        titulo={eu.terminal.nome}
-        subtitulo={eu.turnoAberto ? "Caixa aberto" : "Caixa fechado"}
+        titulo={situacao?.restaurante ?? eu.terminal.nome}
+        subtitulo={situacao?.restaurante ? `${eu.terminal.nome} · ${caixa}` : caixa}
+        chips={<ChipsDaLoja situacao={situacao} />}
         acoes={eu.gestores.length > 0 && <BotaoDoTopo rotulo="Gestão" texto="Gestão" icone={<SlidersHorizontal size={22} aria-hidden />} aoClicar={aoAbrirGestao} />}
       />
+      <AvisoDaLoja situacao={situacao} />
       {children}
     </main>
   );

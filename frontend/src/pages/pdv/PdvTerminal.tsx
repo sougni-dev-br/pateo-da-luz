@@ -17,6 +17,7 @@ import { Pareamento } from "./Pareamento";
 import "./pdv.css";
 import "./pdv-terminal.css";
 import "./venda.css";
+import { ChipsDaLoja, useSituacaoDaLoja } from "./SituacaoDaLoja";
 
 /**
  * /pdv-terminal: o PDV do aparelho pareado, fora do login do ERP (decisão D7). O aparelho fica logado (só o
@@ -91,6 +92,7 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
   const [pessoas, setPessoas] = useState(eu.pessoas);
   const [erro, setErro] = useState<string | null>(null);
   const [noCaixa, setNoCaixa] = useState(false);
+  const situacao = useSituacaoDaLoja();
   const compartilhado = eu.terminal.modo === "COMPARTILHADO";
 
   const [tentativa, setTentativa] = useState(0);
@@ -154,6 +156,7 @@ function Atendimento({ eu, identificado, aoTrocar }: { eu: EuDoAparelho; identif
       {!naConta && (
         <BarraTopo
           titulo={estado.turno ? `${estado.turno.numero}º turno` : "Sem turno"} subtitulo={eu.terminal.nome}
+          chips={<ChipsDaLoja situacao={situacao} soProblemas />}
           acoes={(
             <>
               {quemLanca}
