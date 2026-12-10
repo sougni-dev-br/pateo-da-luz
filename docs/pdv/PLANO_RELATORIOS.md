@@ -86,7 +86,7 @@ Há três coisas diferentes, que o relatório mostra separadas e somadas:
 - dividir a conta **sobrescreve** o número de pessoas com o número de partes (3 amigos que racham em 2 viram 2 clientes);
 - juntar soma as pessoas das duas, mesmo que sejam o padrão 1.
 
-**Gravar:** `PdvComanda.pessoasInformadas` (sim/não); dividir deixa de sobrescrever número já informado; e perguntar ao pedir a conta (decidido: P3).
+**Gravar:** `PdvComanda.pessoasInformadas` (sim/não); dividir deixa de sobrescrever número já informado; e perguntar ao pedir a conta (decidido: P3). No balcão não pergunta: conta 1 como informado e deixa alterar.
 
 ### 3.4 Vendas por horário, dia, atendente, produto, grupo e forma
 
@@ -258,7 +258,7 @@ Em 10/12/2026 o dono aceitou todas as recomendações e respondeu a P6.
 |---|---|---|
 | **P1** | Faturamento bruto | O que foi vendido, antes do desconto, sem os cancelados, que aparecem ao lado |
 | **P2** | Taxa de serviço (10%) | Fora do faturamento: aparece separada, porque é da gorjeta |
-| **P3** | Pessoas na mesa | Perguntar ao pedir a conta, com um toque, sem atrasar o pedido |
+| **P3** | Pessoas na mesa | Perguntar ao pedir a conta, com um toque, sem atrasar o pedido. No balcão: 1 pessoa por conta, podendo alterar |
 | **P4** | De quem é a venda | Venda e itens para quem lançou; mesas e tempo para quem abriu |
 | **P5** | NSU do cartão | Campo opcional; o relatório mostra o que ficou sem |
 | **P6** | Maquininhas | Há duas da mesma empresa conferidas em separado: o PDV cadastra cada aparelho (nome e credenciadora) e pergunta qual no pagamento com cartão |
@@ -272,7 +272,6 @@ Em 10/12/2026 o dono aceitou todas as recomendações e respondeu a P6.
 
 | Assunto | O que fazer enquanto isso |
 |---|---|
-| Balcão: contar 1 pessoa por conta? (não tinha recomendação) | Proposta para o PR 2: contar 1 e deixar alterar. Confirmar antes de fazer |
 | Fechamento do Agile, para comparar o cálculo do bruto | Não trava os PRs; pedir antes do piloto |
 
 ## 10. O que este plano não cobre
