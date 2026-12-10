@@ -52,6 +52,19 @@ main.sh-atendimento.pdv { min-height: 100dvh; padding: 0 0 env(safe-area-inset-b
 .sh-venda.pdv-digitador .pdv-teclado .pdv-teclado-ok { background: var(--sh-acafrao); border-color: var(--sh-acafrao); color: var(--sh-tinta); }
 .sh-venda.pdv-digitador .pdv-digitador-campo input { border: 1.5px solid var(--sh-linha-campo); border-radius: var(--sh-canto-m); background: var(--sh-superficie); color: var(--sh-tinta); }
 
+/* O visor das ocupadas vem depois no documento (o teclado é o primeiro a receber o foco), mas aparece à esquerda. */
+.pdv-digitador-painel { width: min(420px, 100%); display: flex; flex-direction: column; gap: var(--sh-esp-3); align-items: stretch; }
+.pdv-visor { min-width: 0; }
+.pdv-visor h2 { margin: 0 0 var(--sh-esp-2); font-size: var(--sh-texto-g, 18px); }
+.pdv-visor .pdv-mesas + h2 { margin-top: var(--sh-esp-4); }
+.sh-venda.pdv-digitador--com-visor { padding-bottom: var(--sh-esp-4); }
+.pdv-digitador--com-visor .pdv-visor { width: 100%; }
+@media (min-width: 900px) {
+  .sh-venda.pdv-digitador--com-visor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); grid-template-areas: "visor painel"; align-items: start; justify-content: stretch; align-self: stretch; }
+  .pdv-digitador--com-visor .pdv-digitador-painel { grid-area: painel; width: 100%; position: sticky; top: var(--sh-esp-3); }
+  .pdv-digitador--com-visor .pdv-visor { grid-area: visor; }
+}
+
 /* ── Lançamento: conta à esquerda, produtos à direita ── */
 .sh-venda.pdv-lancamento > .sh-topo { margin-inline: calc(-1 * var(--sh-esp-3)); }
 .sh-venda .pdv-lancamento-corpo { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--sh-esp-4); }
