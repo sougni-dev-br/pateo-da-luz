@@ -150,7 +150,7 @@ Uma linha por pagamento, inclusive os estornados:
 | Conta/mesa, forma, valor líquido, situação | gravado |
 | Bandeira e credenciadora | gravado quando escolhido; é opcional |
 | **NSU e autorização** | campos existem, **a tela não envia** |
-| **Maquininha** (qual aparelho) | **não existe** |
+| **Maquininha** (qual aparelho) | **não existe**; a criar (P6) |
 
 - Totais por **forma → credenciadora → bandeira**, que é como o extrato da maquininha vem.
 - A hora é a do **registro no PDV**, não a da maquininha: a conferência é por valor, forma e NSU.
@@ -208,7 +208,7 @@ Chave nova **`pdv-relatorios`**, definida por pessoa e papel, nunca pelo nome do
 | `categoriaId` na venda | `PdvItemPedido` | relatório por grupo que não muda depois | preenche com o grupo atual |
 | `setor` | `PdvCategoria` e `PdvItemPedido` | Bar × Cozinha | itens antigos: setor atual do grupo |
 | `pessoasInformadas` | `PdvComanda` | clientes e ticket por cliente | antigos: não informado, salvo quem teve a ação `PESSOAS` na trilha |
-| maquininha | cadastro próprio + `PdvPagamento` | conferir por aparelho (depende da P6, em aberto) | vazio |
+| maquininha | cadastro próprio + `PdvPagamento` | conferir por aparelho (decidido: P6) | vazio |
 | chave `pdv-relatorios` | restrição das tabelas de permissão | liberar os relatórios por pessoa | — |
 
 NSU e autorização **não** precisam de migration: é só a tela perguntar (P5).
@@ -223,7 +223,7 @@ Todos empilhados sobre `feat/pdv-modos-de-venda`, sem merge e sem deploy sem a s
 |---|---|---|---|
 | 1 | Gravar grupo e setor no item; cadastro de setor no grupo | **sim** | P7 |
 | 2 | Pessoas: perguntar, marcar como informado, divisão não sobrescrever | **sim** | P3 |
-| 3 | Pagamento: pedir NSU/autorização e, se for o caso, a maquininha | só com maquininha | P5, P6 |
+| 3 | Pagamento: pedir NSU/autorização; cadastro de maquininhas e escolha no cartão | **sim** | P5, P6 |
 | 4 | Cálculo único dos números no servidor + permissão `pdv-relatorios`; o resumo do turno/dia passa a usar o mesmo cálculo | **sim** | P1, P2 |
 | 5 | **Painel do dia** | não | 1, 4 |
 | 6 | Vendas (dia, horário, forma) | não | 4 |
@@ -231,6 +231,7 @@ Todos empilhados sobre `feat/pdv-modos-de-venda`, sem merge e sem deploy sem a s
 | 8 | Pagamentos e CSV; cancelamentos e descontos | não | 3, 4 |
 | 9 | Atendentes | não | 2, 4, P4, P9 |
 
+- As empresas e os aparelhos são cadastrados na tela pelo dono; não travam o PR 3.
 - PRs 1 a 3 mudam o que é **gravado** e vêm antes do piloto. Os de tela podem sair depois, sem perder dado.
 - Cada PR: testes primeiro (com banco de teste), revisão independente, conferência local e como desfazer na descrição.
 - Prova de que os números batem, do PR 4 em diante: um dia fictício com desconto, cancelamento, junção, transferência, conta dividida, troco e sangria, em que **total cobrado = soma das formas** e o painel é igual ao resumo do turno.
@@ -251,7 +252,7 @@ Todos empilhados sobre `feat/pdv-modos-de-venda`, sem merge e sem deploy sem a s
 
 ## 9. Decisões do dono
 
-Em 10/12/2026 o dono aceitou todas as recomendações.
+Em 10/12/2026 o dono aceitou todas as recomendações e respondeu a P6.
 
 | # | Assunto | Decidido |
 |---|---|---|
@@ -260,6 +261,7 @@ Em 10/12/2026 o dono aceitou todas as recomendações.
 | **P3** | Pessoas na mesa | Perguntar ao pedir a conta, com um toque, sem atrasar o pedido |
 | **P4** | De quem é a venda | Venda e itens para quem lançou; mesas e tempo para quem abriu |
 | **P5** | NSU do cartão | Campo opcional; o relatório mostra o que ficou sem |
+| **P6** | Maquininhas | Há duas da mesma empresa conferidas em separado: o PDV cadastra cada aparelho (nome e credenciadora) e pergunta qual no pagamento com cartão |
 | **P7** | Setores | Bar, Cozinha e Outros, marcados no grupo do produto |
 | **P8** | Quase não vende | Até 3 unidades em 30 dias |
 | **P9** | Fora do padrão | O dobro do normal da casa, com pelo menos 20 contas no período |
@@ -270,7 +272,6 @@ Em 10/12/2026 o dono aceitou todas as recomendações.
 
 | Assunto | O que fazer enquanto isso |
 |---|---|
-| **P6:** a casa usa mais de uma maquininha (respondido em 10/12). Falta: de quais empresas, e se há duas da mesma empresa conferidas em separado | O PR 3 faz o NSU/autorização; a escolha da maquininha fica para depois dessa resposta |
 | Balcão: contar 1 pessoa por conta? (não tinha recomendação) | Proposta para o PR 2: contar 1 e deixar alterar. Confirmar antes de fazer |
 | Fechamento do Agile, para comparar o cálculo do bruto | Não trava os PRs; pedir antes do piloto |
 
