@@ -4,6 +4,7 @@ import { type ReactNode } from "react";
 
 import { type EuDoAparelho } from "../../api/pdv";
 import { Aviso, BarraTopo, Botao, BotaoDoTopo } from "../../ui";
+import { PrimeiroAcesso } from "./GradeDeIdentificacao";
 import { AvisoDaLoja, ChipsDaLoja, useSituacaoDaLoja } from "./SituacaoDaLoja";
 import "./entrada.css";
 
@@ -28,12 +29,13 @@ export function InicioDoAparelho({ eu, aoAbrirGestao, children }: { eu: EuDoApar
 export function CaixaIndisponivel({ eu, aoAbrirCaixa, aoAtualizar }: { eu: EuDoAparelho; aoAbrirCaixa: () => void; aoAtualizar: () => void }) {
   const podeAbrir = !eu.ocupado && eu.gestores.length > 0;
   return (
+    <>
     <section className="sh-fechado">
       <span className="sh-fechado__icone" aria-hidden><Wallet size={36} /></span>
       <h1 className="sh-disp sh-titulo">{eu.ocupado ? "Terminal ocupado" : "Caixa fechado"}</h1>
       {eu.ocupado
         ? <Aviso tom="aviso" titulo={eu.ocupado} />
-        : <p>{podeAbrir ? "Abra o turno para voltar a vender." : "O caixa ainda não foi aberto. Peça ao gestor para abrir o turno no ERP."}</p>}
+        : <p>{podeAbrir ? "Abra o turno para voltar a vender." : "O caixa ainda não foi aberto. Peça ao gestor para abrir o turno."}</p>}
       <div className="sh-fechado__acoes">
         {podeAbrir && (
           <>
@@ -44,5 +46,7 @@ export function CaixaIndisponivel({ eu, aoAbrirCaixa, aoAtualizar }: { eu: EuDoA
         <Botao variante="secundario" cheio icone={<RefreshCw size={20} aria-hidden />} onClick={aoAtualizar}>Atualizar</Botao>
       </div>
     </section>
+    <PrimeiroAcesso pessoas={eu.pessoas.filter((p) => p.cadastrarSenha)} aoCadastrar={aoAtualizar} />
+    </>
   );
 }

@@ -85,6 +85,26 @@ export function GradeDeIdentificacao({ pessoas, aoIdentificar, sobreposta = fals
   );
 }
 
+/** Antes do primeiro turno (loja recém-instalada) não há quem abra o caixa: o gestor cadastra a senha aqui mesmo. */
+export function PrimeiroAcesso({ pessoas, aoCadastrar }: { pessoas: EuDoAparelho["pessoas"]; aoCadastrar: () => void }) {
+  const [escolhida, setEscolhida] = useState<EuDoAparelho["pessoas"][number] | null>(null);
+  if (pessoas.length === 0) return null;
+  return (
+    <section className="sh-quem">
+      <h2 className="sh-disp sh-titulo">Primeiro acesso</h2>
+      <p>Tem um código de senha? Toque no seu nome.</p>
+      <div className="sh-quem__grade">
+        {pessoas.map((p) => <BotaoAtendente key={p.id} nome={p.nome} onClick={() => setEscolhida(p)} />)}
+      </div>
+      <Painel aberta={Boolean(escolhida)} aoFechar={() => setEscolhida(null)} titulo={escolhida?.nome ?? ""} descricao="Primeira senha neste PDV.">
+        {escolhida && (
+          <CadastroPorCodigo pessoa={escolhida} aoVoltar={() => setEscolhida(null)} aoCadastrar={() => { setEscolhida(null); aoCadastrar(); }} />
+        )}
+      </Painel>
+    </section>
+  );
+}
+
 const SO_DIGITOS = (valor: string) => valor.replace(/\D/g, "").slice(0, TAMANHO);
 
 /**
