@@ -10,6 +10,7 @@ vi.mock("pdf-parse", () => ({
   },
 }));
 vi.mock("../../cmv-real/cmv-real.service.js", () => ({ assertPeriodWritableForDate: vi.fn(async () => undefined) }));
+vi.mock("../decimo-terceiro.service.js", () => ({ sincronizarCombinadoDoDecimo: vi.fn(async () => ({ alterados: [], avisos: [] })) }));
 vi.mock("../rh-extract-store.service.js", () => ({
   guardarExtrato: vi.fn(async () => ({ id: "rh1", atualizado: false })),
   preencherAdmissaoCarteira: vi.fn(async () => 0),
@@ -33,6 +34,8 @@ vi.mock("../../../config/database.js", () => ({
 
 import { prisma } from "../../../config/database.js";
 import { importExtrato } from "../rh-extract.service.js";
+import { guardarExtrato } from "../rh-extract-store.service.js";
+import { sincronizarCombinadoDoDecimo } from "../decimo-terceiro.service.js";
 import { feriasNoMes, gorjetasDaCompetencia, mapaCombinados } from "../salario-combinado.service.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -375,5 +378,23 @@ describe("importExtrato — lançamento já pago", () => {
     const r = await importar();
     expect(db.payrollItem.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "p1" } }));
     expect(r.titulosAtualizados).toBe(1);
+  });
+});
+
+describe("importExtrato — 13º", () => {
+  // A soma no título lê as rubricas guardadas (a média declarada do próprio extrato): precisa rodar DEPOIS de guardar.
+  test.each(["13o Adiantamento", "13o Integral"])("%s: guarda o extrato antes de somar o valor a mais", async (calculo) => {
+    textoDoPdf.atual = extrato("Folha Mensal").replace("Cálculo: Folha Mensal", `Cálculo: ${calculo}`);
+    await importar();
+    expect(sincronizarCombinadoDoDecimo).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(guardarExtrato).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(sincronizarCombinadoDoDecimo).mock.invocationCallOrder[0]);
+  });
+
+  test("aviso da soma continua vindo no resultado; erro na soma vira aviso", async () => {
+    textoDoPdf.atual = extrato("Folha Mensal").replace("Cálculo: Folha Mensal", "Cálculo: 13o Integral");
+    vi.mocked(sincronizarCombinadoDoDecimo).mockResolvedValueOnce({ alterados: [], avisos: ["aviso da soma"] });
+    expect((await importar()).avisos).toContain("aviso da soma");
+    vi.mocked(sincronizarCombinadoDoDecimo).mockRejectedValueOnce(new Error("falhou"));
+    expect((await importar()).avisos.join(" ")).toContain("Não foi possível somar");
   });
 });
