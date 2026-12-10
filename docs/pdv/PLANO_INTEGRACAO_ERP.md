@@ -220,7 +220,7 @@ O dono aceitou todas as recomendações. Elas valem para as fases acima.
 | **P9** | Quem pode levar o dia, cancelar a linha e ver as diferenças? | **Quem já mexe no faturamento** (permissão do módulo, nunca por cargo) |
 | **P10** | Sangria e suprimento do PDV precisam aparecer no ERP? | **Não por enquanto.** Ficam na conferência do PDV |
 
-**A conferir antes da fase 3 (P4):** hoje o ERP só leva do Agile as vendas de **mesa**. Pela decisão, balcão e viagem vendidos na casa passam a contar no Salão quando saírem pelo PDV. Falta saber como a viagem é registrada hoje, para o Salão não mudar de critério sem aviso e nenhuma venda de aplicativo entrar duas vezes.
+**Pendente (complemento da P4, resolver antes da fase 3):** hoje o ERP só leva do Agile as vendas de **mesa**. Pela decisão, balcão e viagem vendidos na casa passam a contar no Salão quando saírem pelo PDV. Falta saber como a viagem é registrada hoje, para o Salão não mudar de critério sem aviso e nenhuma venda de aplicativo entrar duas vezes.
 
 ---
 
