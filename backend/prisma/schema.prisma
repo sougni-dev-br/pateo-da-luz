@@ -5990,6 +5990,9 @@ model PdvPagamento {
   autorizacao       String?
   nsu               String?
   cnpjCredenciadora String?
+  /// Aparelho em que o cartão ou o vale passou (conferência com o extrato). Nulo = não informado.
+  maquininhaId      String?
+  maquininha        PdvMaquininha?     @relation(fields: [maquininhaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// false = tpIntegra 2 (não integrado) até a fase da maquininha.
   integrado         Boolean            @default(false)
   pagadorRotulo     String?
@@ -6013,6 +6016,7 @@ model PdvPagamento {
   @@index([pedidoId])
   @@index([caixaId])
   @@index([parteId])
+  @@index([maquininhaId])
 }
 
 /// Append-only: o serviço não tem UPDATE nem DELETE nesta tabela.
@@ -6464,6 +6468,19 @@ model PdvCredenciadora {
   ativo     Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  maquininhas PdvMaquininha[]
+}
+
+/// Cada aparelho de cartão da casa; a credenciadora dele vai na nota.
+model PdvMaquininha {
+  id              String           @id @default(cuid())
+  nome            String           @unique
+  credenciadoraId String
+  credenciadora   PdvCredenciadora @relation(fields: [credenciadoraId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ativo           Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  pagamentos      PdvPagamento[]
 }
 
 enum NotaEstado {

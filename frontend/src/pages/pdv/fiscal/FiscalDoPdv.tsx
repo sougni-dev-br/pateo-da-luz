@@ -10,6 +10,7 @@ import { AvisoDoEu } from "../AvisoDoEu";
 import { useAcao } from "../useAcao";
 import { useEuNoPdv } from "../useEuNoPdv";
 import { Credenciadoras } from "./Credenciadoras";
+import { Maquininhas } from "./Maquininhas";
 import { EmitenteECertificado } from "./EmitenteECertificado";
 import { ExportacaoContador } from "./ExportacaoContador";
 import { ProdutosFiscais } from "./ProdutosFiscais";
@@ -19,7 +20,7 @@ const ABAS = [
   { value: "emitente", label: "Emitente e certificado" },
   { value: "produtos", label: "Cadastro fiscal dos produtos" },
   { value: "tributos", label: "Tributos aproximados" },
-  { value: "credenciadoras", label: "Credenciadoras" },
+  { value: "credenciadoras", label: "Maquininhas" },
   { value: "exportacao", label: "Exportação para o contador" },
 ] as const;
 type Aba = (typeof ABAS)[number]["value"];
@@ -78,7 +79,12 @@ export function FiscalDoPdv({ noAparelho = false }: { noAparelho?: boolean } = {
         {dados && aba === "produtos" && <ProdutosFiscais crt={dados.emitente?.crt ?? null} podeEditar={podeEditarProdutos} aoSalvar={() => void carregar()} />}
         {dados && aba === "tributos" && <TributosAproximados versao={dados.tributos} podeAdministrar={podeAdministrar} aoImportar={() => void carregar()} />}
         {dados && aba === "exportacao" && <ExportacaoContador />}
-        {dados && aba === "credenciadoras" && <Credenciadoras lista={dados.credenciadoras} podeAdministrar={podeAdministrar} aoSalvar={() => void carregar()} />}
+        {dados && aba === "credenciadoras" && (
+          <div style={{ display: "grid", gap: 24 }}>
+            <Credenciadoras lista={dados.credenciadoras} podeAdministrar={podeAdministrar} aoSalvar={() => void carregar()} />
+            <Maquininhas lista={dados.maquininhas ?? []} credenciadoras={dados.credenciadoras} podeAdministrar={podeAdministrar} aoSalvar={() => void carregar()} />
+          </div>
+        )}
       </div>
     </div>
   );

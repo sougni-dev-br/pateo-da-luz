@@ -1007,3 +1007,17 @@ Para voltar o código, não é preciso mexer no banco. Para remover a coluna (pe
 ```sql
 ALTER TABLE "PdvComanda" DROP COLUMN IF EXISTS "pessoasInformadas";
 ```
+
+## Maquininhas (`20261231090000_pdv_maquininhas`)
+
+Só acréscimos: a tabela `PdvMaquininha` e a coluna `PdvPagamento.maquininhaId`. Voltar o código para a versão
+anterior não exige mexer no banco: o código antigo ignora as duas. Para desligar só o uso, desative as maquininhas no
+cadastro; o pagamento volta a perguntar a credenciadora, como antes.
+
+Para desfazer o banco (perde em qual aparelho cada pagamento passou; faça backup antes):
+
+```sql
+ALTER TABLE "PdvPagamento" DROP COLUMN "maquininhaId";
+DROP TABLE "PdvMaquininha";
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261231090000_pdv_maquininhas';
+```

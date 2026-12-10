@@ -21,6 +21,7 @@ export type Certificado = {
   diasParaVencer: number; vencido: boolean; venceEmBreve: boolean;
 };
 export type Credenciadora = { id: string; nome: string; cnpj: string; padrao: boolean; ativo: boolean };
+export type Maquininha = { id: string; nome: string; credenciadoraId: string; ativo: boolean };
 export type EmpresaDoErp = {
   id: string; tradeName: string; legalName: string; cnpj: string; stateRegistration: string | null; phone: string | null;
   zipCode: string | null; address: string | null; addressNumber: string | null; addressComplement: string | null;
@@ -32,6 +33,7 @@ export type CadastrosFiscais = {
   emitente: Emitente | null;
   certificado: Certificado | null;
   credenciadoras: Credenciadora[];
+  maquininhas?: Maquininha[];
   empresas: EmpresaDoErp[];
   produtos: { ativos: number; completos: number; incompletos: number };
   tributos: VersaoDosTributos | null;
@@ -72,6 +74,8 @@ export const pdvFiscal = {
   aplicarEmLote: (produtoIds: string[], campos: CamposParaEnvio) => request<{ aplicados: number }>("/pdv/fiscal/produtos/aplicar", json("POST", { produtoIds, campos })),
   importarTributos: (pedaco: PedacoDeTributos) => request<{ recebidas: number; inseridas: number }>("/pdv/fiscal/tributos", json("POST", pedaco)),
   ligarEmissao: (emitirNfce: boolean) => request<{ emitirNfce: boolean }>("/pdv/fiscal/emissao", json("PUT", { emitirNfce })),
+  salvarMaquininha: (registroId: string | null, dados: Omit<Maquininha, "id">) =>
+    request<Maquininha>(`/pdv/fiscal/maquininhas${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
   salvarCredenciadora: (registroId: string | null, dados: Omit<Credenciadora, "id">) =>
     request<Credenciadora>(`/pdv/fiscal/credenciadoras${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
 };

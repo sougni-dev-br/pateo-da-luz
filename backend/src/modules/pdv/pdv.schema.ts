@@ -2,7 +2,7 @@
 import type { PdvEventoTipo } from "@prisma/client";
 import { z } from "zod";
 
-import { CODIGOS_BANDEIRA, FORMAS_COM_CARTAO } from "../fiscal/bandeiras.js";
+import { CODIGOS_BANDEIRA, FORMAS_COM_CARTAO, FORMAS_NA_MAQUININHA } from "../fiscal/bandeiras.js";
 
 export const idValido = /^[A-Za-z0-9_-]{1,40}$/;
 export const id = z.string().regex(idValido, "identificador inválido");
@@ -130,6 +130,8 @@ export const pagamentoSchema = z.object({
   bandeiraCodigo: z.enum(CODIGOS_BANDEIRA).optional(),
   /** Credenciadora do cartão; sem ela, vale a marcada como padrão. */
   credenciadoraId: id.optional(),
+  /** Aparelho em que passou (cartão e vale); com um só cadastrado, o servidor o assume. */
+  maquininhaId: id.optional(),
   /** Obrigatória na forma "outro": vai na nota como a descrição do meio de pagamento. */
   descricaoOutro: texto(60).optional(),
   autorizacao: texto(30).optional(),
@@ -140,6 +142,9 @@ export const pagamentoSchema = z.object({
 }).superRefine((d, ctx) => {
   if (!FORMAS_COM_CARTAO.has(d.forma) && (d.bandeiraCodigo || d.credenciadoraId)) {
     ctx.addIssue({ code: "custom", path: ["bandeiraCodigo"], message: "bandeira e credenciadora só valem para crédito e débito" });
+  }
+  if (!FORMAS_NA_MAQUININHA.has(d.forma) && d.maquininhaId) {
+    ctx.addIssue({ code: "custom", path: ["maquininhaId"], message: "maquininha só vale para cartão e vale" });
   }
   if (d.forma === "OUTRO" && (d.descricaoOutro ?? "").length < 2) {
     ctx.addIssue({ code: "custom", path: ["descricaoOutro"], message: "descreva a forma de pagamento" });

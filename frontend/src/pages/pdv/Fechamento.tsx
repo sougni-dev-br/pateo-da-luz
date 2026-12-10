@@ -1,12 +1,13 @@
 import { Banknote, CheckCircle2, CreditCard, Ellipsis, Printer, QrCode, RefreshCw, ShoppingBasket, Split, Undo2, UtensilsCrossed, WalletCards } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type Forma, type NotaDaConta, type NovoPagamento, type Pedido } from "../../api/pdv";
+import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type MaquininhaDoCatalogo, type Forma, type NotaDaConta, type NovoPagamento, type Pedido } from "../../api/pdv";
 import { BANDEIRAS } from "../../api/pdvFiscal";
 import { Select, TextField } from "../../design-system";
 import { centavos, dividirIgual, emTexto, ratear, reais, situacaoDoPagamento } from "../../lib/dinheiro";
 import { Aviso, Botao, Campo, FormaPagamentoTile } from "../../ui";
 import { ContaDividida } from "./ContaDividida";
+import { CamposDaMaquininha, useMaquininha } from "./Maquininha";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
@@ -148,6 +149,7 @@ export function SemCupom({ marcado, aoMudar }: { marcado: boolean; aoMudar: (v: 
 type Props = {
   pedido: Pedido;
   credenciadoras?: CredenciadoraDoCatalogo[];
+  maquininhas?: MaquininhaDoCatalogo[];
   aoAtualizar: (pedido: Pedido) => void;
   aoFechar: () => void;
   pedirAutorizacao: (pedido: PedidoDeAutorizacao) => void;
@@ -159,7 +161,7 @@ export function Fechamento(props: Props) {
   return <FechamentoDaConta {...props} />;
 }
 
-function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar, pedirAutorizacao }: Props) {
+function FechamentoDaConta({ pedido, credenciadoras = [], maquininhas = [], aoAtualizar, aoFechar, pedirAutorizacao }: Props) {
   const restante = centavos(pedido.situacao.restante);
   const [modo, setModo] = useState<Modo>("valor");
   const [pessoas, setPessoas] = useState(Math.max(1, pedido.comanda.pessoas));
@@ -170,6 +172,7 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
   const [bandeira, setBandeira] = useState("");
   const [credenciadoraId, setCredenciadoraId] = useState("");
   const [descricaoOutro, setDescricaoOutro] = useState("");
+  const maquina = useMaquininha(maquininhas);
   // Um clientId por tentativa: reenviar o mesmo pagamento (rede caiu) não cobra duas vezes.
   const [clientId, setClientId] = useState(novoClientId);
   const [clientIdDoFechamento] = useState(novoClientId);
@@ -198,7 +201,9 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
     if (previa?.erro) return setErro(previa.erro);
     const detalhes = detalhesDoPagamento(forma, bandeira, credenciadoraId, descricaoOutro);
     if ("erro" in detalhes) return setErro(detalhes.erro);
-    const atualizado = await rodar(() => pdv.pagar(pedido.id, { clientId, forma, valor: emTexto(valor), pagadorRotulo: pagador.trim() || undefined, ...detalhes }));
+    const aparelho = maquina.detalhes(forma);
+    if ("erro" in aparelho) return setErro(aparelho.erro);
+    const atualizado = await rodar(() => pdv.pagar(pedido.id, { clientId, forma, valor: emTexto(valor), pagadorRotulo: pagador.trim() || undefined, ...detalhes, ...aparelho }));
     if (!atualizado) return;
     aoAtualizar(atualizado);
     setClientId(novoClientId());
@@ -208,6 +213,7 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
     setPagador("");
     setBandeira("");
     setDescricaoOutro("");
+    maquina.limpar();
     setItensEscolhidos([]);
   }
 
@@ -331,9 +337,10 @@ function FechamentoDaConta({ pedido, credenciadoras = [], aoAtualizar, aoFechar,
             </fieldset>
           )}
 
-          <CamposDaForma forma={forma} aoForma={setForma} credenciadoras={credenciadoras}
+          <CamposDaForma forma={forma} aoForma={setForma} credenciadoras={maquininhas.length ? [] : credenciadoras}
             bandeira={bandeira} aoBandeira={setBandeira} credenciadoraId={credenciadoraId} aoCredenciadora={setCredenciadoraId}
             descricaoOutro={descricaoOutro} aoDescricao={setDescricaoOutro} />
+          <CamposDaMaquininha forma={forma} maquina={maquina} />
 
           <div className="pdv-linha-campos">
             <Campo rotulo="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(sugerido).replace(".", ",")} onChange={(e) => setValorTexto(e.target.value)}

@@ -7,7 +7,7 @@ import {
 } from "./cadastros.service.js";
 import { salvarCategoria } from "./categorias.service.js";
 import {
-  aplicarFiscalEmLote, cadastrosFiscais, enviarCertificado, importarTributos, produtosFiscais, salvarCredenciadora, salvarCsc, salvarEmitente,
+  aplicarFiscalEmLote, cadastrosFiscais, enviarCertificado, importarTributos, produtosFiscais, salvarCredenciadora, salvarCsc, salvarMaquininha, salvarEmitente,
   salvarFiscalDoProduto,
 } from "../fiscal/cadastros.service.js";
 import * as fs from "../fiscal/fiscal.schema.js";
@@ -385,6 +385,8 @@ export function registrarGestao(router: Router) {
   router.put("/fiscal/emissao", escrita(fs.emissaoSchema, (d, a) => ligarEmissao(d.emitirNfce, a)));
   router.post("/fiscal/credenciadoras", escrita(fs.credenciadoraSchema, (d, a) => salvarCredenciadora(null, d, a), 201));
   router.put("/fiscal/credenciadoras/:id", escrita(fs.credenciadoraSchema, (d, a, r) => salvarCredenciadora(p(r), d, a)));
+  router.post("/fiscal/maquininhas", escrita(fs.maquininhaSchema, (d, a) => salvarMaquininha(null, d, a), 201));
+  router.put("/fiscal/maquininhas/:id", escrita(fs.maquininhaSchema, (d, a, r) => salvarMaquininha(p(r), d, a)));
 }
 
 registrarGestao(pdvRouter);

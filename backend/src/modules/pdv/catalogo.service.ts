@@ -52,7 +52,7 @@ export function ordenarPorCategoria<T extends { categoriaId: string }>(produtos:
 }
 
 export async function catalogo(agora = new Date()) {
-  const [produtos, modificadores, precos, config, credenciadoras, grupos] = await Promise.all([
+  const [produtos, modificadores, precos, config, credenciadoras, grupos, maquininhas] = await Promise.all([
     prisma.pdvProduto.findMany({
       where: { ativo: true },
       orderBy: { nome: "asc" },
@@ -69,6 +69,8 @@ export async function catalogo(agora = new Date()) {
     prisma.pdvCredenciadora.findMany({ where: { ativo: true }, orderBy: [{ padrao: "desc" }, { nome: "asc" }], select: { id: true, nome: true, padrao: true } }),
     // Grupos da faixa de cima da tela de venda, na ordem da árvore (subgrupos depois do grupo de cima).
     gruposDaVenda(),
+    // Aparelhos de cartão em uso (o aparelho e a credenciadora dele ativos).
+    prisma.pdvMaquininha.findMany({ where: { ativo: true, credenciadora: { ativo: true } }, orderBy: { nome: "asc" }, select: { id: true, nome: true } }),
   ]);
   const vendaPorPeso = config?.vendaPorPesoAtiva ?? false;
   const categorias = await categoriasPorId(produtos.map((p) => p.categoriaId));
@@ -83,6 +85,7 @@ export async function catalogo(agora = new Date()) {
       })),
     modificadores: modificadores.map((m) => ({ ...m, precoAdicional: m.precoAdicional.toFixed(2) })),
     credenciadoras,
+    maquininhas,
     grupos,
   };
 }
