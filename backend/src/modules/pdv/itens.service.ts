@@ -6,8 +6,9 @@ import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { precosVigentes } from "./catalogo.service.js";
 import { valorBrutoDoItem } from "./calculo.js";
 import { chaveDoEvento, eventoJaRegistrado, gravarUmaVez, registrarEvento } from "./evento.service.js";
+import { resolverMotivo } from "./motivos.service.js";
 import { conflito, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
-import { pagamentosAprovados, pedidoSerializado, recalcular, travarPedidoAberto, type Tx } from "./pedido.base.js";
+import { buscarPedido, pagamentosAprovados, pedidoSerializado, recalcular, totaisDoPedido, travarPedidoAberto, type Tx } from "./pedido.base.js";
 import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
 import { ambientesDaProducao, avisarMudancaDeMesa, enfileirar, imprimirEmSegundoPlano, retirarDaComandaQueNaoSaiu, type ItemParaComanda } from "./producao/producao.service.js";
 import { configuracao } from "./turno.service.js";
@@ -35,6 +36,7 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
     for (const item of novos) {
       const produto = produtos.find((p) => p.id === item.produtoId);
       if (!produto?.ativo) throw invalido("Produto inexistente ou inativo.");
+      if (produto.esgotadoEm) throw conflito(`"${produto.nome}" está esgotado.`);
       if (produto.tipo === "PESO" && !config.vendaPorPesoAtiva) throw invalido("Venda por peso desligada na configuração do PDV.");
       if (produto.tipo !== "PESO" && !Number.isInteger(Number(item.quantidade))) throw invalido(`"${produto.nome}" é vendido por unidade: use quantidade inteira.`);
       const mods = item.modificadorIds.map((id) => {
@@ -85,10 +87,11 @@ async function itemDoPedido(tx: Tx, itemId: string) {
   return { pedido, item: completo };
 }
 
-export async function cancelarItem(itemId: string, dados: { clientId: string; motivo: string; autorizacao: Autorizacao }, autor: Autor) {
+export async function cancelarItem(itemId: string, dados: { clientId: string; motivo?: string; motivoId?: string; autorizacao: Autorizacao }, autor: Autor) {
   const feito = await ajusteJaFeito(prisma, dados.clientId);
   if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
   const supervisorId = await validarSupervisor(dados.autorizacao, autor);
+  const { motivo, motivoId } = await resolverMotivo("CANCELAMENTO", dados);
   let aImprimir: string[] = [];
   const pedidoId = await prisma.$transaction(async (tx) => {
     const { pedido, item } = await itemDoPedido(tx, itemId);
@@ -98,19 +101,54 @@ export async function cancelarItem(itemId: string, dados: { clientId: string; mo
     const foiParaProducao = Boolean(item.enviadoProducaoEm) && !retirado;
     if (foiParaProducao) {
       const ambientePorItem = await ambientesDaProducao(tx, [item.id]);
-      aImprimir = (await enfileirar(tx, { tipo: "CANCELAMENTO", chave: dados.clientId, pedido, itens: [item], autor, motivo: dados.motivo, ambientePorItem })).aImprimir;
+      aImprimir = (await enfileirar(tx, { tipo: "CANCELAMENTO", chave: dados.clientId, pedido, itens: [item], autor, motivo, ambientePorItem })).aImprimir;
     }
     const status = foiParaProducao ? "PERDA" : "CANCELADO";
     await tx.pdvItemPedido.update({ where: { id: itemId }, data: { status } });
     const depois = await recalcular(tx, pedido.id);
     await registrarAjuste(tx, {
       clientId: dados.clientId, tipo: "CANCELAMENTO_ITEM", pedidoId: pedido.id, itemId, turnoId: pedido.turnoId,
-      motivo: dados.motivo, supervisorId, valorAntes: item.valorBruto, valorDepois: 0,
+      motivo, motivoId, supervisorId, valorAntes: item.valorBruto, valorDepois: 0,
       detalhe: { status, descricao: item.descricaoVendida, quantidade: item.quantidade.toString(), totalDaContaDepois: depois.total.toFixed(2) },
     }, autor);
     return pedido.id;
   });
   imprimirEmSegundoPlano(aImprimir);
+  return pedidoSerializado(pedidoId);
+}
+
+/**
+ * Dá o item de presente (ou volta a cobrar). O item continua na conta e na nota, com desconto do próprio valor;
+ * a taxa de serviço segue a regra do desconto. Dar pede supervisor acima do limite de desconto; voltar a cobrar, não.
+ */
+export async function marcarCortesia(
+  itemId: string, dados: { clientId: string; cortesia: boolean; motivo?: string; motivoId?: string; autorizacao?: Autorizacao }, autor: Autor,
+) {
+  const feito = await ajusteJaFeito(prisma, dados.clientId);
+  if (feito?.pedidoId) return pedidoSerializado(feito.pedidoId);
+  const atual = await prisma.pdvItemPedido.findUnique({ where: { id: itemId }, select: { valorBruto: true, pedidoId: true } });
+  const conta = atual && await buscarPedido(prisma, atual.pedidoId);
+  if (!atual || !conta) throw naoEncontrado("Item");
+  // O limite vale para a conta inteira (cortesias + desconto), senão item a item se zera a conta sem senha.
+  const limite = (await configuracao()).descontoMaximoSemSupervisor;
+  const acima = dados.cortesia && totaisDoPedido(conta).desconto.plus(atual.valorBruto).gt(limite);
+  const supervisorId = acima ? await validarSupervisor(dados.autorizacao, autor) : null;
+  const escolhido = dados.cortesia ? await resolverMotivo("CORTESIA", dados) : { motivo: "cortesia retirada", motivoId: null };
+  const pedidoId = await prisma.$transaction(async (tx) => {
+    const { pedido, item } = await itemDoPedido(tx, itemId);
+    if (item.status !== "ATIVO") throw conflito("Item cancelado não entra como cortesia.");
+    if (item.cortesia === dados.cortesia) throw conflito(dados.cortesia ? "Este item já é cortesia." : "Este item não é cortesia.");
+    await tx.pdvItemPedido.update({ where: { id: itemId }, data: { cortesia: dados.cortesia } });
+    const depois = await recalcular(tx, pedido.id);
+    // Outra concessão entrou nesta conta enquanto esta era pedida: pede a senha (a transação desfaz).
+    if (dados.cortesia && !supervisorId && depois.descontoValor.gt(limite)) throw conflito("A conta mudou. Repita a cortesia com a senha do supervisor.");
+    await registrarAjuste(tx, {
+      clientId: dados.clientId, tipo: "CORTESIA", pedidoId: pedido.id, itemId, turnoId: pedido.turnoId, ...escolhido, supervisorId,
+      valorAntes: item.cortesia ? item.valorBruto : 0, valorDepois: dados.cortesia ? item.valorBruto : 0,
+      detalhe: { descricao: item.descricaoVendida, quantidade: item.quantidade.toString(), totalDaContaDepois: depois.total.toFixed(2) },
+    }, autor);
+    return pedido.id;
+  });
   return pedidoSerializado(pedidoId);
 }
 

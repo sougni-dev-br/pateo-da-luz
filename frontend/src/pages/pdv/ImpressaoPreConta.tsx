@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { PreConta } from "../../api/pdv";
-import { centavos, reais } from "../../lib/dinheiro";
+import { emTexto, centavos, reais } from "../../lib/dinheiro";
 import { ondeEsta } from "./ondeEsta";
 import { useFolhaImpressa } from "./useFolhaImpressa";
 
@@ -27,7 +27,7 @@ export function FolhaDaPreConta({ conta }: { conta: PreConta }) {
           {ativos.map((item) => (
             <tr key={item.id}>
               <td>
-                {quantidadeLegivel(item.quantidade, item.unidade)} {item.descricao}
+                {quantidadeLegivel(item.quantidade, item.unidade)} {item.descricao}{item.cortesia ? " (cortesia)" : ""}
                 {item.modificadores.map((m) => <div key={m.descricao} className="pc-mod">+ {m.descricao}</div>)}
               </td>
               <td className="pc-num">{reais(item.valorBruto)}</td>
@@ -37,7 +37,8 @@ export function FolhaDaPreConta({ conta }: { conta: PreConta }) {
       </table>
       <dl className="pc-totais">
         <div><dt>Subtotal</dt><dd>{reais(t.subtotal)}</dd></div>
-        {centavos(t.desconto) > 0 && <div><dt>Desconto</dt><dd>− {reais(t.desconto)}</dd></div>}
+        {centavos(t.cortesia ?? "0") > 0 && <div><dt>Cortesia</dt><dd>− {reais(t.cortesia ?? "0")}</dd></div>}
+        {centavos(t.desconto) > centavos(t.cortesia ?? "0") && <div><dt>Desconto</dt><dd>− {reais(emTexto(centavos(t.desconto) - centavos(t.cortesia ?? "0")))}</dd></div>}
         {centavos(t.acrescimo) > 0 && <div><dt>Acréscimo</dt><dd>{reais(t.acrescimo)}</dd></div>}
         {centavos(t.taxaServico) > 0 && <div><dt>Serviço ({Number(conta.taxaServicoPercentual).toLocaleString("pt-BR")}%, opcional)</dt><dd>{reais(t.taxaServico)}</dd></div>}
         <div className="pc-total"><dt>Total</dt><dd>{reais(t.total)}</dd></div>

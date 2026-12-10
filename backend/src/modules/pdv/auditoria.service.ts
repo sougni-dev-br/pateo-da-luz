@@ -18,12 +18,14 @@ const EVENTO_DO_AJUSTE: Record<PdvAjusteTipo, PdvEventoTipo | null> = {
   SUPRIMENTO: "SUPRIMENTO",
   REABERTURA: null,
   CANCELAMENTO_NOTA: "NOTA_CANCELADA",
+  CORTESIA: "CORTESIA",
 };
 
 export type Ajuste = {
   clientId: string;
   tipo: PdvAjusteTipo;
   motivo: string;
+  motivoId?: string | null;
   pedidoId?: string | null;
   itemId?: string | null;
   turnoId?: string | null;
@@ -44,6 +46,7 @@ export async function registrarAjuste(tx: Prisma.TransactionClient, ajuste: Ajus
       clientId: ajuste.clientId,
       tipo: ajuste.tipo,
       motivo: ajuste.motivo,
+      motivoId: ajuste.motivoId ?? null,
       pedidoId: ajuste.pedidoId ?? null,
       itemId: ajuste.itemId ?? null,
       turnoId: ajuste.turnoId ?? null,

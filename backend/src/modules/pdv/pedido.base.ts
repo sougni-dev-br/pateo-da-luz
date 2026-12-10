@@ -83,8 +83,10 @@ export const descontoDoPedido = (pedido: Pick<PedidoCompleto, "descontoTipo" | "
   pedido.descontoTipo && pedido.descontoInformado ? { tipo: pedido.descontoTipo, valor: pedido.descontoInformado } : null;
 
 export function totaisDoPedido(pedido: PedidoCompleto) {
+  const ativos = itensAtivos(pedido.itens);
   return calcularTotais({
-    valoresBrutos: itensAtivos(pedido.itens).map((i) => i.valorBruto),
+    valoresBrutos: ativos.map((i) => i.valorBruto),
+    cortesia: somar(...ativos.filter((i) => i.cortesia).map((i) => i.valorBruto)),
     taxaServicoPercentual: pedido.taxaServicoPercentual,
     taxaServicoRemovida: pedido.taxaServicoRemovida,
     desconto: descontoDoPedido(pedido),
@@ -104,7 +106,8 @@ export async function recalcular(tx: Tx, pedidoId: string, opcoes: { descontoRec
   if (pedido.descontoTipo && !opcoes.descontoRecemAprovado) {
     const aprovado = await tx.pdvAjusteAuditoria.findFirst({ where: { pedidoId, tipo: "DESCONTO" }, orderBy: { em: "desc" }, select: { valorDepois: true } });
     const teto = aprovado?.valorDepois ?? null;
-    if (teto !== null && t.desconto.gt(teto)) {
+    // O teto é do desconto informado: a cortesia tem autorização própria.
+    if (teto !== null && t.desconto.minus(t.cortesia).gt(teto)) {
       await tx.pdvPedido.update({ where: { id: pedidoId }, data: { descontoTipo: "VALOR", descontoInformado: teto } });
       pedido = { ...pedido, descontoTipo: "VALOR", descontoInformado: teto };
       t = totaisDoPedido(pedido);
@@ -160,7 +163,7 @@ export function serializarPedido(pedido: PedidoCompleto) {
     itens: pedido.itens.map((i) => ({
       id: i.id, produtoId: i.produtoId, codigo: i.codigoVendido, descricao: i.descricaoVendida, unidade: i.unidade,
       quantidade: i.quantidade.toString(), precoUnitario: comoTexto(i.precoUnitario), valorBruto: comoTexto(i.valorBruto),
-      observacao: i.observacao, status: i.status, enviadoProducaoEm: i.enviadoProducaoEm, lancadoEm: i.lancadoEm,
+      observacao: i.observacao, status: i.status, cortesia: i.cortesia, enviadoProducaoEm: i.enviadoProducaoEm, lancadoEm: i.lancadoEm,
       modificadores: i.modificadores.map((m) => ({ descricao: m.descricao, precoAdicional: comoTexto(m.precoAdicional) })),
     })),
     pagamentos: pedido.pagamentos.map((p) => ({
@@ -172,7 +175,7 @@ export function serializarPedido(pedido: PedidoCompleto) {
     descontoInformado: pedido.descontoInformado && comoTexto(pedido.descontoInformado),
     consumidorFinal: mascarado(pedido.consumidorDocumento),
     consumidorTipo: pedido.consumidorTipo,
-    totais: { subtotal: comoTexto(t.subtotal), taxaServico: comoTexto(t.taxaServico), desconto: comoTexto(t.desconto), acrescimo: comoTexto(t.acrescimo), total: comoTexto(t.total) },
+    totais: { subtotal: comoTexto(t.subtotal), taxaServico: comoTexto(t.taxaServico), desconto: comoTexto(t.desconto), cortesia: comoTexto(t.cortesia), acrescimo: comoTexto(t.acrescimo), total: comoTexto(t.total) },
     situacao,
     trocoValor: comoTexto(pedido.trocoValor),
     fechadoEm: pedido.fechadoEm,

@@ -24,6 +24,8 @@ export type DadosDoTurno = {
   numero: number; dia: string; abertoEm: Date; fechadoEm: Date | null;
   vendido: Dinheiro; contas: number; porForma: Array<[PdvFormaPagamento, Dinheiro]>;
   taxaServico: Dinheiro; descontos: Total; acrescimos: Total;
+  /** Itens dados pela casa nas contas fechadas; o valor não entra nos descontos. */
+  cortesias: Total;
   itensCancelados: number; contasCanceladas: number; estornos: Total; sangrias: Total; suprimentos: Total;
   caixas: CaixaDoResumo[]; alertas: string[];
 };
@@ -90,8 +92,8 @@ export async function dadosDoTurno(turnoId: string): Promise<DadosDoTurno> {
   const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId } });
   if (!turno) throw naoEncontrado("Turno");
   const config = await prisma.pdvConfiguracao.findUnique({ where: { id: "unica" }, select: { limiteAlertaDiferenca: true } });
-  const [fechados, cancelados, itensCancelados, pagamentos, estornos, movimentos, caixas] = await Promise.all([
-    prisma.pdvPedido.findMany({ where: { turnoId, status: "FECHADO" }, select: { total: true, taxaServicoValor: true, descontoValor: true, acrescimoValor: true } }),
+  const [fechados, cancelados, itensCancelados, pagamentos, estornos, movimentos, caixas, cortesias] = await Promise.all([
+    prisma.pdvPedido.findMany({ where: { turnoId, status: "FECHADO" }, select: { id: true, total: true, taxaServicoValor: true, descontoValor: true, acrescimoValor: true } }),
     // A conta juntada a outra sai como CANCELADO, mas ninguém cancelou venda: os itens seguiram para o destino.
     prisma.pdvPedido.count({ where: { turnoId, status: "CANCELADO", comanda: { juntadaEmId: null } } }),
     prisma.pdvItemPedido.count({ where: { pedido: { turnoId }, status: { in: ["CANCELADO", "PERDA"] } } }),
@@ -99,7 +101,11 @@ export async function dadosDoTurno(turnoId: string): Promise<DadosDoTurno> {
     prisma.pdvPagamento.findMany({ where: { status: "CANCELADO", pedido: { turnoId } }, select: { valor: true } }),
     prisma.turnoCaixaMovimento.findMany({ where: { turnoId }, select: { tipo: true, valor: true } }),
     caixasDoTurno(turnoId),
+    prisma.pdvItemPedido.findMany({ where: { cortesia: true, status: "ATIVO", pedido: { turnoId, status: "FECHADO" } }, select: { pedidoId: true, valorBruto: true } }),
   ]);
+  const dadoPorConta = new Map<string, Dinheiro>();
+  for (const c of cortesias) dadoPorConta.set(c.pedidoId, somar(dadoPorConta.get(c.pedidoId) ?? ZERO, c.valorBruto));
+  const soDesconto = fechados.map((p) => p.descontoValor.minus(dadoPorConta.get(p.id) ?? ZERO)).filter((v) => !v.isZero());
   return {
     numero: turno.numero, dia: diaDaColuna(turno.dataOperacional), abertoEm: turno.abertoEm, fechadoEm: turno.fechadoEm,
     vendido: somar(ZERO, ...fechados.map((p) => p.total)), contas: fechados.length,
@@ -108,7 +114,8 @@ export async function dadosDoTurno(turnoId: string): Promise<DadosDoTurno> {
       .map((l): [PdvFormaPagamento, Dinheiro] => [l.forma, (l._sum.valor ?? ZERO).minus(l._sum.trocoValor ?? ZERO)])
       .sort((a, b) => b[1].comparedTo(a[1])),
     taxaServico: somar(ZERO, ...fechados.map((p) => p.taxaServicoValor)),
-    descontos: total(fechados.filter((p) => !p.descontoValor.isZero()).map((p) => p.descontoValor)),
+    descontos: total(soDesconto),
+    cortesias: total(cortesias.map((c) => c.valorBruto)),
     acrescimos: total(fechados.filter((p) => !p.acrescimoValor.isZero()).map((p) => p.acrescimoValor)),
     itensCancelados, contasCanceladas: cancelados,
     estornos: total(estornos.map((e) => e.valor)),
@@ -119,11 +126,12 @@ export async function dadosDoTurno(turnoId: string): Promise<DadosDoTurno> {
   };
 }
 
-function linhasDeVenda(d: Pick<DadosDoTurno, "vendido" | "contas" | "porForma" | "taxaServico" | "descontos" | "acrescimos" | "itensCancelados" | "contasCanceladas" | "estornos" | "sangrias" | "suprimentos">) {
+function linhasDeVenda(d: Pick<DadosDoTurno, "vendido" | "contas" | "porForma" | "taxaServico" | "descontos" | "acrescimos" | "cortesias" | "itensCancelados" | "contasCanceladas" | "estornos" | "sangrias" | "suprimentos">) {
   return [
     `Vendas: ${reais(d.vendido)} em ${plural(d.contas, "conta", "contas")}`,
     ...d.porForma.map(([forma, valor]) => `• ${NOME_DA_FORMA[forma]}: ${reais(valor)}`),
     `Taxa de serviço: ${reais(d.taxaServico)} · Descontos: ${reais(d.descontos.valor)} (${d.descontos.qtd}) · Acréscimos: ${reais(d.acrescimos.valor)} (${d.acrescimos.qtd})`,
+    ...(d.cortesias.qtd ? [`Cortesias: ${reais(d.cortesias.valor)} (${plural(d.cortesias.qtd, "item", "itens")})`] : []),
     `Cancelados: ${plural(d.itensCancelados, "item", "itens")} e ${plural(d.contasCanceladas, "conta", "contas")} · Estornos: ${d.estornos.qtd} (${reais(d.estornos.valor)})`,
     `Sangrias: ${reais(d.sangrias.valor)} (${d.sangrias.qtd}) · Suprimentos: ${reais(d.suprimentos.valor)} (${d.suprimentos.qtd})`,
   ];
@@ -166,6 +174,7 @@ export function textoDoDia(dia: string, turnos: DadosDoTurno[]) {
     porForma: [...formas].sort((a, b) => b[1].comparedTo(a[1])),
     taxaServico: somar(ZERO, ...turnos.map((t) => t.taxaServico)),
     descontos: turnos.map((t) => t.descontos).reduce(somarTotais, vazio),
+    cortesias: turnos.map((t) => t.cortesias).reduce(somarTotais, vazio),
     acrescimos: turnos.map((t) => t.acrescimos).reduce(somarTotais, vazio),
     itensCancelados: turnos.reduce((n, t) => n + t.itensCancelados, 0), contasCanceladas: turnos.reduce((n, t) => n + t.contasCanceladas, 0),
     estornos: turnos.map((t) => t.estornos).reduce(somarTotais, vazio),
