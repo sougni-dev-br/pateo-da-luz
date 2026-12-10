@@ -270,7 +270,7 @@ Em 10/12/2026 o dono aceitou todas as recomendações.
 
 | Assunto | O que fazer enquanto isso |
 |---|---|
-| **P6:** quantas maquininhas a casa usa, de quais empresas, e se cada uma é conferida em separado | O PR 3 faz o NSU/autorização; a escolha da maquininha fica para depois da resposta |
+| **P6:** a casa usa mais de uma maquininha (respondido em 10/12). Falta: de quais empresas, e se há duas da mesma empresa conferidas em separado | O PR 3 faz o NSU/autorização; a escolha da maquininha fica para depois dessa resposta |
 | Balcão: contar 1 pessoa por conta? (não tinha recomendação) | Proposta para o PR 2: contar 1 e deixar alterar. Confirmar antes de fazer |
 | Fechamento do Agile, para comparar o cálculo do bruto | Não trava os PRs; pedir antes do piloto |
 
