@@ -51,7 +51,8 @@ const SELECT_PESSOA = {
   company: { select: { tradeName: true } },
 } as const;
 
-const RESCISAO_VIVA = { type: "RESCISAO" as const, deletedAt: null, status: { not: "CANCELED" as const } };
+// vinculoId nulo = a do vínculo atual; as de vínculos anteriores não entram aqui.
+const RESCISAO_VIVA = { type: "RESCISAO" as const, vinculoId: null, deletedAt: null, status: { not: "CANCELED" as const } };
 
 // ─── LISTA ─────────────────────────────────────────────────────────────────────
 rescisoesRouter.get("/", async (_request, response) => {

@@ -3122,6 +3122,7 @@ model Employee {
   tipHistory             EmployeeTipHistory[]
   historicoCadastro      EmployeeHistorico[]
   tipReserveMovements    TipReserveMovement[]
+  vinculos               EmployeeVinculo[]
   // Extras por diária: as que a pessoa trabalhou e as que cobriram a ausência dela.
   extraShifts            ExtraShift[]               @relation("ExtraShiftEmployee")
   extraShiftsCovered     ExtraShift[]               @relation("ExtraShiftCovered")
@@ -3425,6 +3426,9 @@ model PayrollItem {
   folhaLoteId           String?
   folhaLote             FolhaLote?         @relation(fields: [folhaLoteId], references: [id], onDelete: SetNull)
   folhaLoteOrigemId     String?
+  // Só nas rescisões de vínculo ANTERIOR; a do vínculo atual fica sem (ver EmployeeVinculo).
+  vinculoId             String?
+  vinculo               EmployeeVinculo?   @relation(fields: [vinculoId], references: [id])
   createdById           String
   updatedById           String?
   deletedAt             DateTime?
@@ -3434,6 +3438,7 @@ model PayrollItem {
 
   @@unique([employeeId, type, competenceYear, competenceMonth, periodLabel])
   @@index([folhaLoteId])
+  @@index([vinculoId])
   @@index([competenceYear, competenceMonth])
   @@index([employeeId])
   @@index([status])
@@ -5496,4 +5501,26 @@ model UserModuleBadge {
 model SystemModule {
   menuId       String   @id
   registeredAt DateTime @default(now())
+}
+
+// Passagem da pessoa pela empresa. "numero" é o registro interno (nunca reaproveitado).
+// O vínculo atual (atual=true) espelha o cadastro; os anteriores guardam os próprios dados.
+model EmployeeVinculo {
+  id           String        @id @default(cuid())
+  numero       Int           @unique @default(autoincrement())
+  employeeId   String
+  employee     Employee      @relation(fields: [employeeId], references: [id])
+  atual        Boolean       @default(false)
+  companyId    String?
+  matricula    String?
+  admissao     DateTime?     @db.Date
+  saida        DateTime?     @db.Date
+  motivo       String?
+  payrollItems PayrollItem[]
+  createdById  String?
+  createdAt    DateTime      @default(now())
+  deletedAt    DateTime?
+  deletedById  String?
+
+  @@index([employeeId])
 }

@@ -1,3 +1,4 @@
+import { lancadaPeloVinculo } from "./vinculos.js";
 import crypto from "node:crypto";
 import { assertPeriodWritableForDate } from "../cmv-real/cmv-real.service.js";
 import { Prisma } from "@prisma/client";
@@ -241,7 +242,7 @@ payrollRouter.get("/termination/:employeeId", async (request, response) => {
     },
     orderBy: [{ competenceYear: "desc" }, { competenceMonth: "desc" }, { periodLabel: "asc" }],
   });
-  const already = await prisma.payrollItem.findFirst({ where: { employeeId: emp.id, type: "RESCISAO", deletedAt: null, status: { not: "CANCELED" } } });
+  const already = await prisma.payrollItem.findFirst({ where: { employeeId: emp.id, type: "RESCISAO", vinculoId: null, deletedAt: null, status: { not: "CANCELED" } } });
   const podeVer = await podeVerDadosPessoais(request);
   const apuracao = await apurarRescisao(emp.id);
 
@@ -298,7 +299,7 @@ payrollRouter.post("/termination/:employeeId", async (request, response) => {
   const emp = await prisma.employee.findFirst({ where: { id: request.params.employeeId, deletedAt: null } });
   if (!emp) return response.status(404).json({ message: "Funcionário não encontrado." });
 
-  const existing = await prisma.payrollItem.findFirst({ where: { employeeId: emp.id, type: "RESCISAO", deletedAt: null, status: { not: "CANCELED" } } });
+  const existing = await prisma.payrollItem.findFirst({ where: { employeeId: emp.id, type: "RESCISAO", vinculoId: null, deletedAt: null, status: { not: "CANCELED" } } });
   if (existing) return response.status(400).json({ message: "Rescisão já lançada para este funcionário." });
 
   const competenciaRescisao = emp.terminationDate ? new Date(emp.terminationDate) : new Date();
@@ -417,7 +418,7 @@ payrollRouter.post("/termination/:employeeId", async (request, response) => {
     await prisma.$transaction(async (tx) => {
       await travarRescisao(tx, emp.id);
       const viva = await tx.payrollItem.findFirst({
-        where: { employeeId: emp.id, type: "RESCISAO", deletedAt: null, status: { not: "CANCELED" } }, select: { id: true },
+        where: { employeeId: emp.id, type: "RESCISAO", vinculoId: null, deletedAt: null, status: { not: "CANCELED" } }, select: { id: true },
       });
       if (viva) throw new RecusaRescisao(400, "Rescisão já lançada para este funcionário.");
       // O acerto da lista pode ter sido lançado depois da checagem de cima: reconfere sob a trava da folha.
@@ -557,11 +558,11 @@ const gorjetaDe = (details: unknown) =>
 
 // O vínculo com a apuração que vale para esta rescisão: o da própria parcela ou, nas
 // lançadas antes de ele ir para todas as parcelas, o da parcela 1 (mesmo excluída).
-async function vinculoGorjeta(tx: Tx, employeeId: string, details: unknown): Promise<GorjetaNaApuracao | null> {
+async function vinculoGorjeta(tx: Tx, employeeId: string, details: unknown, vinculoId: string | null): Promise<GorjetaNaApuracao | null> {
   const proprio = gorjetaDe(details);
   if (proprio) return proprio;
   const irmas = await tx.payrollItem.findMany({
-    where: { employeeId, type: "RESCISAO" }, orderBy: { createdAt: "desc" }, select: { details: true },
+    where: { employeeId, type: "RESCISAO", vinculoId }, orderBy: { createdAt: "desc" }, select: { details: true },
   });
   return irmas.map((i) => gorjetaDe(i.details)).find((g) => g != null) ?? null;
 }
@@ -569,8 +570,8 @@ async function vinculoGorjeta(tx: Tx, employeeId: string, details: unknown): Pro
 // Excluída a última parcela, a gorjeta da apuração volta ao que era antes — só se o mês
 // da gorjeta segue aberto e ninguém trocou o valor depois.
 // Sem permissão de editar a Gorjeta: recusa se houver o que desfazer.
-async function desfazerGorjetaDaRescisao(tx: Tx, employeeId: string, details: unknown, podeEditar: boolean) {
-  const g = await vinculoGorjeta(tx, employeeId, details);
+async function desfazerGorjetaDaRescisao(tx: Tx, employeeId: string, details: unknown, podeEditar: boolean, vinculoId: string | null) {
+  const g = await vinculoGorjeta(tx, employeeId, details, vinculoId);
   if (!g) return null;
   const where = { id: g.participantId, rescisaoValorFixo: g.aplicada, period: { status: { not: "CLOSED" as const } } };
   if (!podeEditar) {
@@ -583,13 +584,13 @@ async function desfazerGorjetaDaRescisao(tx: Tx, employeeId: string, details: un
   return r.count > 0 ? { participantId: g.participantId, voltouPara: g.anterior } : null;
 }
 
-type RescisaoExcluida = { employeeId: string; details: unknown; createdAt: Date };
+type RescisaoExcluida = { employeeId: string; vinculoId: string | null; details: unknown; createdAt: Date };
 
 // Rescisão: só volta se não houver OUTRA rescisão viva (lançada depois da exclusão) —
 // senão ficariam duas, e a gorjeta da antiga passaria por cima da nova.
 async function recusarSeOutraRescisaoViva(tx: Tx, existing: RescisaoExcluida) {
   const vivas = await tx.payrollItem.findMany({
-    where: { employeeId: existing.employeeId, type: "RESCISAO", deletedAt: null, status: { not: "CANCELED" } },
+    where: { employeeId: existing.employeeId, type: "RESCISAO", vinculoId: existing.vinculoId, deletedAt: null, status: { not: "CANCELED" } },
     select: { details: true, createdAt: true },
   });
   const grupo = (existing.details as { grupoRescisao?: string } | null)?.grupoRescisao;
@@ -604,7 +605,7 @@ async function recusarSeOutraRescisaoViva(tx: Tx, existing: RescisaoExcluida) {
 // Rescisão restaurada: a gorjeta dela volta a valer na apuração — se o mês ainda está
 // aberto e ninguém gravou outro valor depois da exclusão.
 async function refazerGorjetaDaRescisao(tx: Tx, existing: RescisaoExcluida, podeEditar: boolean) {
-  const g = await vinculoGorjeta(tx, existing.employeeId, existing.details);
+  const g = await vinculoGorjeta(tx, existing.employeeId, existing.details, existing.vinculoId ?? null);
   if (!g) return null;
   const aberto = { id: g.participantId, period: { status: { not: "CLOSED" as const } } };
   if (!podeEditar) {
@@ -689,7 +690,7 @@ function verbasLancadas(d: Record<string, unknown>): VerbasLancadas | null {
 
 async function rescisaoLancada(employeeId: string) {
   const itens = await prisma.payrollItem.findMany({
-    where: { employeeId, type: "RESCISAO", deletedAt: null, status: { not: "CANCELED" } },
+    where: { employeeId, type: "RESCISAO", vinculoId: null, deletedAt: null, status: { not: "CANCELED" } },
     orderBy: { dueDate: "asc" },
   });
   if (itens.length === 0) return null;
@@ -723,7 +724,7 @@ payrollRouter.put("/termination/:employeeId", async (request, response) => {
   const emp = await prisma.employee.findFirst({ where: { id: request.params.employeeId, deletedAt: null } });
   if (!emp) return response.status(404).json({ message: "Funcionário não encontrado." });
 
-  const itens = await prisma.payrollItem.findMany({ where: { employeeId: emp.id, type: "RESCISAO", deletedAt: null, status: { not: "CANCELED" } }, orderBy: { dueDate: "asc" } });
+  const itens = await prisma.payrollItem.findMany({ where: { employeeId: emp.id, type: "RESCISAO", vinculoId: null, deletedAt: null, status: { not: "CANCELED" } }, orderBy: { dueDate: "asc" } });
   if (itens.length === 0) return response.status(404).json({ message: "Não há rescisão lançada para ajustar." });
   const quitada = itens.find((i) => ehRescisaoQuitada(i.details));
   if (quitada) {
@@ -833,7 +834,7 @@ payrollRouter.put("/termination/:employeeId", async (request, response) => {
       await travarRescisao(tx, emp.id);
       // Parcela excluída, restaurada ou paga desde a leitura também é conflito.
       const vivas = await tx.payrollItem.findMany({
-        where: { employeeId: emp.id, type: "RESCISAO", deletedAt: null, status: { not: "CANCELED" } },
+        where: { employeeId: emp.id, type: "RESCISAO", vinculoId: null, deletedAt: null, status: { not: "CANCELED" } },
         select: { id: true, paymentDate: true },
       });
       const mesmas = vivas.length === itens.length && itens.every((it) => vivas.some((v) => v.id === it.id && v.paymentDate == null));
@@ -1099,13 +1100,17 @@ payrollRouter.patch("/:id/restore", async (request, response) => {
         // Com a trava, lançar/restaurar ao mesmo tempo não deixam duas rescisões vivas.
         await travarRescisao(tx, existing.employeeId);
         await recusarSeOutraRescisaoViva(tx, existing);
+        // Vínculo anterior excluído depois da rescisão: não ressuscita um título órfão.
+        if (existing.vinculoId && !(await tx.employeeVinculo.findFirst({ where: { id: existing.vinculoId, deletedAt: null }, select: { id: true } }))) {
+          throw new RecusaRescisao(409, "O vínculo desta rescisão foi excluído. Registre o vínculo de novo e lance a rescisão por ele.");
+        }
       }
       const item = await tx.payrollItem.update({
         where: { id: existing.id },
         data: { deletedAt: null, deletedById: null, status: computeStatus(existing.dueDate, existing.paymentDate), updatedById: user.id },
       });
       // Quitada no termo nunca mexeu na gorjeta: nada a relançar (e o vínculo das irmãs não é dela).
-      const restaurada = existing.type === "RESCISAO" && !ehQuitadaNoTermo(existing.details)
+      const restaurada = existing.type === "RESCISAO" && !lancadaPeloVinculo(existing.details) && !ehQuitadaNoTermo(existing.details)
         ? await refazerGorjetaDaRescisao(tx, existing, podeGorjeta) : null;
       return { updated: item, gorjetaRestaurada: restaurada };
     });
@@ -1271,9 +1276,9 @@ payrollRouter.delete("/:id", async (request, response) => {
       // Rescisão: a gorjeta que ela gravou na apuração volta ao que era antes — só quando
       // sai a última parcela (enquanto houver parcela viva, a rescisão continua valendo).
       let desfeita = null;
-      if (existing.type === "RESCISAO") {
-        const restantes = await tx.payrollItem.count({ where: { employeeId: existing.employeeId, type: "RESCISAO", deletedAt: null, status: { not: "CANCELED" } } });
-        if (restantes === 0 && !quitadaNoTermo) desfeita = await desfazerGorjetaDaRescisao(tx, existing.employeeId, existing.details, podeGorjeta);
+      if (existing.type === "RESCISAO" && !lancadaPeloVinculo(existing.details)) {
+        const restantes = await tx.payrollItem.count({ where: { employeeId: existing.employeeId, type: "RESCISAO", vinculoId: existing.vinculoId, deletedAt: null, status: { not: "CANCELED" } } });
+        if (restantes === 0 && !quitadaNoTermo) desfeita = await desfazerGorjetaDaRescisao(tx, existing.employeeId, existing.details, podeGorjeta, existing.vinculoId ?? null);
       }
       return { faltasLiberadas: liberadas, gorjetaDesfeita: desfeita };
     });

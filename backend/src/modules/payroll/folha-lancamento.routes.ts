@@ -40,7 +40,7 @@ const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", curren
 // Campos que as travas leem de cada item da folha.
 export const CAMPOS_TRAVA = {
   id: true, employeeId: true, type: true, competenceYear: true, competenceMonth: true, periodLabel: true, periodStart: true,
-  details: true, status: true, deletedAt: true, paymentDate: true, paidAmount: true, amount: true, dueDate: true,
+  details: true, status: true, deletedAt: true, vinculoId: true, paymentDate: true, paidAmount: true, amount: true, dueDate: true,
 } as const;
 
 type Periodo = { periodStart: Date | null; periodEnd: Date | null; rotulo: string; vencimento: Date };

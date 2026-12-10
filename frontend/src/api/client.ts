@@ -11945,3 +11945,34 @@ export function getSugestoesDeTroca(productId: string) {
 export function getSimulacaoDeTroca(de: string, para: string, fator: number) {
   return request<SimulacaoDeTroca>(`/dishes/insumos/simulacao${toQueryString({ de, para, fator: String(fator) })}`);
 }
+
+// ─── Vínculos do funcionário (número de registro interno) ───────────────────
+export type VinculoFuncionario = {
+  id: string; numero: number; atual: boolean; matricula: string | null; companyId: string | null; empresa: string | null;
+  admissao: string | null; saida: string | null; motivo: string | null;
+  rescisao: { itemId: string; valor: number; vencimento: string; paga: boolean; movida: boolean } | null;
+};
+
+export function getVinculos(employeeId: string) {
+  return request<{ vinculos: VinculoFuncionario[]; empresas: Array<{ id: string; tradeName: string }> }>(`/payroll/vinculos/${employeeId}`);
+}
+
+export function createVinculo(employeeId: string, payload: { companyId: string; matricula: string; admissao: string; saida: string; motivo: string; confirmaMoverRescisao?: boolean }) {
+  return request<{ id: string; numero: number; rescisaoAdotada: boolean }>(`/payroll/vinculos/${employeeId}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+
+export function deleteVinculo(vinculoId: string) {
+  return request<{ ok: boolean }>(`/payroll/vinculos/item/${vinculoId}`, { method: "DELETE" });
+}
+
+export function releaseVinculoRescisao(vinculoId: string, payload: { grossAmount: number; otherDiscount: number; otherDiscountLabel: string; gorjeta: number; dueDate: string; notes: string; confirmaOutraRescisao?: boolean }) {
+  return request<{ id: string; amount: number }>(`/payroll/vinculos/item/${vinculoId}/rescisao`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+
+export function devolverRescisaoDoVinculo(vinculoId: string) {
+  return request<{ ok: boolean }>(`/payroll/vinculos/item/${vinculoId}/devolver-rescisao`, { method: "POST" });
+}

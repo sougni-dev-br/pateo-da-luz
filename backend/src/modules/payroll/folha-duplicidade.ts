@@ -21,6 +21,8 @@ export type ItemFolha = {
   competenceMonth: number;
   periodStart?: Date | string | null;
   periodLabel?: string | null;
+  /** Rescisão de vínculo anterior (ver EmployeeVinculo); nulo = do vínculo atual. */
+  vinculoId?: string | null;
   details?: unknown;
   status?: string | null;
   deletedAt?: Date | string | null;
@@ -78,6 +80,8 @@ export function mesmoPagamento(a: ItemFolha, b: ItemFolha): boolean {
     return fa.parcela != null && fa.parcela === fb.parcela && fa.origem === fb.origem;
   }
   if (a.type === "RESCISAO") {
+    // Vínculos diferentes são acertos diferentes, mesmo no mesmo mês.
+    if ((a.vinculoId ?? null) !== (b.vinculoId ?? null)) return false;
     const ga = grupoRescisao(a.details);
     return !(ga && ga === grupoRescisao(b.details));
   }

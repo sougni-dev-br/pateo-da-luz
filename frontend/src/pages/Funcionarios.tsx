@@ -1,4 +1,4 @@
-import { Cake, FileText, FileUp, Pencil, Plus, PowerOff, Printer, RefreshCw, UserCheck, UserMinus, Users, Trash2 } from "lucide-react";
+import { Cake, FileText, FileUp, IdCard, Pencil, Plus, PowerOff, Printer, RefreshCw, UserCheck, UserMinus, Users, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -13,6 +13,7 @@ import { HistoricoCadastro } from "../components/pessoal/HistoricoCadastro";
 import { DocumentosRegistro } from "../components/pessoal/DocumentosRegistro";
 import { FichaRegistro } from "../components/pessoal/FichaRegistro";
 import { FichasDoFuncionario } from "../components/pessoal/FichasDoFuncionario";
+import { VinculosDialog } from "../components/pessoal/VinculosDialog";
 import { fichaFormDe, fichaFormVazio, fichaParaSalvar } from "../components/pessoal/fichaRegistroForm";
 import { TIPOS_DESLIGAMENTO, motivoDoDesligamento } from "../components/pessoal/desligamento";
 import { ROTAS_RH, linkRescisao } from "./rh/rotasRh";
@@ -157,6 +158,7 @@ export function Funcionarios() {
   const [printingBirthdays, setPrintingBirthdays] = useState(false);
   const [options, setOptions] = useState<{ sectors: string[]; positions: string[] }>({ sectors: [], positions: [] });
 
+  const [vinculosDe, setVinculosDe] = useState<Employee | null>(null);
   const [terminating, setTerminating] = useState<Employee | null>(null);
   const [terminationForm, setTerminationForm] = useState({ terminationDate: "", terminationType: "", terminationNote: "" });
   const [terminationError, setTerminationError] = useState<string | null>(null);
@@ -869,6 +871,8 @@ export function Funcionarios() {
         </section>
       )}
 
+      {vinculosDe && <VinculosDialog employeeId={vinculosDe.id} nome={fullName(vinculosDe)} onClose={() => setVinculosDe(null)} />}
+
       {/* Modal de desligamento */}
       {terminating && (
         <div className="modal-backdrop">
@@ -1022,6 +1026,7 @@ export function Funcionarios() {
                           items={[
                             ...(e.isActive ? [{ label: "Registrar desligamento", icon: <UserMinus size={15} />, onClick: () => openTerminate(e) }] : []),
                             ...(!e.isActive && e.terminationDate ? [{ label: "Rescisão (passo a passo)", icon: <FileText size={15} />, onClick: () => openRescisao(e) }] : []),
+                            ...(hasPermission(user, "payroll", "view") ? [{ label: "Vínculos e registro", icon: <IdCard size={15} />, onClick: () => setVinculosDe(e) }] : []),
                             { label: e.isActive ? "Inativar" : "Reativar", icon: <PowerOff size={15} />, tone: e.isActive ? "danger" as const : "default" as const, onClick: () => handleToggleStatus(e) },
                             { label: "Excluir", icon: <Trash2 size={15} />, tone: "danger" as const, onClick: () => openDelete(e) }
                           ]}

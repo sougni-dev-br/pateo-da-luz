@@ -20,7 +20,8 @@ import { safeErrorMessage } from "../../shared/http-error.js";
 
 export const rescisaoQuitadaRouter = Router();
 
-const RESCISAO_VIVA = { type: "RESCISAO" as const, deletedAt: null, status: { not: "CANCELED" as const } };
+// vinculoId nulo = a do vínculo atual; as de vínculos anteriores não entram aqui.
+const RESCISAO_VIVA = { type: "RESCISAO" as const, vinculoId: null, deletedAt: null, status: { not: "CANCELED" as const } };
 const MSG_JA_LANCADA = "Rescisão já lançada para este funcionário.";
 const diaUtc = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 const nomeArquivo = (v: unknown) => String(v ?? "rescisao.pdf").replace(/[^\p{L}\p{N}.\-() _]/gu, "_").slice(0, 120);

@@ -52,6 +52,7 @@ import { fichaCadastralPublicoRouter } from "./modules/payroll/ficha-cadastral-p
 import { scheduleRouter } from "./modules/payroll/schedule.routes.js";
 import { payrollRouter } from "./modules/payroll/payroll.routes.js";
 import { pontoRouter } from "./modules/payroll/ponto.routes.js";
+import { vinculosRouter } from "./modules/payroll/vinculos.routes.js";
 import { rescisoesRouter } from "./modules/payroll/rescisoes.routes.js";
 import { brindeRouter } from "./modules/payroll/brinde.routes.js";
 import { ocorrenciasRouter } from "./modules/payroll/ocorrencias.routes.js";
@@ -206,6 +207,7 @@ app.use("/payroll/tip", tipCommissionRouter);
 app.use("/payroll/vt-fares", vtFareRouter);
 // Antes de /payroll (e sob ele: o controle de acesso resolve para o módulo da Folha).
 app.use("/payroll/rescisoes", rescisoesRouter);
+app.use("/payroll/vinculos", vinculosRouter);
 app.use("/payroll/ferias", feriasRouter);
 app.use("/payroll/brindes", brindeRouter);
 app.use("/payroll/ocorrencias", ocorrenciasRouter);

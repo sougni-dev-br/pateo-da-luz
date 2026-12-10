@@ -203,9 +203,13 @@ async function temRescisaoLancada(employeeId: string, p: PessoaExtrato, ano: num
   const ref = p.demissao ? Number(p.demissao.slice(0, 4)) * 12 + Number(p.demissao.slice(5, 7)) : ano * 12 + mes;
   const itens = await prisma.payrollItem.findMany({
     where: { employeeId, type: "RESCISAO", deletedAt: null },
-    select: { competenceYear: true, competenceMonth: true },
+    select: { competenceYear: true, competenceMonth: true, vinculoId: true },
   });
-  return itens.some((i) => i.competenceYear * 12 + i.competenceMonth >= ref - 1);
+  // A de um vínculo anterior só vale para a saída do próprio mês (recontratação curta não some).
+  return itens.some((i) => {
+    const mesDoItem = i.competenceYear * 12 + i.competenceMonth;
+    return i.vinculoId ? mesDoItem === ref : mesDoItem >= ref - 1;
+  });
 }
 
 function divergenciasDoCadastro(p: PessoaExtrato, emp: EmpCadastro, comValores: boolean, comp: string): string[] {

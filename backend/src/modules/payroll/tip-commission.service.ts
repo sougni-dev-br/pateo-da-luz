@@ -293,7 +293,7 @@ async function rescisoesEmContasAPagar(
   if (alvo.length === 0) return new Map();
   const itens = await prisma.payrollItem.findMany({
     where: {
-      type: "RESCISAO", deletedAt: null, status: { not: "CANCELED" },
+      type: "RESCISAO", vinculoId: null, deletedAt: null, status: { not: "CANCELED" },
       OR: alvo.map((s) => ({
         employeeId: s.employeeId, competenceYear: s.saida.getUTCFullYear(), competenceMonth: s.saida.getUTCMonth() + 1,
       })),

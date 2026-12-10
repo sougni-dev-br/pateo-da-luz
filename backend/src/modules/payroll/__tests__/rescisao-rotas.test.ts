@@ -262,6 +262,32 @@ describe("DELETE e restaurar rescisão — permissão da Gorjeta e trava", () =>
   });
 });
 
+describe("rescisão de vínculo anterior — excluir e restaurar não mexem na apuração", () => {
+  const doVinculo = {
+    id: "r9", employeeId: "e1", type: "RESCISAO", competenceYear: 2026, competenceMonth: 5, paymentDate: null, vinculoId: "v2",
+    dueDate: new Date("2026-05-20T00:00:00Z"), createdAt: new Date("2026-05-20T10:00:00Z"),
+    details: { vinculoNumero: 2, gorjetaNaApuracao: { participantId: "tp1", periodo: "x", anterior: null, aplicada: 186.8 } },
+  };
+
+  test("excluir a lançada pelo vínculo", async () => {
+    db.payrollItem.findFirst.mockResolvedValue(doVinculo);
+    db.payrollItem.count.mockResolvedValue(0);
+    const r = await request(app).delete("/payroll/r9").send({ reason: "lançada em duplicidade" });
+    expect(r.status).toBe(200);
+    expect(db.tipParticipant.updateMany).not.toHaveBeenCalled();
+  });
+
+  test("restaurar com o vínculo excluído é recusado", async () => {
+    db.employeeVinculo = { findFirst: vi.fn(async () => null) };
+    db.payrollItem.findFirst.mockResolvedValue({ ...doVinculo, deletedAt: new Date() });
+    db.payrollItem.findMany.mockResolvedValue([]);
+    const r = await request(app).patch("/payroll/r9/restore").send({});
+    expect(r.status).toBe(409);
+    expect(db.payrollItem.update).not.toHaveBeenCalled();
+    expect(db.tipParticipant.updateMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("GET /payroll — salário da rescisão sem ver Funcionários", () => {
   test("rescisão e salário saem com o details na lista branca; VT como está", async () => {
     vi.mocked(podeVerDadosPessoais).mockResolvedValue(false);
