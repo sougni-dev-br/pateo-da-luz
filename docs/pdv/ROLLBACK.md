@@ -984,3 +984,17 @@ ALTER TABLE "PdvConfiguracao"
   DROP COLUMN IF EXISTS "usaMesas", DROP COLUMN IF EXISTS "usaComandas", DROP COLUMN IF EXISTS "usaBalcao",
   DROP COLUMN IF EXISTS "comandaDe", DROP COLUMN IF EXISTS "comandaAte";
 ```
+
+## Grupo e setor no item vendido (`20261228090000_pdv_grupo_setor_no_item`)
+
+Só acrescenta o tipo `PdvSetor`, a coluna `PdvCategoria.setor` e as colunas `categoriaId` e `setor` em `PdvItemPedido`.
+Para voltar o código, não é preciso mexer no banco; as vendas feitas nesse intervalo ficam sem grupo e setor gravados.
+Para remover também as colunas (perde o grupo e o setor já gravados):
+
+```sql
+ALTER TABLE "PdvItemPedido"
+  DROP CONSTRAINT IF EXISTS "PdvItemPedido_categoriaId_fkey",
+  DROP COLUMN IF EXISTS "categoriaId", DROP COLUMN IF EXISTS "setor";
+ALTER TABLE "PdvCategoria" DROP COLUMN IF EXISTS "setor";
+DROP TYPE IF EXISTS "PdvSetor";
+```

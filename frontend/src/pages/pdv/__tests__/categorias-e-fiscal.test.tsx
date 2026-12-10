@@ -31,9 +31,9 @@ const cadastros: Dados = {
   produtos: [], mesas: [], modificadores: [], tabelas: [], terminais: [], pontosCaixa: [], ambientes: [], configuracao: null,
   categorias: [{ id: "cat-1", name: "Bebidas" }],
   categoriasDoPdv: [
-    { id: "cat-1", codigo: 1, nome: "Bebidas", caminho: "Bebidas", paiId: null, nivel: 0, ordem: 1, cor: "#1F7A8C", ativa: true, veioDoErp: true, produtos: 3 },
-    { id: "cat-3", codigo: 3, nome: "Cervejas", caminho: "Bebidas › Cervejas", paiId: "cat-1", nivel: 1, ordem: 1, cor: null, ativa: true, veioDoErp: false, produtos: 2 },
-    { id: "cat-2", codigo: 2, nome: "Sobremesas", caminho: "Sobremesas", paiId: null, nivel: 0, ordem: 2, cor: null, ativa: false, veioDoErp: false, produtos: 0 },
+    { id: "cat-1", codigo: 1, nome: "Bebidas", caminho: "Bebidas", paiId: null, nivel: 0, ordem: 1, cor: "#1F7A8C", setor: "BAR", ativa: true, veioDoErp: true, produtos: 3 },
+    { id: "cat-3", codigo: 3, nome: "Cervejas", caminho: "Bebidas › Cervejas", paiId: "cat-1", nivel: 1, ordem: 1, cor: null, setor: null, ativa: true, veioDoErp: false, produtos: 2 },
+    { id: "cat-2", codigo: 2, nome: "Sobremesas", caminho: "Sobremesas", paiId: null, nivel: 0, ordem: 2, cor: null, setor: null, ativa: false, veioDoErp: false, produtos: 0 },
   ],
 };
 
@@ -59,7 +59,7 @@ describe("Cadastros › Grupos (A1 (g) + grupos em árvore)", () => {
     const bebidas = screen.getByText("Bebidas").closest("li")!;
     expect(within(bebidas).getByText(/código 1 · ordem 1 · 3 produtos · veio do cardápio do ERP/)).toBeTruthy();
     expect(within(screen.getByText("Cervejas").closest("li")!).getByText(/código 3 · ordem 1 · 2 produtos · em Bebidas/)).toBeTruthy();
-    expect(within(screen.getByText("Sobremesas").closest("li")!).getByText(/nenhum produto · inativo/)).toBeTruthy();
+    expect(within(screen.getByText("Sobremesas").closest("li")!).getByText(/nenhum produto · sem setor · inativo/)).toBeTruthy();
     // Só vê: sem "Novo" nem editar.
     expect(screen.queryByRole("button", { name: "Novo" })).toBeNull();
   });
@@ -79,7 +79,33 @@ describe("Cadastros › Grupos (A1 (g) + grupos em árvore)", () => {
     expect((screen.getByLabelText("Ordem na tela") as HTMLInputElement).value).toBe("1");
     fireEvent.click(screen.getByLabelText("Telha"));
     fireEvent.click(screen.getByRole("button", { name: /Salvar/ }));
-    await waitFor(() => expect(pdv.salvar).toHaveBeenCalledWith("categorias", null, { nome: "Artesanais", ordem: 1, ativa: true, paiId: "cat-3", cor: "#B5452E" }));
+    await waitFor(() => expect(pdv.salvar).toHaveBeenCalledWith("categorias", null, { nome: "Artesanais", ordem: 1, ativa: true, paiId: "cat-3", cor: "#B5452E", setor: null }));
+  });
+
+  test("a lista mostra o setor que vale para cada grupo, inclusive o herdado", async () => {
+    vi.mocked(pdv.eu).mockResolvedValue(euCom({ "pdv-cadastros": VER }));
+    vi.mocked(pdv.cadastros).mockResolvedValue(cadastros);
+    naRota(<CadastrosDoPdv />, "/pdv/cadastros?aba=categorias");
+    await screen.findByRole("heading", { name: "Grupos" });
+    const linha = (nome: string) => within(screen.getByText(nome).closest("li")!);
+    expect(linha("Bebidas").getByText(/setor Bar/)).toBeTruthy();
+    expect(linha("Cervejas").getByText(/setor Bar/)).toBeTruthy();
+    expect(linha("Sobremesas").getByText(/sem setor/)).toBeTruthy();
+  });
+
+  test("o setor do grupo: o subgrupo pode seguir o de cima ou ter o próprio", async () => {
+    vi.mocked(pdv.eu).mockResolvedValue(euCom({ "pdv-cadastros": { ...VER, edit: true } }));
+    vi.mocked(pdv.cadastros).mockResolvedValue(cadastros);
+    naRota(<CadastrosDoPdv />, "/pdv/cadastros?aba=categorias");
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Cervejas" }));
+    const setor = screen.getByLabelText("Setor nos relatórios") as HTMLSelectElement;
+    expect(within(setor).getAllByRole("option").map((o) => o.textContent)).toEqual(["O mesmo do grupo de cima (Bar)", "Bar", "Cozinha", "Outros"]);
+    // Fora de qualquer grupo não há de quem herdar.
+    fireEvent.change(screen.getByLabelText("Dentro do grupo"), { target: { value: "" } });
+    expect(within(setor).getAllByRole("option")[0].textContent).toBe("Sem setor");
+    fireEvent.change(setor, { target: { value: "COZINHA" } });
+    fireEvent.click(screen.getByRole("button", { name: /Salvar/ }));
+    await waitFor(() => expect(pdv.salvar).toHaveBeenCalledWith("categorias", "cat-3", expect.objectContaining({ paiId: null, setor: "COZINHA" })));
   });
 
   test("um grupo não pode ir para dentro dele mesmo nem de um subgrupo seu", async () => {
@@ -102,7 +128,7 @@ describe("Cadastros › Grupos (A1 (g) + grupos em árvore)", () => {
     fireEvent.click(screen.getByRole("switch"));
     expect(screen.getByText(/continuam com ele/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Salvar/ }));
-    await waitFor(() => expect(pdv.salvar).toHaveBeenCalledWith("categorias", "cat-3", { nome: "Cervejas", ordem: 1, ativa: false, paiId: "cat-1", cor: null }));
+    await waitFor(() => expect(pdv.salvar).toHaveBeenCalledWith("categorias", "cat-3", { nome: "Cervejas", ordem: 1, ativa: false, paiId: "cat-1", cor: null, setor: null }));
   });
 });
 

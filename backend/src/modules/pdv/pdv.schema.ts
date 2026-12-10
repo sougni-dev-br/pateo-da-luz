@@ -206,6 +206,7 @@ export const categoriaSchema = z.object({
   ativa: z.boolean().default(true),
   paiId: id.nullable().optional(),
   cor: z.string().trim().toUpperCase().regex(/^#[0-9A-F]{6}$/, "cor inválida").nullable().optional(),
+  setor: z.enum(["BAR", "COZINHA", "OUTROS"]).nullable().optional(),
 });
 
 export const mesaSchema = z.object({
