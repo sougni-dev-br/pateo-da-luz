@@ -120,10 +120,10 @@ Exemplo fictício: subtotal R$ 1.000,00, desconto R$ 50,00, taxa R$ 95,00 → `g
 | R2 | Duas linhas do PDV no mesmo dia | **Resolvido** (índice único) | Gravar por atualização da linha do dia |
 | R3 | A mesma venda lançada no Agile **e** no PDV (queda, volta ao Agile no meio do turno, teste em paralelo) | **Aberto** | Cada conta vive em um sistema só. Conferência de suspeitas: mesmo total, mesmo turno, horários próximos |
 | R4 | Vendas de teste ou treinamento no PDV virarem faturamento | **Aberto** | Data de início configurada; nada antes dela é lido |
-| R5 | Pedido de iFood, 99 ou Keeta registrado no PDV, quando a integração da plataforma já conta a venda | **Aberto** | Regra de operação (pergunta P4). O Agile resolve isso aceitando só venda de mesa |
+| R5 | Pedido de iFood, 99 ou Keeta registrado no PDV, quando a integração da plataforma já conta a venda | **Aberto** | Regra de operação (P4). No Agile, o filtro de venda de mesa só barra o que sai com outro modo |
 | R6 | Evento lançado em "Lançar evento" e também cobrado no PDV | **Aberto** | Pergunta P5 |
 | R7 | Linha manual ou de planilha no mesmo dia | Bloqueado nas rotas de Salão | A integração recusa o dia e avisa; nunca adota linha de outra origem |
-| R8 | Reinstalação de um agente antigo do Agile, que mandava viagem como mesa | Tratado (agente real versionado, PR 381) | Manter o teste de contrato |
+| R8 | Reinstalação de um agente antigo do Agile, que não mandava o modo de venda (tudo passava como mesa) | Tratado (agente real versionado, PR 381) | Manter o teste de contrato |
 | R9 | Linha cancelada à mão no ERP e recriada pela integração | **Aberto** | Dia cancelado à mão não é regravado sem pedido explícito |
 
 R3 não se resolve só com software: o ERP não tem como saber que duas vendas de sistemas diferentes são a mesma. A regra de volta ao Agile precisa estar escrita para a equipe: o que já foi pago no PDV fica no PDV; conta aberta é cancelada no PDV antes de ser relançada no Agile.
@@ -151,7 +151,7 @@ Cada fase é um PR pequeno, com testes, e só vai ao ar com autorização.
 
 ### Fase 0: decisões e pré-requisitos
 
-- Decisões da seção 7 (tomadas em 10/12/2026) e a conferência da viagem (P4).
+- Decisões da seção 7 (tomadas em 10/12/2026).
 - Mesclar a pilha do PDV na `main` (trabalho já previsto, fora deste plano).
 - Conferir em produção, só leitura, que o índice e a cláusula do sync estão no ar.
 
@@ -220,7 +220,7 @@ O dono aceitou todas as recomendações. Elas valem para as fases acima.
 | **P9** | Quem pode levar o dia, cancelar a linha e ver as diferenças? | **Quem já mexe no faturamento** (permissão do módulo, nunca por cargo) |
 | **P10** | Sangria e suprimento do PDV precisam aparecer no ERP? | **Não por enquanto.** Ficam na conferência do PDV |
 
-**Pendente (complemento da P4, resolver antes da fase 3):** hoje o ERP só leva do Agile as vendas de **mesa**. Pela decisão, balcão e viagem vendidos na casa passam a contar no Salão quando saírem pelo PDV. Falta saber como a viagem é registrada hoje, para o Salão não mudar de critério sem aviso e nenhuma venda de aplicativo entrar duas vezes.
+**Viagem (complemento da P4, respondido em 10/12/2026):** hoje a venda para viagem é lançada no Agile **como mesa**. Ela já está no faturamento do Salão que vem do Agile, então contá-la pelo PDV **não muda o critério**: o que muda é só o sistema de origem. No PDV, a viagem da casa sai como balcão ou comanda e entra no Salão. O cuidado é o de R3: cada venda em um sistema só.
 
 ---
 
