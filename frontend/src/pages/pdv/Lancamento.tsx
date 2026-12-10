@@ -1,7 +1,7 @@
 import { Ban, ChefHat, CreditCard, FileText, Merge, Percent, Plus, Printer, Receipt, Repeat, UserRound, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { EVENTO_IDENTIFICACAO_NECESSARIA, novoClientId, pdv, type Catalogo as CatalogoDados, type EstadoPdv, type ItemDoPedido, type Pedido, type ProdutoDoCatalogo } from "../../api/pdv";
+import { EVENTO_IDENTIFICACAO_NECESSARIA, novoClientId, pdv, type Catalogo as CatalogoDados, type EstadoPdv, type ItemDoPedido, type Pedido, type ProdutoDoCatalogo, type TipoDeMotivo } from "../../api/pdv";
 import { reais } from "../../lib/dinheiro";
 import { Aviso, BarraTopo, Botao, Folha, useCelular } from "../../ui";
 import { Catalogo } from "./Catalogo";
@@ -148,6 +148,8 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
     if (atualizado) { setPedido(atualizado); setRascunho([]); setAbaMobile("produtos"); buscaRef.current?.focus(); return; }
     // Falhou: a gravação pode ter chegado ao servidor. Relê a conta para o operador ver o que entrou;
     // reenviar o rascunho igual não duplica (mesmo clientId), e mudar a linha gera um clientId novo.
+    // A recusa pode ser um produto que esgotou agora: o cardápio é relido.
+    void pdv.catalogo().then(setCatalogo).catch(() => undefined);
     void pdv.pedido(pedido.id).then(setPedido).catch(() => undefined);
   }, [pedido, rascunho, ocupado, rodar, setErro]);
 
@@ -206,18 +208,26 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
   const naoEnviados = pedido.itens.filter((i) => i.status === "ATIVO" && !i.enviadoProducaoEm).map((i) => i.id);
   const temPagamento = pedido.pagamentos.some((p) => p.status === "APROVADO");
 
+  const motivosDe = (tipo: TipoDeMotivo) => (catalogo?.motivos ?? []).filter((m) => m.tipo === tipo);
+  // Voltar a cobrar é direto; dar a cortesia pede o motivo (e a senha, acima do limite).
+  const alternarCortesia = (item: ItemDoPedido) => {
+    if (item.cortesia) return void rodar(async () => atualizar(await pdv.cortesia(novoClientId(), item.id, false)));
+    setDialogo({ tipo: "cortesia", itemId: item.id, descricao: `${quantidadeDoItem(item)} ${item.descricao}`, valor: item.valorBruto });
+  };
   // Cada ação com PIN leva o clientId gerado quando o diálogo abre: errar o PIN e tentar de novo reusa o mesmo.
   const cancelarItem = (item: ItemDoPedido, clientId = novoClientId()) => setAutorizacao({
     titulo: item.enviadoProducaoEm ? "Cancelar item já enviado (perda)" : "Cancelar item",
     resumo: `${quantidadeDoItem(item)} ${item.descricao} · ${reais(item.valorBruto)}`,
     pedeMotivo: true,
-    executar: (a, motivo) => tentar(async () => atualizar(await pdv.cancelarItem(clientId, item.id, motivo, a))),
+    motivos: motivosDe("CANCELAMENTO"),
+    executar: (a, motivo, motivoId) => tentar(async () => atualizar(await pdv.cancelarItem(clientId, item.id, motivo, a, ...(motivoId ? [motivoId] : [])))),
   });
   const cancelarConta = (clientId = novoClientId()) => setAutorizacao({
     titulo: "Cancelar a conta inteira",
     resumo: `${titulo} · ${reais(pedido.totais.total)}. Itens enviados à cozinha viram perda.`,
     pedeMotivo: true,
-    executar: (a, motivo) => tentar(async () => { await pdv.cancelar(clientId, pedido.id, motivo, a); aoVoltar(); }),
+    motivos: motivosDe("CANCELAMENTO"),
+    executar: (a, motivo, motivoId) => tentar(async () => { await pdv.cancelar(clientId, pedido.id, motivo, a, ...(motivoId ? [motivoId] : [])); aoVoltar(); }),
   });
   const alternarTaxa = (clientId = novoClientId()) => {
     if (pedido.taxaServicoRemovida) {
@@ -268,6 +278,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
           )}
           <ContaDoPedido pedido={pedido} editavel={Boolean(aberto)}
             aoCancelarItem={cancelarItem}
+            aoCortesia={alternarCortesia}
             aoTransferirItem={(item) => setDialogo({ tipo: "item", itemId: item.id, descricao: `${quantidadeDoItem(item)} ${item.descricao}` })}
             aoObservar={(item) => setDialogo({ tipo: "observacao", itemId: item.id, descricao: item.descricao, atual: item.observacao ?? "" })} />
           {aberto && (
@@ -320,7 +331,8 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
         {(!celular || painel === "conta") && (
           <div className="pdv-coluna-produtos">
             {aberto ? (
-              <Catalogo ref={buscaRef} catalogo={catalogo} erro={erroCatalogo} desabilitado={ocupado} aoEscolher={escolher} aoEnterVazio={() => void lancar()} />
+              <Catalogo ref={buscaRef} catalogo={catalogo} erro={erroCatalogo} desabilitado={ocupado} aoEscolher={escolher} aoEnterVazio={() => void lancar()}
+                aoMarcarEsgotado={catalogo?.podeEsgotar ? (p, esgotado) => void rodar(async () => { await pdv.esgotado(p.id, esgotado); setCatalogo(await pdv.catalogo()); }) : undefined} />
             ) : <Aviso tom="aviso" titulo={motivoSemItens(pedido.status)} />}
           </div>
         )}
@@ -344,7 +356,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
         </>
       )}
 
-      <DialogosDaConta dialogo={dialogo} configuracao={configuracao} pedido={pedido} aoFechar={() => setDialogo(null)} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} />
+      <DialogosDaConta motivos={catalogo?.motivos} dialogo={dialogo} configuracao={configuracao} pedido={pedido} aoFechar={() => setDialogo(null)} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} />
       <PinDeSupervisor pedido={autorizacao} aoFechar={() => setAutorizacao(null)} />
       {portal}
     </div>

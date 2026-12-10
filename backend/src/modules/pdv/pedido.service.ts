@@ -5,6 +5,7 @@ import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { descontoAplicado, PagamentoInvalido, ratearPorItens, situacaoDoPagamento } from "./calculo.js";
 import { documentoDoConsumidor } from "./documento.js";
 import { redistribuirTroco } from "./caixa.service.js";
+import { resolverMotivo } from "./motivos.service.js";
 import { chaveDoEvento, documentoMascarado, eventoJaRegistrado, gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { conflito, invalido, type Autor } from "./pdv.erros.js";
 import {
@@ -26,7 +27,7 @@ async function jaAplicado(clientId: string) {
 
 export async function aplicarDesconto(
   pedidoId: string,
-  dados: { clientId: string; tipo: "PERCENTUAL" | "VALOR" | null; valor?: string; motivo: string; autorizacao?: Autorizacao },
+  dados: { clientId: string; tipo: "PERCENTUAL" | "VALOR" | null; valor?: string; motivo?: string; motivoId?: string; autorizacao?: Autorizacao },
   autor: Autor,
 ) {
   const repetido = await jaAplicado(dados.clientId);
@@ -34,14 +35,18 @@ export async function aplicarDesconto(
   const atual = await buscarPedido(prisma, pedidoId);
   if (!atual) throw invalido("Pedido inexistente.");
   const informado = dados.tipo ? { tipo: dados.tipo, valor: dados.valor ?? "0" } : null;
-  const previsto = descontoAplicado(totaisDoPedido(atual).subtotal, informado);
+  const { subtotal, cortesia } = totaisDoPedido(atual);
+  const previsto = descontoAplicado(subtotal.minus(cortesia), informado);
+  const { motivo, motivoId } = await resolverMotivo("DESCONTO", dados);
   const config = await configuracao();
   // Acima do limite (padrão R$ 0,00: todo desconto), só com PIN de supervisor. Tirar o desconto não pede.
-  const supervisorId = previsto.gt(config.descontoMaximoSemSupervisor) ? await validarSupervisor(dados.autorizacao, autor) : null;
+  // O limite é da conta: as cortesias já dadas contam junto.
+  const supervisorId = previsto.gt(0) && previsto.plus(cortesia).gt(config.descontoMaximoSemSupervisor) ? await validarSupervisor(dados.autorizacao, autor) : null;
 
   await prisma.$transaction(async (tx) => {
     const pedido = await travarPedidoAberto(tx, pedidoId);
-    const antes = totaisDoPedido(pedido).desconto;
+    const totaisAntes = totaisDoPedido(pedido);
+    const antes = totaisAntes.desconto.minus(totaisAntes.cortesia);
     await tx.pdvPedido.update({
       where: { id: pedidoId },
       data: { descontoTipo: dados.tipo, descontoInformado: dados.tipo ? arredondar(dados.valor ?? "0") : null },
@@ -49,8 +54,8 @@ export async function aplicarDesconto(
     // O valor aprovado agora vira o teto do desconto desta conta (ver recalcular).
     const depois = await recalcular(tx, pedidoId, { descontoRecemAprovado: true });
     await registrarAjuste(tx, {
-      clientId: dados.clientId, tipo: "DESCONTO", pedidoId, turnoId: pedido.turnoId, motivo: dados.motivo, supervisorId,
-      valorAntes: antes, valorDepois: depois.descontoValor, detalhe: { tipo: dados.tipo, informado: dados.valor ?? null },
+      clientId: dados.clientId, tipo: "DESCONTO", pedidoId, turnoId: pedido.turnoId, motivo, motivoId, supervisorId,
+      valorAntes: antes, valorDepois: depois.descontoValor.minus(totaisAntes.cortesia), detalhe: { tipo: dados.tipo, informado: dados.valor ?? null },
     }, autor);
   });
   return pedidoSerializado(pedidoId);
@@ -151,7 +156,7 @@ export async function fecharPedido(pedidoId: string, clientId: string, autor: Au
     if (situacao.restante.gt(0)) throw conflito(`Ainda faltam R$ ${comoTexto(situacao.restante)} para fechar a conta.`);
 
     // Rateio: desconto, acréscimo e taxa distribuídos pelos itens; a soma de cada um bate com o total da conta.
-    const rateio = ratearPorItens(ativos.map((i) => i.valorBruto), totais);
+    const rateio = ratearPorItens(ativos.map((i) => i.valorBruto), totais, ativos.map((i) => i.cortesia));
     for (const [indice, item] of ativos.entries()) {
       await tx.pdvItemPedido.update({
         where: { id: item.id },
@@ -198,10 +203,11 @@ export async function fecharPedido(pedidoId: string, clientId: string, autor: Au
   return pedidoSerializado(pedidoId);
 }
 
-export async function cancelarPedido(pedidoId: string, dados: { clientId: string; motivo: string; autorizacao: Autorizacao }, autor: Autor) {
+export async function cancelarPedido(pedidoId: string, dados: { clientId: string; motivo?: string; motivoId?: string; autorizacao: Autorizacao }, autor: Autor) {
   const repetido = await jaAplicado(dados.clientId);
   if (repetido) return repetido;
   const supervisorId = await validarSupervisor(dados.autorizacao, autor);
+  const { motivo, motivoId } = await resolverMotivo("CANCELAMENTO", dados);
   const aImprimir = await prisma.$transaction(async (tx) => {
     const pedido = await travarPedidoAberto(tx, pedidoId);
     if (pagamentosAprovados(pedido.pagamentos).length > 0) throw conflito("A conta tem pagamento. Estorne os pagamentos antes de cancelar.");
@@ -211,7 +217,7 @@ export async function cancelarPedido(pedidoId: string, dados: { clientId: string
     const retirados = await retirarDaComandaQueNaoSaiu(tx, marcados.map((i) => i.id));
     const enviados = marcados.filter((i) => !retirados.has(i.id));
     const ambientePorItem = await ambientesDaProducao(tx, enviados.map((i) => i.id));
-    const fila = await enfileirar(tx, { tipo: "CANCELAMENTO", chave: dados.clientId, pedido, itens: enviados, autor, motivo: dados.motivo, ambientePorItem });
+    const fila = await enfileirar(tx, { tipo: "CANCELAMENTO", chave: dados.clientId, pedido, itens: enviados, autor, motivo, ambientePorItem });
     const antes = totaisDoPedido(pedido).total;
     const perdidos = new Set(enviados.map((i) => i.id));
     for (const item of itensAtivos(pedido.itens)) {
@@ -221,7 +227,7 @@ export async function cancelarPedido(pedidoId: string, dados: { clientId: string
     await tx.pdvPedido.update({ where: { id: pedidoId }, data: { status: "CANCELADO", fechadoEm: new Date(), fechadoPorId: autor.userId } });
     await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { status: "FECHADA" } });
     await registrarAjuste(tx, {
-      clientId: dados.clientId, tipo: "CANCELAMENTO_PEDIDO", pedidoId, turnoId: pedido.turnoId, motivo: dados.motivo, supervisorId,
+      clientId: dados.clientId, tipo: "CANCELAMENTO_PEDIDO", pedidoId, turnoId: pedido.turnoId, motivo, motivoId, supervisorId,
       valorAntes: antes, valorDepois: 0, detalhe: { itens: itensAtivos(pedido.itens).length },
     }, autor);
     return fila.aImprimir;

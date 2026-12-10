@@ -43,6 +43,7 @@ import { aplicar, planejar } from "../a1/papeis.js";
 import { casosDaDivisao } from "./divisao.casos.js";
 import { casosDosModosDeVenda } from "./modos.casos.js";
 import { casosDoFechamento } from "./fechamento.casos.js";
+import { casosDeMotivosECortesia } from "./motivos-cortesia.casos.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
 // O app de teste faz o papel do app.ts: quem monta o servidor registra a ponte (A3).
@@ -294,7 +295,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await c.post(`/pdv/pedidos/${ids.pedidoA}/itens`, { itens }).expect(201);
     const repetido = await c.post(`/pdv/pedidos/${ids.pedidoA}/itens`, { itens }).expect(201);
     expect(repetido.body.itens).toHaveLength(2);
-    expect(repetido.body.totais).toEqual({ subtotal: "67.50", taxaServico: "6.75", desconto: "0.00", acrescimo: "0.00", total: "74.25" });
+    expect(repetido.body.totais).toEqual({ subtotal: "67.50", taxaServico: "6.75", desconto: "0.00", cortesia: "0.00", acrescimo: "0.00", total: "74.25" });
     const prato = repetido.body.itens[0];
     expect(prato).toMatchObject({ codigo: ids.codigoPrato, descricao: "Prato executivo", unidade: "UN", precoUnitario: "25.00", valorBruto: "58.00", observacao: "ponto da carne: bem passado" });
     expect(prato.modificadores.map((m: { descricao: string }) => m.descricao).sort()).toEqual(["Bacon extra", "Sem cebola"]);
@@ -685,6 +686,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   // O que a casa usa para abrir conta: mesa, comanda numerada e balcão.
   casosDosModosDeVenda(como, ids);
   casosDoFechamento(como, ids);
+  casosDeMotivosECortesia(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
   // Comandas de produção por ambiente (Cozinha, Bar…), com a impressora de teste.
   casosDaProducao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
 

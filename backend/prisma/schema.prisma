@@ -5618,6 +5618,26 @@ enum PdvAjusteTipo {
   REABERTURA
   /// Cancelamento da NFC-e (evento 110111) com a conta e o estorno dos pagamentos (D-F2-6).
   CANCELAMENTO_NOTA
+  /// Item dado pela casa (ou a cortesia retirada).
+  CORTESIA
+}
+
+enum PdvMotivoTipo {
+  CANCELAMENTO
+  DESCONTO
+  CORTESIA
+}
+
+/// Motivo padronizado. O texto gravado no ajuste é o nome do dia: renomear não muda o histórico.
+model PdvMotivo {
+  id        String               @id @default(cuid())
+  tipo      PdvMotivoTipo
+  nome      String
+  ativo     Boolean              @default(true)
+  createdAt DateTime             @default(now())
+  ajustes   PdvAjusteAuditoria[]
+
+  @@unique([tipo, nome])
 }
 
 /// Turno do Caixa Operacional Diário (1º/2º) visto pelo PDV. Tabela própria: não grava no RevenueEntry.
@@ -5929,6 +5949,8 @@ model PdvItemPedido {
   taxaServicoRateada Decimal              @default(0) @db.Decimal(14, 2)
   observacao         String?
   status             PdvItemStatus        @default(ATIVO)
+  /// Item dado pela casa: sai de graça (desconto do próprio valor) e continua na nota.
+  cortesia           Boolean              @default(false)
   enviadoProducaoEm  DateTime?
   lancadoPorId       String
   operadorId         String
@@ -6014,6 +6036,8 @@ model PdvAjusteAuditoria {
   item         PdvItemPedido? @relation(fields: [itemId], references: [id], onDelete: Restrict)
   turnoId      String?
   motivo       String
+  motivoId     String?
+  motivoPadrao PdvMotivo?     @relation(fields: [motivoId], references: [id], onDelete: Restrict)
   usuarioId    String
   operadorId   String
   supervisorId String?
@@ -6092,6 +6116,7 @@ enum PdvEventoTipo {
   DIVISAO_DESFEITA
   DIVISAO_REFEITA
   PARTE_FECHADA
+  CORTESIA
 }
 
 /// Trilha do PDV. Só inclusão: trigger no banco recusa UPDATE, DELETE e TRUNCATE.
@@ -6165,6 +6190,8 @@ model PdvProduto {
   produtoErpId       String?               @map("productId")
   precoBase          Decimal               @db.Decimal(14, 4)
   ativo              Boolean               @default(true)
+  /// Preenchido enquanto o produto está em falta: aparece no cardápio e não vende.
+  esgotadoEm         DateTime?
   atalho             String?               @unique
   /// Produção ligada: ao lançar, o item sai na comanda de produção do ambiente (e o cancelamento depois, na de cancelamento).
   producaoAtiva      Boolean               @default(false)

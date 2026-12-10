@@ -5,9 +5,11 @@ import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto } from "../../shared/dinheiro.js";
 import { categoriaExiste, categoriasAtivas, nomesDasCategorias, todasAsCategorias } from "./categorias.service.js";
 import { ponte } from "./erp/ponte.js";
-import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
+import { conflito, ErroDoPdv, invalido, naoEncontrado, violouUnico, type Autor } from "./pdv.erros.js";
+import { temPermissao } from "./pessoas.service.js";
 import { modosDeVenda } from "./turno.service.js";
 import { auditar } from "./trilha.service.js";
+import { listarMotivos } from "./motivos.service.js";
 import { listarAmbientes } from "./producao/producao.service.js";
 
 async function registrar(autor: Autor, action: string, entity: string, entityId: string, newValue: unknown) {
@@ -25,7 +27,7 @@ async function unico<T>(acao: () => Promise<T>, mensagem: string) {
 
 // ── Listas ──────────────────────────────────────────────────────────────────
 export async function listarCadastros() {
-  const [produtos, mesas, modificadores, tabelas, terminais, config, categorias, pontosCaixa, todas, ambientes] = await Promise.all([
+  const [produtos, mesas, modificadores, tabelas, terminais, config, categorias, pontosCaixa, todas, ambientes, motivos] = await Promise.all([
     prisma.pdvProduto.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
     prisma.pdvMesa.findMany({ orderBy: { numero: "asc" } }),
     prisma.pdvModificadorOpcao.findMany({ orderBy: [{ ativo: "desc" }, { descricao: "asc" }] }),
@@ -36,6 +38,7 @@ export async function listarCadastros() {
     prisma.pdvPontoCaixa.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }], select: { id: true, nome: true, ativo: true } }),
     todasAsCategorias(),
     listarAmbientes(),
+    listarMotivos(),
   ]);
   const nomeDaCategoria = await nomesDasCategorias(produtos.map((p) => p.categoriaId));
   return {
@@ -43,10 +46,11 @@ export async function listarCadastros() {
     produtos: produtos.map((p) => ({
       id: p.id, codigo: p.codigo, nome: p.nome, categoriaId: p.categoriaId, categoria: nomeDaCategoria(p.categoriaId), tipo: p.tipo,
       dishId: p.pratoErpId, productId: p.produtoErpId, precoBase: comoTexto(p.precoBase), ativo: p.ativo, atalho: p.atalho,
-      producaoAtiva: p.producaoAtiva, ambienteProducaoId: p.ambienteProducaoId,
+      producaoAtiva: p.producaoAtiva, ambienteProducaoId: p.ambienteProducaoId, esgotado: p.esgotadoEm !== null,
     })),
     // Ambientes de produção (Cozinha, Bar…) e a impressora de cada um.
     ambientes,
+    motivos,
     mesas,
     modificadores: modificadores.map((m) => ({ ...m, precoAdicional: comoTexto(m.precoAdicional) })),
     tabelas: tabelas.map((t) => ({ ...t, itens: t.itens.map((i) => ({ produtoId: i.produtoId, preco: comoTexto(i.preco) })) })),
@@ -100,6 +104,21 @@ export async function salvarProduto(id: string | null, dados: ProdutoEntrada, au
   // A resposta mantém os nomes de antes (dishId, productId): o nome novo existe só no Prisma.
   const { pratoErpId, produtoErpId, ...resto } = produto;
   return { ...resto, dishId: pratoErpId, productId: produtoErpId };
+}
+
+/** Marca ou tira o "esgotado": o produto continua no cardápio, mas não vende. Quem manda é a supervisão ou os cadastros. */
+export async function marcarEsgotado(id: string, esgotado: boolean, autor: Autor) {
+  if (!(await podeMarcarEsgotado(autor.userId))) throw new ErroDoPdv(403, "Marcar esgotado precisa de supervisão ou cadastros do PDV.");
+  const atual = await prisma.pdvProduto.findUnique({ where: { id }, select: { nome: true, esgotadoEm: true } });
+  if (!atual) throw naoEncontrado("Produto");
+  if ((atual.esgotadoEm !== null) === esgotado) return { id, esgotado };
+  await prisma.pdvProduto.update({ where: { id }, data: { esgotadoEm: esgotado ? new Date() : null } });
+  await registrar(autor, esgotado ? "PDV_PRODUTO_ESGOTADO" : "PDV_PRODUTO_DISPONIVEL", "PdvProduto", id, { nome: atual.nome, esgotado });
+  return { id, esgotado };
+}
+
+export async function podeMarcarEsgotado(pessoaId: string) {
+  return (await temPermissao(pessoaId, "pdv-supervisao", "approve")) || temPermissao(pessoaId, "pdv-cadastros", "edit");
 }
 
 // ── Mesa ────────────────────────────────────────────────────────────────────

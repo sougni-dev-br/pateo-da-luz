@@ -10,9 +10,12 @@ export type EntradaTotais = {
   taxaServicoRemovida: boolean;
   desconto: DescontoInformado;
   acrescimo: ValorDinheiro;
+  /** Valor dos itens dados pela casa (já está em valoresBrutos). Entra no desconto; o desconto informado vale sobre o resto. */
+  cortesia?: ValorDinheiro;
 };
 
-export type Totais = { subtotal: Dinheiro; taxaServico: Dinheiro; desconto: Dinheiro; acrescimo: Dinheiro; total: Dinheiro };
+/** `desconto` é tudo o que sai dos itens, com a `cortesia` dentro. */
+export type Totais = { subtotal: Dinheiro; taxaServico: Dinheiro; desconto: Dinheiro; cortesia: Dinheiro; acrescimo: Dinheiro; total: Dinheiro };
 
 /** Valor de um item: quantidade × (preço + modificadores), arredondado uma vez. */
 export function valorBrutoDoItem(quantidade: ValorDinheiro, precoUnitario: ValorDinheiro, modificadores: ValorDinheiro[] = []) {
@@ -29,17 +32,25 @@ export function descontoAplicado(subtotal: ValorDinheiro, desconto: DescontoInfo
 export function calcularTotais(entrada: EntradaTotais): Totais {
   const subtotal = arredondar(somar(...entrada.valoresBrutos));
   const taxaServico = entrada.taxaServicoRemovida ? ZERO : percentualDe(subtotal, entrada.taxaServicoPercentual);
-  const desconto = descontoAplicado(subtotal, entrada.desconto);
+  const cortesia = arredondar(entrada.cortesia ?? 0);
+  const desconto = cortesia.plus(descontoAplicado(subtotal.minus(cortesia), entrada.desconto));
   const acrescimo = arredondar(entrada.acrescimo);
   const total = arredondar(subtotal.minus(desconto).plus(acrescimo).plus(taxaServico));
-  return { subtotal, taxaServico, desconto, acrescimo, total };
+  return { subtotal, taxaServico, desconto, cortesia, acrescimo, total };
 }
 
 export type Rateio = { desconto: Dinheiro; acrescimo: Dinheiro; taxaServico: Dinheiro };
 
-/** Reparte desconto, acréscimo e taxa pelos itens na proporção do valor bruto. Cada soma bate com o total. */
-export function ratearPorItens(valoresBrutos: ValorDinheiro[], totais: Pick<Totais, "desconto" | "acrescimo" | "taxaServico">): Rateio[] {
-  const descontos = ratear(totais.desconto, valoresBrutos);
+/**
+ * Reparte desconto, acréscimo e taxa pelos itens na proporção do valor bruto. Cada soma bate com o total.
+ * O item de cortesia leva o próprio valor de desconto; o resto do desconto fica só entre os outros.
+ */
+export function ratearPorItens(
+  valoresBrutos: ValorDinheiro[], totais: Pick<Totais, "desconto" | "acrescimo" | "taxaServico"> & { cortesia?: ValorDinheiro }, cortesias: boolean[] = [],
+): Rateio[] {
+  const resto = dinheiro(totais.desconto).minus(totais.cortesia ?? 0);
+  const entreOsPagos = ratear(resto, valoresBrutos.map((v, i) => (cortesias[i] ? 0 : v)));
+  const descontos = valoresBrutos.map((v, i) => (cortesias[i] ? arredondar(v) : entreOsPagos[i]));
   const acrescimos = ratear(totais.acrescimo, valoresBrutos);
   const taxas = ratear(totais.taxaServico, valoresBrutos);
   return valoresBrutos.map((_v, i) => ({ desconto: descontos[i], acrescimo: acrescimos[i], taxaServico: taxas[i] }));
