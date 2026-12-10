@@ -8,7 +8,7 @@ const FichaPublica = React.lazy(() => import("./pages/fichaPublica/FichaPublica"
 // Modo Lousa da TV (/lousa#<código>): também fora do login.
 const LousaPublica = React.lazy(() => import("./pages/calendario/lousa/LousaPublica"));
 // PDV do aparelho pareado (/pdv-terminal): login próprio do PDV, fora do login e do menu do ERP (decisão D7).
-const PdvTerminal = React.lazy(() => import("./pages/pdv/PdvTerminal"));
+const PdvTerminal = React.lazy(() => import("./pages/pdv/TerminalDoPdv"));
 
 const semEspera = (pagina: React.ReactElement) => <React.Suspense fallback={null}>{pagina}</React.Suspense>;
 
