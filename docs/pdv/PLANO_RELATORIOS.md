@@ -184,6 +184,17 @@ Uma área **Relatórios** no PDV, em `/pdv/relatorios` e, no aparelho da loja, d
 - Gráficos simples (barras por hora e por dia), sempre com o número escrito ao lado.
 - CSV reaproveita a proteção contra fórmula já usada na rastreabilidade.
 
+### 4.1 Identidade: é uma tela do Shine PDV, não do ERP
+
+Decidido pelo dono em 10/12/2026. O Shine PDV é um produto próprio, que **pode** se integrar ao ERP do Pateo da Luz.
+
+- A área de relatórios usa o sistema visual do Shine PDV (`docs/design/shine-pdv/`, que é a fonte da verdade): tokens `--sh-*`, as fontes embutidas, a marca e os componentes de `frontend/src/ui`. Nenhuma cor fora dos tokens, só tema claro.
+- A aparência é a mesma no aparelho da loja e quando aberta pelo ERP: **tela cheia com a barra do Shine**, sem o menu, o topo e a marca do ERP. Vindo do ERP, há um botão para voltar.
+- Nenhum texto fixo com o nome do restaurante: o nome vem do cadastro (emitente).
+- Tudo funciona **sem o ERP**. O que depender de integração aparece só quando ela existir, e nenhum número do painel depende dela.
+- Vale o resto do sistema: toque de 48 px, algarismos alinhados, nada comunicado só por cor (inclusive nos gráficos).
+- As pranchas aprovadas não têm tela de relatórios: **o desenho do painel é mostrado ao dono antes de ser programado** (PR 5).
+
 **Limite do aparelho da loja:** a gestão hoje só entra quem **administra os cadastros** e pede a senha a cada ação. No piloto, só gestor vê relatório na loja. Dar acesso a outra pessoa sem dar o cadastro é um ajuste no PR de permissões.
 
 ## 5. Permissões
