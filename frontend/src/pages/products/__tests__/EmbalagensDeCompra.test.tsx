@@ -32,7 +32,7 @@ function Tela({ inicial = [], contagem = "UN" }: { inicial?: ConversaoDoForm[]; 
       fator={fator}
       onOrigem={setOrigem}
       onFator={setFator}
-      onAdicionar={(c) => { setConversoes([...conversoes, c]); setOrigem(""); setFator(""); }}
+      onAdicionar={(c) => { setConversoes((antes) => [...antes, c]); setOrigem(""); setFator(""); }}
       onRemover={(i) => setConversoes(conversoes.filter((_, j) => j !== i))}
     />
   );
@@ -132,6 +132,94 @@ describe("Embalagens de compra", () => {
     // o campo volta limpo para a próxima embalagem
     expect(origem().value).toBe("");
     expect(fator().value).toBe("");
+  });
+});
+
+describe("Embalagem descrita por peso (1 PCT = 500 g, estoque em UN)", () => {
+  const destino = () => screen.getByLabelText("Unidade em que entram") as HTMLSelectElement;
+
+  test("o destino oferece a unidade de contagem e as medidas", () => {
+    render(<Tela />);
+    const opcoes = within(destino()).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
+    expect(opcoes).toEqual(["UN", "G", "KG", "ML", "L"]);
+    expect(destino().value).toBe("UN");
+  });
+
+  test("1 PCT = 500 G grava PCT>UN, UN>G e UN>KG", () => {
+    render(<Tela />);
+    fireEvent.change(origem(), { target: { value: "PCT" } });
+    fireEvent.change(destino(), { target: { value: "G" } });
+    fireEvent.change(fator(), { target: { value: "500" } });
+    expect(screen.getByRole("status").textContent).toBe(
+      "Cada PCT na nota entra como 1 UN no estoque, e cada UN pesa 500 G."
+    );
+    fireEvent.click(botao());
+    expect(ultimas.map((c) => `${c.fromUnit}>${c.toUnit}=${c.factor}`)).toEqual(["PCT>UN=1", "UN>G=500", "UN>KG=0.5"]);
+    expect(destino().value).toBe("UN");
+  });
+
+  const preencher = (nota: string, medida: string, valor: string) => {
+    fireEvent.change(origem(), { target: { value: nota } });
+    fireEvent.change(destino(), { target: { value: medida } });
+    fireEvent.change(fator(), { target: { value: valor } });
+  };
+  const linhas = () => ultimas.map((c) => `${c.fromUnit}>${c.toUnit}=${c.factor}`);
+  const linha = (fromUnit: string, toUnit: string, factor: string, isActive = true): ConversaoDoForm => ({
+    ...ANTIGA, fromUnit, toUnit, factor, isActive
+  });
+
+  test("não repete a linha da nota que já existe", () => {
+    render(<Tela inicial={[linha("PCT", "UN", "1")]} />);
+    preencher("PCT", "G", "500");
+    fireEvent.click(botao());
+    expect(linhas()).toEqual(["PCT>UN=1", "UN>G=500", "UN>KG=0.5"]);
+  });
+
+  test("nota que já entra como 12 UN divide o peso por 12", () => {
+    render(<Tela inicial={[linha("PCT", "UN", "12")]} />);
+    preencher("PCT", "G", "6000");
+    expect(screen.getByRole("status").textContent).toBe(
+      "Cada PCT na nota entra como 12 UN no estoque, e cada UN pesa 500 G."
+    );
+    fireEvent.click(botao());
+    expect(linhas()).toEqual(["PCT>UN=12", "UN>G=500", "UN>KG=0.5"]);
+  });
+
+  test.each([["UN", "G"], ["UN", "KG"], ["G", "UN"]])("peso já cadastrado (%s>%s) trava, mesmo pela irmã", (de, para) => {
+    render(<Tela inicial={[linha(de, para, "1")]} />);
+    preencher("PCT", "G", "400");
+    expect(botao().disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/quanto pesa cada UN/);
+  });
+
+  test("nota em peso não vira embalagem", () => {
+    render(<Tela />);
+    preencher("L", "ML", "900");
+    expect(botao().disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/já é peso ou volume/);
+  });
+
+  test("linha da nota inativa trava", () => {
+    render(<Tela inicial={[linha("PCT", "UN", "1", false)]} />);
+    preencher("PCT", "G", "500");
+    expect(botao().disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/inativa/);
+  });
+
+  test.each(["KG", "kg", "KGS"])("estoque em %s: 500 G entra como 0,5 e só oferece a mesma grandeza", (contagem) => {
+    render(<Tela contagem={contagem} />);
+    const opcoes = within(destino()).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
+    expect(opcoes).toEqual([contagem, "G"]);
+    preencher("PCT", "G", "500");
+    expect(screen.getByRole("status").textContent).toBe(`Exemplo: 10 PCT na nota = 5 ${contagem} no estoque.`);
+    fireEvent.click(botao());
+    expect(linhas()).toEqual([`PCT>${contagem}=0.5`]);
+  });
+
+  test("grafia antiga da unidade (UND) conta como UN", () => {
+    render(<Tela contagem="UND" inicial={[linha("UN", "G", "500")]} />);
+    preencher("PCT", "G", "500");
+    expect(botao().disabled).toBe(true);
   });
 });
 

@@ -6,7 +6,9 @@ import {
   diagnosticarRascunho,
   exemploAoVivo,
   mensagemDoProblema,
-  montarConversao,
+  montarConversoes,
+  opcoesDeDestino,
+  destinoDescreveEmbalagem,
   type ConversaoDoForm
 } from "./embalagens";
 
@@ -28,10 +30,15 @@ export function EmbalagensDeCompra(props: Props) {
   const { unidades, unidadeDeContagem, conversoes, origem, fator, onOrigem, onFator, onAdicionar, onRemover } = props;
   const idOrigem = useId();
   const idFator = useId();
+  const idDestino = useId();
   const [quantidade, setQuantidade] = useState("1");
+  const [destinoEscolhido, setDestinoEscolhido] = useState("");
+  // Se a unidade de contagem mudou e a medida escolhida virou ela, volta ao padrão.
+  const destino = opcoesDeDestino(unidadeDeContagem).slice(1).includes(destinoEscolhido) ? destinoEscolhido : "";
+  const porMedida = destinoDescreveEmbalagem(destino, unidadeDeContagem);
   const tocou = origem !== "" || fator.trim() !== "";
-  const problema = diagnosticarRascunho({ origem, fator, contagem: unidadeDeContagem, existentes: conversoes, quantidade });
-  const exemplo = exemploAoVivo(origem, fator, unidadeDeContagem, quantidade);
+  const problema = diagnosticarRascunho({ origem, fator, contagem: unidadeDeContagem, existentes: conversoes, quantidade, destino });
+  const exemplo = exemploAoVivo(origem, fator, unidadeDeContagem, quantidade, destino, conversoes);
   // Só reclama do que a pessoa já começou a preencher; a tela limpa não grita.
   // Fator ainda vazio é só "falta digitar", não erro.
   const faltaSoOFator = problema === "fator-invalido" && fator.trim() === "";
@@ -67,8 +74,18 @@ export function EmbalagensDeCompra(props: Props) {
           value={fator}
           onChange={(event) => onFator(event.target.value)}
         />
-        <strong className="embalagens-destino">{unidadeDeContagem || "—"}</strong>
-        <span>no estoque.</span>
+        <select
+          id={idDestino}
+          aria-label="Unidade em que entram"
+          className="embalagens-destino"
+          value={destino || unidadeDeContagem}
+          disabled={!unidadeDeContagem}
+          onChange={(event) => setDestinoEscolhido(event.target.value === unidadeDeContagem ? "" : event.target.value)}
+        >
+          {!unidadeDeContagem && <option value="">—</option>}
+          {opcoesDeDestino(unidadeDeContagem).map((u) => <option key={u} value={u}>{u}</option>)}
+        </select>
+        <span>{porMedida ? `por embalagem (o estoque continua em ${unidadeDeContagem}).` : "no estoque."}</span>
       </div>
 
       {exemplo && !aviso && <p className="field-hint embalagens-exemplo" role="status">{exemplo}</p>}
@@ -80,8 +97,10 @@ export function EmbalagensDeCompra(props: Props) {
         disabled={!podeAdicionar}
         onClick={() => {
           if (!podeAdicionar) return;
-          onAdicionar(montarConversao(origem, fator, unidadeDeContagem, quantidade));
+          montarConversoes({ origem, fator, contagem: unidadeDeContagem, quantidade, destino, existentes: conversoes })
+            .forEach(onAdicionar);
           setQuantidade("1");
+          setDestinoEscolhido("");
         }}
       >
         Adicionar embalagem
