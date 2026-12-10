@@ -114,7 +114,8 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta }: Props) {
   const esconderLivres = !preferencias.prefs.mostrarMesasLivres;
   const comFiltro = { todas: null, livres: "LIVRE", ocupadas: "OCUPADA", conta: "CONTA_PEDIDA" }[filtro];
   const semEscondidas = esconderLivres ? mapa.mesas.filter((m) => m.status !== "LIVRE") : mapa.mesas;
-  const visiveis = comFiltro ? semEscondidas.filter((m) => m.status === comFiltro) : semEscondidas;
+  // Quem escolhe um filtro quer ver aquela situação, mesmo que esconda as livres no dia a dia.
+  const visiveis = comFiltro ? mapa.mesas.filter((m) => m.status === comFiltro) : semEscondidas;
   const quantas = (status: MesaNoMapa["status"]) => mapa.mesas.filter((m) => m.status === status).length;
   const erros = (
     <>

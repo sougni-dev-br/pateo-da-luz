@@ -29,6 +29,13 @@ function Sobreposta({ tipo, aberta, aoFechar, titulo, descricao, children }: Sob
         <Radix.Content
           className={`sh sh-sobreposta sh-sobreposta--${tipo}`} aria-modal="true"
           {...(descricao ? {} : { "aria-describedby": undefined })}
+          onOpenAutoFocus={(evento) => {
+            // O teclado do PIN começa com o foco: no primeiro botão (o de fechar), o Enter fecharia a janela.
+            const inicial = (evento.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("[data-foco-inicial]");
+            if (!inicial) return;
+            evento.preventDefault();
+            inicial.focus();
+          }}
           onCloseAutoFocus={(evento) => { evento.preventDefault(); quemAbriu.current?.focus(); }}
         >
           {tipo === "folha" && <span className="sh-sobreposta__puxador" aria-hidden />}

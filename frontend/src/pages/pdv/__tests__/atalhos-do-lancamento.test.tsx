@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { pdv, type Catalogo, type EstadoPdv, type Pedido } from "../../../api/pdv";
+import { EVENTO_IDENTIFICACAO_NECESSARIA, pdv, type Catalogo, type EstadoPdv, type Pedido } from "../../../api/pdv";
 import { acaoDaTecla, Lancamento } from "../Lancamento";
 
 vi.mock("../../../api/pdv", async (original) => ({
@@ -38,6 +38,18 @@ function abrir() {
   render(<Lancamento pedidoId="p1" configuracao={{} as EstadoPdv["configuracao"]} aoVoltar={aoVoltar} aoTrocarDeConta={vi.fn()} />);
   return { aoVoltar };
 }
+
+describe("conta em folha, no celular", () => {
+  test("recolhe quando pedem identificação, para não cobrir a grade de nomes", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    abrir();
+    fireEvent.click(await screen.findByRole("button", { name: "Ver conta" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    act(() => { window.dispatchEvent(new Event(EVENTO_IDENTIFICACAO_NECESSARIA)); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+});
 
 describe("teclas de função do lançamento", () => {
   test("F3 (mesas) e F9 (pesquisar) valem até dentro do campo de busca", () => {

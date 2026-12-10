@@ -113,3 +113,16 @@ describe("controles", () => {
     expect(iniciais("Ana")).toBe("AN");
   });
 });
+
+describe("teclado do PIN dentro de uma janela", () => {
+  it("começa com o foco no teclado, e o Enter confirma em vez de fechar", async () => {
+    const aoConfirmar = vi.fn();
+    const aoFechar = vi.fn();
+    render(<Janela aberta aoFechar={aoFechar} titulo="PIN do gerente"><Pin aoConfirmar={aoConfirmar} /></Janela>);
+    await waitFor(() => expect(document.activeElement).toHaveClass("sh-teclado"));
+    for (const d of ["4", "8", "1", "5", "9", "2"]) fireEvent.keyDown(document.activeElement!, { key: d });
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    expect(aoConfirmar).toHaveBeenCalledWith("481592");
+    expect(aoFechar).not.toHaveBeenCalled();
+  });
+});

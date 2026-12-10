@@ -43,7 +43,7 @@ export function TecladoPIN({ valor, aoMudar, aoConfirmar, ocupado, rotuloConfirm
   const digitar = (digito: string) => { if (valor.length < total) aoMudar(valor + digito); };
 
   return (
-    <div className="sh-teclado">
+    <div className="sh-teclado" tabIndex={-1} data-foco-inicial>
       <PontosPIN digitados={valor.length} total={total} />
       <div className="sh-teclado__grade">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digito) => (

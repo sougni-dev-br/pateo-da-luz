@@ -61,6 +61,15 @@ describe("mapa de mesas: preferência das mesas livres", () => {
     expect(aoAbrirConta).toHaveBeenCalledWith("novo");
   });
 
+  test("escolher o filtro Livres mostra as livres, mesmo para quem as esconde", async () => {
+    vi.mocked(pdv.mapa).mockResolvedValue(salaoGrande());
+    vi.mocked(pdv.preferencias).mockResolvedValue({ mostrarMesasLivres: false });
+    render(<MapaDeMesas sessaoId="s1" podeVender aoAbrirConta={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Ver mesas/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Livres/ }));
+    expect(botoesDeMesa()).toHaveLength(348);
+  });
+
   test("tudo livre e escondido: aviso no lugar da grade, com a volta ao teclado", async () => {
     vi.mocked(pdv.mapa).mockResolvedValue(todasLivres());
     vi.mocked(pdv.preferencias).mockResolvedValue({ mostrarMesasLivres: false });

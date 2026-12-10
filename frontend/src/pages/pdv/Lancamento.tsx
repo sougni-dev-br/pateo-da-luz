@@ -1,7 +1,7 @@
 import { Ban, ChefHat, CreditCard, FileText, Merge, Percent, Plus, Printer, Receipt, Repeat, UserRound, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { novoClientId, pdv, type Catalogo as CatalogoDados, type EstadoPdv, type ItemDoPedido, type Pedido, type ProdutoDoCatalogo } from "../../api/pdv";
+import { EVENTO_IDENTIFICACAO_NECESSARIA, novoClientId, pdv, type Catalogo as CatalogoDados, type EstadoPdv, type ItemDoPedido, type Pedido, type ProdutoDoCatalogo } from "../../api/pdv";
 import { reais } from "../../lib/dinheiro";
 import { Aviso, BarraTopo, Botao, Folha, useCelular } from "../../ui";
 import { Catalogo } from "./Catalogo";
@@ -65,6 +65,12 @@ function motivoSemItens(status: string) {
 
 export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, acoesDoTopo }: Props) {
   const celular = useCelular();
+  // A grade de nomes abre por cima da tela: a folha da conta sai da frente (o rascunho fica).
+  useEffect(() => {
+    const recolher = () => setAbaMobile("produtos");
+    window.addEventListener(EVENTO_IDENTIFICACAO_NECESSARIA, recolher);
+    return () => window.removeEventListener(EVENTO_IDENTIFICACAO_NECESSARIA, recolher);
+  }, []);
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [catalogo, setCatalogo] = useState<CatalogoDados | null>(null);
   const [erroCatalogo, setErroCatalogo] = useState<string | null>(null);
