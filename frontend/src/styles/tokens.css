@@ -1,0 +1,56 @@
+/* Shine PDV · tokens do sistema Faísca · tema claro */
+:root{
+  /* Marca */
+  --sh-acafrao:#F4A81D;
+  --sh-acafrao-forte:#D98E0B;
+  --sh-acafrao-suave:#FDEFD2;
+  --sh-brasa:#B8430E;
+  /* Neutros */
+  --sh-tinta:#1D1B18;
+  --sh-tinta-2:#4A443B;
+  --sh-tinta-3:#6B6357;
+  --sh-linha:#E7DECD;
+  --sh-linha-campo:#8C8273;
+  --sh-papel:#FBF7EF;
+  --sh-superficie:#FFFFFF;
+  --sh-superficie-2:#F3ECDF;
+  --sh-desabilitado:#EDE6D8;
+  /* Estados */
+  --sh-sucesso:#2E6B4B;
+  --sh-sucesso-texto:#1F5236;
+  --sh-sucesso-fundo:#E3EFE7;
+  --sh-sucesso-borda:#9CC3AC;
+  --sh-aviso:#C98A00;
+  --sh-aviso-texto:#6E4A00;
+  --sh-aviso-fundo:#FFF1C7;
+  --sh-aviso-borda:#E3B847;
+  --sh-erro:#B42318;
+  --sh-erro-texto:#8F1B12;
+  --sh-erro-fundo:#FDE6E2;
+  --sh-erro-borda:#EBA59C;
+  --sh-foco:#1D1B18;
+  /* Tipografia */
+  --sh-fonte-display:'Bricolage Grotesque', 'Figtree', system-ui, sans-serif;
+  --sh-fonte-ui:'Figtree', system-ui, sans-serif;
+  --sh-fonte-mono:'IBM Plex Mono', ui-monospace, monospace;
+  --sh-texto-legenda:12px; --sh-altura-legenda:16px;
+  --sh-texto-p:14px;       --sh-altura-p:20px;
+  --sh-texto-corpo:16px;   --sh-altura-corpo:24px;
+  --sh-texto-g:18px;       --sh-altura-g:26px;
+  --sh-texto-titulo-p:20px; --sh-altura-titulo-p:28px;
+  --sh-texto-titulo:28px;  --sh-altura-titulo:32px;
+  --sh-texto-display:40px; --sh-altura-display:44px;
+  --sh-texto-valor:56px;   --sh-altura-valor:60px;
+  /* Espaco (base 4) */
+  --sh-esp-1:4px; --sh-esp-2:8px; --sh-esp-3:12px; --sh-esp-4:16px;
+  --sh-esp-5:24px; --sh-esp-6:32px; --sh-esp-7:48px; --sh-esp-8:64px;
+  /* Cantos */
+  --sh-canto-p:8px; --sh-canto-m:12px; --sh-canto-g:18px; --sh-canto-xg:24px; --sh-canto-pilula:999px;
+  /* Toque */
+  --sh-alvo:48px; --sh-alvo-g:56px; --sh-alvo-xg:64px;
+  /* Sombra e movimento */
+  --sh-sombra-1:0 1px 2px rgba(29,27,24,.08), 0 2px 8px rgba(29,27,24,.06);
+  --sh-sombra-2:0 8px 24px rgba(29,27,24,.14);
+  --sh-veu:rgba(29,27,24,.55);
+  --sh-duracao:120ms;
+}

@@ -1,0 +1,56 @@
+/* Escopo das telas novas: .sh. Não mexe no restante do ERP, que usa as mesmas rotas do PDV. */
+.sh {
+  background: var(--sh-papel);
+  color: var(--sh-tinta);
+  font-family: var(--sh-fonte-ui);
+  font-size: var(--sh-texto-corpo);
+  line-height: var(--sh-altura-corpo);
+}
+
+.sh *,
+.sh *::before,
+.sh *::after {
+  box-sizing: border-box;
+}
+
+.sh :focus-visible {
+  outline: 3px solid var(--sh-foco);
+  outline-offset: 2px;
+}
+
+.sh-disp {
+  font-family: var(--sh-fonte-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.sh-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-rotulo {
+  margin: 0;
+  color: var(--sh-tinta-3);
+  font: 600 var(--sh-texto-legenda) / var(--sh-altura-legenda) var(--sh-fonte-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Só para leitor de tela. */
+.sh-so-leitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh *,
+  .sh *::before,
+  .sh *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
