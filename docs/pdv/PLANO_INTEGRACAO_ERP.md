@@ -151,7 +151,7 @@ Cada fase é um PR pequeno, com testes, e só vai ao ar com autorização.
 
 ### Fase 0: decisões e pré-requisitos
 
-- Responder às perguntas da seção 7.
+- Decisões da seção 7 (tomadas em 10/12/2026) e a conferência da viagem (P4).
 - Mesclar a pilha do PDV na `main` (trabalho já previsto, fora deste plano).
 - Conferir em produção, só leitura, que o índice e a cláusula do sync estão no ar.
 
@@ -203,20 +203,24 @@ Cada fase é um PR pequeno, com testes, e só vai ao ar com autorização.
 
 ---
 
-## 7. Perguntas que só o dono pode responder
+## 7. Decisões do dono (10/12/2026)
 
-| # | Pergunta | Recomendação |
+O dono aceitou todas as recomendações. Elas valem para as fases acima.
+
+| # | Pergunta | Decidido |
 |---|---|---|
 | **P1** | O que deve ir para o ERP: só o faturamento do dia, ou também itens, perdas e recebíveis? | **Primeiro só o faturamento** (com taxa, formas e pessoas). Itens em seguida (fase 5). Perdas depois, se fizer falta. Recebíveis e baixa de estoque, não |
 | **P2** | Em que momento: a cada conta paga, quando o turno é conferido, ou uma vez por dia? | **Quando todos os turnos do dia forem conferidos**, com recálculo automático nos dias seguintes. No começo, por botão |
 | **P3** | Com que detalhe no faturamento: uma linha por dia, ou uma por conta? | **Uma linha por dia**, com os dois turnos dentro, igual ao Agile. O detalhe por conta se consulta no PDV |
-| **P4** | Balcão e viagem entram no Salão? E pedidos de aplicativo, são registrados no PDV? | **Balcão e viagem vendidos na casa entram. Pedido de aplicativo não se registra no PDV** (ou precisa de um tipo próprio, que o ERP ignora). Hoje o Agile só leva venda de mesa: **confirme como a viagem é tratada hoje** |
+| **P4** | Balcão e viagem entram no Salão? E pedidos de aplicativo, são registrados no PDV? | **Balcão e viagem vendidos na casa entram. Pedido de aplicativo não se registra no PDV** (ou precisa de um tipo próprio, que o ERP ignora). |
 | **P5** | Consumo de evento passa pelo caixa do PDV? | **Cada evento entra por um caminho só.** Se for cobrado no PDV, não lançar em "Lançar evento" |
 | **P6** | A taxa de serviço do PDV entra sozinha no pool de gorjeta? | **Sim**, como a do Agile. A apuração continua sua, no ERP |
 | **P7** | A partir de que dia o PDV conta como faturamento? | **O primeiro dia de operação real**, escolhido por você. Tudo antes é teste |
 | **P8** | Se o PDV mudar um dia de mês já fechado no ERP, o que acontece? | **Não reescrever.** Avisar a diferença; só entra reabrindo o mês |
 | **P9** | Quem pode levar o dia, cancelar a linha e ver as diferenças? | **Quem já mexe no faturamento** (permissão do módulo, nunca por cargo) |
 | **P10** | Sangria e suprimento do PDV precisam aparecer no ERP? | **Não por enquanto.** Ficam na conferência do PDV |
+
+**A conferir antes da fase 3 (P4):** hoje o ERP só leva do Agile as vendas de **mesa**. Pela decisão, balcão e viagem vendidos na casa passam a contar no Salão quando saírem pelo PDV. Falta saber como a viagem é registrada hoje, para o Salão não mudar de critério sem aviso e nenhuma venda de aplicativo entrar duas vezes.
 
 ---
 
