@@ -30,3 +30,7 @@
 }
 /* Sobre a barra escura o contorno de foco é claro. */
 .sh .sh-topo__botao:focus-visible, .sh-topo__botao:focus-visible { outline: 3px solid var(--sh-acafrao); outline-offset: 2px; }
+/* No celular só o ícone aparece; o texto continua sendo o nome do botão. */
+@media (max-width: 767px) {
+  .sh-topo__texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

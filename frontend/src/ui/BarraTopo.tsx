@@ -19,7 +19,7 @@ export function BarraTopo({ titulo, subtitulo, aoVoltar, rotuloVoltar = "Voltar"
         ? <button type="button" className="sh-topo__botao" aria-label={rotuloVoltar} onClick={aoVoltar}><ArrowLeft size={22} aria-hidden /></button>
         : <Simbolo />}
       <div className="sh-topo__titulos">
-        <h1 className="sh-topo__titulo">{titulo}</h1>
+        {aoVoltar ? <h1 className="sh-topo__titulo">{titulo}</h1> : <p className="sh-topo__titulo">{titulo}</p>}
         {subtitulo && <p className="sh-topo__sub">{subtitulo}</p>}
       </div>
       {chips && <div className="sh-topo__chips">{chips}</div>}
@@ -33,7 +33,7 @@ export function BotaoDoTopo({ rotulo, icone, texto, aoClicar }: { rotulo: string
   return (
     <button type="button" className="sh-topo__botao" aria-label={texto ? undefined : rotulo} onClick={aoClicar}>
       {icone}
-      {texto}
+      {texto && <span className="sh-topo__texto">{texto}</span>}
     </button>
   );
 }

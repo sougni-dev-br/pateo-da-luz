@@ -8,13 +8,15 @@ import "./Pin.css";
  * Teclado do PIN: 3 × 4 com teclas de 64 px. Aceita o teclado físico (PC).
  * Os dígitos digitados nunca aparecem na tela, só os pontos.
  */
-export function TecladoPIN({ valor, aoMudar, aoConfirmar, ocupado, rotuloConfirmar = "Confirmar", total = TAMANHO_DO_PIN }: {
+export function TecladoPIN({ valor, aoMudar, aoConfirmar, ocupado, rotuloConfirmar = "Confirmar", total = TAMANHO_DO_PIN, automatico = false }: {
   valor: string;
   aoMudar: (valor: string) => void;
   aoConfirmar: () => void;
   ocupado?: boolean;
   rotuloConfirmar?: string;
   total?: number;
+  /** Quem usa envia sozinho ao completar: sem o botão de confirmar. */
+  automatico?: boolean;
 }) {
   const completo = valor.length === total;
   const atual = useRef({ valor, completo, ocupado, aoMudar, aoConfirmar, total });
@@ -53,7 +55,7 @@ export function TecladoPIN({ valor, aoMudar, aoConfirmar, ocupado, rotuloConfirm
           <Delete size={26} aria-hidden />
         </button>
       </div>
-      <Botao tamanho="xg" cheio disabled={!completo || ocupado} onClick={aoConfirmar}>{rotuloConfirmar}</Botao>
+      {!automatico && <Botao tamanho="xg" cheio disabled={!completo || ocupado} onClick={aoConfirmar}>{rotuloConfirmar}</Botao>}
     </div>
   );
 }
