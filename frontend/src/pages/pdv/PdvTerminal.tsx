@@ -1,5 +1,5 @@
-import { ArrowLeft, LogOut, RefreshCw, ShieldCheck, UserRound, Wallet } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent } from "react";
+import { ArrowLeft, LogOut, UserRound, Wallet } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import {
   aparelhoPdv, esquecerAparelho, EVENTO_APARELHO_INVALIDO, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, tokenDoAparelho, usarAparelho,
@@ -9,8 +9,10 @@ import { Alert, Button, TextField } from "../../design-system";
 import { CaixasDoTurno, Movimento } from "./CaixasDoTurno";
 import { GestaoNoAparelho } from "./GestaoNoAparelho";
 import { GradeDeIdentificacao } from "./GradeDeIdentificacao";
+import { CaixaIndisponivel, InicioDoAparelho } from "./InicioDoAparelho";
 import { Lancamento } from "./Lancamento";
 import { MapaDeMesas } from "./MapaDeMesas";
+import { Pareamento } from "./Pareamento";
 import "./pdv.css";
 import "./pdv-terminal.css";
 
@@ -39,55 +41,10 @@ export default function PdvTerminal() {
   return pareado ? <AparelhoPareado /> : <Pareamento aoParear={() => setPareado(true)} />;
 }
 
-function Pareamento({ aoParear }: { aoParear: () => void }) {
-  const [codigo, setCodigo] = useState("");
-  const [nome, setNome] = useState("");
-  const [erro, setErro] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
-
-  async function parear(e: FormEvent) {
-    e.preventDefault();
-    setErro(null);
-    setEnviando(true);
-    try {
-      await aparelhoPdv.parear(codigo, nome.trim());
-      aoParear();
-    } catch (falha) {
-      setErro(falha instanceof Error ? falha.message : "Não foi possível parear.");
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  // XXXX-XXXX, só letras e números, maiúsculas: o código é lido numa tela e digitado em outra.
-  const formatar = (valor: string) => {
-    const limpo = valor.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-    return limpo.length > 4 ? `${limpo.slice(0, 4)}-${limpo.slice(4)}` : limpo;
-  };
-
-  return (
-    <main className="pdv pdv-centro pdvt-tela">
-      <form className="pdv-cartao pdv-abertura" onSubmit={parear} autoComplete="off">
-        <h1>Parear este aparelho</h1>
-        <p className="pdv-muted">
-          O gestor gera o código no ERP, em Cadastros do PDV › Aparelhos. O código vale 10 minutos e serve uma vez só.
-          Depois disso este aparelho fica conectado, mesmo fechando o navegador.
-        </p>
-        <TextField label="Código de pareamento" value={codigo} onChange={(e) => setCodigo(formatar(e.target.value))}
-          placeholder="ABCD-EF23" autoFocus inputMode="text" autoCapitalize="characters" spellCheck={false} />
-        <TextField label="Nome deste aparelho (opcional)" value={nome} maxLength={40} onChange={(e) => setNome(e.target.value)}
-          placeholder="Ex.: PC do salão" hint="Aparece na lista de aparelhos do gestor." />
-        {erro && <Alert tone="error">{erro}</Alert>}
-        <Button type="submit" disabled={enviando || codigo.replace("-", "").length !== 8}>{enviando ? "Pareando…" : "Parear"}</Button>
-      </form>
-    </main>
-  );
-}
-
 function AparelhoPareado() {
   const [eu, setEu] = useState<EuDoAparelho | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [naGestao, setNaGestao] = useState(false);
+  const [naGestao, setNaGestao] = useState<"painel" | "abrir-caixa" | null>(null);
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -107,32 +64,18 @@ function AparelhoPareado() {
     );
   }
 
-  if (naGestao) return <GestaoNoAparelho gestores={eu.gestores} aoSair={() => { setNaGestao(false); void carregar(); }} />;
-  const botaoDaGestao = eu.gestores.length > 0 && (
-    <Button variant="secondary" leadingIcon={<ShieldCheck size={16} aria-hidden />} onClick={() => setNaGestao(true)}>Gestão</Button>
-  );
+  const sairDaGestao = () => { setNaGestao(null); void carregar(); };
+  if (naGestao === "painel") return <GestaoNoAparelho gestores={eu.gestores} aoSair={sairDaGestao} />;
+  const comInicio = (conteudo: ReactNode) => <InicioDoAparelho eu={eu} aoAbrirGestao={() => setNaGestao("painel")}>{conteudo}</InicioDoAparelho>;
 
-  const aviso = eu.ocupado ?? (!eu.turnoAberto ? "O caixa ainda não foi aberto. Peça ao gestor para abrir o turno, aqui em Gestão ou no ERP." : null);
-  if (aviso) {
-    return (
-      <main className="pdv pdv-centro pdvt-tela">
-        <section className="pdv-cartao pdv-abertura">
-          <h1>{eu.terminal.nome}</h1>
-          <Alert tone="warning">{aviso}</Alert>
-          <Button variant="secondary" leadingIcon={<RefreshCw size={16} aria-hidden />} onClick={() => void carregar()}>Atualizar</Button>
-          {botaoDaGestao}
-        </section>
-      </main>
-    );
+  if (eu.ocupado || !eu.turnoAberto) {
+    const inicio = comInicio(<CaixaIndisponivel eu={eu} aoAbrirCaixa={() => setNaGestao("abrir-caixa")} aoAtualizar={() => void carregar()} />);
+    // Abrir o caixa: primeiro a senha do gerente (por cima do início), depois o turno e o fundo de troco.
+    return naGestao ? <GestaoNoAparelho gestores={eu.gestores} aoSair={sairDaGestao} abrirCaixa={inicio} /> : inicio;
   }
 
   if (!eu.identificacao) {
-    return (
-      <main className="pdvt-tela">
-        <GradeDeIdentificacao pessoas={eu.pessoas} aoIdentificar={(quem) => setEu({ ...eu, identificacao: quem })} />
-        {botaoDaGestao && <div className="pdv-acoes pdvt-gestao">{botaoDaGestao}</div>}
-      </main>
-    );
+    return comInicio(<GradeDeIdentificacao pessoas={eu.pessoas} aoIdentificar={(quem) => setEu({ ...eu, identificacao: quem })} />);
   }
   return <Atendimento eu={eu} identificado={eu.identificacao} aoTrocar={() => void carregar()} />;
 }

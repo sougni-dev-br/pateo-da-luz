@@ -118,7 +118,7 @@ describe("botões das telas seguem /pdv/eu, não a permissão do ERP", () => {
     vi.mocked(pdv.estado).mockResolvedValue(estadoSemTurno);
     naRota(<Pdv />);
     expect(await screen.findByText("O caixa ainda não foi aberto")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Abrir o turno" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Abrir caixa do/ })).toBeNull();
   });
 
   test("Pdv: conta do ERP sem nada, mas a pessoa do PDV abre turno → vê “Abrir o turno”", async () => {
@@ -126,7 +126,7 @@ describe("botões das telas seguem /pdv/eu, não a permissão do ERP", () => {
     mockEu(euCom({ "pdv-turno": { ...VER, create: true } }));
     vi.mocked(pdv.estado).mockResolvedValue(estadoSemTurno);
     naRota(<Pdv />);
-    expect(await screen.findByRole("button", { name: "Abrir o turno" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Abrir caixa do/ })).toBeTruthy();
   });
 
   test("Pdv: conta sem pessoa no PDV mostra a mensagem no lugar da tela", async () => {
@@ -134,7 +134,7 @@ describe("botões das telas seguem /pdv/eu, não a permissão do ERP", () => {
     vi.mocked(pdv.estado).mockResolvedValue(estadoSemTurno);
     naRota(<Pdv />);
     expect(await screen.findByText(/não está ligada a uma pessoa do PDV/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Abrir o turno" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Abrir caixa do/ })).toBeNull();
   });
 
   test("Turno do caixa: encerrar as vendas só com aprovar no turno do PDV", async () => {
