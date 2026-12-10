@@ -19,6 +19,7 @@ uploads/
 backend/uploads/
 backend/dist/
 frontend/dist/
+frontend/dist-loja/
 .DS_Store
 Thumbs.db
 .vscode/

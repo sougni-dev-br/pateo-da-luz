@@ -6,6 +6,7 @@ import express from "express";
 import { usarPonte } from "./modules/pdv/erp/ponte.js";
 import { ponteVazia } from "./modules/pdv/erp/ponte-vazia.js";
 import { soDaPropriaMaquina } from "./modules/pdv/loja/maquina.js";
+import { telasDaLoja } from "./modules/pdv/loja/telas.js";
 import { pdvAparelhoRouter } from "./modules/pdv/pdv.acesso.js";
 import { describeHttpError } from "./shared/http-error.js";
 import { normalizarBarrasDuplas } from "./shared/middleware/normalizar-barras.js";
@@ -14,7 +15,7 @@ import { jsonSafe } from "./shared/utils/json-safe.js";
 /** Segredos e identidade fiscal: não trafegam a partir do celular ou do tablet (plano §3.1). */
 const SO_NO_SERVIDOR = ["certificado", "csc", "emitente"].map((r) => `/api/pdv-aparelho/gestao/fiscal/${r}`);
 
-export function criarAppDaLoja() {
+export function criarAppDaLoja({ telas }: { telas?: string } = {}) {
   usarPonte(ponteVazia);
   const app = express();
 
@@ -33,6 +34,8 @@ export function criarAppDaLoja() {
     response.json({ status: "ok", programa: "pdv-loja" });
   });
   app.use("/api/pdv-aparelho", express.json({ limit: "64kb" }), pdvAparelhoRouter);
+
+  if (telas) app.use(telasDaLoja(telas));
 
   app.use((_request, response) => {
     response.status(404).json({ message: "Não encontrado." });

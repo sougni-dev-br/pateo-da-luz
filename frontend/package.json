@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:loja": "tsc && vite build -c vite.loja.config.ts && node scripts/conferir-build-loja.mjs",
     "preview": "vite preview",
     "test": "vitest",
     "lint": "eslint src",

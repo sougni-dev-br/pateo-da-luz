@@ -1,7 +1,8 @@
 // Servidor da loja (A3, PR (a)): o que o programa carrega, o ambiente que ele exige e de onde vem quem chama.
 // Sem banco. As rotas contra o banco estão em loja.casos.ts, dentro do teste de integração.
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import request from "supertest";
@@ -81,6 +82,53 @@ describe("rotas do servidor da loja", () => {
   });
 });
 
+describe("telas servidas pelo programa", () => {
+  // A pasta das telas fica DENTRO de outra com um arquivo de verdade: um servidor que deixasse subir o acharia.
+  const base = mkdtempSync(join(tmpdir(), "pdv-telas-"));
+  const pasta = join(base, "telas");
+  mkdirSync(join(pasta, "assets"), { recursive: true });
+  writeFileSync(join(base, "package.json"), `{ "dependencies": {} }`);
+  writeFileSync(join(pasta, "loja.html"), "<!doctype html><title>PDV de teste</title>");
+  writeFileSync(join(pasta, "assets", "loja-abc.js"), "console.log(1)");
+  writeFileSync(join(pasta, "logo-pateo-luz.png"), "png");
+  afterAll(() => rmSync(base, { recursive: true, force: true }));
+  const app = () => criarAppDaLoja({ telas: pasta });
+
+  it("a raiz e /pdv-terminal abrem a tela, sem guardar em cache e sem poder buscar nada de fora", async () => {
+    for (const rota of ["/", "/pdv-terminal", "/pdv-terminal/"]) {
+      const r = await request(app()).get(rota).expect(200);
+      expect(r.text).toContain("PDV de teste");
+      expect(r.headers["cache-control"]).toBe("no-cache");
+      // A política inteira: afrouxar qualquer parte dela precisa passar por aqui.
+      expect(r.headers["content-security-policy"]).toBe(
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+        + "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      );
+      expect(r.headers["x-content-type-options"]).toBe("nosniff");
+    }
+  });
+
+  it("os arquivos com nome de versão ficam em cache; o logo, não para sempre", async () => {
+    const js = await request(app()).get("/assets/loja-abc.js").expect(200);
+    expect(js.headers["cache-control"]).toContain("immutable");
+    const logo = await request(app()).get("/logo-pateo-luz.png").expect(200);
+    expect(logo.headers["cache-control"] ?? "").not.toContain("immutable");
+  });
+
+  it("o que não existe responde 404, nunca a tela nem arquivo de fora da pasta", async () => {
+    for (const rota of ["/api/inexistente", "/assets/sumiu.js", "/assets", "/ficha/abc", "/..%2fpackage.json", "/%2e%2e/package.json", "/assets/..%2f..%2fpackage.json"]) {
+      const r = await request(app()).get(rota);
+      expect(r.status).toBe(404);
+      expect(r.text).not.toContain("PDV de teste");
+      expect(r.text).not.toContain("dependencies");
+    }
+  });
+
+  it("sem a pasta das telas, só a API responde", async () => {
+    await request(criarAppDaLoja()).get("/").expect(404);
+  });
+});
+
 describe("de onde vem quem chama", () => {
   const soquete = (remoteAddress?: string, localAddress = "192.168.0.10") => ({ remoteAddress, localAddress });
 
@@ -98,7 +146,7 @@ describe("de onde vem quem chama", () => {
 describe("ambiente do servidor da loja", () => {
   const bom = {
     DATABASE_URL: "postgresql://x@127.0.0.1:5432/pdv", NODE_ENV: "production",
-    FISCAL_CHAVE_MESTRA: Buffer.alloc(32, 1).toString("base64"), FISCAL_SEFAZ_CA_ARQUIVO: "icp.pem", PDV_IMPRESSAO_REDE: "1",
+    FISCAL_CHAVE_MESTRA: Buffer.alloc(32, 1).toString("base64"), FISCAL_SEFAZ_CA_ARQUIVO: "icp.pem", PDV_IMPRESSAO_REDE: "1", PDV_TELAS_DIR: "telas",
   };
   const conferir = (env: Record<string, string | undefined>, minutosDoFuso = 0, existe = true) => problemasDoAmbiente(env, minutosDoFuso, () => existe);
 
@@ -109,6 +157,11 @@ describe("ambiente do servidor da loja", () => {
   it("sem banco ou fora de UTC, não sobe nem em desenvolvimento", () => {
     expect(conferir({ ...bom, DATABASE_URL: "" }).join()).toMatch(/DATABASE_URL/);
     expect(conferir(bom, 180).join()).toMatch(/TZ=UTC/);
+  });
+
+  it("em produção, sem as telas geradas não sobe", () => {
+    expect(conferir({ ...bom, PDV_TELAS_DIR: undefined }).join()).toMatch(/PDV_TELAS_DIR/);
+    expect(problemasDoAmbiente(bom, 0, (c) => !c.endsWith("loja.html")).join()).toMatch(/build:loja/);
   });
 
   it("em produção, chave de tamanho errado ou impressão desligada impedem a subida", () => {

@@ -1,6 +1,9 @@
 // Início do programa da loja. Confere o ambiente, sobe a API do aparelho e as duas rotinas que são da loja.
 // Escuta só na própria máquina até o PR do HTTPS (A3, PR (g)): sem conexão segura o aparelho não funciona, e
 // publicar na rede em HTTP exporia a senha do PDV.
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { env } from "./config/env.js";
 import { criarAppDaLoja } from "./loja-app.js";
 import { iniciarRecuperacaoDeNotas } from "./modules/fiscal/emissao/emissao.service.js";
@@ -13,9 +16,13 @@ if (problemas.length > 0) {
   process.exit(1);
 }
 
+// Em desenvolvimento vale o build do próprio repositório; na loja o instalador define PDV_TELAS_DIR.
+const telas = process.env.PDV_TELAS_DIR ?? resolve(process.cwd(), "../frontend/dist-loja");
+if (!existsSync(telas)) console.warn("Telas não encontradas: só a API vai responder. Gere com npm run build:loja no frontend.");
+
 process.on("unhandledRejection", (reason) => console.error("Promessa rejeitada sem tratamento", reason));
 
-criarAppDaLoja().listen(env.port, "127.0.0.1", () => {
+criarAppDaLoja({ telas: existsSync(telas) ? telas : undefined }).listen(env.port, "127.0.0.1", () => {
   console.log(`PDV da loja em http://127.0.0.1:${env.port}`);
   // NFC-e em contingência ou sem resposta: transmite e consulta a cada minuto.
   iniciarRecuperacaoDeNotas();

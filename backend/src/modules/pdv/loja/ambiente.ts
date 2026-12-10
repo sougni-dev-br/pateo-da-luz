@@ -1,6 +1,9 @@
 // O que o servidor da loja exige do ambiente para subir (A3, plano §3.1). As mensagens dizem o nome da variável,
 // nunca o valor.
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { PAGINA_DA_LOJA } from "./telas.js";
 
 type Ambiente = Record<string, string | undefined>;
 
@@ -19,5 +22,8 @@ export function problemasDoAmbiente(env: Ambiente, minutosDoFuso: number, existe
   const raizes = env.FISCAL_SEFAZ_CA_ARQUIVO;
   if (!raizes) problemas.push("Defina FISCAL_SEFAZ_CA_ARQUIVO com o arquivo das raízes ICP-Brasil.");
   else if (!existe(raizes)) problemas.push("O arquivo de FISCAL_SEFAZ_CA_ARQUIVO não existe.");
+  const telas = env.PDV_TELAS_DIR;
+  if (!telas) problemas.push("Defina PDV_TELAS_DIR com a pasta das telas da loja.");
+  else if (!existe(join(telas, PAGINA_DA_LOJA))) problemas.push("PDV_TELAS_DIR não tem as telas: gere com npm run build:loja.");
   return problemas;
 }
