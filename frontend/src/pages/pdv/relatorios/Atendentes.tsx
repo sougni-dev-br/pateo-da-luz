@@ -104,6 +104,7 @@ export function Atendentes({ aoVoltar, abas }: { aoVoltar: () => void; abas?: Re
           )}
           <Cartao titulo="Antes de comparar">
             <p className="sh-painel__nota">Em ordem alfabética, sem classificação. Compare no mesmo turno. A marca "2× o normal ou mais" só aparece com {dados.contasParaComparar} contas ou mais, e é um convite para olhar as ações, não uma acusação.</p>
+            <p className="sh-painel__nota">As taxas de cancelamento e de desconto contam só os itens que a própria pessoa lançou. O valor abaixo de cada taxa é tudo o que ela cancelou ou descontou, também em itens lançados por outros.</p>
             <p className="sh-painel__nota">No aparelho compartilhado, uma ação pode sair no nome de quem se identificou antes (até 90 segundos). Confira o terminal na rastreabilidade antes de cobrar alguém.</p>
           </Cartao>
           {dados.pessoas.length === 0 && <Cartao titulo="Ninguém no período"><p className="sh-painel__nota">Não há contas nem ações com estes filtros.</p></Cartao>}
