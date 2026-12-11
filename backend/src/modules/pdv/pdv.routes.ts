@@ -22,6 +22,7 @@ import { salvarMotivo } from "./motivos.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, marcarCortesia, transferirItem } from "./itens.service.js";
 import { reimprimir, salvarAmbiente, testarAmbiente } from "./producao/producao.service.js";
+import { contasParaCorrigir, corrigirPagamento, pagamentosDaConta } from "./correcao.service.js";
 import { estornarPagamento, registrarPagamento } from "./pagamento.service.js";
 import { ponte } from "./erp/ponte.js";
 import { desfazerDivisao, dividirPedido, fecharParte, informarConsumidorDaParte, redividir } from "./divisao.service.js";
@@ -270,6 +271,10 @@ export function registrarCupons(router: Router) {
   // Pendências que o dia escolhido não mostra (notas de outros dias, lacunas) e o reenvio da nota pendente ou recusada.
   router.get("/turno/cupons/pendencias", leitura(() => pendenciasFiscais()));
   router.post("/turno/cupons/:id/reenviar", escrita(s.vazioSchema, (_d, a, r) => reenviarCupom(p(r), a)));
+  // Contas já fechadas do turno, os pagamentos de uma delas e a correção do que foi registrado errado.
+  router.get("/turno/pagamentos", leitura(() => contasParaCorrigir()));
+  router.get("/turno/pagamentos/:id", leitura((a, r) => pagamentosDaConta(p(r), a)));
+  router.post("/turno/pagamentos/:id/corrigir", escrita(s.corrigirPagamentoSchema, (d, a, r) => corrigirPagamento(p(r), d, a)));
 }
 
 /**

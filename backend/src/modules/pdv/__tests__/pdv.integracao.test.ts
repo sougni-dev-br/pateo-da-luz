@@ -48,6 +48,7 @@ import { casosDasMaquininhas } from "./maquininhas.casos.js";
 import { casosDoFechamento } from "./fechamento.casos.js";
 import { casosDosNumeros } from "./numeros.casos.js";
 import { casosDeMotivosECortesia } from "./motivos-cortesia.casos.js";
+import { casosDaCorrecaoDePagamento } from "./correcao-pagamento.casos.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
 // O app de teste faz o papel do app.ts: quem monta o servidor registra a ponte (A3).
@@ -696,6 +697,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   casosDasMaquininhas(como, ids);
   casosDoFechamento(como, ids);
   casosDeMotivosECortesia(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
+  casosDaCorrecaoDePagamento(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
   // Relatórios (PR 4): o cálculo do painel e a permissão.
   casosDosNumeros(como, ids, { leitorId: USUARIOS.leitor.id }, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
   // Comandas de produção por ambiente (Cozinha, Bar…), com a impressora de teste.

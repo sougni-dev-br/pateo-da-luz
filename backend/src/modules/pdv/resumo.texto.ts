@@ -28,6 +28,8 @@ export type DadosDoTurno = {
   /** Itens dados pela casa nas contas fechadas; o valor não entra nos descontos. */
   cortesias: Total;
   itensCancelados: number; contasCanceladas: number; estornos: Total; sangrias: Total; suprimentos: Total;
+  /** Pagamentos refeitos depois de a conta fechar, e os pedidos que o caixa já entregue deixou só anotados. */
+  correcoes: { aplicadas: number; naoAplicadas: number };
   caixas: CaixaDoResumo[]; alertas: string[];
 };
 
@@ -95,9 +97,16 @@ export async function dadosDoTurno(turnoId: string): Promise<DadosDoTurno> {
   const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId } });
   if (!turno) throw naoEncontrado("Turno");
   const config = await prisma.pdvConfiguracao.findUnique({ where: { id: "unica" }, select: { limiteAlertaDiferenca: true } });
+  // O pagamento trocado por uma correção fica CANCELADO, mas não é estorno: sai da conta deles e ganha linha própria.
+  const correcoes = (await prisma.pdvAjusteAuditoria.findMany({ where: { turnoId, tipo: "CORRECAO_PAGAMENTO" }, select: { detalhe: true } }))
+    .map((a) => (a.detalhe ?? {}) as { aplicada?: boolean; pagamentoId?: string });
+  const corrigidos = correcoes.filter((c) => c.aplicada !== false);
   const [numeros, estornos, movimentos, caixas] = await Promise.all([
     numerosDo({ turnoId }),
-    prisma.pdvPagamento.findMany({ where: { status: "CANCELADO", pedido: { turnoId } }, select: { valor: true } }),
+    prisma.pdvPagamento.findMany({
+      where: { status: "CANCELADO", pedido: { turnoId }, id: { notIn: corrigidos.flatMap((c) => (c.pagamentoId ? [c.pagamentoId] : [])) } },
+      select: { valor: true },
+    }),
     prisma.turnoCaixaMovimento.findMany({ where: { turnoId }, select: { tipo: true, valor: true } }),
     caixasOnde({ turnoId }),
   ]);
@@ -112,6 +121,7 @@ export async function dadosDoTurno(turnoId: string): Promise<DadosDoTurno> {
     acrescimos: { qtd: vendas.acrescimos.contas, valor: vendas.acrescimos.valor },
     itensCancelados: cancelamentos.itens.linhas + cancelamentos.perdas.linhas, contasCanceladas: cancelamentos.contas,
     estornos: total(estornos.map((e) => e.valor)),
+    correcoes: { aplicadas: corrigidos.length, naoAplicadas: correcoes.length - corrigidos.length },
     sangrias: total(movimentos.filter((m) => m.tipo === "SANGRIA").map((m) => m.valor)),
     suprimentos: total(movimentos.filter((m) => m.tipo === "SUPRIMENTO").map((m) => m.valor)),
     caixas,
@@ -119,13 +129,16 @@ export async function dadosDoTurno(turnoId: string): Promise<DadosDoTurno> {
   };
 }
 
-function linhasDeVenda(d: Pick<DadosDoTurno, "vendido" | "contas" | "porForma" | "taxaServico" | "descontos" | "acrescimos" | "cortesias" | "itensCancelados" | "contasCanceladas" | "estornos" | "sangrias" | "suprimentos">) {
+function linhasDeVenda(d: Pick<DadosDoTurno, "vendido" | "contas" | "porForma" | "taxaServico" | "descontos" | "acrescimos" | "cortesias" | "itensCancelados" | "contasCanceladas" | "estornos" | "correcoes" | "sangrias" | "suprimentos">) {
   return [
     `Vendas: ${reais(d.vendido)} em ${plural(d.contas, "conta", "contas")}`,
     ...d.porForma.map(([forma, valor]) => `• ${NOME_DA_FORMA[forma]}: ${reais(valor)}`),
     `Taxa de serviço: ${reais(d.taxaServico)} · Descontos: ${reais(d.descontos.valor)} (${d.descontos.qtd}) · Acréscimos: ${reais(d.acrescimos.valor)} (${d.acrescimos.qtd})`,
     ...(d.cortesias.qtd ? [`Cortesias: ${reais(d.cortesias.valor)} (${plural(d.cortesias.qtd, "item", "itens")})`] : []),
     `Cancelados: ${plural(d.itensCancelados, "item", "itens")} e ${plural(d.contasCanceladas, "conta", "contas")} · Estornos: ${d.estornos.qtd} (${reais(d.estornos.valor)})`,
+    ...(d.correcoes.aplicadas || d.correcoes.naoAplicadas
+      ? [`Pagamentos corrigidos depois de fechar: ${d.correcoes.aplicadas}${d.correcoes.naoAplicadas ? ` · não aplicados (caixa entregue): ${d.correcoes.naoAplicadas}` : ""}`]
+      : []),
     `Sangrias: ${reais(d.sangrias.valor)} (${d.sangrias.qtd}) · Suprimentos: ${reais(d.suprimentos.valor)} (${d.suprimentos.qtd})`,
   ];
 }
@@ -171,6 +184,10 @@ export function textoDoDia(dia: string, turnos: DadosDoTurno[]) {
     acrescimos: turnos.map((t) => t.acrescimos).reduce(somarTotais, vazio),
     itensCancelados: turnos.reduce((n, t) => n + t.itensCancelados, 0), contasCanceladas: turnos.reduce((n, t) => n + t.contasCanceladas, 0),
     estornos: turnos.map((t) => t.estornos).reduce(somarTotais, vazio),
+    correcoes: {
+      aplicadas: turnos.reduce((n, t) => n + t.correcoes.aplicadas, 0),
+      naoAplicadas: turnos.reduce((n, t) => n + t.correcoes.naoAplicadas, 0),
+    },
     sangrias: turnos.map((t) => t.sangrias).reduce(somarTotais, vazio),
     suprimentos: turnos.map((t) => t.suprimentos).reduce(somarTotais, vazio),
   };

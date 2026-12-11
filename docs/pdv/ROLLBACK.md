@@ -1063,3 +1063,18 @@ ALTER TABLE "PdvPessoaPermissao" ADD CONSTRAINT "PdvPessoaPermissao_chave_check"
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20270101090000_pdv_relatorios_permissao';
 COMMIT;
 ```
+
+## Correção de pagamento de conta fechada (`20270102090000_pdv_correcao_de_pagamento` e `20270102090100_pdv_motivos_da_correcao`)
+
+A primeira acrescenta o valor `CORRECAO_PAGAMENTO` a três enums (`PdvAjusteTipo`, `PdvEventoTipo`, `PdvMotivoTipo`);
+a segunda cadastra quatro motivos desse tipo.
+
+**Atenção ao voltar o código:** mantenha o valor `CORRECAO_PAGAMENTO` nos três enums do `schema.prisma`. Um programa
+gerado sem ele falha ao ler os motivos (a tela de venda não abre) e o histórico das contas corrigidas. Mantido o valor,
+o banco não precisa de mudança; para a lista de motivos antiga não mostrar um grupo sem nome, desative os quatro:
+
+```sql
+UPDATE "PdvMotivo" SET "ativo" = false WHERE "tipo" = 'CORRECAO_PAGAMENTO';
+```
+
+O Postgres não remove valor de enum, e as correções já feitas ficam na trilha. Nada é apagado.

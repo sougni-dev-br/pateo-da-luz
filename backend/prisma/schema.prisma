@@ -5626,12 +5626,14 @@ enum PdvAjusteTipo {
   CANCELAMENTO_NOTA
   /// Item dado pela casa (ou a cortesia retirada).
   CORTESIA
+  CORRECAO_PAGAMENTO
 }
 
 enum PdvMotivoTipo {
   CANCELAMENTO
   DESCONTO
   CORTESIA
+  CORRECAO_PAGAMENTO
 }
 
 /// Motivo padronizado. O texto gravado no ajuste é o nome do dia: renomear não muda o histórico.
@@ -6133,6 +6135,7 @@ enum PdvEventoTipo {
   DIVISAO_REFEITA
   PARTE_FECHADA
   CORTESIA
+  CORRECAO_PAGAMENTO
 }
 
 /// Trilha do PDV. Só inclusão: trigger no banco recusa UPDATE, DELETE e TRUNCATE.
