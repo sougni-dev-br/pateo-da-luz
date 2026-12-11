@@ -104,7 +104,7 @@ export const cortesiaSchema = z.object({ clientId, cortesia: z.boolean(), ...com
   .refine((d) => !d.cortesia || temMotivo(d), FALTA_O_MOTIVO);
 export const esgotadoSchema = z.object({ esgotado: z.boolean() });
 export const motivoPadraoSchema = z.object({
-  tipo: z.enum(["CANCELAMENTO", "DESCONTO", "CORTESIA"]),
+  tipo: z.enum(["CANCELAMENTO", "DESCONTO", "CORTESIA", "CORRECAO_PAGAMENTO"]),
   nome: texto(60).refine((v) => v.length >= 3, "informe o nome"),
   ativo: z.boolean().default(true),
 });
@@ -168,6 +168,29 @@ export const pagamentoSchema = z.object({
 });
 
 export const estornarPagamentoSchema = z.object({ clientId, motivo, autorizacao: autorizacaoSchema });
+/** Conta já fechada: como o pagamento deveria ter sido registrado. `autorizacao` é a do supervisor; a do cartão é `codigoAutorizacao`. */
+export const corrigirPagamentoSchema = z.object({
+  clientId,
+  forma: z.enum(FORMAS),
+  bandeiraCodigo: z.enum(CODIGOS_BANDEIRA).optional(),
+  credenciadoraId: id.optional(),
+  maquininhaId: id.optional(),
+  descricaoOutro: texto(60).optional(),
+  codigoAutorizacao: texto(30).optional(),
+  nsu: texto(30).optional(),
+  ...comMotivo,
+  autorizacao: autorizacaoSchema,
+}).refine(temMotivo, FALTA_O_MOTIVO).superRefine((d, ctx) => {
+  if (d.forma === "OUTRO" && (d.descricaoOutro ?? "").length < 2) {
+    ctx.addIssue({ code: "custom", path: ["descricaoOutro"], message: "descreva a forma de pagamento" });
+  }
+  if (!FORMAS_COM_CARTAO.has(d.forma) && (d.bandeiraCodigo || d.credenciadoraId)) {
+    ctx.addIssue({ code: "custom", path: ["bandeiraCodigo"], message: "bandeira e credenciadora só valem para crédito e débito" });
+  }
+  if (!FORMAS_NA_MAQUININHA.has(d.forma) && d.maquininhaId) {
+    ctx.addIssue({ code: "custom", path: ["maquininhaId"], message: "maquininha só vale para cartão e vale" });
+  }
+});
 
 // ── Conta dividida ──────────────────────────────────────────────────────────
 /** 2 a 20 partes (D-CD-6); o mínimo de R$ 1,00 de produtos por parte é conferido no serviço. */
@@ -322,7 +345,7 @@ export const limiteAlertaSchema = z.object({ limiteAlertaDiferenca: valor });
 const TIPOS_DE_EVENTO = [
   "CONTA_ABERTA", "ITEM_LANCADO", "OBSERVACAO", "PESSOAS", "ENVIO_PRODUCAO", "PRE_CONTA", "CONTA_PEDIDA", "TRANSFERENCIA_ITEM",
   "TRANSFERENCIA_MESA", "JUNCAO", "DESCONTO", "CORTESIA", "ACRESCIMO", "TAXA_SERVICO", "CONSUMIDOR", "CANCELAMENTO_ITEM", "CANCELAMENTO_PEDIDO",
-  "PAGAMENTO", "ESTORNO_PAGAMENTO", "CONTA_FECHADA", "TURNO_ABERTO", "TURNO_FECHADO", "SANGRIA", "SUPRIMENTO", "SESSAO_ABERTA",
+  "PAGAMENTO", "ESTORNO_PAGAMENTO", "CORRECAO_PAGAMENTO", "CONTA_FECHADA", "TURNO_ABERTO", "TURNO_FECHADO", "SANGRIA", "SUPRIMENTO", "SESSAO_ABERTA",
   "SESSAO_ENCERRADA", "PAREAMENTO_GERADO", "PAREAMENTO_FALHOU", "APARELHO_PAREADO", "APARELHO_REVOGADO", "IDENTIFICACAO",
   "IDENTIFICACAO_ENCERRADA", "SENHA_DEFINIDA", "SENHA_FALHOU", "SENHA_BLOQUEADA", "SENHA_LIBERADA", "SENHA_ZERADA", "CAIXA_ABERTO",
   "CAIXA_ENTREGUE", "CAIXA_CONFERIDO", "VENDAS_ENCERRADAS", "DIA_ANTERIOR_LIBERADO", "RESUMO_ENVIADO",

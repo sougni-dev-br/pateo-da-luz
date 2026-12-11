@@ -10,10 +10,13 @@ const NA_MAQUININHA: ReadonlySet<Forma> = new Set(["CREDITO", "DEBITO", "VALE_RE
 
 type Detalhes = { erro: string } | Pick<NovoPagamento, "maquininhaId" | "nsu" | "autorizacao">;
 
-export function useMaquininha(maquininhas: MaquininhaDoCatalogo[]) {
-  const [maquininhaId, setMaquininhaId] = useState("");
-  const [nsu, setNsu] = useState("");
-  const [autorizacao, setAutorizacao] = useState("");
+type JaRegistrado = { maquininhaId?: string | null; nsu?: string | null; autorizacao?: string | null };
+
+/** `registrado`: na correção de um pagamento, os campos abrem com o que está gravado. */
+export function useMaquininha(maquininhas: MaquininhaDoCatalogo[], registrado: JaRegistrado = {}) {
+  const [maquininhaId, setMaquininhaId] = useState(registrado.maquininhaId ?? "");
+  const [nsu, setNsu] = useState(registrado.nsu ?? "");
+  const [autorizacao, setAutorizacao] = useState(registrado.autorizacao ?? "");
   // Com um aparelho só não se pergunta: o servidor o assume.
   const pergunta = maquininhas.length > 1;
 

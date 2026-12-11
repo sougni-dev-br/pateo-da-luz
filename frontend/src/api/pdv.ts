@@ -74,7 +74,15 @@ export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[]; cartoes?: Co
 export type Preferencias = { mostrarMesasLivres: boolean };
 
 export type ProdutoDoCatalogo = { id: string; codigo: string; nome: string; tipo: string; atalho: string | null; categoriaId: string; categoria: string; preco: string; tabela: string | null; esgotado?: boolean };
-export type TipoDeMotivo = "CANCELAMENTO" | "DESCONTO" | "CORTESIA";
+export type TipoDeMotivo = "CANCELAMENTO" | "DESCONTO" | "CORTESIA" | "CORRECAO_PAGAMENTO";
+/** Pagamento de conta já fechada, para corrigir o que foi registrado errado. `valor` é o que valeu para a conta. */
+export type PagamentoDeContaFechada = {
+  id: string; forma: Forma; valor: string; nsu: string | null; autorizacao: string | null; bandeiraCodigo: string | null; descricaoOutro: string | null;
+  maquininhaId: string | null; maquininha: string | null; lancadoEm: string; caixaAberto: boolean; parte: number | null;
+};
+export type ContaFechada = { pedidoId: string; total: string; fechadaEm: string | null; mesa: number | null; comanda: number; cartao: number | null };
+/** Sem forma nem valor de cada pagamento: eles vêm uma conta por vez, para a entrega do caixa continuar às cegas. */
+export type ContasParaCorrigir = { contas: ContaFechada[]; maquininhas: MaquininhaDoCatalogo[]; motivos: MotivoPadrao[] };
 export type MotivoPadrao = { id: string; tipo: TipoDeMotivo; nome: string };
 export type ModificadorDoCatalogo = { id: string; produtoId: string | null; categoriaId: string | null; descricao: string; precoAdicional: string };
 export type CredenciadoraDoCatalogo = { id: string; nome: string; padrao: boolean };
@@ -454,6 +462,12 @@ export const pdv = {
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/consumidor`, { clientId, documento }),
   fecharParte: (clientId: string, pedidoId: string, parteId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/fechar`, { clientId }),
   reenviarNotaDaParte: (pedidoId: string, parteId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/nota/reenviar`, {}),
+  contasParaCorrigir: () => chamar<ContasParaCorrigir>("/pdv/turno/pagamentos"),
+  pagamentosDaConta: (pedidoId: string) => chamar<{ pagamentos: PagamentoDeContaFechada[] }>(`/pdv/turno/pagamentos/${id(pedidoId)}`),
+  corrigirPagamento: (pagamentoId: string, dados: {
+    clientId: string; forma: Forma; bandeiraCodigo?: string; maquininhaId?: string; nsu?: string; codigoAutorizacao?: string; descricaoOutro?: string;
+    motivo?: string; motivoId?: string; autorizacao: Autorizacao;
+  }) => post<{ aplicada: boolean }>(`/pdv/turno/pagamentos/${id(pagamentoId)}/corrigir`, dados),
   cuponsDoDia: (dia: string) => chamar<CuponsDoDia>(`/pdv/turno/cupons?${consulta({ dia })}`),
   danfeDoCupom: (notaId: string) => chamar<DadosDoDanfe>(`/pdv/turno/cupons/${id(notaId)}/danfe`),
   pendenciasFiscais: () => chamar<PendenciasFiscais>("/pdv/turno/cupons/pendencias"),

@@ -5,6 +5,7 @@ import { novoClientId, pdv, type CupomDoDia, type CuponsDoDia as Dados, type Pen
 import { Alert, Button, EmptyState, TextField } from "../../design-system";
 import { reais } from "../../lib/dinheiro";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
+import { PagamentosFechados } from "./PagamentosFechados";
 import { PendenciasFiscais } from "./PendenciasFiscais";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { hojeEmSaoPaulo } from "./ResumosEnviados";
@@ -231,6 +232,8 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
         </div>
         <Button variant="secondary" disabled={ocupado || !diaValido} onClick={atualizar}>Atualizar</Button>
       </div>
+      {/* Antes da lista: no fim de um dia cheio ninguém acharia. Vale para as contas do turno aberto, não para o dia escolhido. */}
+      {podeReenviar && <PagamentosFechados identificando={identificando} />}
       {erro && <Alert tone="error">{erro}</Alert>}
       {aviso && <Alert tone="info">{aviso}</Alert>}
       {erroDasPendencias && <Alert tone="warning">Não foi possível ler as pendências fiscais: {erroDasPendencias}</Alert>}

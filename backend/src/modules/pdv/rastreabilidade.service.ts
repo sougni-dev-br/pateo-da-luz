@@ -17,7 +17,7 @@ const STATUS_LEGIVEL: Record<string, string> = { ENVIADO: "enviado", SIMULADO: "
 export const ROTULO_DO_EVENTO: Record<PdvEventoTipo, string> = {
   CONTA_ABERTA: "abriu a conta", ITEM_LANCADO: "lançou", OBSERVACAO: "alterou a observação", PESSOAS: "alterou o nº de pessoas",
   ENVIO_PRODUCAO: "enviou para a produção", PRE_CONTA: "imprimiu a pré-conta", CONTA_PEDIDA: "pediu a conta",
-  TRANSFERENCIA_ITEM: "transferiu item", TRANSFERENCIA_MESA: "transferiu de mesa", JUNCAO: "juntou contas", DESCONTO: "deu desconto", CORTESIA: "marcou cortesia",
+  TRANSFERENCIA_ITEM: "transferiu item", TRANSFERENCIA_MESA: "transferiu de mesa", JUNCAO: "juntou contas", DESCONTO: "deu desconto", CORTESIA: "marcou cortesia", CORRECAO_PAGAMENTO: "corrigiu pagamento",
   ACRESCIMO: "lançou acréscimo", TAXA_SERVICO: "alterou a taxa de serviço", CONSUMIDOR: "informou CPF/CNPJ", CANCELAMENTO_ITEM: "cancelou item",
   CANCELAMENTO_PEDIDO: "cancelou a conta", PAGAMENTO: "recebeu", ESTORNO_PAGAMENTO: "estornou pagamento", CONTA_FECHADA: "fechou a conta",
   TURNO_ABERTO: "abriu o turno", TURNO_FECHADO: "fechou o turno", SANGRIA: "fez sangria", SUPRIMENTO: "fez suprimento",
@@ -50,7 +50,7 @@ type EventoLinha = Prisma.PdvEventoGetPayload<object>;
 export function detalheDoEvento(e: EventoLinha, podeVerCaixa: boolean, naTrilha = false) {
   if (EVENTOS_DE_CAIXA.has(e.tipo) && !podeVerCaixa) return "";
   // Na trilha, a soma dos recebimentos estimaria o esperado da gaveta; na conta, os valores já estão no próprio pedido.
-  if (naTrilha && !podeVerCaixa && (e.tipo === "PAGAMENTO" || e.tipo === "ESTORNO_PAGAMENTO")) return "";
+  if (naTrilha && !podeVerCaixa && (e.tipo === "PAGAMENTO" || e.tipo === "ESTORNO_PAGAMENTO" || e.tipo === "CORRECAO_PAGAMENTO")) return "";
   const d = objeto(e.depois);
   const motivo = e.motivo ? ` · ${e.motivo}` : "";
   switch (e.tipo) {
@@ -60,6 +60,12 @@ export function detalheDoEvento(e: EventoLinha, podeVerCaixa: boolean, naTrilha 
     }
     case "PAGAMENTO": return `${NOME_DA_FORMA[texto(d.forma) as keyof typeof NOME_DA_FORMA] ?? texto(d.forma)} ${valorEmReais(d.valor)}`;
     case "DESCONTO": case "CORTESIA": case "ACRESCIMO": case "SANGRIA": case "SUPRIMENTO": return `${valorEmReais(d.valor)}${motivo}`;
+    case "CORRECAO_PAGAMENTO": {
+      const c = objeto(d.detalhe as Prisma.JsonValue);
+      const forma = (lado: unknown) => NOME_DA_FORMA[texto(objeto(lado as Prisma.JsonValue).forma) as keyof typeof NOME_DA_FORMA] ?? "";
+      const troca = `${forma(c.de)} → ${forma(c.para)} ${valorEmReais(d.valor)}`;
+      return `${c.aplicada === false ? "não aplicada (caixa entregue): " : ""}${troca}${motivo}`;
+    }
     case "CONSUMIDOR": return d.tipo ? `${texto(d.tipo)} final ${texto(d.final)}` : "removido";
     case "RESUMO_ENVIADO": return `${texto(d.resumo) === "DIA" ? "do dia" : "do turno"} · ${CANAL_LEGIVEL[texto(d.canal)] ?? "sem canal"} · ${texto(d.destinatario) || "ninguém cadastrado"} · ${STATUS_LEGIVEL[texto(d.status)] ?? texto(d.status)}${motivo}`;
     case "CAIXA_CONFERIDO": return `diferença ${valorEmReais(d.diferencaTotal)}${motivo}`;

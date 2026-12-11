@@ -139,7 +139,7 @@ function CampoAtivo({ ativo, aoMudar }: { ativo: boolean; aoMudar: (v: boolean) 
   return <label className="pdv-campo pdv-campo-linha"><Switch checked={ativo} onChange={aoMudar} label="Ativo" /> <span>Ativo</span></label>;
 }
 
-const TIPOS_DE_MOTIVO = { CANCELAMENTO: "Cancelamento", DESCONTO: "Desconto", CORTESIA: "Cortesia" } as const;
+const TIPOS_DE_MOTIVO = { CANCELAMENTO: "Cancelamento", DESCONTO: "Desconto", CORTESIA: "Cortesia", CORRECAO_PAGAMENTO: "Correção de pagamento" } as const;
 type Motivo = NonNullable<Dados["motivos"]>[number];
 function Motivos({ dados, podeEditar, aoSalvar }: Props<Motivo>) {
   const { editando, novo, editar, fechar } = useEdicao<Motivo>();
