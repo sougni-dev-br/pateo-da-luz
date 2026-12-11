@@ -46,6 +46,24 @@ type Produtos = {
   quaseNaoVendem: { desde: string; produtos: Array<{ id: string; quantidade: string; novo: boolean; unidade: string }> };
 };
 
+type Pagamentos = {
+  valoresOcultos: boolean; total: string | null; totais: Array<{ forma: string; valor: string }>; quantos: number; estornados: number;
+  foraDasVendas: null | { contaCancelada: { quantos: number }; emAberto: { quantos: number } };
+  pagamentos: Array<{ forma: string; estornado: boolean; conta: string; nsu: string | null; semNsu: boolean; quem: string }>;
+};
+type Cancelamentos = {
+  quadros: { acoes: number; conta: { pagas: number; semPagar: number }; antes: { itens: number; valor: string }; perda: { itens: number; valor: string }; desconto: { contas: number; valor: string }; cortesia: { itens: number; valor: string } };
+  quantas: number; acoes: Array<{ titulo: string; tipos: string[]; valor: string; quem: string; autorizou: string | null; motivo: string; depoisDaPreConta: boolean }>;
+};
+
+type Atendentes = {
+  valoresOcultos: boolean; normal: { cancelado: number | null };
+  pessoas: Array<{
+    nome: string; contas: number; venda: string | null; cancelado: { valor: string; percentual: number | null; fora: boolean };
+    descontos: { valor: string }; cortesias: { valor: string }; quantasAcoes: number; acoes: Array<{ quem: string; motivo: string }>;
+  }>;
+};
+
 const uid = () => randomUUID();
 const SO_VER = { ver: true, criar: false, editar: false, excluir: false, aprovar: false, administrar: false };
 const centavos = (v: string | null | undefined) => Math.round(Number(v ?? 0) * 100);
@@ -272,6 +290,104 @@ export function casosDosNumeros(como: Como, ids: Record<string, string>, pessoas
       await g().get(`/pdv/relatorios/painel?de=${dia}&ate=2000-01-01`).expect(400);
       await g().get("/pdv/relatorios/painel?de=2024-01-01&ate=2025-06-01").expect(400);
       await g().get(`/pdv/relatorios/painel?de=${dia}&tipo=OUTRO`).expect(400);
+    });
+
+    test("pagamentos: os totais fecham com o total cobrado e a lista filtra por forma", async () => {
+      const resposta = (await g().get(`/pdv/relatorios/pagamentos?de=${dia}`).expect(200)).body as Pagamentos;
+      const vendas = (await g().get(`/pdv/relatorios/vendas?de=${dia}`).expect(200)).body as Vendas;
+      expect(resposta.total).toBe(vendas.vendas.total);
+      expect(resposta.totais.reduce((n, f) => n + centavos(f.valor), 0)).toBe(centavos(vendas.vendas.total));
+      expect(resposta.pagamentos.length).toBeGreaterThan(0);
+      const pix = (await g().get(`/pdv/relatorios/pagamentos?de=${dia}&forma=PIX_ESTATICO&limite=1`).expect(200)).body as Pagamentos;
+      expect(pix.pagamentos).toHaveLength(1);
+      expect(pix.pagamentos[0].forma).toBe("PIX_ESTATICO");
+      expect(pix.quantos).toBeGreaterThan(1);
+      const antes = await prisma.pdvAuditoria.count({ where: { acao: "PDV_CSV_PAGAMENTOS" } });
+      const csv = (await g().get(`/pdv/relatorios/pagamentos/csv?de=${dia}`).expect(200)).body as { arquivo: string; conteudo: string };
+      expect(csv.arquivo).toBe(`pagamentos-${dia}-a-${dia}.csv`);
+      expect(csv.conteudo.split("\r\n")[0]).toContain("Dia;Hora;Turno;Caixa");
+      expect(csv.conteudo.trim().split("\r\n")).toHaveLength(resposta.quantos + 1);
+      expect(await prisma.pdvAuditoria.count({ where: { acao: "PDV_CSV_PAGAMENTOS" } })).toBe(antes + 1);
+    });
+
+    test("cancelamentos: os quadros são os de Vendas e a lista diz quem fez e por quê", async () => {
+      const resposta = (await g().get(`/pdv/relatorios/cancelamentos?de=${dia}`).expect(200)).body as Cancelamentos;
+      const vendas = (await g().get(`/pdv/relatorios/vendas?de=${dia}`).expect(200)).body as Vendas;
+      expect(resposta.quadros.antes.valor).toBe(vendas.cancelamentos.itens.valor);
+      expect(resposta.quadros.desconto.valor).toBe(vendas.vendas.descontos.valor);
+      expect(resposta.quadros.cortesia.itens).toBe(vendas.vendas.cortesias.itens);
+      expect(resposta.quantas).toBe(resposta.quadros.acoes);
+      expect(resposta.quadros.conta.pagas + resposta.quadros.conta.semPagar).toBe(vendas.cancelamentos.contas);
+      const cortesias = (await g().get(`/pdv/relatorios/cancelamentos?de=${dia}&acao=CORTESIA`).expect(200)).body as Cancelamentos;
+      expect(cortesias.acoes.every((a) => a.tipos.includes("CORTESIA"))).toBe(true);
+      expect(cortesias.acoes.find((a) => a.motivo === "aniversário")).toMatchObject({ valor: "10.00" });
+      expect(resposta.acoes.find((a) => a.motivo === "cliente desistiu")).toMatchObject({ titulo: "Conta cancelada sem pagar" });
+      expect(resposta.acoes.every((a) => a.quem && a.motivo)).toBe(true);
+    });
+
+    test("pagamentos e cancelamentos pedem a permissão de aprovar, e o caixa aberto esconde os pagamentos", async () => {
+      await permitir(pessoas.leitorId, SO_VER);
+      const rotas = ["pagamentos", "pagamentos/csv", "cancelamentos"];
+      for (const rota of rotas) await como("leitor").get(`/pdv/relatorios/${rota}?de=${dia}`).expect(403);
+      expect((await como("leitor").get("/pdv/relatorios/acesso").expect(200)).body).toEqual({ detalhar: false });
+      await permitir(pessoas.leitorId, { ...SO_VER, aprovar: true });
+      expect((await como("leitor").get("/pdv/relatorios/acesso").expect(200)).body).toEqual({ detalhar: true });
+      const oculto = (await como("leitor").get(`/pdv/relatorios/pagamentos?de=${dia}`).expect(200)).body as Pagamentos;
+      expect(oculto).toMatchObject({ valoresOcultos: true, total: null, totais: [], pagamentos: [], quantos: 0, foraDasVendas: null });
+      await como("leitor").get(`/pdv/relatorios/pagamentos/csv?de=${dia}`).expect(403);
+      const semValor = (await como("leitor").get(`/pdv/relatorios/cancelamentos?de=${dia}`).expect(200)).body as {
+        quadros: { taxa: { valor: string | null }; estorno: { valor: string | null }; desconto: { valor: string | null } };
+        acoes: Array<{ tipos: string[]; valor: string | null }>;
+      };
+      expect(semValor.quadros.taxa.valor).toBeNull();
+      expect(semValor.quadros.estorno.valor).toBeNull();
+      expect(semValor.quadros.desconto.valor).not.toBeNull();
+      expect(semValor.acoes.every((a) => (a.valor === null) === (a.tipos.length === 0 || a.tipos.includes("TAXA") || a.tipos.includes("ESTORNO")))).toBe(true);
+      await permitir(pessoas.leitorId, SO_VER);
+    });
+
+    test("atendentes: as somas por pessoa fecham com Vendas, em ordem alfabética e só para quem aprova", async () => {
+      const resposta = (await g().get(`/pdv/relatorios/atendentes?de=${dia}`).expect(200)).body as Atendentes;
+      const vendas = (await g().get(`/pdv/relatorios/vendas?de=${dia}`).expect(200)).body as Vendas;
+      const soma = (ler: (p: Atendentes["pessoas"][number]) => string | null) => resposta.pessoas.reduce((n, p) => n + centavos(ler(p) ?? "0"), 0);
+      expect(soma((p) => p.venda)).toBe(centavos(vendas.vendas.liquido));
+      expect(soma((p) => p.descontos.valor)).toBe(centavos(vendas.vendas.descontos.valor));
+      expect(soma((p) => p.cortesias.valor)).toBe(centavos(vendas.vendas.cortesias.valor));
+      expect(soma((p) => p.cancelado.valor)).toBe(centavos(vendas.cancelamentos.valor));
+      expect(resposta.pessoas.map((p) => p.nome)).toEqual([...resposta.pessoas.map((p) => p.nome)].sort((a, b) => a.localeCompare(b, "pt-BR")));
+      const comAcoes = resposta.pessoas.find((p) => p.quantasAcoes > 0)!;
+      expect(comAcoes.acoes.every((a) => a.quem === comAcoes.nome && a.motivo)).toBe(true);
+      expect(resposta.pessoas.filter((p) => p.contas < 20).every((p) => !p.cancelado.fora)).toBe(true);
+
+      await permitir(pessoas.leitorId, SO_VER);
+      await como("leitor").get(`/pdv/relatorios/atendentes?de=${dia}`).expect(403);
+      await permitir(pessoas.leitorId, { ...SO_VER, aprovar: true });
+      const oculto = (await como("leitor").get(`/pdv/relatorios/atendentes?de=${dia}`).expect(200)).body as Atendentes;
+      expect(oculto.valoresOcultos).toBe(true);
+      expect(oculto.normal.cancelado).toBeNull();
+      expect(oculto.pessoas.every((p) => p.venda === null && p.cancelado.percentual === null && !p.cancelado.fora)).toBe(true);
+      await permitir(pessoas.leitorId, SO_VER);
+    });
+
+    test("atendentes: com filtro de tipo, o cancelamento e a cortesia seguem o item que mudou de conta", async () => {
+      const mesaId = (await g().post("/pdv/cadastros/mesas", { numero: 71 }).expect(201)).body.id;
+      const mesa = (await c().post("/pdv/comandas", { clientId: uid(), sessaoId: sessao, mesaId }).expect(201)).body as Conta;
+      await lancar(mesa, [prato, 1]);
+      const balcao = await abrir();
+      const itens = (await lancar(balcao, [prato, 1], [bebida, 1])).itens;
+      await c().post(`/pdv/itens/${itens.find((i) => i.produtoId === bebida)!.id}/cortesia`, { ...motivo("brinde"), cortesia: true }).expect(200);
+      await c().post(`/pdv/itens/${itens.find((i) => i.produtoId === prato)!.id}/cancelar`, motivo("pediu errado")).expect(200);
+      await g().post(`/pdv/comandas/${mesa.comanda.id}/juntar`, { clientId: uid(), origemId: balcao.comanda.id, motivo: "sentou na mesa" }).expect(200);
+      await pagar(mesa, "PIX_ESTATICO", "22.00");
+      await fechar(mesa);
+
+      for (const tipo of ["MESA", "BALCAO"]) {
+        const resposta = (await g().get(`/pdv/relatorios/atendentes?de=${dia}&tipo=${tipo}`).expect(200)).body as Atendentes;
+        const vendas = (await g().get(`/pdv/relatorios/vendas?de=${dia}&tipo=${tipo}`).expect(200)).body as Vendas;
+        const soma = (ler: (p: Atendentes["pessoas"][number]) => string) => resposta.pessoas.reduce((n, p) => n + centavos(ler(p)), 0);
+        expect(soma((p) => p.cortesias.valor)).toBe(centavos(vendas.vendas.cortesias.valor));
+        expect(soma((p) => p.cancelado.valor)).toBe(centavos(vendas.cancelamentos.valor));
+      }
     });
 
     test("produtos: o total e os grupos fecham com as vendas, e o parado aparece", async () => {

@@ -51,8 +51,9 @@ export type VendasDoPdv = Omit<PainelDoPdv, "emAberto" | "setores" | "diferencaD
   porHora: Array<PontoDaSerie & { hora: number }>;
 };
 
-const comFiltro = (rota: string, { de, ate, turno, tipo }: FiltroDeVendas) => {
-  const busca = new URLSearchParams({ ...(de ? { de } : {}), ...(ate ? { ate } : {}), ...(turno ? { turno: String(turno) } : {}), ...(tipo ? { tipo } : {}) }).toString();
+const comFiltro = (rota: string, filtro: object) => {
+  const pares = Object.entries(filtro).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]);
+  const busca = new URLSearchParams(pares).toString();
   return `${rota}${busca ? `?${busca}` : ""}`;
 };
 
@@ -72,4 +73,69 @@ export type ProdutosDoPdv = Pick<VendasDoPdv, "periodo" | "hoje" | "loja" | "tur
 
 export function produtosDoPeriodo(filtro: FiltroDeVendas) {
   return chamarPdv<ProdutosDoPdv>(comFiltro("/pdv/relatorios/produtos", filtro));
+}
+
+type Topo = Pick<VendasDoPdv, "periodo" | "hoje" | "loja" | "turnoAberto">;
+
+export type FiltroDePagamentos = FiltroDeVendas & { forma?: Forma; busca?: string; limite?: number };
+export type PagamentoDoRelatorio = {
+  id: string; em: string; conta: string; forma: Forma; valor: string; recebido: string; troco: string;
+  bandeira: string | null; credenciadora: string | null; maquininha: string | null; nsu: string | null; autorizacao: string | null; semNsu: boolean;
+  turno: number; caixa: string; quem: string; estornado: boolean; estorno: { em: string; quem: string; motivo: string } | null; contaCancelada: boolean; emAberto: boolean;
+};
+export type PagamentosDoPdv = Topo & Pick<VendasDoPdv, "valoresOcultos" | "caixaAbertoDesde"> & {
+  total: string | null;
+  totais: Array<{ forma: Forma; valor: string; partes: Array<{ rotulo: string; valor: string }> }>;
+  foraDasVendas: null | { contaCancelada: { quantos: number; valor: string }; emAberto: { quantos: number; valor: string } };
+  quantos: number; estornados: number;
+  pagamentos: PagamentoDoRelatorio[];
+};
+
+export function pagamentosDoPeriodo(filtro: FiltroDePagamentos) {
+  return chamarPdv<PagamentosDoPdv>(comFiltro("/pdv/relatorios/pagamentos", filtro));
+}
+
+export function planilhaDePagamentos(filtro: FiltroDePagamentos) {
+  return chamarPdv<{ arquivo: string; conteudo: string }>(comFiltro("/pdv/relatorios/pagamentos/csv", { ...filtro, limite: undefined }));
+}
+
+export type TipoDeAcao = "ANTES" | "PERDA" | "CONTA" | "DESCONTO" | "CORTESIA" | "TAXA" | "ESTORNO";
+export type FiltroDeCancelamentos = FiltroDeVendas & { acao?: TipoDeAcao; limite?: number };
+type Itens = { itens: number; valor: string };
+export type CancelamentosDoPdv = Topo & {
+  quadros: {
+    acoes: number; antes: Itens; perda: Itens; conta: { pagas: number; semPagar: number; valor: string };
+    desconto: { contas: number; valor: string }; cortesia: Itens; taxa: { contas: number; valor: string | null }; estorno: { pagamentos: number; valor: string | null };
+  };
+  quantas: number;
+  acoes: Array<{ id: string; em: string; conta: string; titulo: string; tipos: TipoDeAcao[]; valor: string | null; verbo: string; quem: string; autorizou: string | null; motivo: string; depoisDaPreConta: boolean }>;
+};
+
+export function cancelamentosDoPeriodo(filtro: FiltroDeCancelamentos) {
+  return chamarPdv<CancelamentosDoPdv>(comFiltro("/pdv/relatorios/cancelamentos", filtro));
+}
+
+/** Diz se a pessoa tem as abas que pedem "aprovar" os relatórios. */
+export function acessoAosRelatorios() {
+  return chamarPdv<{ detalhar: boolean }>("/pdv/relatorios/acesso");
+}
+
+type MedidaDoAtendente = { quantos: number; valor: string; percentual: number | null; fora: boolean };
+export type AtendenteDoPdv = {
+  id: string; nome: string; contas: number; venda: string | null; itens: string;
+  mesas: { mesas: number; clientes: number; ticket: string | null; minutos: number | null };
+  cancelado: MedidaDoAtendente; descontos: MedidaDoAtendente;
+  cortesias: { quantos: number; valor: string }; taxaRemovida: { quantos: number; valor: string | null };
+  perdas: number; depoisDaPreConta: number; estornos: number; transferidos: number; trocasDeMesa: number; juncoes: number; autorizou: number;
+  quantasAcoes: number;
+  acoes: Array<{ id: string; em: string; conta: string; titulo: string; verbo: string; motivo: string; depoisDaPreConta: boolean; valor: string | null; quem: string; autorizou: string | null }>;
+};
+export type AtendentesDoPdv = Topo & Pick<VendasDoPdv, "valoresOcultos" | "caixaAbertoDesde"> & {
+  contasParaComparar: number;
+  normal: { cancelado: number | null; desconto: number | null };
+  pessoas: AtendenteDoPdv[];
+};
+
+export function atendentesDoPeriodo(filtro: FiltroDeVendas) {
+  return chamarPdv<AtendentesDoPdv>(comFiltro("/pdv/relatorios/atendentes", filtro));
 }
