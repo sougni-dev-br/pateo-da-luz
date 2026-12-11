@@ -1,4 +1,5 @@
 // Os blocos do painel. Valor nulo é valor escondido (caixa aberto): aparece um traço, nunca zero.
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 import { ROTULO_FORMA } from "../../../api/pdv";
@@ -7,25 +8,28 @@ import { reais } from "../../../lib/dinheiro";
 import { Aviso } from "../../../ui";
 
 const SETOR = { BAR: "Bar", COZINHA: "Cozinha", OUTROS: "Outros" } as const;
-const dinheiro = (v: string | null) => (v === null ? "—" : reais(v));
-const plural = (n: number, um: string, varios: string) => `${n.toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
+export const dinheiro = (v: string | null) => (v === null ? "—" : reais(v));
+export const plural = (n: number, um: string, varios: string) => `${n.toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
 
-function Cartao({ titulo, classe = "", children }: { titulo: string; classe?: string; children: ReactNode }) {
+export function Cartao({ titulo, classe = "", aoDetalhar, children }: { titulo: string; classe?: string; aoDetalhar?: () => void; children: ReactNode }) {
   const id = useId();
   return (
     <section className={`sh-painel__cartao ${classe}`} aria-labelledby={id}>
-      <h2 id={id}>{titulo}</h2>
+      <div className="sh-painel__cab">
+        <h2 id={id}>{titulo}</h2>
+        {aoDetalhar && <button type="button" className="sh-painel__ver" aria-label={`Ver detalhe de ${titulo.toLowerCase()}`} onClick={aoDetalhar}>Detalhe<ChevronRight size={18} aria-hidden /></button>}
+      </div>
       {children}
     </section>
   );
 }
 
-const Linha = ({ rotulo, valor }: { rotulo: string; valor: string }) => (
+export const Linha = ({ rotulo, valor }: { rotulo: string; valor: string }) => (
   <div className="sh-painel__linha"><span>{rotulo}</span><strong>{valor}</strong></div>
 );
 
 /** A barra é só desenho: o número vai sempre escrito. */
-function Barra({ rotulo, valor, parte }: { rotulo: string; valor: string; parte: number | null }) {
+export function Barra({ rotulo, valor, parte }: { rotulo: string; valor: string; parte: number | null }) {
   return (
     <div>
       <Linha rotulo={rotulo} valor={valor} />
@@ -33,15 +37,15 @@ function Barra({ rotulo, valor, parte }: { rotulo: string; valor: string; parte:
     </div>
   );
 }
-const parteDe = (valor: string | null, todos: Array<string | null>) => {
+export const parteDe = (valor: string | null, todos: Array<string | null>) => {
   const total = todos.reduce((s, v) => s + Number(v ?? 0), 0);
   return valor === null || total <= 0 ? null : Number(valor) / total;
 };
 
-function Faturamento({ vendas }: { vendas: PainelDoPdv["vendas"] }) {
+function Faturamento({ vendas, aoDetalhar }: { vendas: PainelDoPdv["vendas"]; aoDetalhar?: () => void }) {
   const menos = (v: string) => (Number(v) > 0 ? `− ${reais(v)}` : reais(v));
   return (
-    <Cartao titulo="Faturamento líquido" classe="sh-painel__heroi">
+    <Cartao titulo="Faturamento líquido" classe="sh-painel__heroi" aoDetalhar={aoDetalhar}>
       <p className="sh-painel__valor">{dinheiro(vendas.liquido)}</p>
       <div className="sh-painel__conta">
         <Linha rotulo="Bruto" valor={dinheiro(vendas.bruto)} />
@@ -89,10 +93,10 @@ function Setores({ setores }: { setores: PainelDoPdv["setores"] }) {
   );
 }
 
-function Formas({ painel }: { painel: PainelDoPdv }) {
+function Formas({ painel, aoDetalhar }: { painel: PainelDoPdv; aoDetalhar?: () => void }) {
   const { formas, valoresOcultos } = painel;
   return (
-    <Cartao titulo="Formas de pagamento">
+    <Cartao titulo="Formas de pagamento" aoDetalhar={aoDetalhar}>
       {valoresOcultos && <p className="sh-painel__nota">Aparecem depois que o caixa for entregue.</p>}
       {!valoresOcultos && formas.length === 0 && <p className="sh-painel__nota">Nenhum pagamento ainda.</p>}
       {formas.map((f) => <Barra key={f.forma} rotulo={ROTULO_FORMA[f.forma]} valor={reais(f.valor)} parte={parteDe(f.valor, formas.map((x) => x.valor))} />)}
@@ -100,10 +104,8 @@ function Formas({ painel }: { painel: PainelDoPdv }) {
   );
 }
 
-function Retirados({ painel }: { painel: PainelDoPdv }) {
-  const { cancelamentos: c, vendas } = painel;
+export function Cancelamentos({ cancelamentos: c }: { cancelamentos: PainelDoPdv["cancelamentos"] }) {
   return (
-    <>
       <Cartao titulo="Cancelamentos">
         <p className="sh-painel__numero">{reais(c.valor)}</p>
         <p className="sh-painel__nota">
@@ -113,6 +115,14 @@ function Retirados({ painel }: { painel: PainelDoPdv }) {
         <Linha rotulo={`Perda, já tinha saído (${c.perdas.linhas})`} valor={reais(c.perdas.valor)} />
         {c.contasPagas.contas > 0 && <Linha rotulo={`Conta cancelada depois de paga (${c.contasPagas.contas})`} valor={reais(c.contasPagas.valor)} />}
       </Cartao>
+  );
+}
+
+function Retirados({ painel }: { painel: PainelDoPdv }) {
+  const { vendas } = painel;
+  return (
+    <>
+      <Cancelamentos cancelamentos={painel.cancelamentos} />
       <Cartao titulo="Descontos">
         <p className="sh-painel__numero">{reais(vendas.descontos.valor)}</p>
         <p className="sh-painel__nota">em {plural(vendas.descontos.contas, "conta", "contas")}</p>
@@ -160,16 +170,16 @@ function EmAberto({ emAberto }: { emAberto: NonNullable<PainelDoPdv["emAberto"]>
   );
 }
 
-export function CartoesDoPainel({ painel }: { painel: PainelDoPdv }) {
+export function CartoesDoPainel({ painel, aoDetalhar }: { painel: PainelDoPdv; aoDetalhar?: () => void }) {
   return (
     <>
       {painel.valoresOcultos && (
         <Aviso tom="neutro" titulo="Valores de venda escondidos">Há caixa ainda aberto. Quem confere caixa já vê; os demais, depois que o caixa for entregue.</Aviso>
       )}
-      <div className="sh-painel__topo"><Faturamento vendas={painel.vendas} /><Movimento painel={painel} /></div>
+      <div className="sh-painel__topo"><Faturamento vendas={painel.vendas} aoDetalhar={aoDetalhar} /><Movimento painel={painel} /></div>
       <div className="sh-painel__grade">
         <Setores setores={painel.setores} />
-        <Formas painel={painel} />
+        <Formas painel={painel} aoDetalhar={aoDetalhar} />
         <Retirados painel={painel} />
         {painel.diferencaDeCaixa && <Diferenca diferenca={painel.diferencaDeCaixa} />}
         {painel.emAberto && <EmAberto emAberto={painel.emAberto} />}
