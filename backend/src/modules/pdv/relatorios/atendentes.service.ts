@@ -6,6 +6,7 @@ import { prisma } from "../../../config/database.js";
 import { arredondar, comoTexto, dinheiro, percentualDe, somar, ZERO, type Dinheiro } from "../../../shared/dinheiro.js";
 import type { Autor } from "../pdv.erros.js";
 import { acoesDo, ajustesDoRecorte, exigirDetalhe, nomesDe, revelaVenda } from "./conferencia.service.js";
+import { herdarAutores } from "./herdados.js";
 import { pedidosDoRecorte } from "./numeros.js";
 import { caixaAbertoQueEsconde, doPeriodo, periodoDoRelatorio, type FiltroDoPainel } from "./painel.service.js";
 
@@ -72,10 +73,10 @@ async function dados(where: Prisma.PdvPedidoWhereInput) {
     prisma.pdvPedido.findMany({
       where: fechado,
       select: {
-        id: true, comandaId: true, fechadoEm: true, subtotal: true, descontoValor: true, acrescimoValor: true,
+        id: true, refeitoDeId: true, comandaId: true, fechadoEm: true, subtotal: true, descontoValor: true, acrescimoValor: true,
         taxaServicoPercentual: true, taxaServicoRemovida: true,
         comanda: { select: { mesaId: true, abertaPorId: true, abertaEm: true, pessoas: true, pessoasInformadas: true } },
-        itens: { where: { status: "ATIVO", cortesia: true }, select: { id: true, valorBruto: true } },
+        itens: { where: { status: "ATIVO", cortesia: true }, select: { id: true, produtoId: true, lancadoEm: true, valorBruto: true } },
       },
     }),
     // Os itens que saíram: os cancelados um a um e os de uma conta cancelada inteira (antes ou depois de paga).
@@ -112,8 +113,7 @@ async function somarPorPessoa(where: Prisma.PdvPedidoWhereInput) {
   // Quem fez por último é quem responde pelo que está na conta fechada.
   const autorDe = (tipo: string, chave: "pedidoId" | "itemId") =>
     new Map(ajustes.filter((a) => a.tipo === tipo).map((a) => [a[chave]!, a.usuarioId]));
-  const doDesconto = autorDe("DESCONTO", "pedidoId");
-  const daCortesia = autorDe("CORTESIA", "itemId");
+  const { doDesconto, daCortesia } = await herdarAutores(fechadas, autorDe("DESCONTO", "pedidoId"), autorDe("CORTESIA", "itemId"));
   const daTaxa = autorDe("REMOCAO_TAXA_SERVICO", "pedidoId");
 
   const inicio = await aberturas(new Map(fechadas.filter((f) => f.comanda.mesaId).map((f) => [f.comandaId, f.comanda.abertaEm])));
