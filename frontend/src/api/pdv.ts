@@ -611,6 +611,28 @@ export type SituacaoDaLojaNoServidor = {
   versao?: string;
 };
 
+/** Atualização do programa da loja (plano docs/pdv/PLANO_ATUALIZACAO.md, U3). Não há rota que aplique: isso é o U5. */
+export type AvisoDeAtualizacao = { disponivel: boolean; versao: string | null; obrigatoriaAte: string | null };
+export type CondicaoDeAtualizacao = { id: "turno" | "notas" | "impressao" | "disco"; ok: boolean; texto: string };
+export type PainelDeAtualizacao = {
+  ativa: boolean;
+  problema: string | null;
+  versaoInstalada: string;
+  canal: "piloto" | "estavel" | null;
+  ultimaProcura: string | null;
+  ultimoErro: string | null;
+  disponivel: { versao: string; canal: "piloto" | "estavel"; publicadaEm: string; mudancas: string[]; obrigatoriaAte?: string; tamanho: number } | null;
+  condicoes: { pode: boolean; itens: CondicaoDeAtualizacao[] } | null;
+};
+
+export const atualizacaoDoPdv = {
+  /** Para qualquer aparelho pareado: só diz se há, sem o que mudou. */
+  aviso: () => chamarAparelho<AvisoDeAtualizacao>("/pdv-atualizacao/aviso", {}, SEM_GESTAO),
+  /** Do gestor: usa o nome e a senha da gestão. */
+  painel: () => chamarAparelho<PainelDeAtualizacao>("/pdv-atualizacao", {}, { gestao: true }),
+  procurar: () => chamarAparelho<PainelDeAtualizacao>("/pdv-atualizacao/procurar", json("POST"), { gestao: true }),
+};
+
 /** Só o aparelho pareado chama estas. Parear é a única sem token. */
 export const aparelhoPdv = {
   parear: async (codigo: string, nome?: string) => {

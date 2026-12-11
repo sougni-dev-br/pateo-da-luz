@@ -27,10 +27,10 @@ const cabecalho = (request: Request, nome: string) => {
 
 /**
  * Confere o gestor desta requisição. Devolve o autor, ou null depois de responder (401 sem nome e senha; 403, 423
- * ou 429 da senha; 403 sem a permissão). A senha é conferida antes da permissão: sem ela, a resposta não diz quem
+ * ou 429 da senha; 403 sem a permissão). `conferirRota: false` dispensa a regra de rota do /pdv. A senha é conferida antes da permissão: sem ela, a resposta não diz quem
  * administra.
  */
-async function autenticar(request: Request, response: Response, autorDe: (gestorId: string) => Autor): Promise<Autor | null> {
+async function autenticar(request: Request, response: Response, autorDe: (gestorId: string) => Autor, conferirRota = true): Promise<Autor | null> {
   const gestorId = cabecalho(request, CABECALHO_GESTOR);
   const senha = cabecalho(request, CABECALHO_SENHA_GESTOR);
   if (!idValido.test(gestorId) || !senha || senha.length > 6) {
@@ -56,7 +56,8 @@ async function autenticar(request: Request, response: Response, autorDe: (gestor
     response.status(403).json({ message: SO_GESTOR });
     return null;
   }
-  if (request.path !== "/eu" && !(await liberaRota(gestorId, `/pdv${request.path}`, request.method))) {
+  // Rota fora do /pdv (a atualização da loja) não tem regra no mapa do ERP: vale o `pdv-cadastros` administrar acima.
+  if (conferirRota && request.path !== "/eu" && !(await liberaRota(gestorId, `/pdv${request.path}`, request.method))) {
     response.status(403).json({ message: "Usuario sem permissao para executar esta acao." });
     return null;
   }

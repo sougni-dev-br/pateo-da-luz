@@ -23,7 +23,7 @@ export const pdvAparelhoRouter = Router();
 pdvAparelhoRouter.use(copiarTrilhaAoTerminar);
 pdvAparelhoRouter.use(avisarAoTerminar);
 
-type ComAparelho = RequisicaoDoAparelho & { aparelho?: AparelhoAutenticado; sessaoDoAparelho?: SessaoDoAutor | null };
+export type ComAparelho = RequisicaoDoAparelho & { aparelho?: AparelhoAutenticado; sessaoDoAparelho?: SessaoDoAutor | null };
 
 /**
  * O endereço de quem chamou. Do X-Forwarded-For vale a ÚLTIMA entrada, a que o proxy da hospedagem acrescenta: as
@@ -34,7 +34,7 @@ export function ipDoAparelho(request: Pick<Request, "headers" | "socket">): stri
   return encaminhado.at(-1) ?? request.socket?.remoteAddress ?? null;
 }
 
-const origemDe = (request: Request) => ({ ip: ipDoAparelho(request), navegador: String(request.headers["user-agent"] ?? "") });
+export const origemDe = (request: Request) => ({ ip: ipDoAparelho(request), navegador: String(request.headers["user-agent"] ?? "") });
 
 /** Respostas que a tela do aparelho trata por código: volta a parear, ou pede nome e senha sem perder o rascunho. */
 const APARELHO_INVALIDO = { code: "APARELHO_INVALIDO", message: "Este aparelho não está pareado ou foi revogado. Peça um código ao gestor." };
@@ -48,7 +48,8 @@ pdvAparelhoRouter.post("/parear", async (request, response) => {
 });
 
 // ── Daqui em diante, só com o token do aparelho ────────────────────────────────
-pdvAparelhoRouter.use(async (request: Request, response: Response, next: NextFunction) => {
+/** Só passa com o token de um aparelho pareado e não revogado; deixa o aparelho na requisição. */
+export async function exigirAparelho(request: Request, response: Response, next: NextFunction) {
   const authorization = String(request.headers.authorization ?? "");
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   const aparelho = token ? await autenticarAparelho(token, origemDe(request)) : null;
@@ -58,7 +59,8 @@ pdvAparelhoRouter.use(async (request: Request, response: Response, next: NextFun
   }
   (request as ComAparelho).aparelho = aparelho;
   next();
-});
+}
+pdvAparelhoRouter.use(exigirAparelho);
 
 /** A sessão do aparelho no turno aberto (abre sozinha). 409 se o terminal estiver em uso em outro lugar. */
 async function sessaoOuErro(request: ComAparelho, response: Response) {

@@ -1020,7 +1020,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
 
   // A1 (f): gestão no aparelho e código de cadastro de senha, com o 2º turno ainda aberto.
   casosDaGestaoNoAparelho(como, ap, { gerenteId: USUARIOS.gerente.id, caixaId: USUARIOS.caixa.id, senhaCaixa: SENHA_CAIXA, pin: PIN, gerarCodigo });
-  casosDoServidorDaLoja(como, { gerenteId: USUARIOS.gerente.id, pin: PIN, gerarCodigo });
+  casosDoServidorDaLoja(como, { gerenteId: USUARIOS.gerente.id, pin: PIN, caixaId: USUARIOS.caixa.id, senhaCaixa: SENHA_CAIXA, gerarCodigo });
 
   test("aparelho revogado volta ao pareamento na próxima requisição", async () => {
     const celular = await prisma.pdvAparelho.findFirstOrThrow({ where: { terminalId: ids.celular } });

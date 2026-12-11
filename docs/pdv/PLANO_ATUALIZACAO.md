@@ -1,6 +1,6 @@
 # Shine PDV: atualização das instalações
 
-Plano de 11/12/2026, **aprovado pelo Eli** com as recomendações da seção 8. Feito: U1.
+Plano de 11/12/2026, **aprovado pelo Eli** com as recomendações da seção 8. Feito: U1, U2 e U3.
 
 ## 1. O pedido
 
@@ -123,6 +123,37 @@ Cada um com testes primeiro, revisão independente e como desfazer. O atualizado
 arquivo da internet: U2 e U5 passam por revisão de segurança.
 
 A primeira instalação em cada loja continua manual. A atualização automática vale a partir dela.
+
+## 6.1 O que o U3 fixou (para o U5 e para quem publica)
+
+**Onde a loja procura.** `PDV_ATUALIZACAO_URL` (https, sem usuário, parâmetros ou âncora), `PDV_ATUALIZACAO_DIR` (caminho
+completo) e `PDV_ATUALIZACAO_CANAL` (`estavel` por padrão). Sem endereço, a atualização fica desligada e a loja segue
+vendendo; endereço inválido aparece como aviso na gestão.
+
+**O que se publica no endereço.** `manifesto-piloto.json`, `manifesto-estavel.json`, cada um com o `.sig`, e o
+`shine-pdv-X.Y.Z.tar.gz`. O montador grava `manifesto-X.Y.Z-canal.json`: ao enviar para o endereço, o arquivo é
+renomeado para o nome do canal (o U6 ou um script de publicação faz isso).
+
+**O que a loja guarda** em `PDV_ATUALIZACAO_DIR`: `baixados\X.Y.Z\` com o pacote (somente leitura), o manifesto e a
+assinatura exatamente como vieram, e `estado.json` (última procura, último erro, o que está disponível e a maior
+`publicadaEm` aceita **por canal**). A pasta da versão entra inteira ou não entra.
+
+**Contrato com o atualizador (U5).**
+- o atualizador cria o arquivo `aplicando` na pasta de atualização ao começar e o apaga ao terminar; enquanto ele existir,
+  a procura não baixa, não apaga e não grava nada;
+- confere o pacote contra o `manifesto.json` e a assinatura guardados, com a chave pública do programa, e só então usa;
+- **ACL ainda não foi aplicada**: a pasta continua com a permissão que o instalador der. O U5/U6 precisa deixá-la gravável
+  só por SYSTEM e administradores (o U3 só marca o pacote como somente leitura).
+
+**Condições** (tela do gestor e, no U5, antes de trocar): turno fechado (inclui "em conferência"), nenhuma nota em
+contingência, nenhuma comanda na fila, e espaço livre para 3x o pacote + 2x o banco (a mesma conta decide se o download
+começa).
+
+**Aviso.** Quem opera vê só "Há uma atualização do PDV"; o texto do que mudou e as condições são da gestão (aba
+Atualização, nome e senha de quem administra os cadastros). `obrigatoriaAte` mostra o prazo desde o começo, mais forte
+nos últimos 7 dias, e passado o prazo diz que a emissão pode ser recusada. Nada bloqueia a venda.
+
+**Ainda não existe** rota nem botão que aplique: o teste confere que `/aplicar` responde 404.
 
 ## 7. Fora deste plano
 

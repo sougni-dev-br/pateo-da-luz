@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { EVENTO_GESTOR_NEGADO, pdv, usarGestor, type EstadoPdv, type EuDoAparelho } from "../../api/pdv";
 import { Alert, Button } from "../../design-system";
 import { Aviso, BarraTopo, Botao, BotaoAtendente, Painel, TAMANHO_DO_PIN, TecladoPIN } from "../../ui";
+import { AtualizacaoDoPdv } from "./AtualizacaoDoPdv";
 import { CadastrosDoPdv } from "./CadastrosDoPdv";
 import { FiscalDoPdv } from "./fiscal/FiscalDoPdv";
 import { gestoresDaRotina, ROTINAS, type RotinaDeGestao } from "./MenuDoAparelho";
@@ -19,7 +20,7 @@ import "./entrada.css";
 export const GESTAO_PARADA_MS = 90 * 1000;
 
 type Gestor = EuDoAparelho["gestores"][number];
-type Aba = "turno" | "cadastros" | "fiscal";
+type Aba = "turno" | "cadastros" | "fiscal" | "atualizacao";
 
 /**
  * Gestão no aparelho, sem o ERP (A1 §8.1): quem administra os cadastros do PDV escolhe o nome e digita a senha do
@@ -186,6 +187,7 @@ function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: Ex
           <Button size="sm" variant={aba === "turno" ? "primary" : "secondary"} aria-pressed={aba === "turno"} onClick={() => setAba("turno")}>Turno</Button>
           <Button size="sm" variant={aba === "cadastros" ? "primary" : "secondary"} aria-pressed={aba === "cadastros"} onClick={() => setAba("cadastros")}>Cadastros</Button>
           <Button size="sm" variant={aba === "fiscal" ? "primary" : "secondary"} aria-pressed={aba === "fiscal"} onClick={() => setAba("fiscal")}>Fiscal</Button>
+          <Button size="sm" variant={aba === "atualizacao" ? "primary" : "secondary"} aria-pressed={aba === "atualizacao"} onClick={() => setAba("atualizacao")}>Atualização</Button>
         </nav>
         <div className="pdvt-chip" role="status">
           <ShieldCheck size={16} aria-hidden />
@@ -196,6 +198,7 @@ function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: Ex
       {aba === "turno" && <TurnoNaGestao />}
       {aba === "cadastros" && <CadastrosDoPdv noAparelho />}
       {aba === "fiscal" && <FiscalDoPdv noAparelho />}
+      {aba === "atualizacao" && <AtualizacaoDoPdv />}
     </main>
   );
 }
