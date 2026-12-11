@@ -45,6 +45,7 @@ import {
 } from "./resumo.service.js";
 import { painel, relatorioDeVendas, relatorioDeProdutos } from "./relatorios/painel.service.js";
 import { pagamentosEmCsv, relatorioDeCancelamentos, relatorioDePagamentos } from "./relatorios/conferencia.service.js";
+import { relatorioDeAtendentes } from "./relatorios/atendentes.service.js";
 import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 import { copiarTrilhaAoTerminar } from "./trilha.service.js";
 import { avisarAoTerminar, fluxoDeMudancas } from "./aovivo.js";
@@ -323,6 +324,7 @@ export function registrarGestao(router: Router) {
   router.get("/relatorios/pagamentos", consulta(s.filtroDePagamentosSchema, (d, a) => relatorioDePagamentos(d, a)));
   router.get("/relatorios/pagamentos/csv", consulta(s.filtroDePagamentosSchema, (d, a) => pagamentosEmCsv(d, a)));
   router.get("/relatorios/cancelamentos", consulta(s.filtroDeCancelamentosSchema, (d, a) => relatorioDeCancelamentos(d, a)));
+  router.get("/relatorios/atendentes", consulta(s.filtroDoPainelSchema, (d, a) => relatorioDeAtendentes(d, a)));
   router.get("/relatorios/acesso", consulta(s.filtroDoPainelSchema, async (_d, a) => ({ detalhar: await temPermissao(a.userId, "pdv-relatorios", "approve") })));
 
   // ── Rastreabilidade (pdv-turno ver) ─────────────────────────────────────────
