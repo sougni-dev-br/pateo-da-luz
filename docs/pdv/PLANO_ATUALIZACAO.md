@@ -1,6 +1,6 @@
 # Shine PDV: atualização das instalações
 
-Plano de 11/12/2026, **aprovado pelo Eli** com as recomendações da seção 8. Feito: U1, U2 e U3.
+Plano de 11/12/2026, **aprovado pelo Eli** com as recomendações da seção 8. Feito: U1, U2, U3 e U4.
 
 ## 1. O pedido
 
@@ -154,6 +154,14 @@ Atualização, nome e senha de quem administra os cadastros). `obrigatoriaAte` m
 nos últimos 7 dias, e passado o prazo diz que a emissão pode ser recusada. Nada bloqueia a venda.
 
 **Ainda não existe** rota nem botão que aplique: o teste confere que `/aplicar` responde 404.
+
+## 6.2 O que o U4 fixou (backup e restauração; para o U5)
+
+- Variáveis: `PDV_BACKUP_DIR` (pasta, caminho completo; sem ela o backup fica desligado e o programa avisa no log), `PDV_BACKUP_COPIA_DIR` (segundo meio, outro lugar/disco), `PDV_PG_BIN` (pasta `bin` do PostgreSQL; os programas precisam ser da MESMA versão do banco, senão o backup é recusado na hora).
+- Comando: `node dist/loja-backup.js fazer [--motivo diario|antes-de-atualizar] | listar | conferir <arquivo> | restaurar <arquivo> --confirmo`. `fazer` devolve **código 2** se o segundo meio está configurado e a cópia falhou: o atualizador NÃO segue nesse caso. Restaurar exige administrador do computador e o programa PARADO.
+- Backup: `pg_dump` formato custom em `shine-pdv-<AAAAMMDDTHHMMSS>Z-<motivo>.dump` + `.json` (SHA-256, tamanho, versão do programa). Conferido com `pg_restore --list`, copiado e conferido no segundo meio. Senha só por `PGPASSWORD`. Diário automático dentro do programa (5 min depois de ligar e a cada hora, se o último diário tem mais de 24 h). Retenção: 14 diários, 5 de cada "antes-de-…", e o mais novo de cada tipo nunca sai.
+- Restauração: só se NADA entrou depois do backup (pedido, pagamento, nota, turno; contado duas vezes, antes e depois de guardar o estado de agora). Senão: voltar só o programa. Restaura de uma cópia conferida; o script gerado só pode ter SQL comum e blocos de dados (comandos do psql como `\!` são recusados); `DROP SCHEMA public` + recriação numa transação só; antes guarda um backup `antes-de-restaurar` (restaurar tem volta).
+- Revisão de segurança (agente independente), tratado: script com comandos do psql, data do manifesto (futuro/diferente do nome), arquivo trocado entre conferir e restaurar, venda no intervalo, retenção, lock_timeout. **Ainda por fazer (U5/U6):** ACL restrita na pasta de backups e do `DATABASE_URL`; manifesto assinado (HMAC com chave fora da pasta); conferir `--version` do `pg_restore`/`psql`; exigir PostgreSQL com `\restrict` (16.10+/17.6+) e papel do banco sem superusuário; limpar resíduos `.restauracao-*`/`*.parcial` ao ligar; conferência profunda dos dados do dump.
 
 ## 7. Fora deste plano
 

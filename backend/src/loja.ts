@@ -9,6 +9,8 @@ import { criarAppDaLoja } from "./loja-app.js";
 import { iniciarRecuperacaoDeNotas } from "./modules/fiscal/emissao/emissao.service.js";
 import { problemasDoAmbiente } from "./modules/pdv/loja/ambiente.js";
 import { criarServicoDeAtualizacao, iniciarProcuraDeVersao } from "./modules/pdv/atualizacao/servico.js";
+import { criarBackupDiarioDaLoja } from "./modules/pdv/backup/servico.js";
+import { iniciarBackupDiario } from "./modules/pdv/backup/diario.js";
 import { VERSAO_DO_PDV } from "./modules/pdv/loja/versao.js";
 import { iniciarImpressaoDaProducao } from "./modules/pdv/producao/producao.service.js";
 
@@ -25,6 +27,7 @@ if (!existsSync(telas)) console.warn("Telas não encontradas: só a API vai resp
 process.on("unhandledRejection", (reason) => console.error("Promessa rejeitada sem tratamento", reason));
 
 const atualizacao = criarServicoDeAtualizacao();
+const backupDiario = criarBackupDiarioDaLoja();
 
 criarAppDaLoja({ telas: existsSync(telas) ? telas : undefined, atualizacao: atualizacao.rotas }).listen(env.port, "127.0.0.1", () => {
   console.log(`PDV da loja ${VERSAO_DO_PDV} em http://127.0.0.1:${env.port}`);
@@ -32,4 +35,5 @@ criarAppDaLoja({ telas: existsSync(telas) ? telas : undefined, atualizacao: atua
   iniciarRecuperacaoDeNotas();
   iniciarImpressaoDaProducao();
   if (atualizacao.procurador) iniciarProcuraDeVersao(atualizacao.procurador);
+  if (backupDiario) iniciarBackupDiario(backupDiario);
 });
