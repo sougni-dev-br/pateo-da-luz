@@ -1,3 +1,4 @@
+// (Teste da instalação, sem assinar: npx tsx scripts/pdv/montar-pacote.ts --so-pasta <pasta nova>)
 // Monta e assina o pacote de uma versão da loja (plano da atualização §4.1 e §5). Não publica nada.
 //   npx tsx scripts/pdv/montar-pacote.ts --chave D:\chaves\shine-pdv.pem --node D:\node-22 --raizes D:\icp.pem
 //     --saida D:\versoes --canal piloto --versao-minima 0.1.0 --mudanca "..." (--anterior <manifesto.json> | --primeira)
@@ -84,7 +85,24 @@ function copiarTelas(destino: string) {
   cpSync(join(FRONTEND, "dist-loja"), join(destino, "telas"), { recursive: true });
 }
 
+/** Só para a Parte A do roteiro de teste: a pasta da versão, sem Node, sem certificados, sem manifesto e SEM assinatura. */
+function montarSoPasta(saida: string) {
+  const destino = resolve(saida);
+  if (existsSync(destino)) throw new Error(`${destino} já existe; indique uma pasta nova.`);
+  const trabalho = mkdtempSync(join(tmpdir(), "shine-pdv-teste-"));
+  try {
+    mkdirSync(destino, { recursive: true });
+    copiarPrograma(destino, trabalho);
+    copiarTelas(destino);
+    console.log(`Pasta de teste (NÃO assinada, NÃO serve para publicar): ${destino}`);
+  } finally {
+    rmSync(trabalho, { recursive: true, force: true });
+  }
+}
+
 async function montar() {
+  const soPasta = opcoes.get("so-pasta")?.[0];
+  if (soPasta) return montarSoPasta(soPasta);
   const pedido = conferirPedido();
   const terminal = criarPerguntaDeSenha(opcoes.has("senha-pela-entrada"));
   const senha = await terminal.perguntar("Senha da chave: ");

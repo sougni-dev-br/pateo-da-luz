@@ -20,6 +20,11 @@ describe("arquivo de configuração da loja", () => {
     });
   });
 
+  it("as telas são as da versão em uso, a menos que a loja diga outra coisa", () => {
+    expect(ambienteDoPrograma({}, {}, join("/loja", "versoes", "1.0.0")).PDV_TELAS_DIR).toBe(join("/loja", "versoes", "1.0.0", "telas"));
+    expect(ambienteDoPrograma({ PDV_TELAS_DIR: "/outra" }, {}, "/loja/versoes/1.0.0").PDV_TELAS_DIR).toBe("/outra");
+  });
+
   it("ignora nome de variável inválido e linha sem igual", () => {
     expect(lerArquivoDeEnv("1RUIM=x\nsem igual\n=vazio\nBOA=1")).toEqual({ BOA: "1" });
   });

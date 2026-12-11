@@ -18,9 +18,9 @@ Quem faz cada coisa: **[Você]** na máquina de teste; **[Eu]** no computador de
 
 Objetivo: provar que o serviço instala, liga, reinicia sozinho e que as permissões estão certas.
 
-1. **[Eu]** Gero o pacote de instalação e a primeira versão (`0.1.0`) e deixo numa pasta para você copiar para a máquina de teste.
-2. **[Você]** Na máquina de teste, abra o **PowerShell como administrador** e rode `instalar.ps1`. Esperado: termina com "Pronto" e **não liga** nada. Se aparecer "SHA-256 diferente", pare e me avise.
-3. **[Você]** Coloque a primeira versão em `C:\ShinePDV\versoes\0.1.0\`, o `node.exe` em `C:\ShinePDV\node\` e crie `C:\ShinePDV\atual.json` com `{"versao":"0.1.0","anterior":null,"trocadoEm":"2026-12-12T12:00:00.000Z"}`.
+1. **[Eu]** Já gerei `C:\Projeto_pateo_Claude\teste-minipc\shine-pdv-teste-parte-a.zip` (a pasta `instalacao`, com o WinSW já conferido, e a pasta `versao-0.1.0`, **sem assinatura, só para este teste**). Copie o zip para a máquina de teste (pen drive ou pasta compartilhada) e extraia, por exemplo, em `C:\Teste`.
+2. **[Você]** Na máquina de teste, abra o **PowerShell como administrador**, entre na pasta `C:\Teste\instalacao` e rode `.\instalar.ps1` (se o Windows bloquear scripts: `Set-ExecutionPolicy -Scope Process Bypass` antes). Esperado: termina com "Pronto" e **não liga** nada. Se aparecer "SHA-256 diferente", pare e me avise.
+3. **[Você]** Copie a pasta `C:\Teste\versao-0.1.0` para `C:\ShinePDV\versoes\0.1.0` (o conteúdo, de modo que exista `C:\ShinePDV\versoes\0.1.0\dist\loja.js`), o `node.exe` do Node 22 para `C:\ShinePDV\node\` e crie `C:\ShinePDV\atual.json` com `{"versao":"0.1.0","anterior":null,"trocadoEm":"2026-12-12T12:00:00.000Z"}`.
 4. **[Você]** Crie `C:\ShinePDV\dados\loja.env` com as linhas abaixo (troque `SENHA` pela do seu banco de teste; **não** me mande essa senha):
    ```
    DATABASE_URL=postgresql://postgres:SENHA@127.0.0.1:5432/pdv_teste

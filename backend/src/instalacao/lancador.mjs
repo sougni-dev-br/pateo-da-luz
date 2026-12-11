@@ -46,7 +46,13 @@ export function caminhosDaVersao(raiz, textoDoPonteiro, existe = existsSync, pla
 }
 
 /** O ambiente do programa: o arquivo de configuração da loja, com o que já estiver definido no serviço por cima. */
-export const ambienteDoPrograma = (arquivo, atual) => ({ TZ: "UTC", ...arquivo, ...atual });
+export const ambienteDoPrograma = (arquivo, atual, pastaDaVersao) => ({
+  TZ: "UTC",
+  // Cada versão traz as próprias telas: elas trocam junto com o programa.
+  ...(pastaDaVersao ? { PDV_TELAS_DIR: join(pastaDaVersao, "telas") } : {}),
+  ...arquivo,
+  ...atual,
+});
 
 function principal() {
   const raiz = resolve(process.env.PDV_INSTALACAO_DIR ?? fileURLToPath(new URL(".", import.meta.url)));
@@ -62,7 +68,7 @@ function principal() {
 
   const filho = spawn(node ?? process.execPath, [programa], {
     cwd: pasta,
-    env: ambienteDoPrograma(lido, { ...process.env, PDV_INSTALACAO_DIR: raiz }),
+    env: ambienteDoPrograma(lido, { ...process.env, PDV_INSTALACAO_DIR: raiz }, pasta),
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
