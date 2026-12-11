@@ -10,7 +10,7 @@ Quem faz cada coisa: **[Você]** na máquina de teste; **[Eu]** no computador de
 |---|---|---|
 | Máquina de teste com Windows 10/11, conta de administrador | Você | Máquina virtual serve. Tire uma "foto" (snapshot) antes de começar. |
 | PostgreSQL (versão 16 ou superior) instalado na máquina de teste | Você | Banco vazio chamado `pdv_teste`. Anote a senha só para você. |
-| `node.exe` do Node 22 | Você / Eu | Baixar do site oficial do Node (pedir permissão ao Eli antes). |
+| `node.exe` do Node 22 | Eu | Já vai no zip (v22.24.0, de nodejs.org, SHA-256 do zip `4263b6f7…3366` conferido). |
 | `WinSW-x64.exe` v2.14.2 | Eu | Já baixado e conferido (SHA-256 `77bc980a…2448`). |
 | Chave de assinatura **de teste** | Você | Só a Parte B precisa. Use uma chave de teste, nunca a definitiva. |
 
@@ -20,7 +20,7 @@ Objetivo: provar que o serviço instala, liga, reinicia sozinho e que as permiss
 
 1. **[Eu]** Já gerei `C:\Projeto_pateo_Claude\teste-minipc\shine-pdv-teste-parte-a.zip` (a pasta `instalacao`, com o WinSW já conferido, e a pasta `versao-0.1.0`, **sem assinatura, só para este teste**). Copie o zip para a máquina de teste (pen drive ou pasta compartilhada) e extraia, por exemplo, em `C:\Teste`.
 2. **[Você]** Na máquina de teste, abra o **PowerShell como administrador**, entre na pasta `C:\Teste\instalacao` e rode `.\instalar.ps1` (se o Windows bloquear scripts: `Set-ExecutionPolicy -Scope Process Bypass` antes). Esperado: termina com "Pronto" e **não liga** nada. Se aparecer "SHA-256 diferente", pare e me avise.
-3. **[Você]** Copie a pasta `C:\Teste\versao-0.1.0` para `C:\ShinePDV\versoes\0.1.0` (o conteúdo, de modo que exista `C:\ShinePDV\versoes\0.1.0\dist\loja.js`), o `node.exe` do Node 22 para `C:\ShinePDV\node\` e crie `C:\ShinePDV\atual.json` com `{"versao":"0.1.0","anterior":null,"trocadoEm":"2026-12-12T12:00:00.000Z"}`.
+3. **[Você]** Copie a pasta `C:\Teste\versao-0.1.0` para `C:\ShinePDV\versoes\0.1.0` (o conteúdo, de modo que exista `C:\ShinePDV\versoes\0.1.0\dist\loja.js`), o `node.exe` (que vem no zip, na pasta `node`) para `C:\ShinePDV\node\` e crie `C:\ShinePDV\atual.json` com `{"versao":"0.1.0","anterior":null,"trocadoEm":"2026-12-12T12:00:00.000Z"}`.
 4. **[Você]** Crie `C:\ShinePDV\dados\loja.env` com as linhas abaixo (troque `SENHA` pela do seu banco de teste; **não** me mande essa senha):
    ```
    DATABASE_URL=postgresql://postgres:SENHA@127.0.0.1:5432/pdv_teste
