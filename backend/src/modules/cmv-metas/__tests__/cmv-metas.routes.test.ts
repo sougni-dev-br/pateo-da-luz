@@ -45,7 +45,7 @@ describe("POST /metas", () => {
     vi.mocked(salvarMeta).mockResolvedValue({ meta: { id: "novo" }, atual: gravada, anterior: { editada: null, encerradas: [] } } as never);
     const r = await request(app).post("/metas").send(corpo);
     expect(r.status).toBe(201);
-    expect(userHasPermission).toHaveBeenCalledWith(expect.objectContaining({ id: "u1" }), "cmv-real", "edit");
+    expect(userHasPermission).toHaveBeenCalledWith(expect.objectContaining({ id: "u1" }), "cmv-metas", "edit");
     expect(vi.mocked(salvarMeta).mock.calls[0][0]).toMatchObject({ podeEditar: false, userId: "u1" });
   });
 

@@ -36,6 +36,7 @@ export const menuCatalog = [
   { id: "cards", label: "Cartoes", group: "Financeiro" },
   { id: "cash", label: "Caixa", group: "Financeiro" },
   { id: "cmv-real", label: "CMV Real", group: "CMV" },
+  { id: "cmv-metas", label: "Metas de CMV", group: "CMV" },
   { id: "monthly-closing", label: "Fechamento mensal", group: "CMV" },
   { id: "inventory", label: "Estoque", group: "Estoque" },
   { id: "products", label: "Produtos", group: "Estoque" },
@@ -52,6 +53,7 @@ export const menuCatalog = [
   // aparece para quem tem "inventory-costs" (aplicado no payload, como em /inventory/movements).
   { id: "inventory-waste", label: "Desperdicio", group: "Estoque" },
   { id: "requisitions", label: "Requisições", group: "Estoque" },
+  { id: "inventory-conversions", label: "Conversões de unidades", group: "Estoque" },
   { id: "suppliers", label: "Fornecedores", group: "Cadastros" },
   { id: "companies", label: "Empresas", group: "Cadastros" },
   { id: "employees", label: "Funcionarios", group: "Pessoas" },
@@ -62,7 +64,9 @@ export const menuCatalog = [
   // Ocorrências (atraso, uniforme…): descontam pontos da gorjeta do ciclo. Cancelar pede "excluir";
   // criar e editar os tipos (e os pontos padrão) pede "administrar".
   { id: "employee-occurrences", label: "Ocorrências", group: "Pessoas" },
-  { id: "payroll", label: "Folha de pagamento (inclui Vale-transporte, Adiantamento e Rescisões)", group: "Folha" },
+  { id: "payroll", label: "Folha de pagamento (inclui Ponto, 1ª quinzena, Adiantamento, 13º salário, Vale-transporte e Rescisões)", group: "Folha" },
+  { id: "ferias", label: "Férias", group: "Pessoas" },
+  { id: "brindes", label: "Brindes", group: "Pessoas" },
   { id: "payroll-tips", label: "Apuração de gorjeta (inclui Retorno do RH)", group: "Folha" },
   { id: "extras", label: "Extras (diárias)", group: "Folha" },
   { id: "import", label: "Importacoes", group: "Dados" },
@@ -83,6 +87,7 @@ export const menuCatalog = [
   { id: "oil-collections", label: "Coleta de óleo", group: "Operacao" },
   { id: "dre", label: "DRE Gerencial", group: "Financeiro" },
   { id: "dishes", label: "Fichas Técnicas", group: "Cardápio" },
+  { id: "radar-insumos", label: "Radar de insumos", group: "Cardápio" },
   { id: "buffet-plates", label: "Plaquinhas do buffet", group: "Cardápio" },
   // Painel de eventos: histórico dos eventos vizinhos e decisão do dia (buffet, reservas).
   // Mudar os limites do P/M/G e a capacidade do salão é configuração do módulo: pede admin.
@@ -237,13 +242,13 @@ export function isMenuId(value: string): value is MenuId {
 // ser aceito e conferido pela permissão certa.
 const MENUS_AUXILIARES: Record<string, MenuId> = {
   rescisoes: "payroll",
-  ferias: "payroll",
-  brindes: "payroll",
-  "cmv-metas": "cmv-real",
   "rh-retorno": "payroll-tips",
   // A antiga "Folha e VT" virou três telas (14/10/2026); as duas novas herdam a da Folha.
   "payroll-vt": "payroll",
   "payroll-adiantamento": "payroll",
+  "payroll-ponto": "payroll",
+  "payroll-quinzena": "payroll",
+  "payroll-13o": "payroll",
 };
 
 /** Módulo que autoriza um item de menu favoritado (o próprio, ou o herdado), ou null se não existe. */
@@ -529,6 +534,9 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/payroll/ocorrencias")) return "employee-occurrences";
   // Antes de /payroll: a gorjeta tem modulo proprio no controle de acesso.
   if (path.startsWith("/payroll/tip")) return "payroll-tips";
+  // Telas de RH com liga/desliga proprio (antes herdavam a Folha).
+  if (/^\/payroll\/ferias(\/|$)/.test(path)) return "ferias";
+  if (/^\/payroll\/brindes(\/|$)/.test(path)) return "brindes";
   if (path.startsWith("/payroll")) return "payroll";
   // Baixa e estorno de pagamento de extra acontecem no Contas a Pagar: vale a
   // permissão de quem paga, não a de quem lança diária (senão o financeiro via o
@@ -547,6 +555,7 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/imports/suppliers") || path.startsWith("/imports/products") || path.startsWith("/imports/payment-methods") || path.startsWith("/imports/small-expense-types") || path.startsWith("/imports/catalog")) return "catalog-imports";
   if (path.startsWith("/imports") || path.startsWith("/import-conflicts")) return "import";
   if (path.startsWith("/waste")) return "inventory-waste";
+  if (path.startsWith("/inventory/requisitions/conversions")) return "inventory-conversions";
   if (path.startsWith("/inventory/requisitions")) return "requisitions";
   if (path.startsWith("/inventory/stocks")) return "inventory";
   if (path.startsWith("/inventory/movements")) return "inventory-movements";
@@ -567,6 +576,7 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/inventory/operational") || path.startsWith("/inventory/monthly") || path.startsWith("/inventory/posicao")) return "inventory-official";
   if (path.startsWith("/inventory/reports")) return "inventory-reports";
   if (path.startsWith("/inventory")) return "inventory";
+  if (path.startsWith("/monthly/cmv-real/metas")) return "cmv-metas";
   if (path.startsWith("/monthly/cmv-real")) return "cmv-real";
   if (path.startsWith("/monthly/revenue")) return "revenue";
   if (path.startsWith("/integrations/agile/status")) return "faturamento-salao";
@@ -601,6 +611,7 @@ function menuFromRequest(request: Request): MenuId | null {
   if (path.startsWith("/monthly/daily-revenue")) return "cash";
   if (path.startsWith("/monthly")) return "monthly-closing";
   if (path.startsWith("/dre")) return "dre";
+  if (/^\/dishes\/insumos(\/|$)/.test(path)) return "radar-insumos";
   if (path.startsWith("/dishes")) return "dishes";
   if (path.startsWith("/buffet-plates")) return "buffet-plates";
   if (path.startsWith("/events")) return "events";

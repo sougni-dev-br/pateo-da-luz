@@ -80,7 +80,7 @@ cmvMetasRouter.post("/", async (request, response) => {
   try {
     // O POST cria (permissão "criar", checada pelo prefixo da rota); salvar por cima de uma meta que já existe
     // é edição e exige também "editar".
-    const podeEditar = await userHasPermission(user as SessionUser, "cmv-real", "edit");
+    const podeEditar = await userHasPermission(user as SessionUser, "cmv-metas", "edit");
     const { meta, atual, anterior } = await salvarMeta({ ...dados.data, userId: user.id, podeEditar });
     const mudouAlgo = anterior.editada || anterior.encerradas.length > 0;
     await auditLog({
@@ -122,7 +122,7 @@ cmvMetasRouter.post("/divisoes/regras", async (request, response) => {
   const dados = regraSchema.safeParse(request.body);
   if (!dados.success) return response.status(400).json({ message: dados.error.issues[0]?.message ?? "Dados inválidos." });
   try {
-    const podeEditar = await userHasPermission(user as SessionUser, "cmv-real", "edit");
+    const podeEditar = await userHasPermission(user as SessionUser, "cmv-metas", "edit");
     const { regra, anterior } = await salvarRegra({ ...dados.data, userId: user.id, podeEditar });
     await auditLog({ userId: user.id, action: "SAVE_CMV_DIVISION_RULE", entity: "CmvDivisaoRegra", entityId: regra.id, previousValue: anterior ?? undefined, newValue: dados.data, ...auditoria(request) });
     return response.status(anterior ? 200 : 201).json({ id: regra.id });

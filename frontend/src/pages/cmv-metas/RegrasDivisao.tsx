@@ -166,9 +166,9 @@ function GrupoPendente({ grupo, podeCriar, onEditar }: { grupo: ReturnType<typeo
  */
 export function RegrasDivisao({ mes, onMudou }: { mes: string; onMudou: () => void }) {
   const { hasPermission } = useSession();
-  const podeCriar = hasPermission("cmv-real", "create");
-  const podeEditar = hasPermission("cmv-real", "edit");
-  const podeRemover = hasPermission("cmv-real", "delete");
+  const podeCriar = hasPermission("cmv-metas", "create");
+  const podeEditar = hasPermission("cmv-metas", "edit");
+  const podeRemover = hasPermission("cmv-metas", "delete");
   const [dados, setDados] = useState<CadastroDivisoesCmv | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [edicao, setEdicao] = useState<Edicao | null>(null);

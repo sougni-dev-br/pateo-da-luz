@@ -181,17 +181,21 @@ describe("resolvePermissionContext — Análise do Salão", () => {
   });
 });
 
-// Metas de CMV não têm módulo próprio: herdam o CMV Real (quem vê o CMV vê as metas, e a ação
-// segue o método — gravar pede "create", remover pede "delete").
+// Metas de CMV têm módulo próprio (cmv-metas), separado do CMV Real; a ação segue o método —
+// gravar pede "create", remover pede "delete".
 describe("resolvePermissionContext — metas de CMV", () => {
-  it("leitura, gravação e remoção caem no módulo CMV Real", async () => {
-    expect(await ctx("GET", "/monthly/cmv-real/metas/painel")).toEqual({ menuId: "cmv-real", action: "view" });
-    expect(await ctx("POST", "/monthly/cmv-real/metas")).toEqual({ menuId: "cmv-real", action: "create" });
-    expect(await ctx("DELETE", "/monthly/cmv-real/metas/abc")).toEqual({ menuId: "cmv-real", action: "delete" });
+  it("leitura, gravação e remoção caem no módulo Metas de CMV", async () => {
+    expect(await ctx("GET", "/monthly/cmv-real/metas/painel")).toEqual({ menuId: "cmv-metas", action: "view" });
+    expect(await ctx("POST", "/monthly/cmv-real/metas")).toEqual({ menuId: "cmv-metas", action: "create" });
+    expect(await ctx("DELETE", "/monthly/cmv-real/metas/abc")).toEqual({ menuId: "cmv-metas", action: "delete" });
   });
 
-  it("o item do menu lateral vale como favorito do CMV Real", () => {
-    expect(menuDoFavorito("cmv-metas")).toBe("cmv-real");
+  it("o CMV Real continua no módulo dele", async () => {
+    expect((await ctx("GET", "/monthly/cmv-real"))?.menuId).toBe("cmv-real");
+  });
+
+  it("o item do menu lateral vale como favorito de Metas de CMV", () => {
+    expect(menuDoFavorito("cmv-metas")).toBe("cmv-metas");
   });
 });
 
@@ -257,5 +261,39 @@ describe("resolvePermissionContext — ocorrências de funcionários", () => {
   it("criar e editar tipos pede administrar", async () => {
     expect(await ctx("POST", "/payroll/ocorrencias/tipos")).toEqual({ menuId: "employee-occurrences", action: "admin" });
     expect(await ctx("PUT", "/payroll/OCORRENCIAS/tipos/abc")).toEqual({ menuId: "employee-occurrences", action: "admin" });
+  });
+});
+
+// Rotinas do menu lateral que herdam a permissão de outro módulo (permissionId no App.tsx).
+// Se faltar aqui, o favorito é recusado e a rotina some da conta de quem a libera.
+describe("rotinas herdadas do menu lateral", () => {
+  it.each([
+    ["payroll-ponto", "payroll"],
+    ["payroll-quinzena", "payroll"],
+    ["payroll-13o", "payroll"],
+  ])("%s vale como favorito de %s", (chave, modulo) => {
+    expect(menuDoFavorito(chave)).toBe(modulo);
+  });
+});
+
+// Rotinas que ganharam liga/desliga próprio na aba Permissões (antes herdavam outro módulo).
+describe("rotinas com módulo próprio", () => {
+  it.each([
+    ["/dishes/insumos/radar", "radar-insumos"],
+    ["/dishes/insumos/simulacao", "radar-insumos"],
+    ["/dishes", "dishes"],
+    ["/inventory/requisitions/conversions", "inventory-conversions"],
+    ["/inventory/requisitions", "requisitions"],
+    ["/payroll/ferias", "ferias"],
+    ["/payroll/ferias/combinado/x", "ferias"],
+    ["/payroll/brindes", "brindes"],
+    ["/PAYROLL/Brindes/", "brindes"],
+    ["/payroll/ponto/2026-12", "payroll"],
+  ])("%s cai em %s", async (caminho, modulo) => {
+    expect((await ctx("GET", caminho))?.menuId).toBe(modulo);
+  });
+
+  it.each(["radar-insumos", "inventory-conversions", "ferias", "brindes", "cmv-metas"])("%s é módulo do catálogo", (id) => {
+    expect(menuDoFavorito(id)).toBe(id);
   });
 });
