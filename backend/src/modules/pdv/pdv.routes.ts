@@ -40,6 +40,7 @@ import { listarSupervisores } from "./supervisao.service.js";
 import { minhasPreferencias, salvarPreferencias } from "./preferencias.service.js";
 import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
 import { cuponsDoDia, danfeDoCupom, pendenciasFiscais, reenviarCupom, xmlDoCupom } from "./cupons.service.js";
+import { refazerConta } from "./refazer.service.js";
 import { consultarTrilha, historicoDaConta, opcoesDaTrilha, trilhaEmCsv } from "./rastreabilidade.service.js";
 import {
   configuracaoDoResumo, enviarResumoDoDia, enviarTeste, enviosDoTurno, reenviarResumoDoTurno, salvarDestinatario, salvarLimiteDeAlerta,
@@ -256,6 +257,8 @@ export function registrarAtendimento(router: Router) {
   }));
   router.get("/pedidos/:id/partes/:parteId/nota/danfe", leitura((_a, r) => dadosDoDanfe(p(r), parte(r))));
   router.post("/pedidos/:id/cancelar", atendimento(s.cancelarPedidoSchema, (d, a, r) => cancelarPedido(p(r), d, a)));
+  // Cupom cancelado: abre uma conta nova igual, para corrigir e fechar de novo.
+  router.post("/pedidos/:id/refazer", atendimento(s.refazerContaSchema, (d, a, r) => refazerConta(p(r), d, a), 201));
   router.post("/pagamentos/:id/estornar", atendimento(s.estornarPagamentoSchema, (d, a, r) => estornarPagamento(p(r), d, a)));
 }
 

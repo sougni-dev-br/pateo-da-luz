@@ -15,7 +15,7 @@ const CANAL_LEGIVEL: Record<string, string> = { AVISO: "aviso no ERP", WHATSAPP:
 const STATUS_LEGIVEL: Record<string, string> = { ENVIADO: "enviado", SIMULADO: "simulado", FALHOU: "falhou", PULADO: "pulado" };
 
 export const ROTULO_DO_EVENTO: Record<PdvEventoTipo, string> = {
-  CONTA_ABERTA: "abriu a conta", ITEM_LANCADO: "lançou", OBSERVACAO: "alterou a observação", PESSOAS: "alterou o nº de pessoas",
+  CONTA_ABERTA: "abriu a conta", CONTA_REFEITA: "refez a conta", ITEM_LANCADO: "lançou", OBSERVACAO: "alterou a observação", PESSOAS: "alterou o nº de pessoas",
   ENVIO_PRODUCAO: "enviou para a produção", PRE_CONTA: "imprimiu a pré-conta", CONTA_PEDIDA: "pediu a conta",
   TRANSFERENCIA_ITEM: "transferiu item", TRANSFERENCIA_MESA: "transferiu de mesa", JUNCAO: "juntou contas", DESCONTO: "deu desconto", CORTESIA: "marcou cortesia", CORRECAO_PAGAMENTO: "corrigiu pagamento",
   ACRESCIMO: "lançou acréscimo", TAXA_SERVICO: "alterou a taxa de serviço", CONSUMIDOR: "informou CPF/CNPJ", CANCELAMENTO_ITEM: "cancelou item",
@@ -66,6 +66,8 @@ export function detalheDoEvento(e: EventoLinha, podeVerCaixa: boolean, naTrilha 
       const troca = `${forma(c.de)} → ${forma(c.para)} ${valorEmReais(d.valor)}`;
       return `${c.aplicada === false ? "não aplicada (caixa entregue): " : ""}${troca}${motivo}`;
     }
+    case "CONTA_ABERTA": return d.refazCupom ? `refaz o cupom ${texto(d.refazCupom)}` : e.motivo ?? "";
+    case "CONTA_REFEITA": return d.cartao ? `na comanda ${texto(d.cartao)}` : d.mesa ? `na mesa ${texto(d.mesa)}` : `no balcão ${texto(d.comanda)}`;
     case "CONSUMIDOR": return d.tipo ? `${texto(d.tipo)} final ${texto(d.final)}` : "removido";
     case "RESUMO_ENVIADO": return `${texto(d.resumo) === "DIA" ? "do dia" : "do turno"} · ${CANAL_LEGIVEL[texto(d.canal)] ?? "sem canal"} · ${texto(d.destinatario) || "ninguém cadastrado"} · ${STATUS_LEGIVEL[texto(d.status)] ?? texto(d.status)}${motivo}`;
     case "CAIXA_CONFERIDO": return `diferença ${valorEmReais(d.diferencaTotal)}${motivo}`;

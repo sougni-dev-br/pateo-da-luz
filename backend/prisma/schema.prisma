@@ -5904,6 +5904,10 @@ model PdvPedido {
   turnoId               String
   turno                 TurnoCaixa           @relation(fields: [turnoId], references: [id], onDelete: Restrict)
   origem                PdvPedidoOrigem      @default(PDV_NATIVO)
+  /// Conta cancelada que esta refaz ("cancelar e refazer"). Cada uma se refaz uma vez.
+  refeitoDeId           String?              @unique
+  refeitoDe             PdvPedido?           @relation("PdvRefeita", fields: [refeitoDeId], references: [id], onDelete: Restrict)
+  refeitaPor            PdvPedido?           @relation("PdvRefeita")
   status                PdvPedidoStatus      @default(ABERTO)
   dataOperacional       DateTime             @db.Date
   subtotal              Decimal              @default(0) @db.Decimal(14, 2)
@@ -6076,6 +6080,7 @@ enum PdvIdentificacaoForma {
 
 enum PdvEventoTipo {
   CONTA_ABERTA
+  CONTA_REFEITA
   ITEM_LANCADO
   OBSERVACAO
   PESSOAS
