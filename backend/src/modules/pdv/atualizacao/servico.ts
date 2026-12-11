@@ -1,5 +1,7 @@
 // Liga as peças da atualização no programa da loja: configuração do ambiente, procura agendada e rotas.
+import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import { win32 } from "node:path";
 
 import type { NextFunction, Request, Response } from "express";
 
@@ -32,6 +34,18 @@ export function iniciarProcuraDeVersao(procurador: Procurador, intervaloMs = INT
   setInterval(procurar, intervaloMs).unref();
 }
 
+const NOME_DA_TAREFA = /^[A-Za-z0-9][A-Za-z0-9_. \\-]{0,99}$/;
+
+/** Chama a tarefa agendada que roda o atualizador (instalada pelo U6). Null: ainda não há tarefa configurada. */
+export function dispararAtualizador(env: Record<string, string | undefined>): (() => Promise<void>) | null {
+  const tarefa = env.PDV_ATUALIZADOR_TAREFA?.trim();
+  if (!tarefa || !NOME_DA_TAREFA.test(tarefa)) return null;
+  const schtasks = win32.join(env.SystemRoot ?? "C:\\Windows", "System32", "schtasks.exe");
+  return () => new Promise((resolver, rejeitar) => {
+    execFile(schtasks, ["/Run", "/TN", tarefa], { windowsHide: true, timeout: 30_000 }, (erro) => (erro ? rejeitar(erro) : resolver()));
+  });
+}
+
 export function criarServicoDeAtualizacao(env: Record<string, string | undefined> = process.env) {
   const { config, problema } = configDaAtualizacao(env);
   if (problema) console.warn(`Atualização do PDV desligada: ${problema}`);
@@ -39,6 +53,7 @@ export function criarServicoDeAtualizacao(env: Record<string, string | undefined
   const procurador = config
     ? criarProcurador({ config, versaoInstalada: VERSAO_DO_PDV, chavePublica: CHAVE_PUBLICA_DO_PDV, rede: criarRede(), agora: () => new Date(), espacoLivre: espacoLivreEm, espacoNecessario: espacoNecessarioParaAtualizar })
     : null;
+  const disparar = dispararAtualizador(env);
   const rotas = rotasDeAtualizacao({
     procurador,
     problemaDaConfiguracao: problema,
@@ -47,6 +62,7 @@ export function criarServicoDeAtualizacao(env: Record<string, string | undefined
     condicoes: (estado) => lerCondicoesDaLoja(config!.pasta, estado.disponivel!.tamanho),
     exigirAparelho,
     exigirGestor,
+    aplicacao: config && disparar ? { pasta: config.pasta, disparar } : null,
   });
   return { rotas, procurador };
 }

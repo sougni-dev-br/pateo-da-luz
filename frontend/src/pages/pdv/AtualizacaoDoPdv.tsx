@@ -1,9 +1,10 @@
 // "Atualização" na gestão do aparelho (plano docs/pdv/PLANO_ATUALIZACAO.md, U3): a versão instalada, a versão nova
-// já baixada e conferida, o que mudou e se as condições para trocar estão em ordem. Ainda não aplica nada.
+// já baixada e conferida, o que mudou, se as condições para trocar estão em ordem e o botão que pede a troca ao
+// atualizador (U5). Quem troca é o atualizador, fora do programa; esta tela só pede e acompanha.
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { atualizacaoDoPdv, type PainelDeAtualizacao } from "../../api/pdv";
+import { atualizacaoDoPdv, type PainelDeAtualizacao, type ResultadoDaAtualizacao } from "../../api/pdv";
 import { Alert, Button } from "../../design-system";
 import { Aviso } from "../../ui";
 import { dataDeHoje, dataEmPortugues, situacaoDoPrazo } from "./avisoDeAtualizacao";
@@ -25,10 +26,24 @@ export function AvisoDoPrazo({ limite, hoje = dataDeHoje() }: { limite: string |
   );
 }
 
+const INTERVALO_DO_ACOMPANHAMENTO_MS = 4000;
+
+function ResultadoDaUltima({ resultado, aoEntender }: { resultado: ResultadoDaAtualizacao; aoEntender: () => void }) {
+  const deuCerto = resultado.resultado === "atualizada";
+  const titulo = { atualizada: `Atualizada para a versão ${resultado.versao}`, voltou: `A atualização para ${resultado.versao} não deu certo`, recusada: `A atualização para ${resultado.versao} não começou`, falhou: `A atualização para ${resultado.versao} falhou` }[resultado.resultado];
+  return (
+    <Aviso tom={deuCerto ? "aviso" : "erro"} titulo={titulo}>
+      {resultado.motivo} <Button size="sm" variant="secondary" onClick={aoEntender}>Entendi</Button>
+    </Aviso>
+  );
+}
+
 export function AtualizacaoDoPdv() {
   const [painel, setPainel] = useState<PainelDeAtualizacao | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [procurando, setProcurando] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+  const [pedindo, setPedindo] = useState(false);
 
   const executar = useCallback(async (chamada: () => Promise<PainelDeAtualizacao>) => {
     setErro(null);
@@ -39,6 +54,31 @@ export function AtualizacaoDoPdv() {
     }
   }, []);
   useEffect(() => { void executar(atualizacaoDoPdv.painel); }, [executar]);
+
+  // Durante a troca o programa para e volta: erro de conexão aqui é esperado e não vira alerta.
+  const emAndamento = painel?.emAndamento ?? false;
+  useEffect(() => {
+    if (!emAndamento) return;
+    const intervalo = setInterval(() => { atualizacaoDoPdv.painel().then(setPainel, () => undefined); }, INTERVALO_DO_ACOMPANHAMENTO_MS);
+    return () => clearInterval(intervalo);
+  }, [emAndamento]);
+
+  async function atualizarAgora(versao: string) {
+    setPedindo(true);
+    setErro(null);
+    try {
+      await atualizacaoDoPdv.aplicar(versao);
+      setConfirmando(false);
+      setPainel(await atualizacaoDoPdv.painel());
+    } catch (falha) {
+      setErro(mensagemDe(falha));
+    }
+    setPedindo(false);
+  }
+
+  async function entendi() {
+    await executar(async () => { await atualizacaoDoPdv.dispensarResultado(); return atualizacaoDoPdv.painel(); });
+  }
 
   async function procurar() {
     setProcurando(true);
@@ -55,6 +95,8 @@ export function AtualizacaoDoPdv() {
       <h2>Atualização do PDV</h2>
       <p>Versão instalada: <strong>{painel.versaoInstalada}</strong>{painel.canal && ` · canal ${painel.canal === "piloto" ? "piloto" : "estável"}`}</p>
       {erro && <Alert tone="error">{erro}</Alert>}
+      {painel.emAndamento && <Aviso tom="aviso" titulo="Atualizando, aguarde">A troca está em andamento. Os aparelhos podem ficar fora do ar por alguns minutos e recarregam sozinhos no fim.</Aviso>}
+      {!painel.emAndamento && painel.resultado && <ResultadoDaUltima resultado={painel.resultado} aoEntender={() => void entendi()} />}
 
       {!painel.ativa && (
         <Aviso tom="aviso" titulo="A atualização pela internet não está ligada nesta loja">
@@ -83,7 +125,17 @@ export function AtualizacaoDoPdv() {
               </ul>
             </>
           )}
-          <p className="pdv-muted">A instalação por este botão chega numa próxima etapa. Por enquanto a versão fica pronta, conferida e guardada.</p>
+          {!painel.aplicacaoLigada && <p className="pdv-muted">Esta loja ainda não tem o atualizador instalado: quem instalou o PDV precisa ligá-lo. A versão fica baixada e conferida.</p>}
+          {painel.aplicacaoLigada && !painel.emAndamento && !confirmando && (
+            <Button disabled={!condicoes?.pode} onClick={() => setConfirmando(true)}>Atualizar agora</Button>
+          )}
+          {painel.aplicacaoLigada && !painel.emAndamento && confirmando && (
+            <Aviso tom="aviso" titulo={`Atualizar o PDV para a versão ${disponivel.versao}?`}>
+              A loja para por alguns minutos e os aparelhos ficam fora do ar. Antes de trocar, o PDV faz uma cópia de segurança do banco; se algo der errado, volta sozinho para a versão {painel.versaoInstalada}.{" "}
+              <Button size="sm" disabled={pedindo} onClick={() => void atualizarAgora(disponivel.versao)}>{pedindo ? "Pedindo…" : "Sim, atualizar"}</Button>{" "}
+              <Button size="sm" variant="secondary" disabled={pedindo} onClick={() => setConfirmando(false)}>Agora não</Button>
+            </Aviso>
+          )}
         </article>
       )}
 

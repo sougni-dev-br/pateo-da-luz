@@ -1,7 +1,7 @@
 // Procura versão nova, baixa e confere (plano §3 e §4.2). Não instala nada: quem troca o programa é o atualizador (U5),
 // que confere de novo a MESMA cópia guardada aqui.
 //
-// Contrato com o atualizador (U5): enquanto existir o arquivo `aplicando` dentro de `config.pasta`, a procura não mexe
+// Contrato com o atualizador (U5): enquanto existir o arquivo `aplicando` dentro de `config.pasta/estado`, a procura não mexe
 // em nada (não baixa, não apaga, não grava): a cópia que está sendo instalada não pode sumir no meio da troca.
 import { chmodSync, existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -193,7 +193,7 @@ export function criarProcurador({ config, versaoInstalada, chavePublica, rede, a
       console.warn("Procura de atualização: estado ilegível:", erro instanceof Error ? erro.message : erro);
       return { ultimaProcura: null, ultimoErro: mensagemDoErro(erro), disponivel: null };
     }
-    if (existsSync(join(config.pasta, ARQUIVO_DE_TRAVA))) return publico(antes);
+    if (existsSync(join(config.pasta, "estado", ARQUIVO_DE_TRAVA))) return publico(antes);
 
     const agoraEm = agora().toISOString();
     let depois: Guardado;

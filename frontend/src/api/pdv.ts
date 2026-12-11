@@ -614,7 +614,13 @@ export type SituacaoDaLojaNoServidor = {
 /** Atualização do programa da loja (plano docs/pdv/PLANO_ATUALIZACAO.md, U3). Não há rota que aplique: isso é o U5. */
 export type AvisoDeAtualizacao = { disponivel: boolean; versao: string | null; obrigatoriaAte: string | null };
 export type CondicaoDeAtualizacao = { id: "turno" | "notas" | "impressao" | "disco"; ok: boolean; texto: string };
+export type ResultadoDaAtualizacao = { versao: string; resultado: "atualizada" | "voltou" | "recusada" | "falhou"; motivo: string; em: string };
 export type PainelDeAtualizacao = {
+  /** O atualizador está instalado nesta loja (sem ele, o botão não existe). */
+  aplicacaoLigada: boolean;
+  /** Há pedido ou troca em andamento: os aparelhos podem ficar fora do ar por alguns minutos. */
+  emAndamento: boolean;
+  resultado: ResultadoDaAtualizacao | null;
   ativa: boolean;
   problema: string | null;
   versaoInstalada: string;
@@ -631,6 +637,9 @@ export const atualizacaoDoPdv = {
   /** Do gestor: usa o nome e a senha da gestão. */
   painel: () => chamarAparelho<PainelDeAtualizacao>("/pdv-atualizacao", {}, { gestao: true }),
   procurar: () => chamarAparelho<PainelDeAtualizacao>("/pdv-atualizacao/procurar", json("POST"), { gestao: true }),
+  /** Pede a troca da versão que o gestor viu. O servidor confere as condições de novo. */
+  aplicar: (versao: string) => chamarAparelho<{ ok: true }>("/pdv-atualizacao/aplicar", json("POST", { versao }), { gestao: true }),
+  dispensarResultado: () => chamarAparelho<{ ok: true }>("/pdv-atualizacao/resultado/dispensar", json("POST"), { gestao: true }),
 };
 
 /** Só o aparelho pareado chama estas. Parear é a única sem token. */

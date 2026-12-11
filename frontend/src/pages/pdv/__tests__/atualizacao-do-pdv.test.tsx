@@ -6,11 +6,11 @@ import type { PainelDeAtualizacao } from "../../../api/pdv";
 import { AtualizacaoDoPdv, AvisoDoPrazo } from "../AtualizacaoDoPdv";
 import { dataEmPortugues, situacaoDoPrazo, useAvisoDeAtualizacao } from "../avisoDeAtualizacao";
 
-const api = vi.hoisted(() => ({ aviso: vi.fn(), painel: vi.fn(), procurar: vi.fn() }));
+const api = vi.hoisted(() => ({ aviso: vi.fn(), painel: vi.fn(), procurar: vi.fn(), aplicar: vi.fn(), dispensarResultado: vi.fn() }));
 vi.mock("../../../api/pdv", async (original) => ({ ...(await original<typeof import("../../../api/pdv")>()), atualizacaoDoPdv: api }));
 
 const emDia: PainelDeAtualizacao = {
-  ativa: true, problema: null, versaoInstalada: "1.0.0", canal: "estavel", ultimaProcura: "2027-01-11T09:00:00.000Z", ultimoErro: null, disponivel: null, condicoes: null,
+  aplicacaoLigada: true, emAndamento: false, resultado: null, ativa: true, problema: null, versaoInstalada: "1.0.0", canal: "estavel", ultimaProcura: "2027-01-11T09:00:00.000Z", ultimoErro: null, disponivel: null, condicoes: null,
 };
 const comNova: PainelDeAtualizacao = {
   ...emDia,
@@ -84,8 +84,81 @@ describe("painel do gestor", () => {
     expect(screen.getByText("Conserto da impressora")).toBeInTheDocument();
     expect(screen.getByLabelText("pendente").closest("li")).toHaveTextContent("O turno de caixa precisa estar fechado.");
     expect(screen.getByLabelText("em ordem").closest("li")).toHaveTextContent("Nenhuma nota fiscal pendente.");
-    // Este PR não instala: nenhum botão de atualizar.
-    expect(screen.queryByRole("button", { name: /atualizar agora/i })).toBeNull();
+    // Com uma condição pendente, o botão existe mas não deixa tocar.
+    expect(screen.getByRole("button", { name: "Atualizar agora" })).toBeDisabled();
+  });
+
+  const pronta: PainelDeAtualizacao = { ...comNova, condicoes: { pode: true, itens: [{ id: "turno", ok: true, texto: "Turno de caixa fechado." }] } };
+
+  test("Atualizar agora pede confirmação, avisa o que acontece e pede a troca da versão vista", async () => {
+    api.painel.mockResolvedValueOnce(pronta).mockResolvedValue({ ...pronta, emAndamento: true });
+    api.aplicar.mockResolvedValue({ ok: true });
+    render(<AtualizacaoDoPdv />);
+    fireEvent.click(await screen.findByRole("button", { name: "Atualizar agora" }));
+    expect(screen.getByText(/fora do ar/)).toBeInTheDocument();
+    expect(screen.getByText(/volta sozinho para a versão 1\.0\.0/)).toBeInTheDocument();
+    expect(api.aplicar).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sim, atualizar" }));
+
+    await waitFor(() => expect(api.aplicar).toHaveBeenCalledWith("1.2.0"));
+    expect(await screen.findByText("Atualizando, aguarde")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Atualizar agora" })).toBeNull();
+  });
+
+  test("Agora não fecha a confirmação sem pedir nada", async () => {
+    api.painel.mockResolvedValue(pronta);
+    render(<AtualizacaoDoPdv />);
+    fireEvent.click(await screen.findByRole("button", { name: "Atualizar agora" }));
+    fireEvent.click(screen.getByRole("button", { name: "Agora não" }));
+    expect(screen.getByRole("button", { name: "Atualizar agora" })).toBeInTheDocument();
+    expect(api.aplicar).not.toHaveBeenCalled();
+  });
+
+  test("se o servidor recusa, mostra o motivo e a confirmação continua", async () => {
+    api.painel.mockResolvedValue(pronta);
+    api.aplicar.mockRejectedValue(new Error("O turno de caixa precisa estar fechado."));
+    render(<AtualizacaoDoPdv />);
+    fireEvent.click(await screen.findByRole("button", { name: "Atualizar agora" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sim, atualizar" }));
+    expect(await screen.findByText(/turno de caixa precisa estar fechado/)).toBeInTheDocument();
+  });
+
+  test("sem atualizador instalado, não oferece o botão e diz por quê", async () => {
+    api.painel.mockResolvedValue({ ...pronta, aplicacaoLigada: false });
+    render(<AtualizacaoDoPdv />);
+    expect(await screen.findByText(/ainda não tem o atualizador instalado/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Atualizar agora" })).toBeNull();
+  });
+
+  test("mostra como terminou a última atualização e deixa dispensar", async () => {
+    const voltou = { versao: "1.2.0", resultado: "voltou" as const, motivo: "A versão nova não ficou saudável depois de ligada. A loja voltou para a versão 1.0.0.", em: "2027-01-11T09:00:00.000Z" };
+    api.painel.mockResolvedValue({ ...emDia, resultado: voltou });
+    api.dispensarResultado.mockResolvedValue({ ok: true });
+    render(<AtualizacaoDoPdv />);
+    expect(await screen.findByText("A atualização para 1.2.0 não deu certo")).toBeInTheDocument();
+    expect(screen.getByText(/A loja voltou para a versão 1\.0\.0/)).toBeInTheDocument();
+    api.painel.mockResolvedValue(emDia);
+    fireEvent.click(screen.getByRole("button", { name: "Entendi" }));
+    await waitFor(() => expect(screen.queryByText("A atualização para 1.2.0 não deu certo")).toBeNull());
+    expect(api.dispensarResultado).toHaveBeenCalledTimes(1);
+  });
+
+  test("durante a troca, acompanha em silêncio mesmo se o servidor sumir por uns instantes", async () => {
+    vi.useFakeTimers();
+    try {
+      api.painel.mockResolvedValueOnce({ ...pronta, emAndamento: true }).mockRejectedValueOnce(new Error("sem conexão")).mockResolvedValue({ ...emDia, resultado: { versao: "1.2.0", resultado: "atualizada", motivo: "A loja está na versão 1.2.0.", em: "2027-01-11T09:05:00.000Z" } });
+      render(<AtualizacaoDoPdv />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByText("Atualizando, aguarde")).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      expect(screen.getByText("Atualizando, aguarde")).toBeInTheDocument();
+      expect(screen.queryByText(/sem conexão/)).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      expect(screen.getByText("Atualizada para a versão 1.2.0")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("sem endereço configurado, explica e não oferece procurar", async () => {

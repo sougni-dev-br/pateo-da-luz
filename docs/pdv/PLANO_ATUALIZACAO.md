@@ -1,6 +1,6 @@
 # Shine PDV: atualização das instalações
 
-Plano de 11/12/2026, **aprovado pelo Eli** com as recomendações da seção 8. Feito: U1, U2, U3 e U4.
+Plano de 11/12/2026, **aprovado pelo Eli** com as recomendações da seção 8. Feito: U1, U2, U3, U4 e U5 (U5 testado com serviço simulado; falta o teste no mini-PC, U6).
 
 ## 1. O pedido
 
@@ -162,6 +162,20 @@ nos últimos 7 dias, e passado o prazo diz que a emissão pode ser recusada. Nad
 - Backup: `pg_dump` formato custom em `shine-pdv-<AAAAMMDDTHHMMSS>Z-<motivo>.dump` + `.json` (SHA-256, tamanho, versão do programa). Conferido com `pg_restore --list`, copiado e conferido no segundo meio. Senha só por `PGPASSWORD`. Diário automático dentro do programa (5 min depois de ligar e a cada hora, se o último diário tem mais de 24 h). Retenção: 14 diários, 5 de cada "antes-de-…", e o mais novo de cada tipo nunca sai.
 - Restauração: só se NADA entrou depois do backup (pedido, pagamento, nota, turno; contado duas vezes, antes e depois de guardar o estado de agora). Senão: voltar só o programa. Restaura de uma cópia conferida; o script gerado só pode ter SQL comum e blocos de dados (comandos do psql como `\!` são recusados); `DROP SCHEMA public` + recriação numa transação só; antes guarda um backup `antes-de-restaurar` (restaurar tem volta).
 - Revisão de segurança (agente independente), tratado: script com comandos do psql, data do manifesto (futuro/diferente do nome), arquivo trocado entre conferir e restaurar, venda no intervalo, retenção, lock_timeout. **Ainda por fazer (U5/U6):** ACL restrita na pasta de backups e do `DATABASE_URL`; manifesto assinado (HMAC com chave fora da pasta); conferir `--version` do `pg_restore`/`psql`; exigir PostgreSQL com `\restrict` (16.10+/17.6+) e papel do banco sem superusuário; limpar resíduos `.restauracao-*`/`*.parcial` ao ligar; conferência profunda dos dados do dump.
+
+## 6.3 O que o U5 fixou (atualizador; para o U6)
+
+**Como o gestor aciona.** Na aba Atualização, **Atualizar agora** (só com as condições em ordem e com o atualizador instalado) pede confirmação e chama `POST /api/pdv-atualizacao/aplicar { versao }`. A rota só confere (gestor, versão que ele viu, condições, nada em andamento), grava `pedido.json` (um só: o segundo toque é recusado) e dispara a tarefa agendada `PDV_ATUALIZADOR_TAREFA` (`schtasks /Run`). Quem troca é o **atualizador** (`dist/atualizador.js`), que confere tudo de novo por conta própria: assinatura, SHA-256, versão posterior, condições. A tela acompanha ("Atualizando, aguarde") e mostra o resultado, que o gestor dispensa com **Entendi**.
+
+**Variáveis do atualizador** (tarefa agendada): `PDV_INSTALACAO_DIR` (tem `versoes\X.Y.Z\` e `atual.json`), `PDV_ATUALIZACAO_DIR`, `PDV_ATUALIZACAO_CANAL`, `PDV_SERVICO_NOME`, `PDV_VERSAO_INICIAL` (só até existir `atual.json`), `DATABASE_URL`, `PDV_BACKUP_DIR` (+ `PDV_PG_BIN`), `PORT`. No programa da loja: `PDV_ATUALIZADOR_TAREFA`.
+
+**Passos e volta.** Abre o pacote (leitor próprio de tar: só arquivo e pasta comuns, nome seguro, limites) em `versoes\X.novo` → confere `package.json` e `dist\loja.js` → para o serviço (`sc.exe`) → backup `antes-de-atualizar` (cópia no segundo meio configurada que falhou = não segue) → `prisma migrate deploy` com o Node e o Prisma do pacote novo → grava `atual.json` (`{versao, anterior}`) → liga → confere `/api/health` (versão certa) e uma consulta ao banco. Qualquer falha: para, reaponta para a anterior (só se ela existe de verdade), **restaura o banco só se nada foi vendido depois do backup** (senão volta só o programa e diz por quê), liga a anterior, confere a saúde e remove a pasta incompleta. Se a anterior também não sobe, o resultado é `falhou`, pedindo ajuda. Queda de energia: ao rodar de novo, o atualizador lê `estado\aplicando` e termina (se a versão nova está de pé) ou desfaz. Ficam no disco a versão em uso e a anterior.
+
+**Onde fica cada coisa** (para o ACL do U6): `PDV_ATUALIZACAO_DIR\estado\` é só do atualizador (`aplicando`, `resultado.json`, `atualizador.lock`, `em-uso\` com a cópia do pacote conferido); o programa da loja só **lê** (a procura respeita `estado\aplicando`). `baixados\`, `pedido.json` e `dispensado.json` o programa da loja escreve.
+
+**Revisão de segurança (agente independente), tratado no código:** o pacote é conferido e usado na MESMA leitura (cópia para `estado\em-uso`); registro de troca forjado (versão de destino não posterior, versão para onde voltar sem programa, apagar a versão em uso) não derruba a loja; um atualizador por vez (bloqueio com PID); pedido descartado se chega no meio de outra troca; pedido gravado de forma exclusiva; o filho que roda as migrations recebe só `DATABASE_URL`, `PATH`, etc.; `PDV_VERSAO_INICIAL` obrigatória sem ponteiro; nomes de serviço/tarefa só alfanuméricos no começo; caracteres de controle e nomes 8.3 recusados no pacote; pastas contam no limite; senha codificada mascarada.
+
+**U6 precisa (ACL e instalação) — ainda NÃO feito:** `C:\ShinePDV` (raiz, `versoes\`, `dados\`, `PDV_BACKUP_DIR`) e `PDV_ATUALIZACAO_DIR\estado\` graváveis só por SYSTEM e administradores (o resto da pasta das atualizações, gravável pelo usuário do serviço); tarefa agendada com `MultipleInstancesPolicy=IgnoreNew`, rodando o `dist/atualizador.js` da versão em uso também ao ligar o computador (recuperação); o serviço lendo `atual.json` para escolher qual `versoes\X\dist\loja.js` ligar; usuário do banco sem superusuário e `migrate deploy` com usuário reduzido; tela "Atualizando, aguarde" nos aparelhos enquanto o programa está parado (hoje só a gestão acompanha); teste de atualização e de falha no mini-PC; política de migration que só acrescenta conferida no pipeline de publicação.
 
 ## 7. Fora deste plano
 

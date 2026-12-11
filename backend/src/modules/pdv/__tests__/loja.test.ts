@@ -75,6 +75,15 @@ describe("pacote do comando de backup", () => {
   });
 });
 
+describe("pacote do atualizador", () => {
+  const { arquivos } = pacoteDe("atualizador.ts");
+
+  it("também não leva nada do ERP", () => {
+    expect(arquivos.filter((a) => !/^(atualizador\.ts$|config\/|shared\/|modules\/pdv\/|modules\/fiscal\/)/.test(a))).toEqual([]);
+    expect(arquivos).not.toContain("modules/pdv/erp/ponte-erp.ts");
+  });
+});
+
 describe("ponte com o ERP sem padrão", () => {
   it("sem registro, dá erro em vez de cair calada na ponte vazia", () => {
     usarPonte(null);

@@ -107,7 +107,8 @@ export function casosDoServidorDaLoja(como: Como, { gerenteId, pin, caixaId, sen
     const depois = (await loja.post("/api/pdv-atualizacao/procurar").set(gestor(gerenteId, pin)).expect(200)).body;
     expect(procuras).toBe(1);
     expect(depois.ultimaProcura).toBe("2027-01-11T09:00:00.000Z");
-    // A atualização não aplica nada daqui: não existe rota para isso neste PR.
-    await loja.post("/api/pdv-atualizacao/aplicar").set(gestor(gerenteId, pin)).expect(404);
+    // Sem atualizador instalado nesta loja, o botão não faz nada: diz por quê. (O pedido em si: aplicar-atualizacao.test.ts.)
+    await loja.post("/api/pdv-atualizacao/aplicar").set(gestor(gerenteId, pin)).send({ versao: "9.9.9" }).expect(409);
+    await loja.post("/api/pdv-atualizacao/aplicar").set(aparelho).send({ versao: "9.9.9" }).expect(401);
   });
 }

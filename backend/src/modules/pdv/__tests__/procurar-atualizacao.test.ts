@@ -294,7 +294,8 @@ describe("cópia guardada e estado (revisão de segurança do U3)", () => {
 
   it("com o arquivo `aplicando` no lugar, a procura não mexe em nada", async () => {
     await montar().procurador.procurar();
-    writeFileSync(join(pasta, ARQUIVO_DE_TRAVA), "");
+    mkdirSync(join(pasta, "estado"), { recursive: true });
+    writeFileSync(join(pasta, "estado", ARQUIVO_DE_TRAVA), "");
     const antes = readFileSync(join(pasta, "estado.json"), "utf8");
     servidor.manifesto = manifestoDe({ versao: "1.3.0", mudancas: ["Outra"] });
     const { procurador, pedidos } = montar({ instalada: "1.2.0" });

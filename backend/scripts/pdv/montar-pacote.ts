@@ -60,7 +60,7 @@ function conferirPedido() {
 function copiarPrograma(destino: string, trabalho: string) {
   const build = join(trabalho, "build");
   rodar(process.execPath, [join(BACKEND, "node_modules/typescript/bin/tsc"), "-p", ".", "--outDir", build], BACKEND);
-  const { arquivos, pacotes } = alcancados(build, ["loja.js", "loja-comando.js", "loja-backup.js"]);
+  const { arquivos, pacotes } = alcancados(build, ["loja.js", "loja-comando.js", "loja-backup.js", "atualizador.js"]);
   for (const arquivo of arquivos) cpSync(join(build, arquivo), join(destino, "dist", arquivo));
   cpSync(join(BACKEND, "src/modules/fiscal/xsd"), join(destino, "dist/modules/fiscal/xsd"), { recursive: true });
   cpSync(join(BACKEND, "prisma/schema.prisma"), join(destino, "prisma/schema.prisma"));

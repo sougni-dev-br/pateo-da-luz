@@ -1,0 +1,97 @@
+// Liga a troca de versão ao computador de verdade: serviço do Windows, backup, migrations, saúde. O que muda de
+// loja para loja vem do ambiente (variáveis), no mesmo estilo do programa da loja.
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { appendFile } from "node:fs/promises";
+import { join, posix, win32 } from "node:path";
+
+import { prisma } from "../../../../config/database.js";
+import { fazerBackup } from "../../backup/backup.js";
+import { conexaoDe } from "../../backup/conexao.js";
+import { ErroDeBackup, executarProgramaDoPg, limpar } from "../../backup/executar.js";
+import { restaurarBackup } from "../../backup/restaurar.js";
+import { contarMovimentoDaLoja, dependenciasDoBackup } from "../../backup/servico.js";
+import { CHAVE_PUBLICA_DO_PDV } from "../chave-publica.js";
+import { lerCondicoesDaLoja } from "../condicoes-da-loja.js";
+import type { Manifesto } from "../manifesto.js";
+import { descrever } from "./descrever.js";
+import { conferirSaude } from "./saude.js";
+import { criarControleDoServico } from "./servico-windows.js";
+import { extrairPacote } from "./tar.js";
+import type { Ambiente } from "./troca.js";
+
+type Variaveis = Record<string, string | undefined>;
+
+const completo = (c: string) => win32.isAbsolute(c) || posix.isAbsolute(c);
+const esperar = (ms: number) => new Promise<void>((resolver) => setTimeout(resolver, ms));
+
+export function problemasDoAtualizador(env: Variaveis): string[] {
+  const problemas: string[] = [];
+  for (const nome of ["PDV_INSTALACAO_DIR", "PDV_ATUALIZACAO_DIR"]) {
+    if (!env[nome] || !completo(env[nome]!)) problemas.push(`${nome} precisa ser um caminho completo.`);
+  }
+  // Sem ponteiro (primeira troca), a versão em uso tem de ser dita: adivinhar poderia aceitar uma versão mais antiga.
+  if (!/^\d+\.\d+\.\d+$/.test(env.PDV_VERSAO_INICIAL ?? "") && !(env.PDV_INSTALACAO_DIR && existsSync(join(env.PDV_INSTALACAO_DIR, "atual.json")))) {
+    problemas.push("Defina PDV_VERSAO_INICIAL com a versão instalada (ex.: 0.1.0): ainda não existe atual.json.");
+  }
+  if (!env.PDV_SERVICO_NOME) problemas.push("Defina PDV_SERVICO_NOME com o nome do serviço do PDV.");
+  if (!env.DATABASE_URL) problemas.push("Defina DATABASE_URL com o banco da loja.");
+  if (!dependenciasDoBackup(env as NodeJS.ProcessEnv).dependencias) problemas.push("O backup precisa estar ligado (PDV_BACKUP_DIR): sem backup a troca não começa.");
+  return problemas;
+}
+
+const executarSemSaida = (programa: string, args: string[]) => new Promise<string>((resolver, rejeitar) => {
+  execFile(programa, args, { windowsHide: true, timeout: 120_000 }, (erro, saida) => (erro && !saida ? rejeitar(erro) : resolver(saida)));
+});
+
+export function criarAmbienteReal(env: Variaveis = process.env): Ambiente {
+  const raiz = env.PDV_INSTALACAO_DIR!;
+  const pasta = env.PDV_ATUALIZACAO_DIR!;
+  const canal = (env.PDV_ATUALIZACAO_CANAL?.trim() || "estavel") as Manifesto["canal"];
+  const backup = dependenciasDoBackup(env as NodeJS.ProcessEnv).dependencias!;
+  const senhaDoBanco = conexaoDe(env.DATABASE_URL!).senha;
+  const porta = Number(env.PORT ?? 3334);
+
+  return {
+    raiz,
+    pasta,
+    chavePublica: CHAVE_PUBLICA_DO_PDV,
+    canal,
+    agora: () => new Date(),
+    versaoInicial: env.PDV_VERSAO_INICIAL ?? "",
+    condicoes: (tamanhoDoPacote) => lerCondicoesDaLoja(pasta, tamanhoDoPacote),
+    servico: criarControleDoServico(env.PDV_SERVICO_NOME!, executarSemSaida, esperar),
+    backup: async () => {
+      const { info, copia } = await fazerBackup("antes-de-atualizar", backup);
+      return { arquivo: info.arquivo, copia };
+    },
+    restaurar: async (arquivo) => { await restaurarBackup(arquivo, { ...backup, contarMovimento: contarMovimentoDaLoja }); },
+    extrair: (pacote, destino) => extrairPacote(pacote, destino),
+    migrar: async (pastaDaVersao) => {
+      // O Node e o Prisma são os do pacote novo: é a versão nova que sabe aplicar as migrations dela.
+      const node = join(pastaDaVersao, "node", process.platform === "win32" ? "node.exe" : "node");
+      try {
+        await executarProgramaDoPg(
+          existsSync(node) ? node : process.execPath,
+          [join("node_modules", "prisma", "build", "index.js"), "migrate", "deploy", "--schema", join("prisma", "schema.prisma")],
+          // PGPASSWORD só serve para a mensagem de erro sair sem a senha.
+          // O programa do pacote recebe só o que precisa, não tudo o que a tarefa tem no ambiente.
+          { DATABASE_URL: env.DATABASE_URL, SystemRoot: env.SystemRoot, PATH: env.PATH, TEMP: env.TEMP, TZ: "UTC", PGPASSWORD: senhaDoBanco },
+          pastaDaVersao,
+        );
+      } catch (erro) {
+        throw new ErroDeBackup(`As migrations do banco falharam: ${limpar(descrever(erro), senhaDoBanco)}`);
+      }
+    },
+    saude: (versao) => conferirSaude(versao, {
+      url: `http://127.0.0.1:${porta}`,
+      esperar,
+      bancoResponde: () => prisma.$queryRaw`select 1`.then(() => true, () => false),
+    }),
+    registrar: (linha) => {
+      const texto = `${new Date().toISOString()} ${linha}`;
+      console.log(texto);
+      appendFile(join(pasta, "atualizador.log"), `${texto}\n`).catch(() => undefined);
+    },
+  };
+}
