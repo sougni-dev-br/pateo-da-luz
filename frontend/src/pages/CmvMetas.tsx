@@ -416,8 +416,8 @@ export function CmvMetas() {
               cadastro={cadastro}
               carregando={carregando}
               mesAtual={mesDeHoje}
-              podeAlterar={hasPermission("cmv-real", "create") && hasPermission("cmv-real", "edit")}
-              podeRemover={hasPermission("cmv-real", "delete")}
+              podeAlterar={hasPermission("cmv-metas", "create") && hasPermission("cmv-metas", "edit")}
+              podeRemover={hasPermission("cmv-metas", "delete")}
               onAlterar={alterarMeta}
               onRemover={(g, f) => void remover(g, f)}
             />

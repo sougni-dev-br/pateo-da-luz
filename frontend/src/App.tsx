@@ -221,7 +221,7 @@ const sections = [
   { id: "cards", label: "Cartões", icon: CreditCard, showInSidebar: true, group: "Financeiro", path: "/financeiro/cartoes", matchers: ["/financeiro/cartoes"] },
   { id: "cash", label: "Caixa", icon: BadgeDollarSign, showInSidebar: true, group: "Financeiro", path: "/financeiro/caixa", matchers: ["/financeiro/caixa"] },
   { id: "cmv-real", label: "CMV Real", icon: Calculator, showInSidebar: true, group: "CMV", path: "/cmv/real", matchers: ["/cmv/real"] },
-  { id: "cmv-metas", label: "Metas de CMV", icon: Target, showInSidebar: true, group: "CMV", path: "/cmv/metas", matchers: ["/cmv/metas"], permissionId: "cmv-real", description: "Meta de CMV % por mês e por setor: realizado, projeção e quanto ainda dá para comprar", hidePageHeader: true },
+  { id: "cmv-metas", label: "Metas de CMV", icon: Target, showInSidebar: true, group: "CMV", path: "/cmv/metas", matchers: ["/cmv/metas"], description: "Meta de CMV % por mês e por setor: realizado, projeção e quanto ainda dá para comprar", hidePageHeader: true },
   // O matcher precisa cobrir /:yearMonth, senao "Mes anterior" e "Proximo mes"
   // saem da secao: findSectionByPath casa com end:true, o guard nao acha secao
   // nenhuma e redireciona em silencio para o fallback. Na pratica a tela ficava
@@ -240,9 +240,9 @@ const sections = [
   { id: "requisitions", label: "Requisições", icon: ClipboardCheck, showInSidebar: true, group: "Estoque", path: "/estoque/requisicoes", matchers: ["/estoque/requisicoes"] },
   // Rotina do estoquista: produtos sem conversão de unidade cadastrada. A permissão é a de Requisições: quem requisita
   // e quem acerta a unidade são as mesmas pessoas, e o servidor mapeia /inventory/requisitions/conversions para ela.
-  { id: "inventory-conversions", label: "Conversões", icon: Scale, showInSidebar: true, group: "Estoque", path: "/estoque/conversoes", matchers: ["/estoque/conversoes"], permissionId: "requisitions", description: "Produtos que ainda não têm a conversão de unidade cadastrada: quanto pesa 1 peça, quantas unidades tem 1 caixa" },
+  { id: "inventory-conversions", label: "Conversões", icon: Scale, showInSidebar: true, group: "Estoque", path: "/estoque/conversoes", matchers: ["/estoque/conversoes"], description: "Produtos que ainda não têm a conversão de unidade cadastrada: quanto pesa 1 peça, quantas unidades tem 1 caixa" },
   { id: "dishes", label: "Fichas Técnicas", icon: ChefHat, showInSidebar: true, group: "Cardápio", path: "/cardapio/fichas-tecnicas", matchers: ["/cardapio/fichas-tecnicas"] },
-  { id: "radar-insumos", label: "Radar de insumos", icon: TrendingUp, showInSidebar: true, group: "Cardápio", path: "/cardapio/radar-insumos", matchers: ["/cardapio/radar-insumos"], permissionId: "inventory-costs", description: "Quais insumos subiram ou caíram nas compras e quanto muda o custo das fichas se um for trocado por outro" },
+  { id: "radar-insumos", label: "Radar de insumos", icon: TrendingUp, showInSidebar: true, group: "Cardápio", path: "/cardapio/radar-insumos", matchers: ["/cardapio/radar-insumos"], description: "Quais insumos subiram ou caíram nas compras e quanto muda o custo das fichas se um for trocado por outro" },
   { id: "buffet-plates", label: "Plaquinhas do buffet", icon: Tags, showInSidebar: true, group: "Cardápio", path: "/cardapio/plaquinhas", matchers: ["/cardapio/plaquinhas"], description: "Monte a lista do buffet ou do coffee break e imprima as plaquinhas em português e inglês" },
   { id: "dre", label: "DRE Gerencial", icon: BarChart3, showInSidebar: true, group: "Financeiro", path: "/financeiro/dre", matchers: ["/financeiro/dre"] },
   { id: "tax-payments", label: "Impostos e Guias", icon: ScrollText, showInSidebar: true, group: "Financeiro", path: "/financeiro/impostos", matchers: ["/financeiro/impostos"] },
@@ -257,10 +257,10 @@ const sections = [
   { id: "employees", label: "Funcionários", icon: UsersIcon, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.funcionarios, matchers: [ROTAS_RH.funcionarios, ROTAS_RH.importarFicha, "/pessoal", "/pessoal/funcionarios"], description: "Cadastro de funcionários — base para escala, VT e folha de pagamento" },
   { id: "employee-forms", label: "Fichas cadastrais", icon: FileUser, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.fichas, matchers: [ROTAS_RH.fichas, `${ROTAS_RH.fichas}/:id`], description: "Link para a pessoa preencher a ficha e mandar os documentos pelo celular; conferência, impressão e admissão" },
   { id: "schedule", label: "Escala", icon: CalendarDays, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.escala, matchers: [ROTAS_RH.escala, "/pessoal/escala"], description: "Escala mensal de folgas (6×1 / 5×2) — domingos e feriados destacados; base para o cálculo do VT" },
-  // Férias: período e prazo calculados da data de registro; usa a permissão da Folha ("payroll"),
-  // a mesma das rotas /payroll/ferias.
-  { id: "ferias", label: "Férias", icon: Palmtree, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.ferias, matchers: [ROTAS_RH.ferias], permissionId: "payroll", description: "Programação de férias: período aquisitivo, prazo para gozo, alerta de vencimento e datas decididas" },
-  { id: "brindes", label: "Brindes", icon: Gift, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.brindes, matchers: [ROTAS_RH.brindes], permissionId: "payroll", description: "Brinde de Natal e outras datas: lista dos funcionários ativos e quem já recebeu, com data e PDF para a assinatura de quem retira" },
+  // Férias: período e prazo calculados da data de registro; módulo próprio ("ferias"), o mesmo
+  // das rotas /payroll/ferias, para o admin liberar sem abrir a Folha inteira.
+  { id: "ferias", label: "Férias", icon: Palmtree, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.ferias, matchers: [ROTAS_RH.ferias], description: "Programação de férias: período aquisitivo, prazo para gozo, alerta de vencimento e datas decididas" },
+  { id: "brindes", label: "Brindes", icon: Gift, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.brindes, matchers: [ROTAS_RH.brindes], description: "Brinde de Natal e outras datas: lista dos funcionários ativos e quem já recebeu, com data e PDF para a assinatura de quem retira" },
   // Ocorrências descontam pontos da gorjeta do ciclo; módulo próprio para o admin liberar a quem registra.
   { id: "employee-occurrences", label: "Ocorrências", icon: ShieldAlert, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.ocorrencias, matchers: [ROTAS_RH.ocorrencias], description: "Atrasos, uniforme e outras situações da equipe: cada ocorrência desconta pontos da gorjeta do ciclo" },
   // A antiga "Folha e VT" virou três telas; as três usam a permissão da Folha ("payroll"),
