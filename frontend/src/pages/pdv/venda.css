@@ -125,3 +125,11 @@ main.sh-atendimento.pdv { min-height: 100dvh; padding: 0 0 env(safe-area-inset-b
 .sh-venda .pdv-parte { min-height: var(--sh-alvo-xg); }
 .sh-venda .pdv-sem-cupom { min-height: var(--sh-alvo); }
 .sh-venda .sh-campo { flex: 1 1 160px; }
+
+/* ── Quantas pessoas (ao pedir a conta) ── */
+.sh-pessoas { display: flex; flex-direction: column; gap: var(--sh-esp-4); }
+/* O foco inicial fica no bloco (não num botão): sem contorno em volta dele. */
+.sh .sh-pessoas:focus, .sh .sh-pessoas:focus-visible { outline: none; }
+.sh-pessoas__grade { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sh-esp-2); }
+.sh-pessoas__outro { display: flex; align-items: flex-end; gap: var(--sh-esp-2); }
+.sh-pessoas__outro .sh-campo { flex: 1; min-width: 0; }

@@ -998,3 +998,12 @@ ALTER TABLE "PdvItemPedido"
 ALTER TABLE "PdvCategoria" DROP COLUMN IF EXISTS "setor";
 DROP TYPE IF EXISTS "PdvSetor";
 ```
+
+## Pessoas informadas (`20261229090000_pdv_pessoas_informadas`)
+
+Só acrescenta a coluna `PdvComanda.pessoasInformadas` (e marca as contas em que alguém mudou o número de pessoas).
+Para voltar o código, não é preciso mexer no banco. Para remover a coluna (perde a marca):
+
+```sql
+ALTER TABLE "PdvComanda" DROP COLUMN IF EXISTS "pessoasInformadas";
+```

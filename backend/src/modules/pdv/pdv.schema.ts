@@ -74,7 +74,8 @@ export const abrirComandaSchema = z.object({
   mesaId: id.optional(),
   /** Número da comanda que o cliente carrega. Sem mesa e sem cartão é balcão. */
   cartao: z.number().int().min(1).max(9999).optional(),
-  pessoas: z.number().int().min(1).max(99).default(1),
+  // Sem valor padrão aqui: é a ausência que diz que ninguém informou.
+  pessoas: z.number().int().min(1).max(99).optional(),
   /** Legado da Fase 1: a sessão agora vem do cabeçalho X-Pdv-Sessao; se vier aqui, tem de ser a mesma. */
   sessaoId: id.optional(),
 }).refine((d) => !(d.mesaId && d.cartao), { message: "Escolha mesa ou comanda, não os dois.", path: ["cartao"] });

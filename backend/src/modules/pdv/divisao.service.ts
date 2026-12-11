@@ -82,7 +82,8 @@ export async function dividirPedido(pedidoId: string, dados: { clientId: string;
       where: { id: pedidoId },
       data: { status: "DIVIDIDA", subtotal: totais.subtotal, taxaServicoValor: totais.taxaServico, descontoValor: totais.desconto, total: totais.total },
     });
-    await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { pessoas: dados.pessoas } });
+    // Partes não são clientes: três que racham em duas continuam três.
+    if (!pedido.comanda.pessoasInformadas) await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { pessoas: dados.pessoas } });
     await registrarEvento(tx, autor, {
       chave: chaveDoEvento(dados.clientId), tipo: "CONTA_DIVIDIDA", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId,
       depois: { pessoas: dados.pessoas, total: comoTexto(totais.total), partes: partes.map((p) => comoTexto(p.total)) },
@@ -150,7 +151,9 @@ export async function redividir(
     // As partes novas seguem a numeração das que ficaram (as substituídas liberam a ordem: índice parcial).
     const ultimaOrdem = await tx.pdvParte.aggregate({ where: { pedidoId, status: { not: "SUBSTITUIDA" } }, _max: { ordem: true } });
     await gravarPartes(tx, pedidoId, nova.id, partes, (ultimaOrdem._max.ordem ?? 0) + 1);
-    await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { pessoas: fechadas.length + dados.pessoas } });
+    if (!pedido.comanda.pessoasInformadas) {
+      await tx.pdvComanda.update({ where: { id: pedido.comandaId }, data: { pessoas: fechadas.length + dados.pessoas } });
+    }
     await registrarEvento(tx, autor, {
       chave: chaveDoEvento(dados.clientId), tipo: "DIVISAO_REFEITA", turnoId: pedido.turnoId, pedidoId, comandaId: pedido.comandaId,
       supervisorId, motivo: dados.motivo,

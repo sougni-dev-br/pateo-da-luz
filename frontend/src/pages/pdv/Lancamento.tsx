@@ -9,6 +9,7 @@ import { ContaDoPedido, quantidadeDoItem } from "./ContaDoPedido";
 import { DialogosDaConta, type Dialogo } from "./DialogosDaConta";
 import { Fechamento } from "./Fechamento";
 import { useImpressaoDaPreConta } from "./ImpressaoPreConta";
+import { PessoasDaConta } from "./PessoasDaConta";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { Rascunho, valorDaLinha, type LinhaDoRascunho } from "./Rascunho";
 import { tentar, useAcao } from "./useAcao";
@@ -68,10 +69,11 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
   const celular = useCelular();
   // A grade de nomes abre por cima da tela: a folha da conta sai da frente (o rascunho fica).
   useEffect(() => {
-    const recolher = () => setAbaMobile("produtos");
+    const recolher = () => { setAbaMobile("produtos"); setSeguirComPessoas(null); };
     window.addEventListener(EVENTO_IDENTIFICACAO_NECESSARIA, recolher);
     return () => window.removeEventListener(EVENTO_IDENTIFICACAO_NECESSARIA, recolher);
   }, []);
+  const [seguirComPessoas, setSeguirComPessoas] = useState<((conta: Pedido) => void) | null>(null);
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [catalogo, setCatalogo] = useState<CatalogoDados | null>(null);
   const [erroCatalogo, setErroCatalogo] = useState<string | null>(null);
@@ -117,13 +119,6 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
     return () => { ativo = false; };
   }, []);
 
-  // A comanda foi juntada em outra: o pedido daqui foi cancelado, segue para o destino.
-  const atualizar = useCallback((proximo: Pedido) => {
-    gravacoes.current += 1;
-    if (proximo.id !== pedidoId) aoTrocarDeConta(proximo.id);
-    else setPedido(proximo);
-  }, [pedidoId, aoTrocarDeConta]);
-
   const aberto = pedido?.status === "ABERTO";
 
   const escolher = useCallback((produto: ProdutoDoCatalogo, quantidade = 1) => {
@@ -151,11 +146,39 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
     void pdv.pedido(pedido.id).then(setPedido).catch(() => undefined);
   }, [pedido, rascunho, ocupado, rodar, setErro]);
 
-  const preConta = useCallback(async () => {
+  // A comanda foi juntada em outra: o pedido daqui foi cancelado, segue para o destino.
+  const atualizar = useCallback((proximo: Pedido) => {
+    gravacoes.current += 1;
+    if (proximo.id !== pedidoId) aoTrocarDeConta(proximo.id);
+    else setPedido(proximo);
+  }, [pedidoId, aoTrocarDeConta]);
+
+  // Pessoas (os clientes dos relatórios): perguntadas quando a conta é pedida. Balcão já vem informado.
+  const naoSabe = useRef<string | null>(null);
+  const comPessoas = useCallback((seguir: (conta: Pedido) => void) => {
     if (!pedido) return;
-    const conta = await rodar(() => pdv.preConta(pedido.id, pedido.comanda.pessoas));
-    if (conta) imprimir(conta);
-  }, [pedido, rodar, imprimir]);
+    const perguntar = pedido.status === "ABERTO" && pedido.comanda.pessoasInformadas === false && naoSabe.current !== pedido.comanda.id;
+    if (perguntar) setSeguirComPessoas(() => seguir);
+    else seguir(pedido);
+  }, [pedido]);
+  const responderPessoas = async (pessoas: number | null) => {
+    const seguir = seguirComPessoas;
+    setSeguirComPessoas(null);
+    if (!pedido || !seguir) return;
+    if (pessoas === null) {
+      naoSabe.current = pedido.comanda.id;
+      seguir(pedido);
+      return;
+    }
+    const informada = await rodar(() => pdv.pessoas(pedido.comanda.id, pessoas));
+    if (informada) { atualizar(informada); seguir(informada); }
+  };
+
+  const preConta = useCallback(() => comPessoas((atual) => {
+    void rodar(() => pdv.preConta(atual.id, atual.comanda.pessoas)).then((conta) => { if (conta) imprimir(conta); });
+  }), [comPessoas, rodar, imprimir]);
+  const pedirAConta = () => comPessoas((atual) => void rodar(async () => setPedido(await pdv.pedirConta(atual.comanda.id))));
+  const irParaOPagamento = useCallback(() => comPessoas(() => { setPainel("pagar"); setAbaMobile("conta"); }), [comPessoas]);
 
   const ultimoDoRascunho = (delta: number) => setRascunho((atual) => {
     const ultimo = atual[atual.length - 1];
@@ -180,8 +203,8 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
         else if (erro === AVISO_DO_RASCUNHO) mostrarAviso();
         else setErro(AVISO_DO_RASCUNHO);
       }
-      else if (acao === "pre-conta") void preConta();
-      else if (acao === "pagar" && aberto) { setPainel("pagar"); setAbaMobile("conta"); }
+      else if (acao === "pre-conta") preConta();
+      else if (acao === "pagar" && aberto) irParaOPagamento();
       else if (acao === "lancar") void lancar();
       else if (acao === "mais") ultimoDoRascunho(1);
       else if (acao === "menos") ultimoDoRascunho(-1);
@@ -189,7 +212,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
     };
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
-  }, [dialogo, autorizacao, preConta, lancar, aberto, painel, rascunho.length, aoVoltar, setErro, ocupado, erro, mostrarAviso]);
+  }, [dialogo, autorizacao, preConta, irParaOPagamento, lancar, aberto, painel, rascunho.length, aoVoltar, setErro, ocupado, erro, mostrarAviso]);
 
   if (!pedido) {
     return erro
@@ -255,7 +278,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
       </div>
       <div className="pdv-conta-abas" role="tablist" aria-label="Conta ou pagamento">
         <button type="button" role="tab" aria-selected={painel === "conta"} onClick={() => setPainel("conta")}><Receipt size={18} aria-hidden /> Conta</button>
-        <button type="button" role="tab" aria-selected={painel === "pagar"} onClick={() => setPainel("pagar")} disabled={pedido.status === "CANCELADO"}><CreditCard size={18} aria-hidden /> Pagar (F4)</button>
+        <button type="button" role="tab" aria-selected={painel === "pagar"} onClick={irParaOPagamento} disabled={pedido.status === "CANCELADO"}><CreditCard size={18} aria-hidden /> Pagar (F4)</button>
       </div>
 
       {painel === "conta" ? (
@@ -276,9 +299,9 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
                 onClick={() => void rodar(async () => setPedido(await pdv.enviar(pedido.id, naoEnviados)))}>
                 Enviar para produção{naoEnviados.length ? ` (${naoEnviados.length})` : ""}
               </Botao>
-              <Botao variante="secundario" icone={<Printer size={18} aria-hidden />} onClick={() => void preConta()} disabled={ocupado}>Pré-conta (F2)</Botao>
+              <Botao variante="secundario" icone={<Printer size={18} aria-hidden />} onClick={preConta} disabled={ocupado}>Pré-conta (F2)</Botao>
               <Botao variante="secundario" icone={<FileText size={18} aria-hidden />} disabled={ocupado || pedido.comanda.status === "CONTA_PEDIDA"}
-                onClick={() => void rodar(async () => setPedido(await pdv.pedirConta(pedido.comanda.id)))}>Pedir a conta</Botao>
+                onClick={pedirAConta}>Pedir a conta</Botao>
               <details className="sh-mais">
                 <summary>Mais ações</summary>
                 <div>
@@ -346,6 +369,8 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
 
       <DialogosDaConta dialogo={dialogo} configuracao={configuracao} pedido={pedido} aoFechar={() => setDialogo(null)} aoAtualizar={atualizar} pedirAutorizacao={setAutorizacao} />
       <PinDeSupervisor pedido={autorizacao} aoFechar={() => setAutorizacao(null)} />
+      <PessoasDaConta aberta={seguirComPessoas !== null}
+        aoResponder={(pessoas) => void responderPessoas(pessoas)} aoFechar={() => setSeguirComPessoas(null)} />
       {portal}
     </div>
   );
