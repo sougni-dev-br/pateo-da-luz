@@ -5,7 +5,7 @@ import type { PdvFormaPagamento, PdvSetor, PdvUnidade, Prisma } from "@prisma/cl
 
 import { prisma } from "../../../config/database.js";
 import { arredondar, dinheiro, percentualDe, somar, ZERO, type Dinheiro } from "../../../shared/dinheiro.js";
-import { dataDaColuna } from "../../../shared/fuso-sp.js";
+import { dataDaColuna, diaDaColuna, horaEmSaoPaulo } from "../../../shared/fuso-sp.js";
 
 export type TipoDeConta = "MESA" | "COMANDA" | "BALCAO";
 /** Um turno, ou um período de dias operacionais com os filtros do relatório. */
@@ -24,7 +24,7 @@ export function turnosDoRecorte(recorte: Recorte): Prisma.TurnoCaixaWhereInput {
   return { dataOperacional: { gte: dataDaColuna(recorte.de), lte: dataDaColuna(recorte.ate) }, ...(recorte.turno ? { numero: recorte.turno } : {}) };
 }
 
-function pedidosDoRecorte(recorte: Recorte): Prisma.PdvPedidoWhereInput {
+export function pedidosDoRecorte(recorte: Recorte): Prisma.PdvPedidoWhereInput {
   if ("turnoId" in recorte) return { turnoId: recorte.turnoId };
   return {
     dataOperacional: { gte: dataDaColuna(recorte.de), lte: dataDaColuna(recorte.ate) },
@@ -52,8 +52,9 @@ const dividido = (valor: Dinheiro, por: number) => (por > 0 ? arredondar(valor.d
 async function contasFechadas(where: Prisma.PdvPedidoWhereInput) {
   return prisma.pdvPedido.findMany({
     where: { AND: [where, { status: "FECHADO" }] },
+    orderBy: { fechadoEm: "asc" },
     select: {
-      comandaId: true, subtotal: true, total: true, descontoValor: true, acrescimoValor: true,
+      comandaId: true, dataOperacional: true, fechadoEm: true, subtotal: true, total: true, descontoValor: true, acrescimoValor: true,
       taxaServicoValor: true, taxaServicoPercentual: true, taxaServicoRemovida: true,
       comanda: { select: { pessoas: true, pessoasInformadas: true } },
       itens: {
@@ -119,6 +120,41 @@ function setores(fechadas: Fechada[]) {
   return ORDEM_DOS_SETORES.filter((s) => porSetor.has(s)).map((setor) => ({ setor, ...porSetor.get(setor)! }));
 }
 
+type Ponto = { liquido: Dinheiro; contas: number; clientes: number };
+
+/** Agrupa as contas fechadas. Clientes são os informados (como no cartão), no primeiro grupo em que a comanda aparece. */
+function agrupar<C>(fechadas: Fechada[], chaveDe: (p: Fechada) => C) {
+  const grupos = new Map<C, Ponto>();
+  const contadas = new Set<string>();
+  for (const p of fechadas) {
+    const chave = chaveDe(p);
+    const atual = grupos.get(chave) ?? { liquido: ZERO, contas: 0, clientes: 0 };
+    grupos.set(chave, {
+      liquido: somar(atual.liquido, liquidoDa(p)),
+      contas: atual.contas + 1,
+      clientes: atual.clientes + (contadas.has(p.comandaId) || !p.comanda.pessoasInformadas ? 0 : p.comanda.pessoas),
+    });
+    contadas.add(p.comandaId);
+  }
+  return grupos;
+}
+
+/** A madrugada vem depois da noite: o dia operacional começa de manhã. */
+const ordemDaHora = (hora: number) => (hora + 19) % 24;
+
+function series(fechadas: Fechada[]) {
+  const dias = [...agrupar(fechadas, (p) => diaDaColuna(p.dataOperacional))].map(([dia, ponto]) => ({ dia, ...ponto })).sort((a, b) => a.dia.localeCompare(b.dia));
+  const semanaDe = (dia: string) => new Date(`${dia}T12:00:00Z`).getUTCDay();
+  const porDiaDaSemana = [...agrupar(fechadas, (p) => semanaDe(diaDaColuna(p.dataOperacional)))]
+    .map(([semana, ponto]) => ({ semana, dias: dias.filter((d) => semanaDe(d.dia) === semana).length, ...ponto }))
+    .sort((a, b) => ((a.semana + 6) % 7) - ((b.semana + 6) % 7));
+  // A hora é a de São Paulo em que a conta fechou.
+  const porHora = [...agrupar(fechadas, (p) => Number(horaEmSaoPaulo(p.fechadoEm!).slice(0, 2)))]
+    .map(([hora, ponto]) => ({ hora, ...ponto }))
+    .sort((a, b) => ordemDaHora(a.hora) - ordemDaHora(b.hora));
+  return { porDia: dias, porDiaDaSemana, porHora };
+}
+
 async function formas(where: Prisma.PdvPedidoWhereInput) {
   const linhas = await prisma.pdvPagamento.groupBy({
     by: ["forma"], where: { status: "APROVADO", pedido: { AND: [where, { status: "FECHADO" }] } }, _sum: { valor: true, trocoValor: true },
@@ -156,7 +192,7 @@ export async function numerosDo(recorte: Recorte) {
     contasFechadas(where),
     formas(where),
     cancelamentos(where),
-    prisma.pdvPedido.aggregate({ where: { AND: [where, { status: { in: [...EM_ABERTO] } }] }, _sum: { total: true }, _count: true }),
+    prisma.pdvPedido.findMany({ where: { AND: [where, { status: { in: [...EM_ABERTO] } }] }, select: { total: true, comanda: { select: { status: true, abertaEm: true } } } }),
   ]);
   const totais = vendas(fechadas);
   return {
@@ -167,7 +203,13 @@ export async function numerosDo(recorte: Recorte) {
     cancelamentos: cancelados,
     formas: porForma,
     setores: setores(fechadas),
-    emAberto: { contas: abertas._count, valor: abertas._sum.total ?? ZERO },
+    series: series(fechadas),
+    emAberto: {
+      contas: abertas.length,
+      valor: somar(ZERO, ...abertas.map((p) => p.total)),
+      contaPedida: abertas.filter((p) => p.comanda.status === "CONTA_PEDIDA").length,
+      abertaDesde: abertas.reduce<Date | null>((antiga, p) => (antiga && antiga <= p.comanda.abertaEm ? antiga : p.comanda.abertaEm), null),
+    },
   };
 }
 export type Numeros = Awaited<ReturnType<typeof numerosDo>>;

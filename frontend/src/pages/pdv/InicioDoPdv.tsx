@@ -1,4 +1,4 @@
-import { ClipboardList, FileText, Settings, Users, UtensilsCrossed, Wallet, type LucideIcon } from "lucide-react";
+import { ChartColumn, ClipboardList, FileText, Settings, Users, UtensilsCrossed, Wallet, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -17,6 +17,7 @@ export const ACESSOS: Acesso[] = [
   { chave: "vender", titulo: "PDV", descricao: "Mapa de mesas, balcão, lançamento e fechamento das contas.", para: "/pdv/vender", icone: UtensilsCrossed, pode: (p) => p("pdv", "view"), principal: true },
   { chave: "caixa", titulo: "Caixa", descricao: "Turno atual, conferência dos caixas, cupons fiscais do dia, resumos de faturamento enviados e rastreabilidade.", para: "/pdv/turno", icone: Wallet, pode: (p) => p("pdv-turno", "view") },
   { chave: "cadastros", titulo: "Cadastros", descricao: "Produtos, mesas, modificadores, tabelas de preço, pontos de caixa e terminais.", para: "/pdv/cadastros", icone: ClipboardList, pode: (p) => p("pdv-cadastros", "view") },
+  { chave: "relatorios", titulo: "Relatórios", descricao: "O painel do dia: vendas, formas de pagamento, cancelamentos, descontos e cortesias.", para: "/pdv/relatorios", icone: ChartColumn, pode: (p) => p("pdv-relatorios", "view") },
   // A aba "Pessoas e papéis" só existe para quem administra os cadastros do PDV.
   { chave: "usuarios", titulo: "Pessoas e papéis", descricao: "Quem usa o PDV, o papel de cada pessoa, o que ela pode fazer e a senha.", para: "/pdv/cadastros?aba=pessoas", icone: Users, pode: (p) => p("pdv-cadastros", "admin") },
   { chave: "configuracoes", titulo: "Configurações", descricao: "Modo do caixa, taxa de serviço, desconto sem supervisor e venda por quilo.", para: "/pdv/cadastros?aba=configuracao", icone: Settings, pode: (p) => p("pdv-cadastros", "view") },

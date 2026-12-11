@@ -65,6 +65,18 @@ describe("menu inicial do aparelho", () => {
     expect(aparelhoPdv.sair).toHaveBeenCalled();
   });
 
+  test("Relatórios só liga com alguém que os veja, e abre a gestão nessa rotina", async () => {
+    vi.mocked(aparelhoPdv.eu).mockResolvedValue(eu({ gestores: [{ id: "g1", nome: "Gerente de Teste", cadastros: true, relatorios: false }] }));
+    render(<PdvTerminal />);
+    expect((await rotina("Relatórios") as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    vi.mocked(aparelhoPdv.eu).mockResolvedValue(eu({ gestores: [{ id: "g2", nome: "Sócia de Teste", cadastros: false, relatorios: true }] }));
+    render(<PdvTerminal />);
+    expect((await rotina("Cadastros") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(await rotina("Relatórios"));
+    expect(await screen.findByText("gestão: relatorios")).toBeTruthy();
+  });
+
   test("Balcão entra já abrindo a venda de balcão", async () => {
     render(<PdvTerminal />);
     fireEvent.click(await rotina("Balcão"));

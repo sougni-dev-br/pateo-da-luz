@@ -66,6 +66,8 @@ export async function caixasOnde(where: Prisma.PdvCaixaWhereInput) {
     esperado: somar(ZERO, ...c.contagens.map((x) => x.esperado)),
     contado: somar(ZERO, ...c.contagens.map((x) => x.contadoConferencia ?? x.contado)),
     diferenca: somar(ZERO, ...c.contagens.map((x) => x.diferenca)),
+    // Falta numa forma e sobra em outra se anulam na soma: quem mostra a diferença mostra cada uma.
+    diferencas: c.contagens.filter((x) => !x.diferenca.isZero()).map((x) => ({ forma: x.forma, diferenca: x.diferenca })),
     justificativa: c.justificativaDiferenca,
   }));
 }

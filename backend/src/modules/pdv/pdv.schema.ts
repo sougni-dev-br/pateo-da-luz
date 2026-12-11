@@ -321,8 +321,9 @@ export const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dia inválido (AAAA-
 
 /** Período de no máximo um ano (366 dias, contando os dois). */
 export const filtroDoPainelSchema = z.object({
-  de: dia, ate: dia.optional(), turno: z.enum(["1", "2"]).transform(Number).optional(), tipo: z.enum(["MESA", "COMANDA", "BALCAO"]).optional(),
+  de: dia.optional(), ate: dia.optional(), turno: z.enum(["1", "2"]).transform(Number).optional(), tipo: z.enum(["MESA", "COMANDA", "BALCAO"]).optional(),
 }).refine(({ de, ate }) => {
+  if (!de) return !ate;
   const dias = (Date.parse(ate ?? de) - Date.parse(de)) / 86_400_000;
   return dias >= 0 && dias < 366;
 }, "Escolha um período de até um ano, com o fim depois do começo.");

@@ -2,10 +2,12 @@
 // e a permissão pdv-relatorios. Roda DENTRO de pdv.integracao.test.ts, com o turno e o caixa abertos.
 // O dia de teste já tem contas dos outros casos: os valores do roteiro são conferidos pela diferença antes/depois.
 import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
 
 import { beforeAll, describe, expect, test } from "vitest";
 import type { Test } from "supertest";
 
+import { app } from "../../../app.js";
 import { prisma } from "../../../config/database.js";
 import { diaDaColuna } from "../../../shared/fuso-sp.js";
 import { dadosDoTurno } from "../resumo.texto.js";
@@ -25,8 +27,23 @@ export type Painel = {
   cancelamentos: { itens: Soma; perdas: Soma; contasPagas: Soma & { contas: number }; valor: string; contas: number };
   formas: Array<{ forma: string; valor: string }>;
   setores: Array<{ setor: "BAR" | "COZINHA" | "OUTROS" | null; unidades: string; valor: string | null }>;
-  emAberto: { contas: number; valor: string | null };
+  emAberto: { contas: number; valor: string | null; contaPedida: number; abertaDesde: string | null };
+  periodo: { de: string; ate: string };
+  hoje: string; loja: string | null; turnoAberto: { numero: number; dia: string } | null;
   diferencaDeCaixa: null | { total: string; naoContados: number; caixas: Array<{ nome: string; diferenca: string | null }> };
+};
+
+type Ponto = { liquido: string | null; contas: number; clientes: number };
+type Vendas = Omit<Painel, "emAberto" | "setores" | "diferencaDeCaixa" | "periodo"> & {
+  periodo: { de: string; ate: string }; caixaAbertoDesde: string | null;
+  porDia: Array<Ponto & { dia: string }>; porDiaDaSemana: Array<Ponto & { semana: number; dias: number }>; porHora: Array<Ponto & { hora: number }>;
+};
+
+type Vendido = { id: string; nome: string; unidade: string; quantidade: string; valor: string | null; parte: number | null };
+type Produtos = {
+  valoresOcultos: boolean; total: string | null; produtos: Array<Vendido & { grupo: string }>;
+  grupos: Array<{ nome: string; valor: string | null; produtos: Vendido[] }>;
+  quaseNaoVendem: { desde: string; produtos: Array<{ id: string; quantidade: string; novo: boolean; unidade: string }> };
 };
 
 const uid = () => randomUUID();
@@ -204,16 +221,118 @@ export function casosDosNumeros(como: Como, ids: Record<string, string>, pessoas
       expect(centavos(depois.cancelamentos.valor) - centavos(antes.cancelamentos.valor)).toBe(2000);
     });
 
+    test("quem só vê os relatórios recebe o aviso ao vivo, que não traz dado", async () => {
+      const linhas = await prisma.pdvPessoaPermissao.findMany({ where: { pessoaId: pessoas.leitorId } });
+      await permitir(pessoas.leitorId, SO_VER);
+      const semVender = { ...SO_VER, ver: false };
+      await prisma.pdvPessoaPermissao.upsert({ where: { pessoaId_chave: { pessoaId: pessoas.leitorId, chave: "pdv" } }, update: semVender, create: { pessoaId: pessoas.leitorId, chave: "pdv", ...semVender } });
+      // É um fluxo sem fim: pede num servidor de verdade, lê o status e derruba a conexão.
+      como("leitor"); // quem está logado
+      const servidor = app.listen(0);
+      const parar = new AbortController();
+      try {
+        const { port } = servidor.address() as AddressInfo;
+        const resposta = await fetch(`http://127.0.0.1:${port}/pdv/ao-vivo`, { headers: { Authorization: "Bearer x" }, signal: parar.signal });
+        expect(resposta.status).toBe(200);
+      } finally {
+        parar.abort();
+        servidor.closeAllConnections();
+        servidor.close();
+      }
+      await como("leitor").get("/pdv/mapa").expect(403);
+      // Volta como estava para os casos seguintes.
+      await prisma.pdvPessoaPermissao.deleteMany({ where: { pessoaId: pessoas.leitorId, chave: { in: ["pdv", "pdv-relatorios"] } } });
+      await prisma.pdvPessoaPermissao.createMany({ data: linhas.filter((l) => l.chave === "pdv" || l.chave === "pdv-relatorios") });
+    });
+
+    test("sem data, abre no dia do turno aberto; conta pedida e a mais antiga aparecem em aberto", async () => {
+      const semData = (await g().get("/pdv/relatorios/painel").expect(200)).body as Painel;
+      expect(semData.periodo).toMatchObject({ de: dia, ate: dia });
+      expect(semData.turnoAberto).toMatchObject({ dia });
+      expect(semData).toHaveProperty("loja");
+      expect(semData.hoje).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+      const antes = await painel();
+      const conta = await abrir();
+      await lancar(conta, [prato, 1]);
+      await prisma.pdvComanda.update({ where: { id: conta.comanda.id }, data: { status: "CONTA_PEDIDA", abertaEm: new Date("2000-01-01T12:00:00Z") } });
+      const depois = await painel();
+      expect(depois.emAberto.contaPedida - antes.emAberto.contaPedida).toBe(1);
+      expect(depois.emAberto.abertaDesde).toBe("2000-01-01T12:00:00.000Z");
+      await c().post(`/pdv/pedidos/${conta.id}/cancelar`, motivo("fim do teste")).expect(200);
+    });
+
     test("filtros: tipo da conta, turno sem venda e período inválido", async () => {
       const [todos, mesas, comandas, balcao] = await Promise.all([painel(), painel("&tipo=MESA"), painel("&tipo=COMANDA"), painel("&tipo=BALCAO")]);
       expect(mesas.contas + comandas.contas + balcao.contas).toBe(todos.contas);
       expect(centavos(mesas.vendas.total) + centavos(comandas.vendas.total) + centavos(balcao.vendas.total)).toBe(centavos(todos.vendas.total));
       const vazio = (await g().get("/pdv/relatorios/painel?de=2000-01-01&ate=2000-01-31").expect(200)).body as Painel;
+      expect(vazio.emAberto).toBeNull();
       expect(vazio).toMatchObject({ contas: 0, ticketConta: null, ticketCliente: null, formas: [], setores: [] });
-      await g().get("/pdv/relatorios/painel").expect(400);
       await g().get(`/pdv/relatorios/painel?de=${dia}&ate=2000-01-01`).expect(400);
       await g().get("/pdv/relatorios/painel?de=2024-01-01&ate=2025-06-01").expect(400);
       await g().get(`/pdv/relatorios/painel?de=${dia}&tipo=OUTRO`).expect(400);
+    });
+
+    test("produtos: o total e os grupos fecham com as vendas, e o parado aparece", async () => {
+      const categoriaId = (await g().post("/pdv/cadastros/categorias", { nome: `Parados ${marca}`, setor: "COZINHA" }).expect(201)).body.id;
+      const parado = (await g().post("/pdv/cadastros/produtos", { nome: `Parado ${marca}`, categoriaId, precoBase: "9.00" }).expect(201)).body.id as string;
+      const resposta = (await g().get(`/pdv/relatorios/produtos?de=${dia}`).expect(200)).body as Produtos;
+      const vendas = (await g().get(`/pdv/relatorios/vendas?de=${dia}`).expect(200)).body as Vendas;
+      expect(resposta.total).toBe(vendas.vendas.liquido);
+      const somaDe = (lista: Array<{ valor: string | null }>) => lista.reduce((n, i) => n + centavos(i.valor), 0);
+      expect(somaDe(resposta.produtos)).toBe(centavos(vendas.vendas.liquido));
+      expect(somaDe(resposta.grupos)).toBe(centavos(vendas.vendas.liquido));
+      const doPrato = resposta.produtos.find((p) => p.id === prato)!;
+      expect(doPrato).toMatchObject({ nome: `Refeição ${marca}`, grupo: `Refeição ${marca}`, unidade: "UN" });
+      expect(Number(doPrato.quantidade)).toBeGreaterThanOrEqual(1);
+      expect(resposta.grupos.find((x) => x.nome === `Refeição ${marca}`)!.produtos.map((p) => p.id)).toEqual([prato]);
+      const valores = resposta.produtos.map((p) => centavos(p.valor));
+      expect(valores).toEqual([...valores].sort((a, b) => b - a));
+      expect(resposta.quaseNaoVendem.produtos.find((p) => p.id === parado)).toMatchObject({ quantidade: "0", novo: true, unidade: "UN" });
+    });
+
+    test("produtos: com caixa aberto, quem não confere vê quantidades sem os valores", async () => {
+      await como("estoque").get("/pdv/relatorios/produtos").expect(403);
+      await permitir(pessoas.leitorId, SO_VER);
+      const restrito = (await como("leitor").get(`/pdv/relatorios/produtos?de=${dia}`).expect(200)).body as Produtos;
+      expect(restrito.valoresOcultos).toBe(true);
+      expect(restrito.total).toBeNull();
+      expect([...restrito.produtos, ...restrito.grupos].every((p) => p.valor === null)).toBe(true);
+      expect(restrito.grupos.flatMap((x) => x.produtos).every((p) => p.valor === null && p.parte === null)).toBe(true);
+      const quantidades = restrito.produtos.map((p) => Number(p.quantidade));
+      expect(quantidades).toEqual([...quantidades].sort((a, b) => b - a));
+    });
+
+    test("vendas: o período fecha com o painel e as séries somam o mesmo líquido", async () => {
+      const resposta = (await g().get(`/pdv/relatorios/vendas?de=${dia}`).expect(200)).body as Vendas;
+      const doPainel = await painel();
+      expect(resposta.vendas).toEqual(doPainel.vendas);
+      expect(resposta).toMatchObject({ periodo: { de: dia, ate: dia }, contas: doPainel.contas, caixaAbertoDesde: null });
+      for (const serie of [resposta.porDia, resposta.porDiaDaSemana, resposta.porHora]) {
+        expect(serie.reduce((n, p) => n + centavos(p.liquido), 0)).toBe(centavos(resposta.vendas.liquido));
+        expect(serie.reduce((n, p) => n + p.contas, 0)).toBe(resposta.contas);
+        expect(serie.reduce((n, p) => n + p.clientes, 0)).toBe(resposta.clientesInformados.pessoas);
+      }
+      expect(resposta.porDia.map((p) => p.dia)).toEqual([dia]);
+      expect(resposta.porDiaDaSemana).toMatchObject([{ semana: new Date(`${dia}T12:00:00Z`).getUTCDay(), dias: 1 }]);
+      // Sem data, o mês até o dia do turno aberto.
+      const mes = (await g().get("/pdv/relatorios/vendas").expect(200)).body as Vendas;
+      expect(mes.periodo).toMatchObject({ de: `${dia.slice(0, 8)}01`, ate: dia });
+    });
+
+    test("vendas: com caixa aberto no período, quem não confere recebe as contas sem os valores", async () => {
+      await como("estoque").get("/pdv/relatorios/vendas").expect(403);
+      await permitir(pessoas.leitorId, SO_VER);
+      const restrito = (await como("leitor").get(`/pdv/relatorios/vendas?de=${dia}`).expect(200)).body as Vendas;
+      expect(restrito).toMatchObject({ valoresOcultos: true, caixaAbertoDesde: dia, formas: [] });
+      expect(restrito.vendas).toMatchObject({ bruto: null, liquido: null, total: null });
+      for (const serie of [restrito.porDia, restrito.porDiaDaSemana, restrito.porHora]) {
+        expect(serie.every((p) => p.liquido === null)).toBe(true);
+        expect(serie.reduce((n, p) => n + p.contas, 0)).toBe(restrito.contas);
+      }
+      expect(restrito).not.toHaveProperty("setores");
+      expect(restrito).not.toHaveProperty("emAberto");
     });
 
     test("permissão: sem ela não entra; só ver não vê a diferença de caixa nem os valores com caixa aberto", async () => {
