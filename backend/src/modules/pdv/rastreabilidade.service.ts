@@ -134,7 +134,7 @@ export async function consultarTrilha(f: FiltroDaTrilha & { cursor?: string; lim
 export const LIMITE_DO_CSV = 10_000;
 
 // Célula que começa com = + - @ vira fórmula na planilha: vai com apóstrofo.
-const celula = (valor: string | null) => {
+export const celula = (valor: string | null) => {
   const t = (valor ?? "").replace(/[\r\n]+/g, " ");
   const seguro = /^[=+\-@\t]/.test(t) ? `'${t}` : t;
   return /[";]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;

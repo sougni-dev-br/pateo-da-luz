@@ -6,7 +6,7 @@ import { painelDoDia, vendasDoPeriodo, type VendasDoPdv } from "../../../api/pdv
 import { Relatorios } from "../relatorios/Relatorios";
 import { Vendas } from "../relatorios/Vendas";
 
-vi.mock("../../../api/pdvRelatorios", () => ({ painelDoDia: vi.fn(), vendasDoPeriodo: vi.fn() }));
+vi.mock("../../../api/pdvRelatorios", () => ({ painelDoDia: vi.fn(), vendasDoPeriodo: vi.fn(), acessoAosRelatorios: vi.fn(() => Promise.resolve({ detalhar: false })) }));
 vi.mock("../useAoVivo", () => ({ useAoVivo: vi.fn() }));
 
 const soma = (linhas: number, valor: string) => ({ linhas, unidades: String(linhas), valor });

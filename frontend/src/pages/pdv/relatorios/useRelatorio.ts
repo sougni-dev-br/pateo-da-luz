@@ -30,12 +30,17 @@ export function useRelatorio<F, T>(ler: (filtro: F) => Promise<T>, filtro: F, pa
     }
   }, [ler, filtro]);
 
+  // Só recomeça do zero quando o recorte muda: "Mostrar mais" e os filtros da lista mantêm o que está na tela.
+  const { de, ate, turno, tipo } = filtro as { de?: string; ate?: string; turno?: number; tipo?: string };
+  const recorte = JSON.stringify([de, ate, turno, tipo]);
+  const anterior = useRef(recorte);
   useEffect(() => {
-    setDados(null);
+    if (anterior.current !== recorte) setDados(null);
+    anterior.current = recorte;
     setErro(null);
     void carregar();
     return () => window.clearTimeout(espera.current);
-  }, [carregar]);
+  }, [carregar, recorte]);
 
   useAoVivo(() => {
     if (dados && parado?.(dados)) return; // período que já passou: o movimento de agora não o muda

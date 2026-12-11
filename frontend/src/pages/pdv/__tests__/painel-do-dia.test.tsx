@@ -8,7 +8,7 @@ import { painelDoDia, type PainelDoPdv } from "../../../api/pdvRelatorios";
 import { GestaoNoAparelho } from "../GestaoNoAparelho";
 import { PainelDoDia } from "../relatorios/PainelDoDia";
 
-vi.mock("../../../api/pdvRelatorios", () => ({ painelDoDia: vi.fn() }));
+vi.mock("../../../api/pdvRelatorios", () => ({ acessoAosRelatorios: vi.fn(() => Promise.resolve({ detalhar: false })),  painelDoDia: vi.fn() }));
 vi.mock("../useAoVivo", () => ({ useAoVivo: vi.fn() }));
 vi.mock("../../../api/pdv", async (original) => ({ ...(await original<typeof import("../../../api/pdv")>()), pdv: { eu: vi.fn() } }));
 
