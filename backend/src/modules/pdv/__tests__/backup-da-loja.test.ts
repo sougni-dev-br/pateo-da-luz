@@ -6,12 +6,12 @@ import { join } from "node:path";
 
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { conferirBackup, fazerBackup, listarBackups, type Dependencias } from "../backup/backup.js";
+import { conferirBackup, conferirVersaoDosProgramas, fazerBackup, listarBackups, type Dependencias } from "../backup/backup.js";
 import { executarBackup } from "../backup/comando.js";
 import { configDoBackup } from "../backup/configuracao.js";
 import { ambienteDoPg, conexaoDe, programaDoPg } from "../backup/conexao.js";
 import { criarBackupDiario } from "../backup/diario.js";
-import { ErroDeBackup, limpar, type Executar } from "../backup/executar.js";
+import { ErroDeBackup, esconderAvisos, limpar, type Executar } from "../backup/executar.js";
 import { conferirScriptDeRestauracao, descreverMovimento, restaurarBackup, type Movimento } from "../backup/restaurar.js";
 import { escolherParaApagar } from "../backup/retencao.js";
 import type { InfoDoBackup, Motivo } from "../backup/tipos.js";
@@ -43,7 +43,7 @@ const executar: Executar = async (programa, args, env) => {
   }
   if (args.includes("--list")) {
     if (falhas.lista) throw new ErroDeBackup(falhas.lista);
-    return falhas.listaVazia ? "  \n" : `; Archive created\n; Dumped from database version ${falhas.versaoDoBanco ?? "16.4"}\n; Dumped by pg_dump version 16.4\n3; 1259 TABLE public pedido\n`;
+    return falhas.listaVazia ? "  \n" : `; Archive created\n; Dumped from database version: ${falhas.versaoDoBanco ?? "16.4"}\n; Dumped by pg_dump version: 16.4\n3; 1259 TABLE public pedido\n`;
   }
   if (args.includes("--file")) {
     writeFileSync(args[args.indexOf("--file") + 1], "-- script de restauração");
@@ -484,5 +484,28 @@ describe("configuração do backup", () => {
     const r = configDoBackup(env);
     expect(r.config).toBeNull();
     expect(r.problema).toMatch(esperado);
+  });
+});
+
+
+describe("versão dos programas do PostgreSQL (cabeçalho real do pg_restore --list)", () => {
+  const cabecalho = (banco: string, programa: string) => `;\n; Archive created at 2026-12-11 16:59:38\n;     dbname: pdv\n;     Dumped from database version: ${banco}\n;     Dumped by pg_dump version: ${programa}\n;\n; Selected TOC Entries:\n`;
+  it("recusa programa 18 com banco 16, como aconteceu na máquina de teste", () => {
+    expect(() => conferirVersaoDosProgramas(cabecalho("16.15 (Debian 16.15-1.pgdg13+2)", "18.6"))).toThrow(/versão 18 e o banco é da versão 16/);
+  });
+  it("aceita versões iguais", () => {
+    expect(() => conferirVersaoDosProgramas(cabecalho("16.15 (Debian 16.15-1.pgdg13+2)", "16.15"))).not.toThrow();
+  });
+  it("não deixa passar quando não consegue ler as versões", () => {
+    expect(() => conferirVersaoDosProgramas("; sem cabecalho\n")).toThrow(/Não consegui ler/);
+  });
+});
+
+describe("mensagem do psql sem o ruído dos avisos", () => {
+  it("mostra o erro, não as centenas de NOTICE de antes", () => {
+    const ruido = Array.from({ length: 60 }, (_, i) => `psql:limpar.sql:2: NOTICE:  drop cascades to table t${i}`).join("\n");
+    const saida = `${ruido}\npsql:restauracao.sql:13: ERROR:  unrecognized configuration parameter "transaction_timeout"`;
+    expect(esconderAvisos(saida)).toBe('psql:restauracao.sql:13: ERROR:  unrecognized configuration parameter "transaction_timeout"');
+    expect(esconderAvisos("só\nNOTICE: x\ntexto")).toBe("só texto");
   });
 });

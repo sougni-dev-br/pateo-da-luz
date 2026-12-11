@@ -62,9 +62,11 @@ async function copiarParaOSegundoMeio(origem: string, destino: string, info: Inf
  * banco grava um backup que o pg_restore (e o banco) recusam na hora de restaurar: melhor descobrir agora.
  */
 export function conferirVersaoDosProgramas(lista: string) {
-  const banco = /Dumped from database version (\d+)/.exec(lista)?.[1];
-  const programa = /Dumped by pg_dump version (\d+)/.exec(lista)?.[1];
-  if (banco && programa && banco !== programa) {
+  // No cabeçalho real há dois-pontos ("Dumped from database version: 16.15 (Debian ...)").
+  const banco = /Dumped from database version:?\s*(\d+)/.exec(lista)?.[1];
+  const programa = /Dumped by pg_dump version:?\s*(\d+)/.exec(lista)?.[1];
+  if (!banco || !programa) throw new ErroDeBackup("Não consegui ler, no backup, as versões do PostgreSQL. Não vou seguir sem conferir.");
+  if (banco !== programa) {
     throw new ErroDeBackup(`Os programas do PostgreSQL são da versão ${programa} e o banco é da versão ${banco}. Instale os programas da versão do banco e aponte PDV_PG_BIN para eles.`);
   }
 }
