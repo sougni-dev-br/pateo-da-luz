@@ -81,7 +81,10 @@ export function Filtros({ filtro, dados, aoMudar }: { filtro: FiltroDeVendas; da
 export const jaPassou = (d: Periodo) => d.periodo.ate < (d.turnoAberto?.dia ?? d.hoje);
 
 /** Tira o que ficou sem valor, para o filtro mudar de verdade. */
-export const limpo = (f: FiltroDeVendas): FiltroDeVendas => Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined));
+export const limpo = <F extends object>(f: F) => Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) as F;
+
+export const dataEHora = (quando: string) =>
+  new Date(quando).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " ·");
 
 export function Escondidos({ dados, texto, aoVerAte }: { dados: Periodo & { caixaAbertoDesde: string | null }; texto: string; aoVerAte: (dia: string) => void }) {
   const vespera = dados.caixaAbertoDesde && somarDias(dados.caixaAbertoDesde, -1);

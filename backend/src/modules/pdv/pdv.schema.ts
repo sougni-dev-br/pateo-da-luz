@@ -296,13 +296,25 @@ export const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dia inválido (AAAA-
   .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), "dia inválido");
 
 /** Período de no máximo um ano (366 dias, contando os dois). */
-export const filtroDoPainelSchema = z.object({
+const CAMPOS_DO_PERIODO = {
   de: dia.optional(), ate: dia.optional(), turno: z.enum(["1", "2"]).transform(Number).optional(), tipo: z.enum(["MESA", "COMANDA", "BALCAO"]).optional(),
-}).refine(({ de, ate }) => {
+};
+const periodoValido = ({ de, ate }: { de?: string; ate?: string }) => {
   if (!de) return !ate;
   const dias = (Date.parse(ate ?? de) - Date.parse(de)) / 86_400_000;
   return dias >= 0 && dias < 366;
-}, "Escolha um período de até um ano, com o fim depois do começo.");
+};
+const PERIODO_INVALIDO = "Escolha um período de até um ano, com o fim depois do começo.";
+export const filtroDoPainelSchema = z.object(CAMPOS_DO_PERIODO).refine(periodoValido, PERIODO_INVALIDO);
+
+const limite = z.coerce.number().int().min(1).max(10_000).optional();
+export const filtroDePagamentosSchema = z.object({
+  ...CAMPOS_DO_PERIODO, limite, busca: z.string().max(40).optional(),
+  forma: z.enum(["DINHEIRO", "CREDITO", "DEBITO", "VALE_ALIMENTACAO", "VALE_REFEICAO", "PIX_ESTATICO", "OUTRO"]).optional(),
+}).refine(periodoValido, PERIODO_INVALIDO);
+export const filtroDeCancelamentosSchema = z.object({
+  ...CAMPOS_DO_PERIODO, limite, acao: z.enum(["ANTES", "PERDA", "CONTA", "DESCONTO", "CORTESIA", "TAXA", "ESTORNO"]).optional(),
+}).refine(periodoValido, PERIODO_INVALIDO);
 
 /** WhatsApp: só dígitos, com DDI 55. Aceita "(11) 98888-7777" e completa o 55. */
 const telefone = z.string().transform((v) => v.replace(/\D/g, "")).transform((v) => (v.length === 10 || v.length === 11 ? `55${v}` : v))

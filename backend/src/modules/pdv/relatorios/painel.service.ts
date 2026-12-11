@@ -71,7 +71,7 @@ function incluiAgora(turno: { numero: number; dia: string } | null, r: FiltroDoP
 }
 
 /** Com caixa aberto no recorte, só quem confere caixa recebe valor de venda. */
-async function caixaAbertoQueEsconde(recorte: FiltroDoPainel & { de: string; ate: string }, autor: Autor) {
+export async function caixaAbertoQueEsconde(recorte: FiltroDoPainel & { de: string; ate: string }, autor: Autor) {
   const [aberto, confere] = await Promise.all([
     prisma.pdvCaixa.findFirst({
       where: { status: "ABERTO", turno: turnosDoRecorte(recorte) },
@@ -82,10 +82,10 @@ async function caixaAbertoQueEsconde(recorte: FiltroDoPainel & { de: string; ate
   return aberto && !confere ? diaDaColuna(aberto.turno.dataOperacional) : null;
 }
 
-const doPeriodo = (r: FiltroDoPainel & { de: string; ate: string }) => ({ de: r.de, ate: r.ate, turno: r.turno ?? null, tipo: r.tipo ?? null });
+export const doPeriodo = (r: FiltroDoPainel & { de: string; ate: string }) => ({ de: r.de, ate: r.ate, turno: r.turno ?? null, tipo: r.tipo ?? null });
 
 /** Sem datas, os relatórios abrem no mês até o dia do movimento. */
-async function periodoDoRelatorio(filtro: FiltroDoPainel) {
+export async function periodoDoRelatorio(filtro: FiltroDoPainel) {
   const topo = await cabecalho();
   const referencia = topo.turnoAberto?.dia ?? topo.hoje;
   const de = filtro.de ?? `${referencia.slice(0, 8)}01`;
