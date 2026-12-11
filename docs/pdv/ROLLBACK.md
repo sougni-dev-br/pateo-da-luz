@@ -1078,3 +1078,11 @@ UPDATE "PdvMotivo" SET "ativo" = false WHERE "tipo" = 'CORRECAO_PAGAMENTO';
 ```
 
 O Postgres não remove valor de enum, e as correções já feitas ficam na trilha. Nada é apagado.
+
+## Cancelar e refazer (`20270102100000_pdv_refazer_conta`)
+
+Acrescenta a coluna `PdvPedido.refeitoDeId` (opcional, única) e o valor `CONTA_REFEITA` ao enum `PdvEventoTipo`.
+Nada é apagado nem alterado.
+
+**Atenção ao voltar o código:** mantenha `CONTA_REFEITA` no `enum PdvEventoTipo` do `schema.prisma`; sem ele, o histórico
+e a trilha das contas refeitas falham ao abrir. A coluna pode ficar: o programa antigo não a lê.

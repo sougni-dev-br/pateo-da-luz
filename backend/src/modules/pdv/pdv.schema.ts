@@ -312,6 +312,7 @@ export const preferenciasSchema = z.object({ mostrarMesasLivres: z.boolean().opt
 export const vazioSchema = z.object({}).passthrough().transform(() => ({}));
 export const pessoasSchema = z.object({ clientId, pessoas: z.number().int().min(1).max(99) });
 export const pedirContaSchema = z.object({ clientId });
+export const refazerContaSchema = z.object({ clientId });
 export const encerrarSessaoSchema = z.object({ motivo: motivo.optional() });
 
 // ── Resumo e rastreabilidade (Fase 1B, PR d) ────────────────────────────────

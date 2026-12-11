@@ -137,7 +137,10 @@ function Atendimento({ eu, identificado, rotina, aoMenu, balcao }: {
   const [pessoas, setPessoas] = useState(eu.pessoas);
   const [erro, setErro] = useState<string | null>(null);
   // Caixa e Cupons só se alcançam pelo menu: dentro da venda não há atalho que pule a conferência da permissão.
-  const noCaixa = rotina === "caixa" || rotina === "cupons";
+  // "Refazer a conta" sai do Caixa para a conta nova.
+  // Vale só para quem refez: outra pessoa que se identifique volta à rotina que escolheu no menu.
+  const [saiuDoCaixa, setSaiuDoCaixa] = useState<string | null>(null);
+  const noCaixa = saiuDoCaixa !== quem.operadorId && (rotina === "caixa" || rotina === "cupons");
   // Balcão abre a venda uma vez, na entrada; voltar ao mapa não abre outra.
   const [abrirBalcao, setAbrirBalcao] = useState(rotina === "balcao");
   const situacao = useSituacaoDaLoja();
@@ -229,7 +232,8 @@ function Atendimento({ eu, identificado, rotina, aoMenu, balcao }: {
       {erro && <Alert tone="error">{erro}</Alert>}
       {quem.senhaPorCodigo && <AvisoDeSenhaPorCodigo key={quem.operadorId} aviso={quem.senhaPorCodigo} aoFechar={() => setQuem({ ...quem, senhaPorCodigo: null })} />}
       {noCaixa && estado.turno
-        ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} diaDoTurno={estado.turno.dataOperacional} identificando={Boolean(pedeIdentificacao)} abaInicial={rotina === "cupons" ? "cupons" : undefined} />
+        ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} diaDoTurno={estado.turno.dataOperacional} identificando={Boolean(pedeIdentificacao)} abaInicial={rotina === "cupons" ? "cupons" : undefined}
+            aoAbrirConta={(pedidoId) => { setContaAberta(pedidoId); setSaiuDoCaixa(quem.operadorId); }} />
         : estado.sessao && (contaAberta
         ? <Lancamento pedidoId={contaAberta} configuracao={estado.configuracao} aoVoltar={() => setContaAberta(null)} aoTrocarDeConta={setContaAberta} acoesDoTopo={quemLanca} />
         : <MapaDeMesas key={quem.operadorId} sessaoId={estado.sessao.id} podeVender aoAbrirConta={setContaAberta}

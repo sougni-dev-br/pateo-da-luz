@@ -13,6 +13,8 @@ const incluirPedido = {
   pagamentos: { orderBy: { lancadoEm: "asc" } },
   comanda: { include: { mesa: true } },
   turno: { select: { id: true, status: true, numero: true } },
+  // Conta refeita: o número do cupom cancelado que ela substitui.
+  refeitoDe: { select: { notas: { where: { canceladaEm: { not: null } }, orderBy: { canceladaEm: "desc" }, take: 1, select: { numero: true } } } },
   // Comandas de produção que não saíram (a tela avisa e oferece "Reimprimir").
   impressoes: {
     where: { status: { notIn: ["IMPRESSA", "DESCARTADA"] } }, orderBy: { createdAt: "asc" },
@@ -94,6 +96,14 @@ export function totaisDoPedido(pedido: PedidoCompleto) {
   });
 }
 
+/** Último desconto aprovado desta conta; a refeita que não ganhou desconto novo herda o teto da conta que refaz. */
+async function descontoAprovado(tx: Tx, pedidoId: string): Promise<{ valorDepois: Prisma.Decimal | null } | null> {
+  const aprovado = await tx.pdvAjusteAuditoria.findFirst({ where: { pedidoId, tipo: "DESCONTO" }, orderBy: { em: "desc" }, select: { valorDepois: true } });
+  if (aprovado) return aprovado;
+  const { refeitoDeId } = await tx.pdvPedido.findUniqueOrThrow({ where: { id: pedidoId }, select: { refeitoDeId: true } });
+  return refeitoDeId ? descontoAprovado(tx, refeitoDeId) : null;
+}
+
 /**
  * Regrava subtotal, taxa, desconto e total a partir dos itens ativos.
  * O desconto nunca passa do valor aprovado quando foi dado (último ajuste DESCONTO): um percentual
@@ -104,7 +114,7 @@ export async function recalcular(tx: Tx, pedidoId: string, opcoes: { descontoRec
   if (!pedido) throw naoEncontrado("Pedido");
   let t = totaisDoPedido(pedido);
   if (pedido.descontoTipo && !opcoes.descontoRecemAprovado) {
-    const aprovado = await tx.pdvAjusteAuditoria.findFirst({ where: { pedidoId, tipo: "DESCONTO" }, orderBy: { em: "desc" }, select: { valorDepois: true } });
+    const aprovado = await descontoAprovado(tx, pedidoId);
     const teto = aprovado?.valorDepois ?? null;
     // O teto é do desconto informado: a cortesia tem autorização própria.
     if (teto !== null && t.desconto.minus(t.cortesia).gt(teto)) {
@@ -160,6 +170,7 @@ export function serializarPedido(pedido: PedidoCompleto) {
     status: pedido.status,
     comanda: { id: pedido.comanda.id, numero: pedido.comanda.numero, cartao: pedido.comanda.cartao, status: pedido.comanda.status, pessoas: pedido.comanda.pessoas, pessoasInformadas: pedido.comanda.pessoasInformadas, mesa: pedido.comanda.mesa && { id: pedido.comanda.mesa.id, numero: pedido.comanda.mesa.numero, nome: pedido.comanda.mesa.nome } },
     turno: { id: pedido.turno.id, numero: pedido.turno.numero },
+    refazDe: pedido.refeitoDeId ? { cupom: pedido.refeitoDe?.notas[0]?.numero ?? null } : null,
     itens: pedido.itens.map((i) => ({
       id: i.id, produtoId: i.produtoId, codigo: i.codigoVendido, descricao: i.descricaoVendida, unidade: i.unidade,
       quantidade: i.quantidade.toString(), precoUnitario: comoTexto(i.precoUnitario), valorBruto: comoTexto(i.valorBruto),
