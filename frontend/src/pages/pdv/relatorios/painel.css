@@ -76,3 +76,12 @@
   /* Na linha dos filtros cada botão tem a largura do próprio texto. */
   .sh-painel__filtros .sh-painel__turnos button { flex: 0 0 auto; }
 }
+
+.sh-painel__grupo + .sh-painel__grupo { border-top: 1px solid var(--sh-linha); }
+.sh-painel__grupo summary { display: block; min-height: var(--sh-alvo); padding: 6px 0; cursor: pointer; list-style: none; }
+.sh-painel__grupo summary::-webkit-details-marker { display: none; }
+.sh-painel__grupo summary .sh-painel__linha span::before { content: "▸ "; }
+.sh-painel__grupo[open] summary .sh-painel__linha span::before { content: "▾ "; }
+.sh-painel__grupo > .sh-painel__linha { padding-left: var(--sh-esp-4); font-size: var(--sh-texto-p); }
+.sh-painel__busca { width: 100%; min-height: var(--sh-alvo); padding: 0 var(--sh-esp-3); border: 1px solid var(--sh-linha-campo); border-radius: var(--sh-canto-m); background: var(--sh-superficie); color: var(--sh-tinta); font: inherit; }
+.sh-painel__selo { margin-left: 6px; padding: 2px 8px; border-radius: var(--sh-canto-pilula); background: var(--sh-aviso-fundo); color: var(--sh-aviso-texto); font-style: normal; font-size: var(--sh-texto-p); font-weight: 600; }

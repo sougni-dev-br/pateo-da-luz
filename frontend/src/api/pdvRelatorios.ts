@@ -51,7 +51,25 @@ export type VendasDoPdv = Omit<PainelDoPdv, "emAberto" | "setores" | "diferencaD
   porHora: Array<PontoDaSerie & { hora: number }>;
 };
 
-export function vendasDoPeriodo({ de, ate, turno, tipo }: FiltroDeVendas) {
+const comFiltro = (rota: string, { de, ate, turno, tipo }: FiltroDeVendas) => {
   const busca = new URLSearchParams({ ...(de ? { de } : {}), ...(ate ? { ate } : {}), ...(turno ? { turno: String(turno) } : {}), ...(tipo ? { tipo } : {}) }).toString();
-  return chamarPdv<VendasDoPdv>(`/pdv/relatorios/vendas${busca ? `?${busca}` : ""}`);
+  return `${rota}${busca ? `?${busca}` : ""}`;
+};
+
+export function vendasDoPeriodo(filtro: FiltroDeVendas) {
+  return chamarPdv<VendasDoPdv>(comFiltro("/pdv/relatorios/vendas", filtro));
+}
+
+export type UnidadeVendida = "UN" | "KG" | "PESSOA";
+export type ProdutoVendido = { id: string; nome: string; unidade: UnidadeVendida; quantidade: string; valor: string | null; parte: number | null };
+export type ProdutosDoPdv = Pick<VendasDoPdv, "periodo" | "hoje" | "loja" | "turnoAberto" | "valoresOcultos" | "caixaAbertoDesde"> & {
+  total: string | null;
+  produtos: Array<ProdutoVendido & { grupo: string }>;
+  grupos: Array<{ id: string; nome: string; valor: string | null; parte: number | null; produtos: ProdutoVendido[] }>;
+  /** Sempre os últimos 30 dias, qualquer que seja o período escolhido. */
+  quaseNaoVendem: { desde: string; produtos: Array<{ id: string; nome: string; grupo: string; unidade: UnidadeVendida; quantidade: string; novo: boolean }> };
+};
+
+export function produtosDoPeriodo(filtro: FiltroDeVendas) {
+  return chamarPdv<ProdutosDoPdv>(comFiltro("/pdv/relatorios/produtos", filtro));
 }

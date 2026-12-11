@@ -24,7 +24,7 @@ export function turnosDoRecorte(recorte: Recorte): Prisma.TurnoCaixaWhereInput {
   return { dataOperacional: { gte: dataDaColuna(recorte.de), lte: dataDaColuna(recorte.ate) }, ...(recorte.turno ? { numero: recorte.turno } : {}) };
 }
 
-function pedidosDoRecorte(recorte: Recorte): Prisma.PdvPedidoWhereInput {
+export function pedidosDoRecorte(recorte: Recorte): Prisma.PdvPedidoWhereInput {
   if ("turnoId" in recorte) return { turnoId: recorte.turnoId };
   return {
     dataOperacional: { gte: dataDaColuna(recorte.de), lte: dataDaColuna(recorte.ate) },

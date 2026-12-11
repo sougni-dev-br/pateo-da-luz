@@ -39,6 +39,13 @@ type Vendas = Omit<Painel, "emAberto" | "setores" | "diferencaDeCaixa" | "period
   porDia: Array<Ponto & { dia: string }>; porDiaDaSemana: Array<Ponto & { semana: number; dias: number }>; porHora: Array<Ponto & { hora: number }>;
 };
 
+type Vendido = { id: string; nome: string; unidade: string; quantidade: string; valor: string | null; parte: number | null };
+type Produtos = {
+  valoresOcultos: boolean; total: string | null; produtos: Array<Vendido & { grupo: string }>;
+  grupos: Array<{ nome: string; valor: string | null; produtos: Vendido[] }>;
+  quaseNaoVendem: { desde: string; produtos: Array<{ id: string; quantidade: string; novo: boolean; unidade: string }> };
+};
+
 const uid = () => randomUUID();
 const SO_VER = { ver: true, criar: false, editar: false, excluir: false, aprovar: false, administrar: false };
 const centavos = (v: string | null | undefined) => Math.round(Number(v ?? 0) * 100);
@@ -265,6 +272,36 @@ export function casosDosNumeros(como: Como, ids: Record<string, string>, pessoas
       await g().get(`/pdv/relatorios/painel?de=${dia}&ate=2000-01-01`).expect(400);
       await g().get("/pdv/relatorios/painel?de=2024-01-01&ate=2025-06-01").expect(400);
       await g().get(`/pdv/relatorios/painel?de=${dia}&tipo=OUTRO`).expect(400);
+    });
+
+    test("produtos: o total e os grupos fecham com as vendas, e o parado aparece", async () => {
+      const categoriaId = (await g().post("/pdv/cadastros/categorias", { nome: `Parados ${marca}`, setor: "COZINHA" }).expect(201)).body.id;
+      const parado = (await g().post("/pdv/cadastros/produtos", { nome: `Parado ${marca}`, categoriaId, precoBase: "9.00" }).expect(201)).body.id as string;
+      const resposta = (await g().get(`/pdv/relatorios/produtos?de=${dia}`).expect(200)).body as Produtos;
+      const vendas = (await g().get(`/pdv/relatorios/vendas?de=${dia}`).expect(200)).body as Vendas;
+      expect(resposta.total).toBe(vendas.vendas.liquido);
+      const somaDe = (lista: Array<{ valor: string | null }>) => lista.reduce((n, i) => n + centavos(i.valor), 0);
+      expect(somaDe(resposta.produtos)).toBe(centavos(vendas.vendas.liquido));
+      expect(somaDe(resposta.grupos)).toBe(centavos(vendas.vendas.liquido));
+      const doPrato = resposta.produtos.find((p) => p.id === prato)!;
+      expect(doPrato).toMatchObject({ nome: `Refeição ${marca}`, grupo: `Refeição ${marca}`, unidade: "UN" });
+      expect(Number(doPrato.quantidade)).toBeGreaterThanOrEqual(1);
+      expect(resposta.grupos.find((x) => x.nome === `Refeição ${marca}`)!.produtos.map((p) => p.id)).toEqual([prato]);
+      const valores = resposta.produtos.map((p) => centavos(p.valor));
+      expect(valores).toEqual([...valores].sort((a, b) => b - a));
+      expect(resposta.quaseNaoVendem.produtos.find((p) => p.id === parado)).toMatchObject({ quantidade: "0", novo: true, unidade: "UN" });
+    });
+
+    test("produtos: com caixa aberto, quem não confere vê quantidades sem os valores", async () => {
+      await como("estoque").get("/pdv/relatorios/produtos").expect(403);
+      await permitir(pessoas.leitorId, SO_VER);
+      const restrito = (await como("leitor").get(`/pdv/relatorios/produtos?de=${dia}`).expect(200)).body as Produtos;
+      expect(restrito.valoresOcultos).toBe(true);
+      expect(restrito.total).toBeNull();
+      expect([...restrito.produtos, ...restrito.grupos].every((p) => p.valor === null)).toBe(true);
+      expect(restrito.grupos.flatMap((x) => x.produtos).every((p) => p.valor === null && p.parte === null)).toBe(true);
+      const quantidades = restrito.produtos.map((p) => Number(p.quantidade));
+      expect(quantidades).toEqual([...quantidades].sort((a, b) => b - a));
     });
 
     test("vendas: o período fecha com o painel e as séries somam o mesmo líquido", async () => {
