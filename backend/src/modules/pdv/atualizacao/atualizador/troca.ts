@@ -109,6 +109,7 @@ export async function aplicarPedido(a: Ambiente): Promise<Resultado | null> {
     const versao = pedido.versao;
     const motivo = erro instanceof RecusaDeAtualizacao ? erro.message : "Não foi possível conferir a versão baixada.";
     if (!(erro instanceof RecusaDeAtualizacao)) a.registrar(`erro ao conferir: ${descrever(erro)}`);
+    await limparCopia(a);
     await concluir(a, versao, "recusada", motivo);
     return lerResultadoGravado(a);
   }
@@ -116,6 +117,7 @@ export async function aplicarPedido(a: Ambiente): Promise<Resultado | null> {
 
   const condicoes = await a.condicoes(manifesto.arquivo.tamanho);
   if (!condicoes.pode) {
+    await limparCopia(a); // a cópia do pacote (dezenas de MB) não fica parada por causa de uma recusa
     await concluir(a, manifesto.versao, "recusada", condicoes.itens.filter((i) => !i.ok).map((i) => i.texto).join(" "));
     return lerResultadoGravado(a);
   }

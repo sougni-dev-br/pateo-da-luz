@@ -544,6 +544,18 @@ describe("serviço do Windows", () => {
     expect(chamadas).toEqual(["query ShinePDV"]);
   });
 
+  it("lê o estado também no Windows em português (o rótulo é traduzido: ESTADO, não STATE)", async () => {
+    const em = (n: number, nome: string) => `NOME_DO_SERVIÇO: ShinePDV \n    TIPO                       : 10  WIN32_OWN_PROCESS  \n    ESTADO                     : ${n}  ${nome} \n                                (STOPPABLE, NOT_PAUSABLE, ACCEPTS_SHUTDOWN)\n    CÓDIGO_DE_SAÍDA_DO_WIN32   : 0  (0x0)\n`;
+    let estado = 4;
+    const chamadas: string[] = [];
+    const executar = async (_: string, args: string[]) => { chamadas.push(args[0]); if (args[0] === "stop") estado = 1; return em(estado, estado === 4 ? "RUNNING" : "STOPPED"); };
+    await criarControleDoServico("ShinePDV", executar, sem, { sc: "sc" }).parar();
+    expect(chamadas).toEqual(["query", "stop", "query"]);
+    // E um estado intermediário não é confundido com o final.
+    const parando = async () => em(3, "STOP_PENDING");
+    await expect(criarControleDoServico("ShinePDV", parando, sem, { sc: "sc", tentativas: 2 }).parar()).rejects.toThrow(/não parou/);
+  });
+
   it("liga e desiste se o serviço nunca chega ao estado", async () => {
     const executar = async () => consulta(1);
     await expect(criarControleDoServico("ShinePDV", executar, sem, { sc: "sc", tentativas: 3 }).iniciar()).rejects.toThrow(/não ligou/);
@@ -608,6 +620,17 @@ describe("pacote feito pelo tar do sistema", () => {
   });
 });
 
+
+describe("recusa não deixa a cópia do pacote parada", () => {
+  it("condição não atendida apaga estado\\em-uso", async () => {
+    const c = cenario();
+    baixar(c.pasta, "0.2.0");
+    await pedir(c, "0.2.0");
+    c.a.condicoes = async () => ({ pode: false, itens: [{ chave: "turno", ok: false, texto: "O turno de caixa precisa estar fechado." }] }) as never;
+    expect(await aplicarPedido(c.a)).toMatchObject({ resultado: "recusada" });
+    expect(existsSync(join(c.pasta, "estado", "em-uso"))).toBe(false);
+  });
+});
 
 describe("registro de troca forjado (quem escreve na pasta não derruba a loja)", () => {
   it("troca que não vai para versão posterior vale como registro ilegível: não apaga a versão em uso nem restaura banco", async () => {

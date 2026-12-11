@@ -5,6 +5,9 @@ export type Executor = (programa: string, args: string[]) => Promise<string>;
 export type ControleDoServico = { parar(): Promise<void>; iniciar(): Promise<void> };
 
 const ESTADOS: Record<string, string> = { "1": "parado", "2": "ligando", "3": "parando", "4": "rodando" };
+// O sc.exe traduz o rótulo ("STATE" vira "ESTADO" no Windows em português), mas o número e o nome da constante
+// (STOPPED, RUNNING...) não mudam. Por isso a leitura não depende do rótulo.
+const LINHA_DE_ESTADO = /:\s*([1-7])\s+(?:STOPPED|START_PENDING|STOP_PENDING|RUNNING|CONTINUE_PENDING|PAUSE_PENDING|PAUSED)\b/;
 const NOME_VALIDO = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
 
 export function criarControleDoServico(
@@ -16,9 +19,8 @@ export function criarControleDoServico(
   if (!NOME_VALIDO.test(nome)) throw new Error("PDV_SERVICO_NOME inválido.");
 
   const estado = async () => {
-    // O número do estado não muda com o idioma do Windows (o texto muda).
     const saida = await executar(sc, ["query", nome]);
-    return ESTADOS[/STATE\s*:\s*(\d)/.exec(saida)?.[1] ?? ""] ?? "desconhecido";
+    return ESTADOS[LINHA_DE_ESTADO.exec(saida)?.[1] ?? ""] ?? "desconhecido";
   };
   const ate = async (alvo: "parado" | "rodando", comando: "stop" | "start") => {
     if ((await estado()) === alvo) return;
