@@ -175,6 +175,11 @@ describe("resolvePermissionContext — Análise do Salão", () => {
     expect(await ctx("GET", "/Integrations/Agile/Conciliacao/")).toEqual({ menuId: "faturamento-salao", action: "view" });
   });
 
+  it("a prévia do PDV no faturamento exige ver o Salão, não fica pública", async () => {
+    expect(await ctx("GET", "/integrations/pdv-nativo/previa")).toEqual({ menuId: "faturamento-salao", action: "view" });
+    expect(await ctx("GET", "/Integrations/PDV-Nativo/Previa/")).toEqual({ menuId: "faturamento-salao", action: "view" });
+  });
+
   it("o sync e o heartbeat do agente ficam fora do portão (têm token próprio), sem virar a análise", async () => {
     expect(await ctx("POST", "/integrations/agile/sync")).toBeNull();
     expect(await ctx("POST", "/integrations/agile/heartbeat")).toBeNull();
