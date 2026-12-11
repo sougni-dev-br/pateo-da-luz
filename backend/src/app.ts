@@ -8,6 +8,7 @@ import { importConflictRouter } from "./modules/import-conflicts/import-conflict
 import { importRouter } from "./modules/imports/import.routes.js";
 import { docIntakeRouter } from "./modules/doc-intake/doc-intake.routes.js";
 import { agileIntegrationRouter } from "./modules/integrations/agile/agile-sync.routes.js";
+import { pdvNativoIntegrationRouter } from "./modules/integrations/pdv-nativo/previa.routes.js";
 import { ifoodDeliveryRouter } from "./modules/integrations/delivery/ifood/ifood.routes.js";
 import { noventaNoveDeliveryRouter, noventaNovePublicRouter } from "./modules/integrations/delivery/noventa-nove/noventa-nove.routes.js";
 import { keetaDeliveryRouter } from "./modules/integrations/delivery/keeta/keeta.routes.js";
@@ -258,6 +259,7 @@ app.use("/calendario", calendarioRouter);
 app.use("/dre", dreRouter);
 app.use("/tax-payments", taxPaymentRouter);
 app.use("/integrations/agile", agileIntegrationRouter);
+app.use("/integrations/pdv-nativo", pdvNativoIntegrationRouter);
 app.use("/integrations/delivery/ifood", ifoodDeliveryRouter);
 app.use("/integrations/delivery/noventa-nove", noventaNoveDeliveryRouter);
 app.use("/integrations/delivery/keeta", keetaDeliveryRouter);
