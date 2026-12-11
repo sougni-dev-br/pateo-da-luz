@@ -101,6 +101,12 @@ export const credenciadoraSchema = z.object({
   ativo: z.boolean().default(true),
 });
 
+export const maquininhaSchema = z.object({
+  nome: texto(40).refine((v) => v.length >= 2, "informe o nome"),
+  credenciadoraId: z.string().min(1, "escolha a credenciadora").max(40),
+  ativo: z.boolean().default(true),
+});
+
 /** Liga ou desliga a emissão da NFC-e no fechamento da conta. */
 export const emissaoSchema = z.object({ emitirNfce: z.boolean() });
 

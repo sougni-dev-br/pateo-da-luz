@@ -3,10 +3,11 @@
 import { CheckCircle2, Printer, RefreshCw, Split, Undo2 } from "lucide-react";
 import { useState } from "react";
 
-import { ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type Forma, type ParteDaConta, type Pedido } from "../../api/pdv";
+import { ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type MaquininhaDoCatalogo, type Forma, type ParteDaConta, type Pedido } from "../../api/pdv";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { Aviso, Botao, Campo } from "../../ui";
 import { CamposDaForma, PARTES_MAX, SemCupom, detalhesDoPagamento, previaDoPagamento, situacaoDaNotaFiscal, temCupom, textoDaNota, tomDaNota } from "./Fechamento";
+import { CamposDaMaquininha, useMaquininha } from "./Maquininha";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
@@ -15,6 +16,7 @@ import { tentar, useAcao } from "./useAcao";
 type Props = {
   pedido: Pedido;
   credenciadoras?: CredenciadoraDoCatalogo[];
+  maquininhas?: MaquininhaDoCatalogo[];
   aoAtualizar: (pedido: Pedido) => void;
   aoFechar: () => void;
   pedirAutorizacao: (pedido: PedidoDeAutorizacao) => void;
@@ -22,7 +24,7 @@ type Props = {
 
 const ROTULO_DA_PARTE: Record<ParteDaConta["status"], string> = { ABERTA: "A receber", AGUARDANDO_NOTA: "Esperando a nota", CONCLUIDA: "Fechada" };
 
-export function ContaDividida({ pedido, credenciadoras = [], aoAtualizar, aoFechar, pedirAutorizacao }: Props) {
+export function ContaDividida({ pedido, credenciadoras = [], maquininhas = [], aoAtualizar, aoFechar, pedirAutorizacao }: Props) {
   const divisao = pedido.divisao!;
   const abertas = divisao.partes.filter((p) => p.status === "ABERTA");
   const [escolhida, setEscolhida] = useState<string | null>(() => abertas[0]?.id ?? null);
@@ -83,7 +85,7 @@ export function ContaDividida({ pedido, credenciadoras = [], aoAtualizar, aoFech
       </ol>
 
       {parte && (
-        <CartaoDaParte key={parte.id} pedido={pedido} parte={parte} credenciadoras={credenciadoras}
+        <CartaoDaParte key={parte.id} pedido={pedido} parte={parte} credenciadoras={credenciadoras} maquininhas={maquininhas}
           aoAtualizar={aoAtualizar} pedirAutorizacao={pedirAutorizacao} imprimirCupom={imprimirCupom}
           aoProxima={(atualizado) => setEscolhida(atualizado.divisao?.partes.find((p) => p.status === "ABERTA")?.id ?? parte.id)} />
       )}
@@ -128,18 +130,19 @@ export function ContaDividida({ pedido, credenciadoras = [], aoAtualizar, aoFech
 }
 
 type CartaoProps = {
-  pedido: Pedido; parte: ParteDaConta; credenciadoras: CredenciadoraDoCatalogo[];
+  pedido: Pedido; parte: ParteDaConta; credenciadoras: CredenciadoraDoCatalogo[]; maquininhas: MaquininhaDoCatalogo[];
   aoAtualizar: (pedido: Pedido) => void; pedirAutorizacao: (pedido: PedidoDeAutorizacao) => void;
   imprimirCupom: (parteId: string) => Promise<void>; aoProxima: (pedido: Pedido) => void;
 };
 
-function CartaoDaParte({ pedido, parte, credenciadoras, aoAtualizar, pedirAutorizacao, imprimirCupom, aoProxima }: CartaoProps) {
+function CartaoDaParte({ pedido, parte, credenciadoras, maquininhas, aoAtualizar, pedirAutorizacao, imprimirCupom, aoProxima }: CartaoProps) {
   const restante = centavos(parte.situacao.restante);
   const [forma, setForma] = useState<Forma>("DINHEIRO");
   const [valorTexto, setValorTexto] = useState("");
   const [bandeira, setBandeira] = useState("");
   const [credenciadoraId, setCredenciadoraId] = useState("");
   const [descricaoOutro, setDescricaoOutro] = useState("");
+  const maquina = useMaquininha(maquininhas);
   const [documento, setDocumento] = useState("");
   const [semCupom, setSemCupom] = useState(false);
   // Um clientId por tentativa: reenviar o mesmo pagamento (rede caiu) não cobra duas vezes.
@@ -164,13 +167,16 @@ function CartaoDaParte({ pedido, parte, credenciadoras, aoAtualizar, pedirAutori
     if (previa?.erro) return setErro(previa.erro);
     const detalhes = detalhesDoPagamento(forma, bandeira, credenciadoraId, descricaoOutro);
     if ("erro" in detalhes) return setErro(detalhes.erro);
-    const atualizado = await rodar(() => pdv.pagar(pedido.id, { clientId, forma, valor: emTexto(valor), parteId: parte.id, ...detalhes }));
+    const aparelho = maquina.detalhes(forma);
+    if ("erro" in aparelho) return setErro(aparelho.erro);
+    const atualizado = await rodar(() => pdv.pagar(pedido.id, { clientId, forma, valor: emTexto(valor), parteId: parte.id, ...detalhes, ...aparelho }));
     if (!atualizado) return;
     aoAtualizar(atualizado);
     setClientId(novoClientId());
     setValorTexto("");
     setBandeira("");
     setDescricaoOutro("");
+    maquina.limpar();
   }
 
   async function fechar() {
@@ -238,9 +244,10 @@ function CartaoDaParte({ pedido, parte, credenciadoras, aoAtualizar, pedirAutori
 
       {aberta && restante > 0 && (
         <>
-          <CamposDaForma forma={forma} aoForma={setForma} credenciadoras={credenciadoras}
+          <CamposDaForma forma={forma} aoForma={setForma} credenciadoras={maquininhas.length ? [] : credenciadoras}
             bandeira={bandeira} aoBandeira={setBandeira} credenciadoraId={credenciadoraId} aoCredenciadora={setCredenciadoraId}
             descricaoOutro={descricaoOutro} aoDescricao={setDescricaoOutro} />
+          <CamposDaMaquininha forma={forma} maquina={maquina} />
           <Campo rotulo="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(restante).replace(".", ",")}
             onChange={(e) => setValorTexto(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void pagar(); } }}

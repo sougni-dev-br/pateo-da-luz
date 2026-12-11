@@ -12,3 +12,6 @@ export const CODIGOS_BANDEIRA = Object.keys(BANDEIRAS) as [string, ...string[]];
 
 /** Formas que levam o grupo de cartão na nota (bandeira e credenciadora). */
 export const FORMAS_COM_CARTAO = new Set(["CREDITO", "DEBITO"]);
+
+/** Formas que passam no aparelho de cartão (têm maquininha, NSU e autorização). O vale não leva grupo de cartão na nota. */
+export const FORMAS_NA_MAQUININHA = new Set([...FORMAS_COM_CARTAO, "VALE_REFEICAO", "VALE_ALIMENTACAO"]);

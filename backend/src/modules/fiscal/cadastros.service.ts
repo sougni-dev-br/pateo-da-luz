@@ -80,10 +80,11 @@ async function versaoDosTributos() {
 }
 
 export async function cadastrosFiscais() {
-  const [emitente, certificado, credenciadoras, empresas, produtos, tributos, configuracao] = await Promise.all([
+  const [emitente, certificado, credenciadoras, maquininhas, empresas, produtos, tributos, configuracao] = await Promise.all([
     prisma.fiscalEmitente.findUnique({ where: { id: "unico" } }),
     prisma.fiscalCertificado.findFirst({ where: { ativo: true }, select: SELECAO_CERTIFICADO }),
     prisma.pdvCredenciadora.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
+    prisma.pdvMaquininha.findMany({ orderBy: [{ ativo: "desc" }, { nome: "asc" }] }),
     ponte().empresasAtivas(),
     produtosFiscais({ situacao: "todos" }),
     versaoDosTributos(),
@@ -94,6 +95,7 @@ export async function cadastrosFiscais() {
     emitente: emitenteVisivel(emitente),
     certificado: certificado && certificadoVisivel(certificado),
     credenciadoras,
+    maquininhas,
     empresas,
     produtos: { ativos: produtos.filter((p) => p.ativo).length, completos, incompletos: produtos.filter((p) => p.ativo && !p.completo).length },
     tributos,
@@ -337,6 +339,7 @@ export async function importarTributos(
 
 // ── Credenciadoras ──────────────────────────────────────────────────────────
 type CredenciadoraEntrada = { nome: string; cnpj: string; padrao: boolean; ativo: boolean };
+type MaquininhaEntrada = { nome: string; credenciadoraId: string; ativo: boolean };
 
 export async function salvarCredenciadora(id: string | null, dados: CredenciadoraEntrada, autor: Autor) {
   if (dados.padrao && !dados.ativo) throw invalido("A credenciadora padrão precisa estar ativa.");
@@ -352,6 +355,25 @@ export async function salvarCredenciadora(id: string | null, dados: Credenciador
     if (violouUnico(erro)) {
       throw conflito(indiceViolado(erro, "cnpj") ? "Já existe uma credenciadora com este CNPJ." : "Outra credenciadora acabou de virar a padrão. Recarregue e confira.");
     }
+    throw erro;
+  }
+}
+
+/** Cada aparelho de cartão da casa: é o que permite conferir o dia com o extrato de cada um. */
+export async function salvarMaquininha(id: string | null, dados: MaquininhaEntrada, autor: Autor) {
+  try {
+    const salvo = await prisma.$transaction(async (tx) => {
+      if (id && !(await tx.pdvMaquininha.findUnique({ where: { id }, select: { id: true } }))) throw naoEncontrado("Maquininha");
+      const credenciadora = await tx.pdvCredenciadora.findUnique({ where: { id: dados.credenciadoraId }, select: { ativo: true } });
+      if (!credenciadora) throw invalido("Credenciadora não encontrada.");
+      // Fora do catálogo sem ninguém ver, o cartão dele iria parar no aparelho que sobrou.
+      if (dados.ativo && !credenciadora.ativo) throw invalido("A credenciadora desta maquininha está desativada.");
+      return id ? tx.pdvMaquininha.update({ where: { id }, data: dados }) : tx.pdvMaquininha.create({ data: dados });
+    });
+    await registrar(autor, id ? "PDV_MAQUININHA_ALTERADA" : "PDV_MAQUININHA_CRIADA", "PdvMaquininha", salvo.id, dados);
+    return salvo;
+  } catch (erro) {
+    if (violouUnico(erro)) throw conflito("Já existe uma maquininha com este nome.");
     throw erro;
   }
 }

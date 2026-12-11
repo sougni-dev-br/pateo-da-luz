@@ -51,6 +51,8 @@ describe("permissões do PDV", () => {
     ["POST", "/pdv/fiscal/tributos", "pdv-fiscal", "admin"],
     ["POST", "/pdv/fiscal/credenciadoras", "pdv-fiscal", "admin"],
     ["PUT", "/pdv/fiscal/credenciadoras/abc", "pdv-fiscal", "admin"],
+    ["POST", "/pdv/fiscal/maquininhas", "pdv-fiscal", "admin"],
+    ["PUT", "/pdv/fiscal/maquininhas/abc", "pdv-fiscal", "admin"],
   ])("%s %s pede %s: %s", async (method, path, menuId, action) => {
     await expect(contexto(method, path)).resolves.toMatchObject({ menuId, action });
   });

@@ -44,6 +44,7 @@ import { casosDaDivisao } from "./divisao.casos.js";
 import { casosDosModosDeVenda } from "./modos.casos.js";
 import { casosDoGrupoESetorNoItem } from "./grupo-setor.casos.js";
 import { casosDasPessoasNaMesa } from "./pessoas-na-mesa.casos.js";
+import { casosDasMaquininhas } from "./maquininhas.casos.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
 // O app de teste faz o papel do app.ts: quem monta o servidor registra a ponte (A3).
@@ -101,7 +102,7 @@ const TABELAS_PDV = [
   "TurnoCaixaContagem", "TurnoCaixaMovimento", "TurnoCaixa", "PdvTabelaPrecoItem", "PdvTabelaPreco", "PdvModificadorOpcao",
   "PdvProduto", "PdvAmbienteProducao", "PdvMesa", "PdvIdentificacao", "PdvPareamento", "PdvCodigoSenha", "PdvAparelho", "PdvTerminal", "PdvSenha", "PdvCaixa", "PdvPontoCaixa",
   "PdvEnvioResumo", "PdvDestinatarioResumo", "PdvPreferencias",
-  "FiscalProduto", "FiscalTributoAproximado", "PdvCredenciadora", "FiscalCertificado", "FiscalEmitente",
+  "FiscalProduto", "FiscalTributoAproximado", "PdvMaquininha", "PdvCredenciadora", "FiscalCertificado", "FiscalEmitente",
   "PdvParteItem", "PdvParte", "PdvDivisao", "NotaFiscalEvento", "NotaFiscal", "FiscalLacuna", "FiscalNumeracao",
 ];
 
@@ -689,6 +690,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   casosDoGrupoESetorNoItem(como, ids);
   // Relatórios (PR 2): pessoas informadas.
   casosDasPessoasNaMesa(como, ids);
+  casosDasMaquininhas(como, ids);
   // Comandas de produção por ambiente (Cozinha, Bar…), com a impressora de teste.
   casosDaProducao(como, ids, () => ({ supervisorId: USUARIOS.gerente.id, pin: PIN }));
 

@@ -17,7 +17,7 @@ export function Credenciadoras({ lista, podeAdministrar, aoSalvar }: Props) {
         <h2 id="fiscal-credenciadoras">Credenciadoras de cartão</h2>
         {podeAdministrar && <Button size="sm" leadingIcon={<Plus size={14} aria-hidden />} onClick={() => setEditando("nova")}>Nova</Button>}
       </div>
-      <p className="pdv-muted">No pagamento em cartão, o caixa escolhe a maquininha; sem escolher, vale a padrão.</p>
+      <p className="pdv-muted">A nota leva o CNPJ da credenciadora da maquininha usada; sem maquininha, vale a padrão.</p>
       {editando && (
         <FormCredenciadora key={editando === "nova" ? "nova" : editando.id} registro={editando === "nova" ? null : editando}
           aoFechar={() => setEditando(null)} aoSalvar={() => { setEditando(null); aoSalvar(); }} />

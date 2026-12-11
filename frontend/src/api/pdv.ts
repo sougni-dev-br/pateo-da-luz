@@ -76,7 +76,8 @@ export type ModificadorDoCatalogo = { id: string; produtoId: string | null; cate
 export type CredenciadoraDoCatalogo = { id: string; nome: string; padrao: boolean };
 /** Grupo da venda (ativo), na ordem da árvore: cada grupo antes dos subgrupos. */
 export type GrupoDoCatalogo = { id: string; codigo: number; nome: string; paiId: string | null; cor: string | null };
-export type Catalogo = { produtos: ProdutoDoCatalogo[]; modificadores: ModificadorDoCatalogo[]; credenciadoras: CredenciadoraDoCatalogo[]; grupos?: GrupoDoCatalogo[] };
+export type MaquininhaDoCatalogo = { id: string; nome: string };
+export type Catalogo = { produtos: ProdutoDoCatalogo[]; modificadores: ModificadorDoCatalogo[]; credenciadoras: CredenciadoraDoCatalogo[]; maquininhas?: MaquininhaDoCatalogo[]; grupos?: GrupoDoCatalogo[] };
 
 export type ItemDoPedido = {
   id: string; produtoId: string; codigo: string; descricao: string; unidade: string; quantidade: string; precoUnitario: string; valorBruto: string;
@@ -137,6 +138,8 @@ export type PreConta = Pedido & { divisao: { pessoas: number; porPessoa: string[
 export type NovoPagamento = {
   clientId: string; forma: Forma; valor: string; pagadorRotulo?: string;
   bandeiraCodigo?: string; credenciadoraId?: string; descricaoOutro?: string;
+  /** Só no cartão e no vale. */
+  maquininhaId?: string; nsu?: string; autorizacao?: string;
   /** Conta dividida: a parte que este pagamento quita. */
   parteId?: string;
 };
