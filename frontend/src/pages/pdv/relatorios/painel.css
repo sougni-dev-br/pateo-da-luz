@@ -100,3 +100,5 @@
 .sh-painel__quadros b { font: 800 var(--sh-texto-titulo) / var(--sh-altura-titulo) var(--sh-fonte-display); }
 .sh-painel__quadros small { font-size: var(--sh-texto-p); color: var(--sh-tinta-3); }
 @media (min-width: 768px) { .sh-painel__quadros { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.sh-painel__parte { margin: var(--sh-esp-2) 0 0; font-size: var(--sh-texto-p); font-weight: 600; color: var(--sh-tinta-3); }
+.sh-painel__normal { display: block; font-size: var(--sh-texto-p); color: var(--sh-tinta-3); }

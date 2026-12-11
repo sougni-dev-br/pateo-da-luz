@@ -119,3 +119,23 @@ export function cancelamentosDoPeriodo(filtro: FiltroDeCancelamentos) {
 export function acessoAosRelatorios() {
   return chamarPdv<{ detalhar: boolean }>("/pdv/relatorios/acesso");
 }
+
+type MedidaDoAtendente = { quantos: number; valor: string; percentual: number | null; fora: boolean };
+export type AtendenteDoPdv = {
+  id: string; nome: string; contas: number; venda: string | null; itens: string;
+  mesas: { mesas: number; clientes: number; ticket: string | null; minutos: number | null };
+  cancelado: MedidaDoAtendente; descontos: MedidaDoAtendente;
+  cortesias: { quantos: number; valor: string }; taxaRemovida: { quantos: number; valor: string | null };
+  perdas: number; depoisDaPreConta: number; estornos: number; transferidos: number; trocasDeMesa: number; juncoes: number; autorizou: number;
+  quantasAcoes: number;
+  acoes: Array<{ id: string; em: string; conta: string; titulo: string; verbo: string; motivo: string; depoisDaPreConta: boolean; valor: string | null; quem: string; autorizou: string | null }>;
+};
+export type AtendentesDoPdv = Topo & Pick<VendasDoPdv, "valoresOcultos" | "caixaAbertoDesde"> & {
+  contasParaComparar: number;
+  normal: { cancelado: number | null; desconto: number | null };
+  pessoas: AtendenteDoPdv[];
+};
+
+export function atendentesDoPeriodo(filtro: FiltroDeVendas) {
+  return chamarPdv<AtendentesDoPdv>(comFiltro("/pdv/relatorios/atendentes", filtro));
+}

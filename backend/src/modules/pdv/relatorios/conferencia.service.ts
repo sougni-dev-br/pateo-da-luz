@@ -15,7 +15,7 @@ import { caixaAbertoQueEsconde, doPeriodo, periodoDoRelatorio, type FiltroDoPain
 
 const COM_CARTAO: PdvFormaPagamento[] = ["CREDITO", "DEBITO", "VALE_ALIMENTACAO", "VALE_REFEICAO"];
 
-async function exigirDetalhe(autor: Autor) {
+export async function exigirDetalhe(autor: Autor) {
   if (!(await temPermissao(autor.userId, "pdv-relatorios", "approve"))) throw new ErroDoPdv(403, "Sem permissão para ver este relatório.");
 }
 
@@ -25,7 +25,7 @@ function nomeDaConta(comanda: { cartao: number | null; mesa: { numero: number } 
   return comanda.cartao !== null ? `Comanda ${comanda.cartao}` : "Balcão";
 }
 
-async function nomesDe(ids: Array<string | null | undefined>) {
+export async function nomesDe(ids: Array<string | null | undefined>) {
   const lista = await pessoasPorId([...new Set(ids.filter((id): id is string => Boolean(id)))]);
   const nomes = new Map(lista.map((p) => [p.id, p.nome]));
   return (id: string | null | undefined) => (id ? nomes.get(id) ?? "pessoa removida" : null);
@@ -205,9 +205,18 @@ function descrever(tipo: PdvAjusteTipo, d: Detalhe, depois: Dinheiro | null, ant
   }
 }
 
-async function acoesDo(where: Prisma.PdvPedidoWhereInput) {
+/** Cancelamento de item e cortesia seguem o item, que muda de conta na junção e na transferência. */
+export function ajustesDoRecorte(where: Prisma.PdvPedidoWhereInput): Prisma.PdvAjusteAuditoriaWhereInput {
+  const doItem: PdvAjusteTipo[] = ["CANCELAMENTO_ITEM", "CORTESIA"];
+  return { OR: [{ tipo: { in: doItem }, item: { pedido: where } }, { tipo: { notIn: doItem }, pedido: where }] };
+}
+
+/** Ações que mostram quanto entrou: com caixa aberto, ficam sem valor. A nota de uma parte não tem tipo e a parte segue paga. */
+export const revelaVenda = (tipos: TipoDeAcao[]) => tipos.length === 0 || tipos.includes("TAXA") || tipos.includes("ESTORNO");
+
+export async function acoesDo(where: Prisma.PdvPedidoWhereInput) {
   const ajustes = await prisma.pdvAjusteAuditoria.findMany({
-    where: { tipo: { in: AJUSTES }, pedido: where },
+    where: { tipo: { in: AJUSTES }, AND: [ajustesDoRecorte(where)] },
     orderBy: [{ em: "desc" }, { id: "desc" }],
     select: {
       id: true, tipo: true, em: true, motivo: true, usuarioId: true, supervisorId: true, valorAntes: true, valorDepois: true, detalhe: true,
@@ -247,7 +256,7 @@ export async function relatorioDeCancelamentos(filtro: FiltroDeCancelamentos, au
   const { topo, recorte } = await periodoDoRelatorio(filtro);
   const [numeros, acoes, esconde] = await Promise.all([numerosDo(recorte), acoesDo(pedidosDoRecorte(recorte)), caixaAbertoQueEsconde(recorte, autor)]);
   // Como no painel e na trilha: com caixa aberto, taxa removida e estorno não mostram quanto entrou.
-  const revela = (tipos: TipoDeAcao[]) => esconde !== null && (tipos.includes("TAXA") || tipos.includes("ESTORNO"));
+  const revela = (tipos: TipoDeAcao[]) => esconde !== null && revelaVenda(tipos);
   const achadas = filtro.acao ? acoes.filter((a) => a.tipos.includes(filtro.acao!)) : acoes;
   const pagina = achadas.slice(0, filtro.limite ?? POR_PAGINA);
   const nome = await nomesDe(pagina.flatMap((a) => [a.quemId, a.supervisorId]));

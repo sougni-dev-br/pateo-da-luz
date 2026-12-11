@@ -2,13 +2,14 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { acessoAosRelatorios, cancelamentosDoPeriodo, type CancelamentosDoPdv, pagamentosDoPeriodo, type PagamentosDoPdv, painelDoDia, planilhaDePagamentos } from "../../../api/pdvRelatorios";
+import { acessoAosRelatorios, atendentesDoPeriodo, type AtendentesDoPdv, cancelamentosDoPeriodo, type CancelamentosDoPdv, pagamentosDoPeriodo, type PagamentosDoPdv, painelDoDia, planilhaDePagamentos } from "../../../api/pdvRelatorios";
+import { Atendentes } from "../relatorios/Atendentes";
 import { Cancelamentos } from "../relatorios/Cancelamentos";
 import { Pagamentos } from "../relatorios/Pagamentos";
 import { Relatorios } from "../relatorios/Relatorios";
 
 vi.mock("../../../api/pdvRelatorios", () => ({
-  painelDoDia: vi.fn(), pagamentosDoPeriodo: vi.fn(), planilhaDePagamentos: vi.fn(), cancelamentosDoPeriodo: vi.fn(), acessoAosRelatorios: vi.fn(),
+  painelDoDia: vi.fn(), pagamentosDoPeriodo: vi.fn(), planilhaDePagamentos: vi.fn(), cancelamentosDoPeriodo: vi.fn(), acessoAosRelatorios: vi.fn(), atendentesDoPeriodo: vi.fn(),
 }));
 vi.mock("../useAoVivo", () => ({ useAoVivo: vi.fn() }));
 
@@ -31,6 +32,16 @@ const cancelamentos: CancelamentosDoPdv = {
   quadros: { acoes: 1, antes: zero, perda: { itens: 1, valor: "58.00" }, conta: { pagas: 0, semPagar: 0, valor: "0.00" }, desconto: { contas: 0, valor: "0.00" }, cortesia: zero, taxa: { contas: 0, valor: "0.00" }, estorno: { pagamentos: 0, valor: "0.00" } },
   quantas: 1,
   acoes: [{ id: "a1", em: "2026-01-08T16:50:00.000Z", conta: "Mesa 8", titulo: "Perda: Peixe (1)", tipos: ["PERDA"], valor: "58.00", verbo: "Cancelou", quem: "Bruno Exemplo", autorizou: "Carla Exemplo", motivo: "cliente devolveu", depoisDaPreConta: true }],
+};
+const medida = { quantos: 9, valor: "164.50", percentual: 5.3, fora: true };
+const atendentes: AtendentesDoPdv = {
+  ...topo, valoresOcultos: false, caixaAbertoDesde: null, contasParaComparar: 20, normal: { cancelado: 2.1, desconto: null },
+  pessoas: [{
+    id: "u1", nome: "Bruno Exemplo", contas: 38, venda: "3105.00", itens: "176", mesas: { mesas: 27, clientes: 61, ticket: "108.90", minutos: 64 },
+    cancelado: medida, descontos: { quantos: 0, valor: "0.00", percentual: 0, fora: false }, cortesias: { quantos: 0, valor: "0.00" }, taxaRemovida: { quantos: 2, valor: "18.40" },
+    perdas: 3, depoisDaPreConta: 0, estornos: 0, transferidos: 1, trocasDeMesa: 0, juncoes: 0, autorizou: 0, quantasAcoes: 1,
+    acoes: [{ id: "a1", em: "2026-01-08T16:50:00.000Z", conta: "Mesa 8", titulo: "Perda: Peixe (1)", verbo: "Cancelou", motivo: "cliente devolveu", depoisDaPreConta: true, valor: "58.00", quem: "Bruno Exemplo", autorizou: "Carla Exemplo" }],
+  }],
 };
 const texto = (nome: string) => screen.getByRole("region", { name: nome }).textContent!.replace(/\s/g, " ");
 const botao = (nome: string | RegExp) => screen.getByRole("button", { name: nome });
@@ -72,6 +83,17 @@ describe("conferência", () => {
     expect(texto("Ação por ação")).toContain("Cancelou Bruno Exemplo · autorizou Carla Exemplo");
     fireEvent.click(botao(/^Perda/));
     await waitFor(() => expect(cancelamentosDoPeriodo).toHaveBeenLastCalledWith({ acao: "PERDA" }));
+  });
+
+  test("atendentes: taxa ao lado do normal, marca e ações que abrem", async () => {
+    vi.mocked(atendentesDoPeriodo).mockResolvedValue(atendentes);
+    render(<Atendentes aoVoltar={() => {}} />);
+    await screen.findByRole("region", { name: "Bruno Exemplo" });
+    expect(texto("Bruno Exemplo")).toContain("Cancelado ÷ lançado2× o normal ou maisR$ 164,50 em 9 itens · normal da casa: 2,1%5,3%");
+    expect(texto("Bruno Exemplo")).toContain("Tempo de mesa (mediana)1 h 04 min");
+    expect(texto("Bruno Exemplo")).not.toContain("cliente devolveu");
+    fireEvent.click(botao("Ver as ações (1)"));
+    expect(texto("Bruno Exemplo")).toContain("Cancelou Bruno Exemplo · autorizou Carla ExemploMotivo: cliente devolveu");
   });
 
   test("as abas de detalhe só aparecem para quem aprova relatórios", async () => {
