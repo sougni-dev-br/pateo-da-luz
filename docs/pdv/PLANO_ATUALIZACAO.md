@@ -112,6 +112,13 @@ Publicar versão é um deploy: só com autorização.
 | U5 | Atualizador: trocar, conferir e voltar | Teste no computador do Eli |
 | U6 | Instalação como serviço e teste de atualização e de falha no mini-PC (dentro do PR (g)) | **Sim** |
 
+Ficam para o U3 e o U5, apontados na revisão de segurança do U2:
+
+- a conferência e o uso do pacote são sobre a **mesma cópia**, numa pasta que só SYSTEM e administradores escrevem;
+  `C:\\ShinePDV` recebe permissão explícita (pasta na raiz de `C:` costuma aceitar escrita de qualquer usuário);
+- a loja guarda a maior `publicadaEm` já aceita, para não receber de volta um manifesto antigo. Versão retirada se
+  resolve publicando outra com número maior.
+
 Cada um com testes primeiro, revisão independente e como desfazer. O atualizador roda como administrador e recebe
 arquivo da internet: U2 e U5 passam por revisão de segurança.
 
