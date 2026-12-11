@@ -7,8 +7,9 @@ import { Alert, Button } from "../../design-system";
 import { Aviso, BarraTopo, Botao, BotaoAtendente, Painel, TAMANHO_DO_PIN, TecladoPIN } from "../../ui";
 import { CadastrosDoPdv } from "./CadastrosDoPdv";
 import { FiscalDoPdv } from "./fiscal/FiscalDoPdv";
-import { ROTINAS, type RotinaDeGestao } from "./MenuDoAparelho";
+import { gestoresDaRotina, ROTINAS, type RotinaDeGestao } from "./MenuDoAparelho";
 import { AberturaDoTurno } from "./Pdv";
+import { PainelDoDia } from "./relatorios/PainelDoDia";
 import { TurnoDoCaixa } from "./TurnoDoCaixa";
 import { mensagemDe } from "./useAcao";
 import { useEuNoPdv } from "./useEuNoPdv";
@@ -25,7 +26,7 @@ type Aba = "turno" | "cadastros" | "fiscal";
  * PDV. Nome e senha ficam só em memória e vão em cada chamada; o servidor confere de novo a cada ação. Sair, ficar
  * parado ou ter a senha recusada apaga os dois.
  */
-export function GestaoNoAparelho({ gestores, aoSair, abrirCaixa, rotina = "turno" }: {
+export function GestaoNoAparelho({ gestores: todos, aoSair, abrirCaixa, rotina = "turno" }: {
   gestores: Gestor[];
   aoSair: () => void;
   /** A rotina escolhida no menu inicial. */
@@ -34,6 +35,7 @@ export function GestaoNoAparelho({ gestores, aoSair, abrirCaixa, rotina = "turno
   abrirCaixa?: ReactNode;
 }) {
   const [dentro, setDentro] = useState<Gestor | null>(null);
+  const gestores = gestoresDaRotina(todos, rotina);
 
   const sair = useCallback(() => {
     usarGestor(null);
@@ -68,7 +70,9 @@ export function GestaoNoAparelho({ gestores, aoSair, abrirCaixa, rotina = "turno
   }, [dentro, sair]);
 
   if (!dentro && abrirCaixa) return <>{abrirCaixa}<SenhaParaAbrir gestores={gestores} aoEntrar={setDentro} aoCancelar={sair} /></>;
-  if (!dentro) return <EntradaDoGestor titulo={ROTINAS[rotina].rotulo} gestores={gestores} aoEntrar={setDentro} aoVoltar={sair} />;
+  if (!dentro) return <EntradaDoGestor rotina={rotina} gestores={gestores} aoEntrar={setDentro} aoVoltar={sair} />;
+  // Quem entra pelo painel pode não administrar nada: não vê as abas da gestão.
+  if (rotina === "relatorios") return <PainelDoDia aoVoltar={sair} />;
   if (abrirCaixa) {
     // Veio de "Abrir caixa": só o turno e o fundo de troco, sem as abas da gestão.
     return (
@@ -133,20 +137,21 @@ function NomesDosGestores({ gestores, aoEscolher }: { gestores: Gestor[]; aoEsco
   );
 }
 
-function EntradaDoGestor({ titulo, gestores, aoEntrar, aoVoltar }: { titulo: string; gestores: Gestor[]; aoEntrar: (gestor: Gestor) => void; aoVoltar: () => void }) {
+function EntradaDoGestor({ rotina, gestores, aoEntrar, aoVoltar }: { rotina: RotinaDeGestao; gestores: Gestor[]; aoEntrar: (gestor: Gestor) => void; aoVoltar: () => void }) {
   const senha = useSenhaDoGestor(aoEntrar);
+  const painel = rotina === "relatorios";
   return (
     <main className="sh sh-inicio">
-      <BarraTopo titulo={titulo} aoVoltar={aoVoltar} />
+      <BarraTopo titulo={ROTINAS[rotina].rotulo} aoVoltar={aoVoltar} />
       <section className="sh-quem">
         <p>
-          Só entra quem administra os cadastros do PDV. A senha é conferida a cada ação no servidor e esquecida ao sair, ao apagar a tela ou
+          Só entra quem {painel ? "tem permissão para ver os relatórios" : "administra os cadastros do PDV"}. A senha é conferida a cada ação no servidor e esquecida ao sair, ao apagar a tela ou
           depois de 90 segundos parado.
         </p>
         <NomesDosGestores gestores={gestores} aoEscolher={senha.escolher} />
       </section>
       <Painel aberta={Boolean(senha.escolhido)} aoFechar={() => senha.escolher(null)} titulo={senha.escolhido?.nome ?? ""} descricao="Digite a sua senha do PDV.">
-        <PainelDaSenha senha={senha} rotulo="Entrar na gestão" />
+        <PainelDaSenha senha={senha} rotulo={painel ? "Ver o painel" : "Entrar na gestão"} />
       </Painel>
     </main>
   );
@@ -165,7 +170,7 @@ function SenhaParaAbrir({ gestores, aoEntrar, aoCancelar }: { gestores: Gestor[]
   );
 }
 
-function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: RotinaDeGestao; aoSair: () => void }) {
+function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: Exclude<RotinaDeGestao, "relatorios">; aoSair: () => void }) {
   const [aba, setAba] = useState<Aba>(rotina === "rastreabilidade" ? "turno" : rotina);
   const [, setParametros] = useSearchParams();
   // O Turno do caixa guarda a aba no endereço: a rotina escolhida no menu decide onde ele abre.

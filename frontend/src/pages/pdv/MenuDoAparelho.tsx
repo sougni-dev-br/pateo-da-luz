@@ -1,5 +1,5 @@
 // Tela inicial do aparelho: a marca de um lado e, do outro, as rotinas. Escolher uma pede o nome e a senha.
-import { Armchair, ClipboardList, Clock, FileText, History, Receipt, RefreshCw, ShoppingBag, Wallet, type LucideIcon } from "lucide-react";
+import { Armchair, ChartColumn, ClipboardList, Clock, FileText, History, Receipt, RefreshCw, ShoppingBag, Wallet, type LucideIcon } from "lucide-react";
 
 import { MODOS_PADRAO, type EuDoAparelho, type EuNoPdv, type ModosDeVenda } from "../../api/pdv";
 import { Aviso, Botao, Logotipo } from "../../ui";
@@ -8,7 +8,7 @@ import { podeNoPdv } from "./useEuNoPdv";
 import "./entrada.css";
 
 export type RotinaDeVenda = "mesa" | "balcao" | "caixa" | "cupons";
-export type RotinaDeGestao = "turno" | "cadastros" | "fiscal" | "rastreabilidade";
+export type RotinaDeGestao = "turno" | "cadastros" | "fiscal" | "rastreabilidade" | "relatorios";
 export type Rotina = RotinaDeVenda | RotinaDeGestao;
 
 type Definicao = { rotulo: string; icone: LucideIcon };
@@ -22,12 +22,13 @@ export const ROTINAS: Record<Rotina, Definicao> = {
   cadastros: { rotulo: "Cadastros", icone: ClipboardList },
   fiscal: { rotulo: "Fiscal", icone: FileText },
   rastreabilidade: { rotulo: "Rastreabilidade", icone: History },
+  relatorios: { rotulo: "Relatórios", icone: ChartColumn },
 };
 
 const GRUPOS: { titulo: string; rotinas: Rotina[] }[] = [
   { titulo: "Venda", rotinas: ["mesa", "balcao"] },
   { titulo: "Caixa e turno", rotinas: ["caixa", "cupons", "turno"] },
-  { titulo: "Gestão", rotinas: ["cadastros", "fiscal", "rastreabilidade"] },
+  { titulo: "Gestão", rotinas: ["cadastros", "fiscal", "rastreabilidade", "relatorios"] },
 ];
 
 const DE_VENDA: Rotina[] = ["mesa", "balcao", "caixa", "cupons"];
@@ -36,6 +37,10 @@ export const eDeVenda = (rotina: Rotina): rotina is RotinaDeVenda => DE_VENDA.in
 /** O que a pessoa precisa para entrar numa rotina de venda. A gestão só lista quem administra os cadastros. */
 export const podeEntrar = (rotina: RotinaDeVenda, eu: EuNoPdv) =>
   podeNoPdv(eu, rotina === "mesa" || rotina === "balcao" ? "pdv" : "pdv-turno", "view");
+
+/** Quem entra com a senha nesta rotina. */
+export const gestoresDaRotina = (gestores: EuDoAparelho["gestores"], rotina: RotinaDeGestao) =>
+  gestores.filter((g) => (rotina === "relatorios" ? g.relatorios : g.cadastros !== false));
 
 /** "Mesa", "Comanda" ou as duas no mesmo teclado. */
 const rotuloDaMesa = (m: ModosDeVenda) => (m.usaMesas && m.usaComandas ? "Mesa e comanda" : m.usaComandas ? "Comanda" : "Mesa");
@@ -50,10 +55,11 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
   aoAtualizar: () => void;
 }) {
   const vendendo = eu.turnoAberto && !eu.ocupado;
-  const temGestor = eu.gestores.length > 0;
+  const temGestor = gestoresDaRotina(eu.gestores, "turno").length > 0;
   const modos = eu.modos ?? MODOS_PADRAO;
   // Sem turno não há venda, cupons nem rastreabilidade (a tela dela é a do turno); sem gestor com senha, ninguém entra na gestão.
-  const disponivel = (rotina: Rotina) => (eDeVenda(rotina) ? vendendo : temGestor && (rotina !== "rastreabilidade" || eu.turnoAberto));
+  const disponivel = (rotina: Rotina) =>
+    eDeVenda(rotina) ? vendendo : gestoresDaRotina(eu.gestores, rotina).length > 0 && (rotina !== "rastreabilidade" || eu.turnoAberto);
 
   return (
     <div className="sh-menu">

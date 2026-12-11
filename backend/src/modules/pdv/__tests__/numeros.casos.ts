@@ -2,10 +2,12 @@
 // e a permissão pdv-relatorios. Roda DENTRO de pdv.integracao.test.ts, com o turno e o caixa abertos.
 // O dia de teste já tem contas dos outros casos: os valores do roteiro são conferidos pela diferença antes/depois.
 import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
 
 import { beforeAll, describe, expect, test } from "vitest";
 import type { Test } from "supertest";
 
+import { app } from "../../../app.js";
 import { prisma } from "../../../config/database.js";
 import { diaDaColuna } from "../../../shared/fuso-sp.js";
 import { dadosDoTurno } from "../resumo.texto.js";
@@ -25,7 +27,9 @@ export type Painel = {
   cancelamentos: { itens: Soma; perdas: Soma; contasPagas: Soma & { contas: number }; valor: string; contas: number };
   formas: Array<{ forma: string; valor: string }>;
   setores: Array<{ setor: "BAR" | "COZINHA" | "OUTROS" | null; unidades: string; valor: string | null }>;
-  emAberto: { contas: number; valor: string | null };
+  emAberto: { contas: number; valor: string | null; contaPedida: number; abertaDesde: string | null };
+  periodo: { de: string; ate: string };
+  hoje: string; loja: string | null; turnoAberto: { numero: number; dia: string } | null;
   diferencaDeCaixa: null | { total: string; naoContados: number; caixas: Array<{ nome: string; diferenca: string | null }> };
 };
 
@@ -204,13 +208,54 @@ export function casosDosNumeros(como: Como, ids: Record<string, string>, pessoas
       expect(centavos(depois.cancelamentos.valor) - centavos(antes.cancelamentos.valor)).toBe(2000);
     });
 
+    test("quem só vê os relatórios recebe o aviso ao vivo, que não traz dado", async () => {
+      const linhas = await prisma.pdvPessoaPermissao.findMany({ where: { pessoaId: pessoas.leitorId } });
+      await permitir(pessoas.leitorId, SO_VER);
+      const semVender = { ...SO_VER, ver: false };
+      await prisma.pdvPessoaPermissao.upsert({ where: { pessoaId_chave: { pessoaId: pessoas.leitorId, chave: "pdv" } }, update: semVender, create: { pessoaId: pessoas.leitorId, chave: "pdv", ...semVender } });
+      // É um fluxo sem fim: pede num servidor de verdade, lê o status e derruba a conexão.
+      como("leitor"); // quem está logado
+      const servidor = app.listen(0);
+      const parar = new AbortController();
+      try {
+        const { port } = servidor.address() as AddressInfo;
+        const resposta = await fetch(`http://127.0.0.1:${port}/pdv/ao-vivo`, { headers: { Authorization: "Bearer x" }, signal: parar.signal });
+        expect(resposta.status).toBe(200);
+      } finally {
+        parar.abort();
+        servidor.closeAllConnections();
+        servidor.close();
+      }
+      await como("leitor").get("/pdv/mapa").expect(403);
+      // Volta como estava para os casos seguintes.
+      await prisma.pdvPessoaPermissao.deleteMany({ where: { pessoaId: pessoas.leitorId, chave: { in: ["pdv", "pdv-relatorios"] } } });
+      await prisma.pdvPessoaPermissao.createMany({ data: linhas.filter((l) => l.chave === "pdv" || l.chave === "pdv-relatorios") });
+    });
+
+    test("sem data, abre no dia do turno aberto; conta pedida e a mais antiga aparecem em aberto", async () => {
+      const semData = (await g().get("/pdv/relatorios/painel").expect(200)).body as Painel;
+      expect(semData.periodo).toMatchObject({ de: dia, ate: dia });
+      expect(semData.turnoAberto).toMatchObject({ dia });
+      expect(semData).toHaveProperty("loja");
+      expect(semData.hoje).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+      const antes = await painel();
+      const conta = await abrir();
+      await lancar(conta, [prato, 1]);
+      await prisma.pdvComanda.update({ where: { id: conta.comanda.id }, data: { status: "CONTA_PEDIDA", abertaEm: new Date("2000-01-01T12:00:00Z") } });
+      const depois = await painel();
+      expect(depois.emAberto.contaPedida - antes.emAberto.contaPedida).toBe(1);
+      expect(depois.emAberto.abertaDesde).toBe("2000-01-01T12:00:00.000Z");
+      await c().post(`/pdv/pedidos/${conta.id}/cancelar`, motivo("fim do teste")).expect(200);
+    });
+
     test("filtros: tipo da conta, turno sem venda e período inválido", async () => {
       const [todos, mesas, comandas, balcao] = await Promise.all([painel(), painel("&tipo=MESA"), painel("&tipo=COMANDA"), painel("&tipo=BALCAO")]);
       expect(mesas.contas + comandas.contas + balcao.contas).toBe(todos.contas);
       expect(centavos(mesas.vendas.total) + centavos(comandas.vendas.total) + centavos(balcao.vendas.total)).toBe(centavos(todos.vendas.total));
       const vazio = (await g().get("/pdv/relatorios/painel?de=2000-01-01&ate=2000-01-31").expect(200)).body as Painel;
+      expect(vazio.emAberto).toBeNull();
       expect(vazio).toMatchObject({ contas: 0, ticketConta: null, ticketCliente: null, formas: [], setores: [] });
-      await g().get("/pdv/relatorios/painel").expect(400);
       await g().get(`/pdv/relatorios/painel?de=${dia}&ate=2000-01-01`).expect(400);
       await g().get("/pdv/relatorios/painel?de=2024-01-01&ate=2025-06-01").expect(400);
       await g().get(`/pdv/relatorios/painel?de=${dia}&tipo=OUTRO`).expect(400);

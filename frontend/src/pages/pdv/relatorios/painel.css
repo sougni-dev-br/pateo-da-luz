@@ -1,0 +1,45 @@
+/* Painel do dia (Shine PDV). Cobre a tela inteira: sem o menu nem o topo de quem o abriu. */
+.sh-painel { position: fixed; inset: 0; z-index: 1000; overflow-y: auto; font-variant-numeric: tabular-nums; }
+.sh-painel__miolo { max-width: 1200px; margin: 0 auto; padding: var(--sh-esp-4); display: flex; flex-direction: column; gap: var(--sh-esp-4); padding-bottom: calc(var(--sh-esp-6) + env(safe-area-inset-bottom)); }
+.sh-painel__miolo p { margin: 0; }
+
+.sh-painel__filtros { display: flex; flex-wrap: wrap; gap: var(--sh-esp-2); align-items: center; }
+.sh-painel__dia { position: relative; flex: 1 1 100%; min-height: var(--sh-alvo-g); display: inline-flex; align-items: center; justify-content: center; gap: var(--sh-esp-2); padding: 0 var(--sh-esp-4); border: 1px solid var(--sh-linha-campo); border-radius: var(--sh-canto-m); background: var(--sh-superficie); font-weight: 600; }
+.sh-painel__dia input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.sh-painel__dia:focus-within { outline: 3px solid var(--sh-foco); outline-offset: 2px; }
+.sh-painel__dia input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; }
+.sh-painel__turnos { flex: 1 1 100%; display: flex; gap: var(--sh-esp-1); padding: var(--sh-esp-1); border-radius: var(--sh-canto-m); background: var(--sh-superficie-2); }
+.sh-painel__turnos button { flex: 1; min-height: var(--sh-alvo); padding: 0 var(--sh-esp-3); border: 0; border-radius: var(--sh-canto-p); background: transparent; color: var(--sh-tinta); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.sh-painel__turnos button[aria-pressed="true"] { background: var(--sh-superficie); box-shadow: var(--sh-sombra-1); text-decoration: underline; text-underline-offset: 4px; }
+
+.sh-painel__topo, .sh-painel__grade { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sh-esp-4); }
+.sh-painel__trio { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sh-esp-4); }
+.sh-painel__trio > :last-child { grid-column: 1 / -1; }
+.sh-painel__cartao { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: var(--sh-esp-4); border: 1px solid var(--sh-linha); border-radius: var(--sh-canto-g); background: var(--sh-superficie); box-shadow: var(--sh-sombra-1); }
+.sh-painel__cartao h2 { margin: 0; font: 700 var(--sh-texto-corpo) / var(--sh-altura-corpo) var(--sh-fonte-ui); }
+.sh-painel__heroi { background: var(--sh-acafrao-suave); border-color: var(--sh-acafrao); }
+.sh-painel__valor { font: 800 var(--sh-texto-display) / var(--sh-altura-display) var(--sh-fonte-display); }
+.sh-painel__numero { font: 800 var(--sh-texto-titulo) / var(--sh-altura-titulo) var(--sh-fonte-display); }
+.sh-painel__nota { font-size: var(--sh-texto-p); line-height: var(--sh-altura-p); color: var(--sh-tinta-3); }
+.sh-painel__conta { border-top: 1px solid var(--sh-linha-campo); }
+.sh-painel__conta .sh-painel__linha + .sh-painel__linha { border-top: 1px solid var(--sh-linha); }
+.sh-painel__linha { display: flex; justify-content: space-between; gap: var(--sh-esp-3); padding: 6px 0; }
+.sh-painel__linha span { min-width: 0; }
+.sh-painel__linha strong { text-align: right; }
+.sh-painel__barra { height: 10px; overflow: hidden; border-radius: var(--sh-canto-pilula); background: var(--sh-superficie-2); }
+.sh-painel__barra i { display: block; height: 100%; border-radius: inherit; background: var(--sh-tinta); }
+
+@media (min-width: 768px) {
+  .sh-painel__miolo { padding: var(--sh-esp-5); gap: 20px; }
+  .sh-painel__dia, .sh-painel__turnos { flex: 0 0 auto; }
+  .sh-painel__topo { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .sh-painel__trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sh-painel__trio > :last-child { grid-column: auto; }
+  .sh-painel__grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sh-painel__grade > :last-child { grid-column: 1 / -1; }
+  .sh-painel__valor { font-size: var(--sh-texto-valor); line-height: var(--sh-altura-valor); }
+}
+@media (min-width: 1100px) { .sh-painel__grade { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Aberta pelo ERP, a regra dele para parágrafo de cabeçalho venceria e apagaria o texto sobre a barra escura. */
+.sh-painel .sh-topo__sub { color: var(--sh-linha); }
