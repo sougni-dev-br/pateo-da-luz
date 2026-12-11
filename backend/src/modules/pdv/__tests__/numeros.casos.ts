@@ -390,6 +390,22 @@ export function casosDosNumeros(como: Como, ids: Record<string, string>, pessoas
       }
     });
 
+    test("atendentes: cancelar item que outra pessoa lançou soma no total, mas não entra na taxa", async () => {
+      const doCaixa = async () => ((await g().get(`/pdv/relatorios/atendentes?de=${dia}`).expect(200)).body as Atendentes)
+        .pessoas.find((p) => p.nome === "Operador de caixa")!;
+      const antes = await doCaixa();
+      const [item] = (await lancar(await abrir(), [prato, 1])).itens;
+      const { operadorId } = await prisma.pdvItemPedido.findUniqueOrThrow({ where: { id: item.id } });
+      const outra = await prisma.user.findFirstOrThrow({ where: { id: { not: operadorId } } });
+      await prisma.pdvItemPedido.update({ where: { id: item.id }, data: { operadorId: outra.id } });
+      await c().post(`/pdv/itens/${item.id}/cancelar`, motivo("lançado errado")).expect(200);
+      const depois = await doCaixa();
+      // Um teste adiante exige que tudo tenha sido lançado pelo caixa.
+      await prisma.pdvItemPedido.update({ where: { id: item.id }, data: { operadorId } });
+      expect(centavos(depois.cancelado.valor) - centavos(antes.cancelado.valor)).toBe(2000);
+      expect(depois.cancelado.percentual).toBe(antes.cancelado.percentual);
+    });
+
     test("produtos: o total e os grupos fecham com as vendas, e o parado aparece", async () => {
       const categoriaId = (await g().post("/pdv/cadastros/categorias", { nome: `Parados ${marca}`, setor: "COZINHA" }).expect(201)).body.id;
       const parado = (await g().post("/pdv/cadastros/produtos", { nome: `Parado ${marca}`, categoriaId, precoBase: "9.00" }).expect(201)).body.id as string;

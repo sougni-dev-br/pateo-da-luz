@@ -23,6 +23,8 @@ type Pessoa = {
   venda: Dinheiro; itens: Dinheiro; lancado: Dinheiro;
   mesas: number; liquidoDasMesas: Dinheiro; clientes: number; minutos: number[];
   cancelado: Soma; descontos: Soma; cortesias: Soma; taxa: Soma;
+  /** A parte do cancelado e do desconto que caiu em item que a própria pessoa lançou: é o que entra na taxa. */
+  canceladoProprio: Dinheiro; descontoProprio: Dinheiro;
   perdas: number; depoisDaPreConta: number; estornos: number;
   transferidos: number; trocasDeMesa: number; juncoes: number; autorizou: number;
 };
@@ -30,7 +32,7 @@ type Pessoa = {
 const pessoaVazia = (): Pessoa => ({
   contas: new Set(), venda: ZERO, itens: ZERO, lancado: ZERO,
   mesas: 0, liquidoDasMesas: ZERO, clientes: 0, minutos: [],
-  cancelado: nada(), descontos: nada(), cortesias: nada(), taxa: nada(),
+  cancelado: nada(), descontos: nada(), cortesias: nada(), taxa: nada(), canceladoProprio: ZERO, descontoProprio: ZERO,
   perdas: 0, depoisDaPreConta: 0, estornos: 0, transferidos: 0, trocasDeMesa: 0, juncoes: 0, autorizou: 0,
 });
 
@@ -62,7 +64,7 @@ async function aberturas(comandas: Map<string, Date>) {
 
 async function dados(where: Prisma.PdvPedidoWhereInput) {
   const fechado: Prisma.PdvPedidoWhereInput = { AND: [where, { status: "FECHADO" }] };
-  const [vendidos, lancados, contasDe, fechadas, cancelados, ajustes] = await Promise.all([
+  const [vendidos, lancados, contasDe, fechadas, cancelados, ajustes, descontados] = await Promise.all([
     prisma.pdvItemPedido.groupBy({
       by: ["operadorId", "unidade"], where: { status: "ATIVO", pedido: fechado },
       _sum: { quantidade: true, valorBruto: true, descontoRateado: true, acrescimoRateado: true }, _count: { _all: true },
@@ -81,18 +83,23 @@ async function dados(where: Prisma.PdvPedidoWhereInput) {
     // Os itens que saíram: os cancelados um a um e os de uma conta cancelada inteira (antes ou depois de paga).
     prisma.pdvItemPedido.findMany({
       where: { pedido: where, OR: [{ status: { in: ["CANCELADO", "PERDA"] } }, { pedido: { status: "CANCELADO" } }] },
-      select: { id: true, pedidoId: true, status: true, valorBruto: true },
+      select: { id: true, pedidoId: true, operadorId: true, status: true, valorBruto: true },
     }),
     prisma.pdvAjusteAuditoria.findMany({
       where: ajustesDoRecorte(where), orderBy: [{ em: "asc" }, { id: "asc" }],
       select: { tipo: true, usuarioId: true, supervisorId: true, pedidoId: true, itemId: true, valorDepois: true, detalhe: true },
     }),
+    // A parte de cada item no desconto da conta (a cortesia é o desconto do próprio item e fica à parte).
+    prisma.pdvItemPedido.findMany({
+      where: { status: "ATIVO", cortesia: false, descontoRateado: { gt: 0 }, pedido: fechado },
+      select: { pedidoId: true, operadorId: true, descontoRateado: true },
+    }),
   ]);
-  return { vendidos, lancados, contasDe, fechadas, cancelados, ajustes };
+  return { vendidos, lancados, contasDe, fechadas, cancelados, ajustes, descontados };
 }
 
 async function somarPorPessoa(where: Prisma.PdvPedidoWhereInput) {
-  const { vendidos, lancados, contasDe, fechadas, cancelados, ajustes } = await dados(where);
+  const { vendidos, lancados, contasDe, fechadas, cancelados, ajustes, descontados } = await dados(where);
   const pessoas = new Map<string, Pessoa>();
   const de = (id: string) => {
     const achada = pessoas.get(id) ?? pessoaVazia();
@@ -115,6 +122,12 @@ async function somarPorPessoa(where: Prisma.PdvPedidoWhereInput) {
   const doDesconto = autorDe("DESCONTO", "pedidoId");
   const daCortesia = autorDe("CORTESIA", "itemId");
   const daTaxa = autorDe("REMOCAO_TAXA_SERVICO", "pedidoId");
+
+  for (const item of descontados) {
+    if (doDesconto.get(item.pedidoId) !== item.operadorId) continue;
+    const p = de(item.operadorId);
+    p.descontoProprio = somar(p.descontoProprio, item.descontoRateado);
+  }
 
   const inicio = await aberturas(new Map(fechadas.filter((f) => f.comanda.mesaId).map((f) => [f.comandaId, f.comanda.abertaEm])));
   const comandasContadas = new Set<string>();
@@ -150,10 +163,12 @@ async function somarPorPessoa(where: Prisma.PdvPedidoWhereInput) {
       const item = canceladoDe.get(a.itemId!);
       if (!item) continue;
       p.cancelado = mais(p.cancelado, item.valorBruto);
+      if (item.operadorId === a.usuarioId) p.canceladoProprio = somar(p.canceladoProprio, item.valorBruto);
       if (item.status === "PERDA") p.perdas += 1;
     } else if (a.tipo === "CANCELAMENTO_PEDIDO" || (a.tipo === "CANCELAMENTO_NOTA" && !parte)) {
       for (const item of cancelados.filter((i) => i.pedidoId === a.pedidoId && !comAjusteProprio.has(i.id))) {
         p.cancelado = mais(p.cancelado, item.valorBruto);
+        if (item.operadorId === a.usuarioId) p.canceladoProprio = somar(p.canceladoProprio, item.valorBruto);
         if (item.status === "PERDA") p.perdas += 1;
       }
     } else if (a.tipo === "ESTORNO_PAGAMENTO") p.estornos += 1;
@@ -176,9 +191,9 @@ export async function relatorioDeAtendentes(filtro: FiltroDoPainel, autor: Autor
 
   const medidas = [...pessoas].map(([id, p]) => ({
     id, p, contas: p.contas.size,
-    // Sem conta fechada não há taxa: quem só cancelou o que outro lançou passaria de 100% e puxaria o normal.
-    cancelado: p.contas.size ? percentual(p.cancelado.valor, p.lancado) : null,
-    desconto: p.contas.size ? percentual(p.descontos.valor, p.venda) : null,
+    // Sem conta fechada não há volume: a taxa não é calculada nem puxa o normal da casa.
+    cancelado: p.contas.size ? percentual(p.canceladoProprio, p.lancado) : null,
+    desconto: p.contas.size ? percentual(p.descontoProprio, p.venda) : null,
     depoisDaPreConta: acoes.filter((a) => a.quemId === id && a.depoisDaPreConta).length,
   }));
   const normal = {
