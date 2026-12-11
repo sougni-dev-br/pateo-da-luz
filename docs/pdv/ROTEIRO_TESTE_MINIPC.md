@@ -44,10 +44,24 @@ Confira e anote **sim/não** em cada linha:
 
 Objetivo: provar o caminho todo: aviso na tela → botão → troca → conferência → e a **volta** quando dá errado.
 
-**Pré-requisitos que ainda dependem de decisão do Eli:**
-- Uma chave de teste gerada (`scripts/pdv/gerar-chave.ts`, guardada fora do repositório) e a **pública gravada** em `chave-publica.ts`. Enquanto estiver vazia, a loja recusa qualquer atualização (de propósito). O pacote `0.1.0` da Parte A precisa ter sido montado já com essa chave.
-- Um endereço **https** onde ficam os arquivos de teste (`manifesto-piloto.json`, sua assinatura e o pacote). Publicar, mesmo de teste, precisa da autorização do Eli. Com ele, acrescente no `loja.env` a linha `PDV_ATUALIZACAO_URL=https://...` e reinicie o serviço.
-- Duas versões de teste montadas por mim: `0.1.1` (boa) e `0.1.2` (de propósito defeituosa: sobe o programa, mas a saúde falha).
+**Já preparado por mim em `C:\Projeto_pateo_Claude\teste-minipc\parte-b`** (tudo de TESTE, com chave e certificado descartáveis; a versão `0.1.0` do zip da Parte A já leva a chave pública de teste):
+- `cenario-0.1.1\` (versão boa) e `cenario-0.1.2\` (de propósito defeituosa: o programa sobe, mas a saúde informa a versão errada, então tem de voltar). Cada pasta tem `manifesto-piloto.json`, a assinatura e o pacote.
+- `servir-teste.mjs` e a pasta `cert\`: um servidor https só para teste, que roda no **seu computador** (precisa do Node: `node servir-teste.mjs cenario-0.1.1 8443`). A loja só aceita endereços https, por isso ele existe. A pasta `cert` tem o certificado (`pdv-teste.pem`) e a chave dele (`pdv-teste.key`, que fica só no seu computador).
+
+**Como ligar a máquina de teste ao servidor:**
+1. Descubra o IP do seu computador na rede (`ipconfig`). Na máquina de teste, como administrador, acrescente ao arquivo `C:\Windows\System32\drivers\etc\hosts` a linha `<ip do seu computador> pdv-teste.local`. Se a máquina de teste for uma máquina virtual neste mesmo computador, pode usar `localhost` no lugar de `pdv-teste.local`.
+2. Copie `cert\pdv-teste.pem` (só esse, **nunca o `.key`**) para `C:\ShinePDV\dados\`.
+3. Acrescente ao `C:\ShinePDV\dados\loja.env`:
+   ```
+   PDV_ATUALIZACAO_URL=https://pdv-teste.local:8443
+   PDV_ATUALIZACAO_DIR=C:\ShinePDV\atualizacao
+   NODE_EXTRA_CA_CERTS=C:\ShinePDV\dados\pdv-teste.pem
+   ```
+   e reinicie o serviço. (Esta é a única forma de a loja confiar no certificado de teste.)
+4. A primeira procura acontece cerca de 1 minuto depois de ligar, e depois a cada 6 horas; na tela de Atualização, "Procurar agora" faz na hora. No seu computador o servidor mostra uma linha por pedido recebido.
+5. Para o cenário 3, pare o servidor e rode-o com `cenario-0.1.2`. **Ele só deve ser testado depois de a `0.1.1` estar instalada.**
+
+Testado por mim: a `0.1.0` assinada, ligada pelo lançador, achou a `0.1.1` por https, conferiu a assinatura e baixou o pacote. A troca em si só se testa na máquina de teste.
 
 Cenários (anote o que a tela mostra e o que o `atualizador-<data>.log` diz):
 
@@ -55,7 +69,7 @@ Cenários (anote o que a tela mostra e o que o `atualizador-<data>.log` diz):
 2. **Venda em andamento.** Com uma comanda aberta (ou caixa aberto), o botão fica desabilitado e diz por quê. Feche e tente de novo.
 3. **Versão defeituosa (a que não sobe).** Atualize para `0.1.2`. Esperado: o atualizador volta sozinho para a `0.1.1`, o resultado diz "voltou" com o motivo, e as vendas feitas no teste continuam lá. **Faça antes uma venda de teste** para conferir.
 4. **Queda de energia no meio.** Comece uma atualização boa e, enquanto o aviso "Atualizando" aparece, **desligue a máquina virtual à força**. Ao ligar de novo, o atualizador deve terminar ou desfazer sozinho (resultado "atualizada" ou "voltou") e o PDV deve voltar a responder. Se ficar parado, anote o conteúdo de `C:\ShinePDV\atualizacao\estado\aplicando` e do log.
-5. **Arquivo adulterado.** Troque um byte do pacote publicado e tente atualizar: esperado, recusa ("SHA-256 não confere") e **nada** muda na loja.
+5. **Arquivo adulterado.** Faça uma cópia da pasta `cenario-0.1.1` (por exemplo, `cenario-adulterado`), troque um byte do `.tar.gz` nela e sirva essa pasta: esperado, recusa ("SHA-256 não confere") e **nada** muda na loja.
 6. **Dois toques seguidos** em Atualizar agora: só um pedido vale; o segundo diz que já há atualização em andamento.
 
 ## O que me trazer
