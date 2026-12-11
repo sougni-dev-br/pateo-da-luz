@@ -62,6 +62,8 @@ function copiarPrograma(destino: string, trabalho: string) {
   rodar(process.execPath, [join(BACKEND, "node_modules/typescript/bin/tsc"), "-p", ".", "--outDir", build], BACKEND);
   const { arquivos, pacotes } = alcancados(build, ["loja.js", "loja-comando.js", "loja-backup.js", "atualizador.js"]);
   for (const arquivo of arquivos) cpSync(join(build, arquivo), join(destino, "dist", arquivo));
+  // O lançador que o serviço liga: o instalador o copia para fora das pastas das versões (ele não troca com elas).
+  cpSync(join(BACKEND, "src/instalacao/lancador.mjs"), join(destino, "instalacao", "lancador.mjs"));
   cpSync(join(BACKEND, "src/modules/fiscal/xsd"), join(destino, "dist/modules/fiscal/xsd"), { recursive: true });
   cpSync(join(BACKEND, "prisma/schema.prisma"), join(destino, "prisma/schema.prisma"));
   cpSync(join(BACKEND, "prisma/migrations"), join(destino, "prisma/migrations"), { recursive: true });
