@@ -5,6 +5,7 @@ import { Alert, Button, Tabs } from "../design-system";
 import { ConciliacaoDoSalao } from "./faturamento-salao/ConciliacaoDoSalao";
 import { DiasSalao } from "./faturamento-salao/DiasSalao";
 import { FiltrosSalao } from "./faturamento-salao/FiltrosSalao";
+import { PreviaDoPdv } from "./faturamento-salao/PreviaDoPdv";
 import {
   calcularTotais,
   diasDaOpcao,
@@ -133,6 +134,7 @@ export function FaturamentoSalao(_props: Props) {
         <>
           <StatusDoAgente status={status} temDados={doPeriodo.length > 0} diasSemDado={faltando} now={now} />
           <ConciliacaoDoSalao conciliacao={conciliacao} />
+          <PreviaDoPdv inicio={filtro.dateStart} fim={filtro.dateEnd} tentativa={tentativa} />
         </>
       )}
 

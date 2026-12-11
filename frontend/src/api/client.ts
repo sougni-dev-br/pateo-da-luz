@@ -6384,6 +6384,26 @@ export function getConciliacaoSalao(inicio: string, fim: string, signal?: AbortS
   return request<ConciliacaoSalao>(`/integrations/agile/conciliacao?${query.toString()}`, { signal });
 }
 
+// ---- Previa do Shine PDV no faturamento do Salao (so leitura) ---------------------------
+export type StatusDaPrevia = "PRONTO" | "ATENCAO" | "IMPEDIDO";
+export type TotaisDaPrevia = { grossAmount: string; serviceAmount: string; tickets: number };
+export type DiaDaPreviaDoPdv = {
+  data: string;
+  status: StatusDaPrevia;
+  achados: Array<{ codigo: string; gravidade: "IMPEDE" | "ATENCAO"; mensagem: string; valor?: string }>;
+  /** Turno sem conferencia vem sem valores (conferencia cega). */
+  turnos: Array<{ numero: number; conferido: boolean; total: string | null; serviceAmount: string | null; tickets: number | null }>;
+  proposta: TotaisDaPrevia | null;
+  agile: TotaisDaPrevia | null;
+  salaoDepois: TotaisDaPrevia | null;
+};
+export type PreviaDoPdv = { inicio: string; fim: string; contaDesde: string | null; dias: DiaDaPreviaDoPdv[] };
+
+export function getPreviaDoPdv(inicio: string, fim: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ inicio, fim });
+  return request<PreviaDoPdv>(`/integrations/pdv-nativo/previa?${query.toString()}`, { signal });
+}
+
 // ---- Analise do salao (cancelamentos e vendas por pessoa) -----------------------------
 export type AnalisePeriodo = { inicio: string; fim: string };
 
