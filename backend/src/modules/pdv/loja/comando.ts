@@ -2,6 +2,7 @@
 // aparecem aqui: não vão para arquivo nem para log.
 import { parseArgs } from "node:util";
 
+import { safeErrorMessage } from "../../../shared/http-error.js";
 import type { codigoDeEmergencia, codigoDePareamento, instalar } from "./instalacao.js";
 
 export type Operacoes = {
@@ -60,7 +61,7 @@ export async function executarComando(args: string[], { operacoes, ehAdministrad
     }
     return 0;
   } catch (erro) {
-    escrever(erro instanceof Error ? erro.message : "Falhou.");
+    escrever(safeErrorMessage(erro, "Falhou."));
     return 1;
   }
 }
