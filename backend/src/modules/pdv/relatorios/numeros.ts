@@ -156,7 +156,7 @@ export async function numerosDo(recorte: Recorte) {
     contasFechadas(where),
     formas(where),
     cancelamentos(where),
-    prisma.pdvPedido.aggregate({ where: { AND: [where, { status: { in: [...EM_ABERTO] } }] }, _sum: { total: true }, _count: true }),
+    prisma.pdvPedido.findMany({ where: { AND: [where, { status: { in: [...EM_ABERTO] } }] }, select: { total: true, comanda: { select: { status: true, abertaEm: true } } } }),
   ]);
   const totais = vendas(fechadas);
   return {
@@ -167,7 +167,12 @@ export async function numerosDo(recorte: Recorte) {
     cancelamentos: cancelados,
     formas: porForma,
     setores: setores(fechadas),
-    emAberto: { contas: abertas._count, valor: abertas._sum.total ?? ZERO },
+    emAberto: {
+      contas: abertas.length,
+      valor: somar(ZERO, ...abertas.map((p) => p.total)),
+      contaPedida: abertas.filter((p) => p.comanda.status === "CONTA_PEDIDA").length,
+      abertaDesde: abertas.reduce<Date | null>((antiga, p) => (antiga && antiga <= p.comanda.abertaEm ? antiga : p.comanda.abertaEm), null),
+    },
   };
 }
 export type Numeros = Awaited<ReturnType<typeof numerosDo>>;

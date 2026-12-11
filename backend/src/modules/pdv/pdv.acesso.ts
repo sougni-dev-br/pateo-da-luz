@@ -1,6 +1,7 @@
 // Rotas do aparelho pareado (/pdv-aparelho): login próprio do PDV, fora do login do ERP (decisão D7).
 // O token do aparelho só abre estas rotas; o ERP não o reconhece. O aparelho sozinho não faz nada: toda ação
 // exige uma pessoa identificada com nome e senha do PDV, e a permissão conferida é a DESSA pessoa, a cada ação.
+import { fluxoDeMudancas } from "./aovivo.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
 
 import { configuracao, modosDeVenda } from "./turno.service.js";
@@ -158,6 +159,10 @@ pdvAparelhoRouter.use("/gestao", async (request: Request, response: Response, ne
   // Sem isto, a rota que a gestão não tem cairia no atendimento abaixo e pediria identificação.
   response.status(404).json({ message: "Esta ação não está na gestão do aparelho." });
 });
+
+// O aviso ao vivo não traz dado: basta o aparelho pareado. O painel de quem só vê relatórios não identifica ninguém
+// no atendimento e, sem isto, ficaria parado na primeira leitura.
+pdvAparelhoRouter.get("/ao-vivo", (request, response) => fluxoDeMudancas(request, response));
 
 // ── Atendimento: pessoa identificada e com a permissão do PDV que a rota pede ──
 pdvAparelhoRouter.use(async (request: Request, response: Response, next: NextFunction) => {

@@ -2,12 +2,13 @@
 // pode ver. Com caixa aberto, quem não confere caixa não recebe valor de venda: daria o esperado a quem vai contar.
 import { comoTexto, somar, ZERO, type Dinheiro } from "../../../shared/dinheiro.js";
 import { prisma } from "../../../config/database.js";
+import { diaDaColuna, diaEmSaoPaulo } from "../../../shared/fuso-sp.js";
 import type { Autor } from "../pdv.erros.js";
 import { temPermissao } from "../pessoas.service.js";
 import { caixasOnde } from "../resumo.texto.js";
 import { numerosDo, turnosDoRecorte, type Numeros, type Soma, type TipoDeConta } from "./numeros.js";
 
-export type FiltroDoPainel = { de: string; ate?: string; turno?: number; tipo?: TipoDeConta };
+export type FiltroDoPainel = { de?: string; ate?: string; turno?: number; tipo?: TipoDeConta };
 
 const soma = (s: Soma) => ({ linhas: s.linhas, unidades: s.unidades.toString(), valor: comoTexto(s.valor) });
 const valorEContas = (v: { valor: Dinheiro; contas: number }) => ({ valor: comoTexto(v.valor), contas: v.contas });
@@ -31,12 +32,12 @@ function emTexto(n: Numeros, ocultar: boolean) {
     },
     formas: ocultar ? [] : n.formas.map((f) => ({ forma: f.forma, valor: comoTexto(f.valor) })),
     setores: n.setores.map((s) => ({ setor: s.setor, unidades: s.unidades.toString(), valor: venda(s.valor) })),
-    emAberto: { contas: n.emAberto.contas, valor: venda(n.emAberto.valor) },
+    emAberto: { ...n.emAberto, valor: venda(n.emAberto.valor) },
   };
 }
 
 /** Diferença dos caixas entregues; a do caixa aberto ainda não foi contada. */
-async function diferencaDeCaixa(filtro: Required<Pick<FiltroDoPainel, "de" | "ate">> & FiltroDoPainel) {
+async function diferencaDeCaixa(filtro: FiltroDoPainel & { de: string; ate: string }) {
   const caixas = await caixasOnde({ turno: turnosDoRecorte(filtro) });
   const entregues = caixas.filter((c) => c.status !== "ABERTO");
   return {
@@ -45,13 +46,34 @@ async function diferencaDeCaixa(filtro: Required<Pick<FiltroDoPainel, "de" | "at
     caixas: caixas.map((c) => ({
       nome: c.nome, turno: c.turno, dia: c.dia,
       diferenca: c.status === "ABERTO" ? null : comoTexto(c.diferenca),
+      formas: c.status === "ABERTO" ? [] : c.diferencas.map((d) => ({ forma: d.forma, diferenca: comoTexto(d.diferenca) })),
       justificativa: c.justificativa,
     })),
   };
 }
 
+/** O que a barra do painel mostra: quem só vê relatórios não tem a rota do estado do caixa. */
+async function cabecalho() {
+  const [emitente, turno] = await Promise.all([
+    prisma.fiscalEmitente.findUnique({ where: { id: "unico" }, select: { nomeFantasia: true, razaoSocial: true } }),
+    prisma.turnoCaixa.findFirst({ where: { status: "ABERTO" }, select: { numero: true, dataOperacional: true } }),
+  ]);
+  return {
+    hoje: diaEmSaoPaulo(),
+    loja: emitente ? emitente.nomeFantasia || emitente.razaoSocial : null,
+    turnoAberto: turno && { numero: turno.numero, dia: diaDaColuna(turno.dataOperacional) },
+  };
+}
+
+function incluiAgora(turno: { numero: number; dia: string } | null, r: FiltroDoPainel & { de: string; ate: string }) {
+  return turno !== null && r.de <= turno.dia && turno.dia <= r.ate && (!r.turno || r.turno === turno.numero);
+}
+
 export async function painel(filtro: FiltroDoPainel, autor: Autor) {
-  const recorte = { ...filtro, ate: filtro.ate ?? filtro.de };
+  const topo = await cabecalho();
+  // Sem data, o dia do turno aberto: depois da meia-noite o movimento ainda é o dele.
+  const de = filtro.de ?? topo.turnoAberto?.dia ?? topo.hoje;
+  const recorte = { ...filtro, de, ate: filtro.ate ?? de };
   const [numeros, abertos, confere, detalha] = await Promise.all([
     numerosDo(recorte),
     prisma.pdvCaixa.count({ where: { status: "ABERTO", turno: turnosDoRecorte(recorte) } }),
@@ -61,8 +83,11 @@ export async function painel(filtro: FiltroDoPainel, autor: Autor) {
   const valoresOcultos = !confere && abertos > 0;
   return {
     periodo: { de: recorte.de, ate: recorte.ate, turno: recorte.turno ?? null, tipo: recorte.tipo ?? null },
+    ...topo,
     valoresOcultos,
     ...emTexto(numeros, valoresOcultos),
+    // "Agora" só existe para o turno aberto: noutro dia ou turno, um zero enganaria.
+    ...(incluiAgora(topo.turnoAberto, recorte) ? {} : { emAberto: null }),
     diferencaDeCaixa: detalha ? await diferencaDeCaixa(recorte) : null,
   };
 }

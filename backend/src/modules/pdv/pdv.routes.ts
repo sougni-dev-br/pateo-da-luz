@@ -84,7 +84,9 @@ pdvRouter.use(async (request: Request, response: Response, next: NextFunction) =
       return;
     }
     const regra = regraDaRota(`/pdv${request.path}`, request.method);
-    if (!regra || !(await temPermissao(quem.id, regra.chave, regra.acao))) {
+    // O aviso ao vivo não traz dado: quem só vê os relatórios também precisa dele para o painel se atualizar.
+    const avisoDoPainel = () => (request.path === "/ao-vivo" ? temPermissao(quem.id, "pdv-relatorios", "view") : Promise.resolve(false));
+    if (!regra || (!(await temPermissao(quem.id, regra.chave, regra.acao)) && !(await avisoDoPainel()))) {
       // As mesmas mensagens da guarda do ERP, que fazia esta conferência antes da A1.
       response.status(403).json({ message: regra?.acao === "view" ? "Usuario sem permissao para acessar este modulo." : "Usuario sem permissao para executar esta acao." });
       return;

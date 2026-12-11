@@ -1,6 +1,8 @@
 // Casos da fase A1, PR (f): gestão no aparelho sem o ERP (nome e senha do gestor a cada ação) e o código de
 // cadastro de senha (§8.4). Rodam DENTRO de pdv.integracao.test.ts, com o 2º turno aberto (mesmo banco de teste e
 // limpeza). Dados fictícios.
+import type { AddressInfo } from "node:net";
+import { app } from "../../../app.js";
 import { createHash, randomUUID } from "node:crypto";
 
 import { expect, test } from "vitest";
@@ -77,6 +79,23 @@ export function casosDaGestaoNoAparelho(como: Como, ap: Ap, { gerenteId, caixaId
     await caixa.get("/eu").expect(200);
     await caixa.get("/cadastros/pessoas").expect(403);
     await caixa.get("/estado").expect(403);
+    // O aviso ao vivo abre só com o aparelho pareado, sem ninguém identificado.
+    const servidor = app.listen(0);
+    const parar = new AbortController();
+    try {
+      const { port } = servidor.address() as AddressInfo;
+      const aviso = await fetch(`http://127.0.0.1:${port}/pdv-aparelho/ao-vivo`, { headers: { Authorization: `Bearer ${token}` }, signal: parar.signal });
+      expect(aviso.status).toBe(200);
+      expect((await fetch(`http://127.0.0.1:${port}/pdv-aparelho/ao-vivo`)).status).toBe(401);
+    } finally {
+      parar.abort();
+      servidor.closeAllConnections();
+      servidor.close();
+    }
+    // Na lista do aparelho ele aparece só para o relatório; o gestor dos cadastros, só para a gestão se não vê relatório.
+    const { gestores } = (await ap(token).get("/eu").expect(200)).body as { gestores: Array<{ id: string; cadastros: boolean; relatorios: boolean }> };
+    expect(gestores.find((x) => x.id === caixaId)).toMatchObject({ cadastros: false, relatorios: true });
+    expect(gestores.find((x) => x.id === gerenteId)).toMatchObject({ cadastros: true });
     await permitir("pdv-relatorios", false);
     await caixa.get("/relatorios/painel?de=2000-01-01").expect(403);
     // Deixa o caixa como estava para os casos seguintes.

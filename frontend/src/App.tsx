@@ -145,6 +145,7 @@ const Pdv = lazy(() => import("./pages/pdv/Pdv").then((module) => ({ default: mo
 const InicioDoPdv = lazy(() => import("./pages/pdv/InicioDoPdv").then((module) => ({ default: module.InicioDoPdv })));
 const TurnoDoCaixa = lazy(() => import("./pages/pdv/TurnoDoCaixa").then((module) => ({ default: module.TurnoDoCaixa })));
 const CadastrosDoPdv = lazy(() => import("./pages/pdv/CadastrosDoPdv").then((module) => ({ default: module.CadastrosDoPdv })));
+const RelatoriosDoPdv = lazy(() => import("./pages/pdv/relatorios/RelatoriosDoPdv").then((module) => ({ default: module.RelatoriosDoPdv })));
 const FiscalDoPdv = lazy(() => import("./pages/pdv/fiscal/FiscalDoPdv").then((module) => ({ default: module.FiscalDoPdv })));
 const Calendario = lazy(() => import("./pages/calendario/Calendario").then((module) => ({ default: module.Calendario })));
 const LousaDaEquipe = lazy(() => import("./pages/calendario/lousa/LousaDaEquipe").then((module) => ({ default: module.LousaDaEquipe })));
@@ -204,11 +205,12 @@ const sections = [
   { id: "calendar", label: "Calendário", icon: CalendarDays, showInSidebar: true, group: "Visão geral", path: "/calendario", matchers: ["/calendario"], description: "O mês do restaurante: eventos, folgas, anotações e datas comemorativas", hidePageHeader: true },
   { id: "calendar-board", label: "Modo Lousa", icon: CalendarDays, showInSidebar: false, group: "Visão geral", path: "/calendario/lousa", matchers: ["/calendario/lousa"], hidePageHeader: true },
   // /pdv é a tela inicial do PDV: abre para quem tem qualquer tela do PDV. A venda (/pdv/vender) exige o PDV.
-  { id: "pdv", label: "PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv", matchers: ["/pdv"], permissionAnyOf: ["pdv", "pdv-turno", "pdv-cadastros", "pdv-fiscal"], hidePageHeader: true },
+  { id: "pdv", label: "PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv", matchers: ["/pdv"], permissionAnyOf: ["pdv", "pdv-turno", "pdv-cadastros", "pdv-fiscal", "pdv-relatorios"], hidePageHeader: true },
   { id: "pdv-vender", label: "PDV", icon: Store, showInSidebar: false, group: "PDV", path: "/pdv/vender", matchers: ["/pdv/vender"], permissionId: "pdv", hidePageHeader: true },
   { id: "pdv-turno", label: "Turno do caixa", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv/turno", matchers: ["/pdv/turno"], hidePageHeader: true },
   { id: "pdv-cadastros", label: "Cadastros do PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv/cadastros", matchers: ["/pdv/cadastros"], hidePageHeader: true },
   { id: "pdv-fiscal", label: "Fiscal do PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv/fiscal", matchers: ["/pdv/fiscal"], hidePageHeader: true },
+  { id: "pdv-relatorios", label: "Relatórios do PDV", icon: Store, showInSidebar: true, group: "PDV", path: "/pdv/relatorios", matchers: ["/pdv/relatorios"], hidePageHeader: true },
   { id: "purchases", label: "Compras", icon: ReceiptText, showInSidebar: true, group: "Operação", path: "/compras", matchers: ["/compras", "/compras/nova", "/compras/:id/editar"], description: "Registro e controle de compras do período", hidePageHeaderPaths: ["/compras"] },
   { id: "purchase-orders", label: "Pedidos de compra", icon: ClipboardList, showInSidebar: true, group: "Operação", path: "/compras/pedidos", matchers: ["/compras/pedidos"], description: "Do pedido gerado pela requisição ou pelo planejamento até a entrega: revisão, aprovação, envio ao fornecedor e recebimento." },
   { id: "events", label: "Painel de eventos", icon: CalendarDays, showInSidebar: true, group: "Operação", path: "/operacao/eventos", matchers: ["/operacao/eventos"], description: "Eventos do centro de convenções, do teatro e grupos: histórico de cada um e sugestão de buffet para cada dia" },
@@ -880,6 +882,7 @@ export function App() {
               <Route path="/pdv/turno" element={<TurnoDoCaixa />} />
               <Route path="/pdv/cadastros" element={<CadastrosDoPdv />} />
               <Route path="/pdv/fiscal" element={<FiscalDoPdv />} />
+              <Route path="/pdv/relatorios" element={<RelatoriosDoPdv />} />
               <Route path="/calendario" element={<Calendario />} />
               <Route path="/calendario/lousa" element={<LousaDaEquipe />} />
               <Route path="/operacao/eventos" element={<PainelEventos />} />

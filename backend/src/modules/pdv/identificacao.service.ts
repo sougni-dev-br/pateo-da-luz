@@ -72,11 +72,14 @@ export async function pessoasDaGrade(agora = new Date()) {
   return lista.filter((p) => p !== null);
 }
 
-/** Quem pode entrar na gestão do aparelho: ativo, com senha do PDV ativa e "pdv-cadastros" administrar. */
+/** Quem pode entrar com a senha no aparelho: administrar os cadastros abre a gestão; ver os relatórios, só o painel. */
 export async function gestoresDoAparelho() {
   const senhas = await prisma.pdvSenha.findMany({ where: { ativo: true }, select: { pessoaId: true } });
   const ativas = await pessoas(senhas.map((s) => s.pessoaId), { soAtivas: true });
-  const lista = await Promise.all(ativas.map(async (u) => ((await temPermissao(u.id, "pdv-cadastros", "admin")) ? { id: u.id, nome: u.nome } : null)));
+  const lista = await Promise.all(ativas.map(async (u) => {
+    const [cadastros, relatorios] = await Promise.all([temPermissao(u.id, "pdv-cadastros", "admin"), temPermissao(u.id, "pdv-relatorios", "view")]);
+    return cadastros || relatorios ? { id: u.id, nome: u.nome, cadastros, relatorios } : null;
+  }));
   return lista.filter((p) => p !== null);
 }
 

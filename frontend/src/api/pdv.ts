@@ -571,7 +571,8 @@ export type EuDoAparelho = {
   /** `cadastrarSenha`: ainda sem senha, com código do gestor valendo; a entrada pede o código. */
   pessoas: Array<{ id: string; nome: string; bloqueada: boolean; cadastrarSenha?: boolean }>;
   /** Quem pode entrar na gestão do aparelho (também sem turno aberto). */
-  gestores: Array<{ id: string; nome: string }>;
+  /** `cadastros`: abre a gestão; `relatorios`: abre o painel. */
+  gestores: Array<{ id: string; nome: string; cadastros?: boolean; relatorios?: boolean }>;
 };
 
 const SEM_GESTAO = { gestao: false };
