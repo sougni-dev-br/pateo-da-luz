@@ -183,6 +183,9 @@ export type ImpressaoPendente = {
   ultimoErro: string | null; tentativas: number; criadaEm: string; ambiente: string;
 };
 
+/** Setor para os relatórios; nulo no grupo = o mesmo do grupo de cima. */
+export type SetorDoPdv = "BAR" | "COZINHA" | "OUTROS";
+
 export type CadastrosDoPdv = {
   produtos: Array<{
     id: string; codigo: string; nome: string; categoriaId: string; categoria: string; tipo: string; precoBase: string; ativo: boolean; atalho: string | null;
@@ -198,7 +201,7 @@ export type CadastrosDoPdv = {
   /** Todos os grupos do PDV, na ordem da árvore (A1 (g) + grupos em árvore): o PDV cria e altera os próprios. */
   categoriasDoPdv: Array<{
     id: string; codigo: number; nome: string; caminho: string; paiId: string | null; nivel: number; ordem: number; cor: string | null;
-    ativa: boolean; veioDoErp: boolean; produtos: number;
+    setor: SetorDoPdv | null; ativa: boolean; veioDoErp: boolean; produtos: number;
   }>;
   pontosCaixa: Array<{ id: string; nome: string; ativo: boolean }>;
   configuracao: (ConfiguracaoDoPdv & { modoCaixa: ModoCaixa } & Partial<ModosDeVenda>) | null;

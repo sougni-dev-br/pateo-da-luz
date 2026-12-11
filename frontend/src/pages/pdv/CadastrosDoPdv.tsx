@@ -2,7 +2,7 @@ import { ArrowLeft, ListPlus, Pencil, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { MODOS_PADRAO, pdv, type CadastrosDoPdv as Dados } from "../../api/pdv";
+import { MODOS_PADRAO, pdv, type CadastrosDoPdv as Dados, type SetorDoPdv } from "../../api/pdv";
 import { Alert, Button, EmptyState, Switch, Tabs, TextField, abaDoPainel, idDoPainel } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import "./pdv.css";
@@ -270,6 +270,18 @@ function FormAmbiente({ registro, aoFechar, aoSalvar }: { registro: Ambiente | n
 }
 
 type Categoria = Dados["categoriasDoPdv"][number];
+const NOME_DO_SETOR: Record<SetorDoPdv, string> = { BAR: "Bar", COZINHA: "Cozinha", OUTROS: "Outros" };
+
+/** O setor que vale para o grupo `id`: o dele ou o do primeiro grupo de cima que tiver (mesma regra do servidor). */
+function setorQueVale(todos: Categoria[], id: string): SetorDoPdv | null {
+  const vistos = new Set<string>();
+  for (let g = todos.find((x) => x.id === id); g && !vistos.has(g.id); g = todos.find((x) => x.id === g?.paiId)) {
+    if (g.setor) return g.setor;
+    vistos.add(g.id);
+  }
+  return null;
+}
+const textoDoSetor = (setor: SetorDoPdv | null) => (setor ? `setor ${NOME_DO_SETOR[setor]}` : "sem setor");
 const produtosDoGrupo = (n: number) => (n === 0 ? "nenhum produto" : n === 1 ? "1 produto" : `${n} produtos`);
 
 /**
@@ -286,7 +298,7 @@ function Categorias({ dados, podeEditar, aoSalvar }: Props<Categoria>) {
           titulo={<span className="pdv-grupo-titulo" style={{ paddingInlineStart: `${Math.min(c.nivel, 6) * 1.25}rem` }}>
             <span className="pdv-grupo-cor" style={c.cor ? { background: c.cor } : undefined} aria-hidden />{c.nome}
           </span>}
-          detalhe={`código ${c.codigo} · ordem ${c.ordem} · ${produtosDoGrupo(c.produtos)}${c.nivel > 0 ? ` · em ${c.caminho.slice(0, c.caminho.length - c.nome.length - 3)}` : ""}${c.veioDoErp ? " · veio do cardápio do ERP" : ""}`} />
+          detalhe={`código ${c.codigo} · ordem ${c.ordem} · ${produtosDoGrupo(c.produtos)}${c.nivel > 0 ? ` · em ${c.caminho.slice(0, c.caminho.length - c.nome.length - 3)}` : ""}${c.veioDoErp ? " · veio do cardápio do ERP" : ""} · ${textoDoSetor(setorQueVale(dados.categoriasDoPdv, c.id))}`} />
       ))}
     </Lista>
   );
@@ -304,19 +316,21 @@ export function paisPossiveis(todos: Categoria[], id: string | null): Categoria[
 }
 
 function FormCategoria({ registro, todos, aoFechar, aoSalvar }: { registro: Categoria | null; todos: Categoria[]; aoFechar: () => void; aoSalvar: () => void }) {
-  const [f, setF] = useState({ nome: registro?.nome ?? "", paiId: registro?.paiId ?? "", ordem: "", ativa: registro?.ativa ?? true, cor: registro?.cor ?? "" });
+  const [f, setF] = useState({ nome: registro?.nome ?? "", paiId: registro?.paiId ?? "", ordem: "", ativa: registro?.ativa ?? true, cor: registro?.cor ?? "", setor: registro?.setor ?? "" });
   const { ocupado, erro, setErro, rodar } = useAcao();
   const pais = paisPossiveis(todos, registro?.id ?? null);
   // Ordem sugerida: depois do último irmão no mesmo nível.
   const proxima = Math.max(0, ...todos.filter((g) => (g.paiId ?? "") === f.paiId && g.id !== registro?.id).map((g) => g.ordem)) + 1;
   const ordemTexto = f.ordem || String(registro && (registro.paiId ?? "") === f.paiId ? registro.ordem : proxima);
+  const setorDeCima = f.paiId ? setorQueVale(todos, f.paiId) : null;
+  const semSetorProprio = !f.paiId ? "Sem setor" : `O mesmo do grupo de cima (${setorDeCima ? NOME_DO_SETOR[setorDeCima] : "sem setor"})`;
   const temSubgrupoAtivo = Boolean(registro && todos.some((g) => g.paiId === registro.id && g.ativa));
   const salvar = async () => {
     const nome = f.nome.trim();
     if (nome.length < 2) return setErro("Informe o nome do grupo.");
     const ordem = Number(ordemTexto || "0");
     if (!Number.isInteger(ordem) || ordem > 9999) return setErro("Ordem: de 0 a 9999.");
-    const ok = await rodar(() => pdv.salvar("categorias", registro?.id ?? null, { nome, ordem, ativa: f.ativa, paiId: f.paiId || null, cor: f.cor || null }));
+    const ok = await rodar(() => pdv.salvar("categorias", registro?.id ?? null, { nome, ordem, ativa: f.ativa, paiId: f.paiId || null, cor: f.cor || null, setor: f.setor || null }));
     if (ok !== null) aoSalvar();
   };
   return (
@@ -335,6 +349,13 @@ function FormCategoria({ registro, todos, aoFechar, aoSalvar }: { registro: Cate
         </label>
         <TextField label="Ordem na tela" inputMode="numeric" value={ordemTexto} onChange={(e) => setF({ ...f, ordem: e.target.value.replace(/\D/g, "") })} />
       </div>
+      <label className="pdv-campo">
+        <span>Setor nos relatórios</span>
+        <select value={f.setor} onChange={(e) => setF({ ...f, setor: e.target.value as SetorDoPdv | "" })}>
+          <option value="">{semSetorProprio}</option>
+          {Object.entries(NOME_DO_SETOR).map(([valor, nome]) => <option key={valor} value={valor}>{nome}</option>)}
+        </select>
+      </label>
       <fieldset className="pdv-segmentos pdv-cores">
         <legend>Cor do bloco na venda</legend>
         <label className={f.cor === "" ? "ativo" : ""}><input type="radio" name="pdv-grupo-cor" checked={f.cor === ""} onChange={() => setF({ ...f, cor: "" })} /> Sem cor</label>

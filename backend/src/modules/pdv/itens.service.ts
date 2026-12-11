@@ -4,6 +4,7 @@ import type { PdvProdutoTipo, PdvUnidade } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { ajusteJaFeito, registrarAjuste } from "./auditoria.service.js";
 import { precosVigentes } from "./catalogo.service.js";
+import { setorDosGrupos } from "./categorias.service.js";
 import { valorBrutoDoItem } from "./calculo.js";
 import { chaveDoEvento, eventoJaRegistrado, gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { conflito, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
@@ -31,6 +32,7 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
     const opcoes = await tx.pdvModificadorOpcao.findMany({ where: { id: { in: novos.flatMap((i) => i.modificadorIds) }, ativo: true } });
     // Tabelas de preço lidas uma vez por lote, não uma vez por item.
     const precos = await precosVigentes(tx, new Date());
+    const setorDoGrupo = await setorDosGrupos(tx);
 
     for (const item of novos) {
       const produto = produtos.find((p) => p.id === item.produtoId);
@@ -47,6 +49,7 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
         data: {
           clientId: item.clientId, pedidoId, produtoId: produto.id,
           codigoVendido: produto.codigo, descricaoVendida: produto.nome, unidade: UNIDADE[produto.tipo],
+          categoriaId: produto.categoriaId, setor: setorDoGrupo(produto.categoriaId),
           quantidade: item.quantidade, precoUnitario: preco,
           valorBruto: valorBrutoDoItem(item.quantidade, preco, mods.map((m) => m.precoAdicional)),
           observacao: item.observacao || null, lancadoPorId: autor.userId, operadorId: autor.userId,

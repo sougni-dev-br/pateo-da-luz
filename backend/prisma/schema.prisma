@@ -5574,6 +5574,12 @@ enum PdvItemStatus {
   PERDA
 }
 
+enum PdvSetor {
+  BAR
+  COZINHA
+  OUTROS
+}
+
 enum PdvUnidade {
   UN
   KG
@@ -5920,6 +5926,10 @@ model PdvItemPedido {
   /// Código e descrição congelados na venda: a nota sai com o que foi vendido.
   codigoVendido      String
   descricaoVendida   String
+  /// Grupo e setor do momento da venda: mudar o cadastro não muda relatório antigo.
+  categoriaId        String?
+  categoria          PdvCategoria?        @relation(fields: [categoriaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  setor              PdvSetor?
   unidade            PdvUnidade
   quantidade         Decimal              @db.Decimal(14, 4)
   precoUnitario      Decimal              @db.Decimal(14, 4)
@@ -6726,12 +6736,15 @@ model PdvCategoria {
   cor            String?
   ordem          Int                   @default(0)
   ativa          Boolean               @default(true)
+  /// Setor para os relatórios; nulo herda o do grupo de cima.
+  setor          PdvSetor?
   /// Vínculo externo com DishCategory.id, sem chave estrangeira.
   categoriaErpId String?               @unique
   criadoEm       DateTime              @default(now())
   atualizadoEm   DateTime              @updatedAt
   produtos       PdvProduto[]
   modificadores  PdvModificadorOpcao[]
+  itensVendidos  PdvItemPedido[]
 
   @@index([ativa, ordem])
   @@index([paiId])

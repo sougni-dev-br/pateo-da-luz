@@ -3,6 +3,8 @@
 // As que vieram do ERP guardam `categoriaErpId` só como histórico. Sem exclusão: desativar.
 // Desde os grupos em árvore (08/12): cada grupo pode ficar dentro de outro, sem limite de níveis, tem código
 // automático e cor opcional. Na tela, o nome de um subgrupo aparece com o caminho ("Bebidas › Cervejas").
+import type { PdvSetor } from "@prisma/client";
+
 import { prisma } from "../../config/database.js";
 import { SEM_CATEGORIA } from "./erp/ponte.js";
 import { conflito, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
@@ -58,7 +60,21 @@ export function emOrdemDeArvore<T extends NoDoGrupo>(grupos: T[]): Array<T & { n
   return saida;
 }
 
-const CAMPOS = { id: true, codigo: true, nome: true, paiId: true, ordem: true, cor: true, ativa: true, categoriaErpId: true } as const;
+const CAMPOS = { id: true, codigo: true, nome: true, paiId: true, ordem: true, cor: true, setor: true, ativa: true, categoriaErpId: true } as const;
+
+/** O setor que vale para o grupo: o dele ou, sem um próprio, o do primeiro grupo de cima que tiver. */
+export async function setorDosGrupos(db: Pick<typeof prisma, "pdvCategoria">) {
+  const todos = await db.pdvCategoria.findMany({ select: { id: true, paiId: true, setor: true } });
+  const porId = new Map(todos.map((g) => [g.id, g]));
+  return (id: string): PdvSetor | null => {
+    const vistos = new Set<string>();
+    for (let g = porId.get(id); g && !vistos.has(g.id); g = g.paiId ? porId.get(g.paiId) : undefined) {
+      if (g.setor) return g.setor;
+      vistos.add(g.id);
+    }
+    return null;
+  };
+}
 
 /** Grupos ativos, na ordem da árvore, com o caminho no nome: a lista do cadastro de produto. */
 export async function categoriasAtivas(): Promise<CategoriaDoPdv[]> {
@@ -83,7 +99,7 @@ export async function todasAsCategorias() {
   const caminho = caminhos(grupos);
   return emOrdemDeArvore(grupos).map((g) => ({
     id: g.id, codigo: g.codigo, nome: g.nome, caminho: caminho.get(g.id) ?? g.nome, paiId: g.paiId, nivel: g.nivel,
-    ordem: g.ordem, cor: g.cor, ativa: g.ativa, veioDoErp: g.categoriaErpId !== null, produtos: produtos.get(g.id) ?? 0,
+    ordem: g.ordem, cor: g.cor, setor: g.setor, ativa: g.ativa, veioDoErp: g.categoriaErpId !== null, produtos: produtos.get(g.id) ?? 0,
   }));
 }
 
@@ -110,7 +126,7 @@ export async function categoriaExiste(id: string) {
   return Boolean(await prisma.pdvCategoria.findUnique({ where: { id }, select: { id: true } }));
 }
 
-type CategoriaEntrada = { nome: string; ordem: number; ativa: boolean; paiId?: string | null; cor?: string | null };
+type CategoriaEntrada = { nome: string; ordem: number; ativa: boolean; paiId?: string | null; cor?: string | null; setor?: PdvSetor | null };
 
 /**
  * Sobe do pai até o topo; se passar pelo próprio grupo, ele ficaria dentro de si mesmo. `exigirPaiAtivo` só quando o
@@ -136,13 +152,15 @@ async function conferirPai(id: string | null, paiId: string, exigirPaiAtivo: boo
  * Só desativa sem subgrupo ativo, para nenhum ficar escondido sem querer.
  */
 export async function salvarCategoria(id: string | null, dados: CategoriaEntrada, autor: Autor) {
-  const data = { nome: dados.nome, ordem: dados.ordem, ativa: dados.ativa, paiId: dados.paiId ?? null, cor: dados.cor ?? null };
+  const data = { nome: dados.nome, ordem: dados.ordem, ativa: dados.ativa, paiId: dados.paiId ?? null, cor: dados.cor ?? null,
+    // Ausente mantém o que está: uma tela antiga não pode apagar o setor e as vendas seguintes saírem sem ele.
+    setor: dados.setor };
   const { salva, antes } = await prisma.$transaction(async (tx) => {
     // Uma alteração de grupo por vez: a conferência de ciclo lê a árvore toda.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pdv-grupos'))`;
     let antes = null;
     if (id) {
-      antes = await tx.pdvCategoria.findUnique({ where: { id }, select: { nome: true, ordem: true, ativa: true, paiId: true, cor: true } });
+      antes = await tx.pdvCategoria.findUnique({ where: { id }, select: { nome: true, ordem: true, ativa: true, paiId: true, cor: true, setor: true } });
       if (!antes) throw naoEncontrado("Grupo");
       if (!data.ativa && antes.ativa && (await tx.pdvCategoria.count({ where: { paiId: id, ativa: true } })) > 0) {
         throw conflito("O grupo tem subgrupo ativo. Desative ou mova os subgrupos antes.");
@@ -154,9 +172,9 @@ export async function salvarCategoria(id: string | null, dados: CategoriaEntrada
     const salva = id ? await tx.pdvCategoria.update({ where: { id }, data }) : await tx.pdvCategoria.create({ data });
     return { salva, antes };
   });
-  await auditar(autor, { acao: id ? "PDV_CATEGORIA_ALTERADA" : "PDV_CATEGORIA_CRIADA", entidade: "PdvCategoria", entidadeId: salva.id, antes, depois: { ...data, codigo: salva.codigo } });
+  await auditar(autor, { acao: id ? "PDV_CATEGORIA_ALTERADA" : "PDV_CATEGORIA_CRIADA", entidade: "PdvCategoria", entidadeId: salva.id, antes, depois: { ...data, setor: salva.setor, codigo: salva.codigo } });
   return {
-    id: salva.id, codigo: salva.codigo, nome: salva.nome, paiId: salva.paiId, ordem: salva.ordem, cor: salva.cor, ativa: salva.ativa,
+    id: salva.id, codigo: salva.codigo, nome: salva.nome, paiId: salva.paiId, ordem: salva.ordem, cor: salva.cor, setor: salva.setor, ativa: salva.ativa,
     veioDoErp: salva.categoriaErpId !== null,
   };
 }
