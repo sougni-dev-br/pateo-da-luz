@@ -43,3 +43,36 @@
 
 /* Aberta pelo ERP, a regra dele para parágrafo de cabeçalho venceria e apagaria o texto sobre a barra escura. */
 .sh-painel .sh-topo__sub { color: var(--sh-linha); }
+
+.sh-painel__abas { display: flex; gap: var(--sh-esp-2); overflow-x: auto; flex: none; padding: 3px; }
+.sh-painel__abas button { flex: none; min-height: var(--sh-alvo); padding: 0 var(--sh-esp-4); border: 1px solid var(--sh-linha); border-radius: var(--sh-canto-pilula); background: var(--sh-superficie); color: var(--sh-tinta); font: inherit; font-weight: 600; cursor: pointer; }
+.sh-painel__abas button[aria-current="page"] { background: var(--sh-tinta); border-color: var(--sh-tinta); color: var(--sh-papel); }
+.sh-painel__cab { display: flex; align-items: center; justify-content: space-between; gap: var(--sh-esp-2); }
+.sh-painel__ver { display: inline-flex; align-items: center; min-height: var(--sh-alvo); margin: -12px -8px -12px 0; padding: 0 var(--sh-esp-2); border: 0; background: transparent; color: var(--sh-tinta-2); font: inherit; font-size: var(--sh-texto-p); font-weight: 600; cursor: pointer; }
+.sh-painel__botao { flex: 1 1 100%; min-height: var(--sh-alvo-g); display: inline-flex; align-items: center; justify-content: center; gap: var(--sh-esp-2); padding: 0 var(--sh-esp-4); border: 1px solid var(--sh-linha-campo); border-radius: var(--sh-canto-m); background: var(--sh-superficie); color: var(--sh-tinta); font: inherit; font-weight: 600; cursor: pointer; }
+.sh-painel__datas { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: var(--sh-esp-3); }
+.sh-painel__datas label { flex: 1 1 140px; display: flex; flex-direction: column; gap: var(--sh-esp-1); font-weight: 600; }
+.sh-painel__datas input { min-height: var(--sh-alvo); padding: 0 var(--sh-esp-3); border: 1px solid var(--sh-linha-campo); border-radius: var(--sh-canto-m); background: var(--sh-superficie); color: var(--sh-tinta); font: inherit; }
+.sh-painel__extras { flex: 1 1 100%; display: none; flex-direction: column; gap: var(--sh-esp-2); }
+.sh-painel__extras--abertos { display: flex; }
+.sh-painel__duas { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sh-esp-4); align-items: start; }
+.sh-painel__duas .sh-painel__turnos button { white-space: normal; }
+.sh-painel__serie { margin: 0; padding: 0; list-style: none; }
+.sh-painel__serie li { padding: 4px 0 var(--sh-esp-2); }
+.sh-painel__serie li + li { border-top: 1px solid var(--sh-linha); }
+
+@media (max-width: 767px) {
+  .sh-painel__filtros .sh-painel__turnos button { padding: 0 6px; }
+}
+@media (min-width: 768px) {
+  .sh-painel__botao { flex: 0 0 auto; }
+  .sh-painel__mais { display: none; }
+  .sh-painel__extras { display: flex; flex: 0 0 auto; flex-direction: row; flex-wrap: wrap; }
+  .sh-painel__datas { flex: 0 0 auto; }
+  .sh-painel__duas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 768px) {
+  /* Na linha dos filtros cada botão tem a largura do próprio texto. */
+  .sh-painel__filtros .sh-painel__turnos button { flex: 0 0 auto; }
+}

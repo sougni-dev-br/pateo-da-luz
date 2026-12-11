@@ -9,7 +9,7 @@ import { CadastrosDoPdv } from "./CadastrosDoPdv";
 import { FiscalDoPdv } from "./fiscal/FiscalDoPdv";
 import { gestoresDaRotina, ROTINAS, type RotinaDeGestao } from "./MenuDoAparelho";
 import { AberturaDoTurno } from "./Pdv";
-import { PainelDoDia } from "./relatorios/PainelDoDia";
+import { Relatorios } from "./relatorios/Relatorios";
 import { TurnoDoCaixa } from "./TurnoDoCaixa";
 import { mensagemDe } from "./useAcao";
 import { useEuNoPdv } from "./useEuNoPdv";
@@ -72,7 +72,7 @@ export function GestaoNoAparelho({ gestores: todos, aoSair, abrirCaixa, rotina =
   if (!dentro && abrirCaixa) return <>{abrirCaixa}<SenhaParaAbrir gestores={gestores} aoEntrar={setDentro} aoCancelar={sair} /></>;
   if (!dentro) return <EntradaDoGestor rotina={rotina} gestores={gestores} aoEntrar={setDentro} aoVoltar={sair} />;
   // Quem entra pelo painel pode não administrar nada: não vê as abas da gestão.
-  if (rotina === "relatorios") return <PainelDoDia aoVoltar={sair} />;
+  if (rotina === "relatorios") return <Relatorios aoVoltar={sair} />;
   if (abrirCaixa) {
     // Veio de "Abrir caixa": só o turno e o fundo de troco, sem as abas da gestão.
     return (

@@ -33,6 +33,12 @@ export type Painel = {
   diferencaDeCaixa: null | { total: string; naoContados: number; caixas: Array<{ nome: string; diferenca: string | null }> };
 };
 
+type Ponto = { liquido: string | null; contas: number; clientes: number };
+type Vendas = Omit<Painel, "emAberto" | "setores" | "diferencaDeCaixa" | "periodo"> & {
+  periodo: { de: string; ate: string }; caixaAbertoDesde: string | null;
+  porDia: Array<Ponto & { dia: string }>; porDiaDaSemana: Array<Ponto & { semana: number; dias: number }>; porHora: Array<Ponto & { hora: number }>;
+};
+
 const uid = () => randomUUID();
 const SO_VER = { ver: true, criar: false, editar: false, excluir: false, aprovar: false, administrar: false };
 const centavos = (v: string | null | undefined) => Math.round(Number(v ?? 0) * 100);
@@ -259,6 +265,37 @@ export function casosDosNumeros(como: Como, ids: Record<string, string>, pessoas
       await g().get(`/pdv/relatorios/painel?de=${dia}&ate=2000-01-01`).expect(400);
       await g().get("/pdv/relatorios/painel?de=2024-01-01&ate=2025-06-01").expect(400);
       await g().get(`/pdv/relatorios/painel?de=${dia}&tipo=OUTRO`).expect(400);
+    });
+
+    test("vendas: o período fecha com o painel e as séries somam o mesmo líquido", async () => {
+      const resposta = (await g().get(`/pdv/relatorios/vendas?de=${dia}`).expect(200)).body as Vendas;
+      const doPainel = await painel();
+      expect(resposta.vendas).toEqual(doPainel.vendas);
+      expect(resposta).toMatchObject({ periodo: { de: dia, ate: dia }, contas: doPainel.contas, caixaAbertoDesde: null });
+      for (const serie of [resposta.porDia, resposta.porDiaDaSemana, resposta.porHora]) {
+        expect(serie.reduce((n, p) => n + centavos(p.liquido), 0)).toBe(centavos(resposta.vendas.liquido));
+        expect(serie.reduce((n, p) => n + p.contas, 0)).toBe(resposta.contas);
+        expect(serie.reduce((n, p) => n + p.clientes, 0)).toBe(resposta.clientesInformados.pessoas);
+      }
+      expect(resposta.porDia.map((p) => p.dia)).toEqual([dia]);
+      expect(resposta.porDiaDaSemana).toMatchObject([{ semana: new Date(`${dia}T12:00:00Z`).getUTCDay(), dias: 1 }]);
+      // Sem data, o mês até o dia do turno aberto.
+      const mes = (await g().get("/pdv/relatorios/vendas").expect(200)).body as Vendas;
+      expect(mes.periodo).toMatchObject({ de: `${dia.slice(0, 8)}01`, ate: dia });
+    });
+
+    test("vendas: com caixa aberto no período, quem não confere recebe as contas sem os valores", async () => {
+      await como("estoque").get("/pdv/relatorios/vendas").expect(403);
+      await permitir(pessoas.leitorId, SO_VER);
+      const restrito = (await como("leitor").get(`/pdv/relatorios/vendas?de=${dia}`).expect(200)).body as Vendas;
+      expect(restrito).toMatchObject({ valoresOcultos: true, caixaAbertoDesde: dia, formas: [] });
+      expect(restrito.vendas).toMatchObject({ bruto: null, liquido: null, total: null });
+      for (const serie of [restrito.porDia, restrito.porDiaDaSemana, restrito.porHora]) {
+        expect(serie.every((p) => p.liquido === null)).toBe(true);
+        expect(serie.reduce((n, p) => n + p.contas, 0)).toBe(restrito.contas);
+      }
+      expect(restrito).not.toHaveProperty("setores");
+      expect(restrito).not.toHaveProperty("emAberto");
     });
 
     test("permissão: sem ela não entra; só ver não vê a diferença de caixa nem os valores com caixa aberto", async () => {

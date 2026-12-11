@@ -38,3 +38,20 @@ export function painelDoDia({ de, turno }: FiltroDoPainel) {
   const busca = new URLSearchParams({ ...(de ? { de } : {}), ...(turno ? { turno: String(turno) } : {}) }).toString();
   return chamarPdv<PainelDoPdv>(`/pdv/relatorios/painel${busca ? `?${busca}` : ""}`);
 }
+
+/** Valor nulo é valor escondido; contas e clientes continuam à vista. */
+export type PontoDaSerie = { liquido: string | null; contas: number; clientes: number };
+export type TipoDeConta = "MESA" | "COMANDA" | "BALCAO";
+export type FiltroDeVendas = { de?: string; ate?: string; turno?: 1 | 2; tipo?: TipoDeConta };
+export type VendasDoPdv = Omit<PainelDoPdv, "emAberto" | "setores" | "diferencaDeCaixa"> & {
+  /** O dia operacional mais antigo do período com caixa ainda aberto, quando é ele que esconde os valores. */
+  caixaAbertoDesde: string | null;
+  porDia: Array<PontoDaSerie & { dia: string }>;
+  porDiaDaSemana: Array<PontoDaSerie & { semana: number; dias: number }>;
+  porHora: Array<PontoDaSerie & { hora: number }>;
+};
+
+export function vendasDoPeriodo({ de, ate, turno, tipo }: FiltroDeVendas) {
+  const busca = new URLSearchParams({ ...(de ? { de } : {}), ...(ate ? { ate } : {}), ...(turno ? { turno: String(turno) } : {}), ...(tipo ? { tipo } : {}) }).toString();
+  return chamarPdv<VendasDoPdv>(`/pdv/relatorios/vendas${busca ? `?${busca}` : ""}`);
+}

@@ -69,20 +69,55 @@ function incluiAgora(turno: { numero: number; dia: string } | null, r: FiltroDoP
   return turno !== null && r.de <= turno.dia && turno.dia <= r.ate && (!r.turno || r.turno === turno.numero);
 }
 
+/** Com caixa aberto no recorte, só quem confere caixa recebe valor de venda. */
+async function caixaAbertoQueEsconde(recorte: FiltroDoPainel & { de: string; ate: string }, autor: Autor) {
+  const [aberto, confere] = await Promise.all([
+    prisma.pdvCaixa.findFirst({
+      where: { status: "ABERTO", turno: turnosDoRecorte(recorte) },
+      orderBy: { turno: { dataOperacional: "asc" } }, select: { turno: { select: { dataOperacional: true } } },
+    }),
+    temPermissao(autor.userId, "pdv-turno", "approve"),
+  ]);
+  return aberto && !confere ? diaDaColuna(aberto.turno.dataOperacional) : null;
+}
+
+const doPeriodo = (r: FiltroDoPainel & { de: string; ate: string }) => ({ de: r.de, ate: r.ate, turno: r.turno ?? null, tipo: r.tipo ?? null });
+
+/** Tela de Vendas (§4): sem datas, o mês até o dia do movimento. */
+export async function relatorioDeVendas(filtro: FiltroDoPainel, autor: Autor) {
+  const topo = await cabecalho();
+  const referencia = topo.turnoAberto?.dia ?? topo.hoje;
+  const de = filtro.de ?? `${referencia.slice(0, 8)}01`;
+  const recorte = { ...filtro, de, ate: filtro.ate ?? filtro.de ?? referencia };
+  const [numeros, caixaAbertoDesde] = await Promise.all([numerosDo(recorte), caixaAbertoQueEsconde(recorte, autor)]);
+  const valoresOcultos = caixaAbertoDesde !== null;
+  const { setores: _setores, emAberto: _emAberto, ...comum } = emTexto(numeros, valoresOcultos);
+  const serie = <P extends { liquido: Dinheiro }>(pontos: P[]) => pontos.map((p) => ({ ...p, liquido: valoresOcultos ? null : comoTexto(p.liquido) }));
+  return {
+    periodo: doPeriodo(recorte),
+    ...topo,
+    valoresOcultos,
+    caixaAbertoDesde,
+    ...comum,
+    porDia: serie(numeros.series.porDia),
+    porDiaDaSemana: serie(numeros.series.porDiaDaSemana),
+    porHora: serie(numeros.series.porHora),
+  };
+}
+
 export async function painel(filtro: FiltroDoPainel, autor: Autor) {
   const topo = await cabecalho();
   // Sem data, o dia do turno aberto: depois da meia-noite o movimento ainda é o dele.
   const de = filtro.de ?? topo.turnoAberto?.dia ?? topo.hoje;
   const recorte = { ...filtro, de, ate: filtro.ate ?? de };
-  const [numeros, abertos, confere, detalha] = await Promise.all([
+  const [numeros, esconde, detalha] = await Promise.all([
     numerosDo(recorte),
-    prisma.pdvCaixa.count({ where: { status: "ABERTO", turno: turnosDoRecorte(recorte) } }),
-    temPermissao(autor.userId, "pdv-turno", "approve"),
+    caixaAbertoQueEsconde(recorte, autor),
     temPermissao(autor.userId, "pdv-relatorios", "approve"),
   ]);
-  const valoresOcultos = !confere && abertos > 0;
+  const valoresOcultos = esconde !== null;
   return {
-    periodo: { de: recorte.de, ate: recorte.ate, turno: recorte.turno ?? null, tipo: recorte.tipo ?? null },
+    periodo: doPeriodo(recorte),
     ...topo,
     valoresOcultos,
     ...emTexto(numeros, valoresOcultos),

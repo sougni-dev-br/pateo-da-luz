@@ -2,10 +2,12 @@
 
 const FUSO = "America/Sao_Paulo";
 
+// Um só: criar o formatador custa caro, e um relatório de um ano chama isto dezenas de milhares de vezes.
+const formato = new Intl.DateTimeFormat("en-CA", {
+  timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short",
+});
+
 const partes = (agora: Date) => {
-  const formato = new Intl.DateTimeFormat("en-CA", {
-    timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short",
-  });
   const mapa = Object.fromEntries(formato.formatToParts(agora).map((p) => [p.type, p.value]));
   return mapa as Record<"year" | "month" | "day" | "hour" | "minute" | "weekday", string>;
 };
