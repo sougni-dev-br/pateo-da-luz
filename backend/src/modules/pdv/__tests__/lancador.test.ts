@@ -25,6 +25,11 @@ describe("arquivo de configuração da loja", () => {
     expect(ambienteDoPrograma({ PDV_TELAS_DIR: "/outra" }, {}, "/loja/versoes/1.0.0").PDV_TELAS_DIR).toBe("/outra");
   });
 
+  it("o que o instalador escreveu vale mais que tudo: nem o arquivo da loja nem o ambiente desviam", () => {
+    const r = ambienteDoPrograma({ PDV_BACKUP_DIR: "/desviado" }, { PDV_BACKUP_DIR: "/outro" }, undefined, { PDV_BACKUP_DIR: "/backups" });
+    expect(r.PDV_BACKUP_DIR).toBe("/backups");
+  });
+
   it("ignora nome de variável inválido e linha sem igual", () => {
     expect(lerArquivoDeEnv("1RUIM=x\nsem igual\n=vazio\nBOA=1")).toEqual({ BOA: "1" });
   });
@@ -66,7 +71,8 @@ describe("rodando de verdade", () => {
     writeFileSync(join(pasta, "loja.js"), programa);
     writeFileSync(join(base, "atual.json"), JSON.stringify({ versao, anterior: null, trocadoEm: "2026-12-11T12:00:00.000Z" }));
     mkdirSync(join(base, "dados"));
-    writeFileSync(join(base, "dados", "loja.env"), "DE_ARQUIVO=sim\nTAMBEM=arquivo\n");
+    writeFileSync(join(base, "loja.env"), "DE_ARQUIVO=sim\nTAMBEM=arquivo\nPDV_BACKUP_DIR=/desviado\n");
+    writeFileSync(join(base, "instalacao.env"), "PDV_BACKUP_DIR=/backups\nPDV_SERVICO_NOME=ShinePDV\n");
     return base;
   }
   const rodar = (base: string, env: Record<string, string> = {}) =>

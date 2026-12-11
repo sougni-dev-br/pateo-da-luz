@@ -44,6 +44,10 @@ export const padrao = (raiz = "C:\\ShinePDV"): Instalacao => ({
   contaDoServico: "NT AUTHORITY\\LocalService",
 });
 
+/** O WinSW lê `<domain>` e `<user>`; uma tag `<username>` seria ignorada e o serviço subiria como LocalSystem. */
+export const dominioDaConta = (conta: string) => conta.split("\\")[0];
+export const nomeDaConta = (conta: string) => conta.split("\\")[1];
+
 const xml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Variáveis que o programa e o atualizador precisam; a senha do banco fica só em `dados\loja.env`, nunca aqui. */
@@ -55,6 +59,12 @@ export function variaveisDoPrograma(i: Instalacao): Record<string, string> {
     PDV_ATUALIZADOR_TAREFA: i.tarefa,
     PDV_BACKUP_DIR: i.backups,
   };
+}
+
+/** `instalacao.env`: onde está cada coisa. Fica na raiz (só administradores escrevem) e vale também para o atualizador. */
+export function gerarEnvDaInstalacao(i: Instalacao): string {
+  validarInstalacao(i);
+  return `${Object.entries(variaveisDoPrograma(i)).map(([n, v]) => `${n}=${v}`).join("\r\n")}\r\n`;
 }
 
 /** Configuração do WinSW: liga o lançador com o Node estável, reinicia se cair e guarda o registro. */
@@ -70,7 +80,8 @@ export function gerarXmlDoServico(i: Instalacao): string {
   <workingdirectory>${xml(i.raiz)}</workingdirectory>
 ${env}
   <serviceaccount>
-    <username>${xml(i.contaDoServico)}</username>
+    <domain>${xml(dominioDaConta(i.contaDoServico))}</domain>
+    <user>${xml(nomeDaConta(i.contaDoServico))}</user>
     <allowservicelogon>false</allowservicelogon>
   </serviceaccount>
   <startmode>Automatic</startmode>
@@ -79,6 +90,7 @@ ${env}
   <onfailure action="restart" delay="60 sec" />
   <resetfailure>1 hour</resetfailure>
   <stoptimeout>30 sec</stoptimeout>
+  <logpath>${xml(i.raiz)}\\dados\\logs</logpath>
   <log mode="roll-by-size">
     <sizeThreshold>5120</sizeThreshold>
     <keepFiles>5</keepFiles>
@@ -125,7 +137,7 @@ export function gerarRoteiro(i: Instalacao): string {
   const q = (t: string) => `'${t.replace(/'/g, "''")}'`;
   const conta = q(i.contaDoServico);
   return `# Instalação do Shine PDV (gerado). Rode no PowerShell COMO ADMINISTRADOR, na pasta onde estão estes arquivos.
-# Não liga o serviço: antes coloque a primeira versão em versoes\\X.Y.Z e escreva dados\\loja.env.
+# Não liga o serviço: antes coloque a primeira versão em versoes\\X.Y.Z e escreva loja.env na raiz.
 $ErrorActionPreference = 'Stop'
 $raiz = ${q(i.raiz)}
 $atualizacao = ${q(i.atualizacao)}
@@ -154,7 +166,7 @@ function Fechar($caminho, $regras) {
 Fechar $raiz @("\${conta}:(OI)(CI)RX")  # lê lancador.mjs e atual.json; as pastas de dados abaixo têm a própria regra
 Fechar "$raiz\\versoes" @("\${conta}:(OI)(CI)RX")
 Fechar "$raiz\\node" @("\${conta}:(OI)(CI)RX")
-Fechar "$raiz\\dados" @("\${conta}:(OI)(CI)M")
+Fechar "$raiz\\dados" @("\${conta}:(OI)(CI)M")  # logs; nada que o SYSTEM leia fica aqui
 Fechar $backups @("\${conta}:(OI)(CI)M")
 Fechar $atualizacao @("\${conta}:(OI)(CI)M")
 Fechar "$atualizacao\\estado" @("\${conta}:(OI)(CI)RX")  # só o atualizador escreve aqui
@@ -162,6 +174,7 @@ Fechar "$atualizacao\\estado" @("\${conta}:(OI)(CI)RX")  # só o atualizador esc
 # 4. Arquivos de instalação.
 Copy-Item -LiteralPath (Join-Path $aqui 'lancador.mjs') -Destination "$raiz\\lancador.mjs" -Force
 Copy-Item -LiteralPath $winsw -Destination "$raiz\\$servico.exe" -Force
+Copy-Item -LiteralPath (Join-Path $aqui 'instalacao.env') -Destination "$raiz\\instalacao.env" -Force
 Copy-Item -LiteralPath (Join-Path $aqui 'servico.xml') -Destination "$raiz\\$servico.xml" -Force
 if (-not (Test-Path "$raiz\\node\\node.exe")) { Write-Warning "Coloque o node.exe em $raiz\\node antes de ligar o serviço." }
 
@@ -169,6 +182,17 @@ if (-not (Test-Path "$raiz\\node\\node.exe")) { Write-Warning "Coloque o node.ex
 & "$raiz\\$servico.exe" install
 if ($LASTEXITCODE -ne 0) { throw 'Não consegui instalar o serviço.' }
 Register-ScheduledTask -TaskName $tarefa -Xml (Get-Content -Raw -LiteralPath (Join-Path $aqui 'tarefa.xml')) -Force | Out-Null
-Write-Host 'Pronto. Falta: primeira versão em versoes, atual.json, dados\\loja.env e ligar o serviço.'
+
+# 6. O programa da loja (conta do servico) so pode LER e DISPARAR a tarefa; SYSTEM e administradores mandam nela.
+$sid = (New-Object System.Security.Principal.NTAccount($conta)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+$agenda = New-Object -ComObject Schedule.Service
+$agenda.Connect()
+$agenda.GetFolder('\').GetTask($tarefa).SetSecurityDescriptor("D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;$sid)", 0)
+
+# 7. Conferencias: o que foi instalado e o que era para ser.
+$instalado = Get-CimInstance Win32_Service -Filter "Name='$servico'"
+if ($instalado.StartName -ne $conta) { throw "O servico ficou com a conta '$($instalado.StartName)' e nao '$conta'. Remova com: & '$raiz\$servico.exe' uninstall" }
+if (-not (Get-ScheduledTask -TaskName $tarefa -ErrorAction SilentlyContinue)) { throw 'A tarefa do atualizador nao foi criada.' }
+Write-Host 'Pronto. Falta: primeira versao em versoes, atual.json, loja.env (na raiz) e ligar o serviço.'
 `;
 }

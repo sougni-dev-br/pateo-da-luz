@@ -1,5 +1,7 @@
 # Roteiro de teste: instalar e atualizar o Shine PDV numa máquina de teste
 
+> **Já executado neste computador (11/12/2026), Parte A, rodando como administrador:** instalou e ligou como `NT AUTHORITY\LocalService`; saúde `0.1.0`; pastas protegidas negam escrita a quem não é administrador; o programa volta sozinho após queda (5 s na primeira, depois a espera sobe a 15 s e 60 s por falhas repetidas na mesma hora: comportamento do Windows); parar o serviço não deixa processo órfão; o PDV (conta `LocalService`) consegue disparar a tarefa do atualizador. **Achados corrigidos nesse teste:** a conta do serviço era ignorada pelo WinSW (subia como SYSTEM); o atualizador não recebia as variáveis de instalação; `loja.env` era gravável pelo serviço; faltava permissão para o PDV disparar a tarefa. Falta ainda: reiniciar o computador (serviço volta sem login), acesso por outro aparelho da rede, e a Parte B.
+
 Para o Eli rodar numa máquina **separada** (um mini-PC de teste ou uma máquina virtual do Windows). **Nunca** na máquina da loja nem no seu computador de trabalho. Nada aqui toca em produção, no ERP ou no Agile. Se algo der errado, a máquina de teste se refaz; anote o que viu e me traga.
 
 Quem faz cada coisa: **[Você]** na máquina de teste; **[Eu]** no computador de desenvolvimento.
@@ -21,7 +23,7 @@ Objetivo: provar que o serviço instala, liga, reinicia sozinho e que as permiss
 1. **[Eu]** Já gerei `C:\Projeto_pateo_Claude\teste-minipc\shine-pdv-teste-parte-a.zip` (a pasta `instalacao`, com o WinSW já conferido, e a pasta `versao-0.1.0`, **sem assinatura, só para este teste**). Copie o zip para a máquina de teste (pen drive ou pasta compartilhada) e extraia, por exemplo, em `C:\Teste`.
 2. **[Você]** Na máquina de teste, abra o **PowerShell como administrador**, entre na pasta `C:\Teste\instalacao` e rode `.\instalar.ps1` (se o Windows bloquear scripts: `Set-ExecutionPolicy -Scope Process Bypass` antes). Esperado: termina com "Pronto" e **não liga** nada. Se aparecer "SHA-256 diferente", pare e me avise.
 3. **[Você]** Copie a pasta `C:\Teste\versao-0.1.0` para `C:\ShinePDV\versoes\0.1.0` (o conteúdo, de modo que exista `C:\ShinePDV\versoes\0.1.0\dist\loja.js`), o `node.exe` (que vem no zip, na pasta `node`) para `C:\ShinePDV\node\` e crie `C:\ShinePDV\atual.json` com `{"versao":"0.1.0","anterior":null,"trocadoEm":"2026-12-12T12:00:00.000Z"}`.
-4. **[Você]** Crie `C:\ShinePDV\dados\loja.env` com as linhas abaixo (troque `SENHA` pela do seu banco de teste; **não** me mande essa senha):
+4. **[Você]** Crie `C:\ShinePDV\loja.env` com as linhas abaixo (troque `SENHA` pela do seu banco de teste; **não** me mande essa senha):
    ```
    DATABASE_URL=postgresql://postgres:SENHA@127.0.0.1:5432/pdv_teste
    PORT=3401
@@ -50,12 +52,12 @@ Objetivo: provar o caminho todo: aviso na tela → botão → troca → conferê
 
 **Como ligar a máquina de teste ao servidor:**
 1. Descubra o IP do seu computador na rede (`ipconfig`). Na máquina de teste, como administrador, acrescente ao arquivo `C:\Windows\System32\drivers\etc\hosts` a linha `<ip do seu computador> pdv-teste.local`. Se a máquina de teste for uma máquina virtual neste mesmo computador, pode usar `localhost` no lugar de `pdv-teste.local`.
-2. Copie `cert\pdv-teste.pem` (só esse, **nunca o `.key`**) para `C:\ShinePDV\dados\`.
-3. Acrescente ao `C:\ShinePDV\dados\loja.env`:
+2. Copie `cert\pdv-teste.pem` (só esse, **nunca o `.key`**) para `C:\ShinePDV\` (a raiz só é gravável por administradores).
+3. Acrescente ao `C:\ShinePDV\loja.env`:
    ```
    PDV_ATUALIZACAO_URL=https://pdv-teste.local:8443
    PDV_ATUALIZACAO_DIR=C:\ShinePDV\atualizacao
-   NODE_EXTRA_CA_CERTS=C:\ShinePDV\dados\pdv-teste.pem
+   NODE_EXTRA_CA_CERTS=C:\ShinePDV\pdv-teste.pem
    ```
    e reinicie o serviço. (Esta é a única forma de a loja confiar no certificado de teste.)
 4. A primeira procura acontece cerca de 1 minuto depois de ligar, e depois a cada 6 horas; na tela de Atualização, "Procurar agora" faz na hora. No seu computador o servidor mostra uma linha por pedido recebido.

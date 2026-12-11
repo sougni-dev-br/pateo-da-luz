@@ -3,7 +3,7 @@
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { gerarRoteiro, gerarXmlDaTarefa, gerarXmlDoServico, padrao } from "../../src/instalacao/gerar.js";
+import { gerarEnvDaInstalacao, gerarRoteiro, gerarXmlDaTarefa, gerarXmlDoServico, padrao } from "../../src/instalacao/gerar.js";
 
 const arg = (nome: string) => { const n = process.argv.indexOf(`--${nome}`); return n > 0 ? process.argv[n + 1] : undefined; };
 const saida = arg("saida");
@@ -14,6 +14,7 @@ if (!saida) {
 const instalacao = padrao(arg("raiz"));
 const pasta = resolve(saida);
 mkdirSync(pasta, { recursive: true });
+writeFileSync(join(pasta, "instalacao.env"), gerarEnvDaInstalacao(instalacao), "utf8");
 writeFileSync(join(pasta, "servico.xml"), gerarXmlDoServico(instalacao), "utf8");
 writeFileSync(join(pasta, "tarefa.xml"), `\uFEFF${gerarXmlDaTarefa(instalacao)}`, "utf16le");
 writeFileSync(join(pasta, "instalar.ps1"), `\uFEFF${gerarRoteiro(instalacao)}`, "utf8");

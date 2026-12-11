@@ -46,18 +46,23 @@ export function caminhosDaVersao(raiz, textoDoPonteiro, existe = existsSync, pla
 }
 
 /** O ambiente do programa: o arquivo de configuração da loja, com o que já estiver definido no serviço por cima. */
-export const ambienteDoPrograma = (arquivo, atual, pastaDaVersao) => ({
+export const ambienteDoPrograma = (arquivo, atual, pastaDaVersao, instalacao = {}) => ({
   TZ: "UTC",
   // Cada versão traz as próprias telas: elas trocam junto com o programa.
   ...(pastaDaVersao ? { PDV_TELAS_DIR: join(pastaDaVersao, "telas") } : {}),
   ...arquivo,
   ...atual,
+  // Onde está cada coisa da instalação (escrito pelo instalador, só administradores alteram): nada sobrepõe, porque o
+  // atualizador roda como SYSTEM e não pode ser desviado por variável de ambiente.
+  ...instalacao,
 });
 
 function principal() {
   const raiz = resolve(process.env.PDV_INSTALACAO_DIR ?? fileURLToPath(new URL(".", import.meta.url)));
-  const arquivoDeEnv = process.env.PDV_ENV_ARQUIVO ?? join(raiz, "dados", "loja.env");
-  const lido = existsSync(arquivoDeEnv) ? lerArquivoDeEnv(readFileSync(arquivoDeEnv, "utf8")) : {};
+  // Os dois arquivos ficam na raiz, que só administradores escrevem: o serviço (menos poder) apenas lê.
+  const lerEnv = (caminho) => (existsSync(caminho) ? lerArquivoDeEnv(readFileSync(caminho, "utf8")) : {});
+  const lido = lerEnv(process.env.PDV_ENV_ARQUIVO ?? join(raiz, "loja.env"));
+  const daInstalacao = lerEnv(join(raiz, "instalacao.env"));
   const entrada = process.argv[2] ?? "loja";
   const { versao, pasta, programa, node } = caminhosDaVersao(raiz, readFileSync(join(raiz, "atual.json"), "utf8"), existsSync, process.platform, entrada);
 
@@ -68,7 +73,7 @@ function principal() {
 
   const filho = spawn(node ?? process.execPath, [programa], {
     cwd: pasta,
-    env: ambienteDoPrograma(lido, { ...process.env, PDV_INSTALACAO_DIR: raiz }, pasta),
+    env: ambienteDoPrograma(lido, { ...process.env, PDV_INSTALACAO_DIR: raiz }, pasta, daInstalacao),
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { gerarRoteiro, gerarXmlDaTarefa, gerarXmlDoServico, padrao, validarInstalacao, WINSW_SHA256 } from "../../../instalacao/gerar.js";
+import { gerarEnvDaInstalacao, gerarRoteiro, gerarXmlDaTarefa, gerarXmlDoServico, padrao, validarInstalacao, WINSW_SHA256 } from "../../../instalacao/gerar.js";
 
 describe("configuração do serviço (WinSW)", () => {
   const xml = gerarXmlDoServico(padrao());
@@ -8,10 +8,16 @@ describe("configuração do serviço (WinSW)", () => {
   it("liga o lançador com o Node estável, reinicia sozinho e roda com conta de poucos poderes", () => {
     expect(xml).toContain("<executable>C:\\ShinePDV\\node\\node.exe</executable>");
     expect(xml).toContain('<arguments>"C:\\ShinePDV\\lancador.mjs"</arguments>');
-    expect(xml).toContain("<username>NT AUTHORITY\\LocalService</username>");
+    expect(xml).toContain("<domain>NT AUTHORITY</domain>");
+    expect(xml).toContain("<user>LocalService</user>");
+    expect(xml).not.toContain("<username>"); // o WinSW ignora essa tag e o servico subiria como LocalSystem
     expect(xml).toContain('<onfailure action="restart"');
     expect(xml).not.toContain('action="reboot"');
     expect(xml).toContain("<startmode>Automatic</startmode>");
+  });
+
+  it("o log do WinSW vai para a pasta que a conta do serviço pode escrever", () => {
+    expect(xml).toContain("<logpath>C:\\ShinePDV\\dados\\logs</logpath>");
   });
 
   it("passa ao programa onde está tudo e nunca leva senha", () => {
@@ -49,8 +55,22 @@ describe("roteiro do administrador", () => {
     expect(ps).toContain('Fechar $raiz @("${conta}:(OI)(CI)RX")');
     expect(ps).toContain('Fechar "$raiz\\dados" @("${conta}:(OI)(CI)M")');
   });
+  it("só a conta do serviço pode ler e disparar a tarefa; confere a conta instalada e falha alto", () => {
+    expect(ps).toContain("(A;;GRGX;;;$sid)");
+    expect(ps).toContain("SetSecurityDescriptor");
+    expect(ps).toContain("StartName -ne $conta");
+  });
   it("não liga o serviço sozinho", () => {
     expect(ps).not.toMatch(/Start-Service|\.exe" start|sc\.exe start/i);
+  });
+});
+
+describe("instalacao.env", () => {
+  it("leva os caminhos para o programa e para o atualizador, sem senha, e o roteiro o copia para a raiz", () => {
+    const env = gerarEnvDaInstalacao(padrao());
+    for (const n of ["PDV_INSTALACAO_DIR=C:\\ShinePDV", "PDV_ATUALIZACAO_DIR=C:\\ShinePDV\\atualizacao", "PDV_SERVICO_NOME=ShinePDV", "PDV_ATUALIZADOR_TAREFA=ShinePDV-Atualizador", "PDV_BACKUP_DIR=C:\\ShinePDV\\backups"]) expect(env).toContain(n);
+    expect(env).not.toMatch(/SENHA|PASSWORD|DATABASE_URL/i);
+    expect(gerarRoteiro(padrao())).toContain("instalacao.env");
   });
 });
 
