@@ -3,6 +3,7 @@
 import net from "node:net";
 
 import { prisma } from "../../config/database.js";
+import { VERSAO_DO_PDV } from "./loja/versao.js";
 
 /** Os mesmos servidores da emissão (fiscal/sefaz.ts): aqui só se abre e fecha a conexão. */
 const SEFAZ = { PRODUCAO: "nfce.fazenda.sp.gov.br", HOMOLOGACAO: "homologacao.nfce.fazenda.sp.gov.br" } as const;
@@ -18,6 +19,7 @@ export type SituacaoDaLojaNoServidor = {
   notasNaFila: number;
   /** Notas em contingência que a SEFAZ recusou: precisam de alguém. */
   notasRecusadas: number;
+  versao: string;
 };
 
 type Dependencias = {
@@ -44,6 +46,7 @@ export function criarSituacaoDaLoja({ emitente, contarContingencias, sondar, ago
       emiteNota: Boolean(dados),
       notasNaFila: notas.naFila,
       notasRecusadas: notas.recusadas,
+      versao: VERSAO_DO_PDV,
     };
   };
 }

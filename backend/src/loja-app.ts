@@ -7,6 +7,7 @@ import { usarPonte } from "./modules/pdv/erp/ponte.js";
 import { ponteVazia } from "./modules/pdv/erp/ponte-vazia.js";
 import { soDaPropriaMaquina } from "./modules/pdv/loja/maquina.js";
 import { telasDaLoja } from "./modules/pdv/loja/telas.js";
+import { VERSAO_DO_PDV } from "./modules/pdv/loja/versao.js";
 import { pdvAparelhoRouter } from "./modules/pdv/pdv.acesso.js";
 import { describeHttpError } from "./shared/http-error.js";
 import { normalizarBarrasDuplas } from "./shared/middleware/normalizar-barras.js";
@@ -31,7 +32,7 @@ export function criarAppDaLoja({ telas }: { telas?: string } = {}) {
   app.use(SO_NO_SERVIDOR, soDaPropriaMaquina);
 
   app.get("/api/health", (_request, response) => {
-    response.json({ status: "ok", programa: "pdv-loja" });
+    response.json({ status: "ok", programa: "pdv-loja", versao: VERSAO_DO_PDV });
   });
   app.use("/api/pdv-aparelho", express.json({ limit: "64kb" }), pdvAparelhoRouter);
 

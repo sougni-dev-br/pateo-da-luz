@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { aparelhoPdv, type SituacaoDaLojaNoServidor } from "../../api/pdv";
 import { Aviso, ChipStatus } from "../../ui";
+import { conferirVersaoDoPdv } from "./versaoDoPdv";
 
 const CONSULTAR_A_CADA_MS = 30_000;
 
@@ -14,6 +15,7 @@ export function useSituacaoDaLoja(): SituacaoDaLojaNoServidor | null {
     const consultar = async () => {
       try {
         const nova = await aparelhoPdv.situacao();
+        conferirVersaoDoPdv(nova.versao);
         if (vivo) setSituacao(nova);
       } catch {
         // Informação de apoio: as chamadas da venda é que avisam quando o servidor não responde.

@@ -4,6 +4,7 @@ import { type ReactNode } from "react";
 import { type EuDoAparelho } from "../../api/pdv";
 import { BarraTopo } from "../../ui";
 import { AvisoDaLoja, ChipsDaLoja, useSituacaoDaLoja } from "./SituacaoDaLoja";
+import { VERSAO_DAS_TELAS } from "./versaoDoPdv";
 import "./entrada.css";
 
 export function InicioDoAparelho({ eu, aoVoltar, children }: { eu: EuDoAparelho; aoVoltar?: () => void; children: ReactNode }) {
@@ -19,6 +20,7 @@ export function InicioDoAparelho({ eu, aoVoltar, children }: { eu: EuDoAparelho;
       />
       <AvisoDaLoja situacao={situacao} />
       {children}
+      {VERSAO_DAS_TELAS && <p className="sh-versao">Shine PDV {VERSAO_DAS_TELAS}</p>}
     </main>
   );
 }

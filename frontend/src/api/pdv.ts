@@ -607,6 +607,8 @@ export type SituacaoDaLojaNoServidor = {
   emiteNota: boolean;
   notasNaFila: number;
   notasRecusadas: number;
+  /** Servidor anterior à versão 0.1.0 não informa. */
+  versao?: string;
 };
 
 /** Só o aparelho pareado chama estas. Parear é a única sem token. */

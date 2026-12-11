@@ -1,6 +1,6 @@
 # Shine PDV: atualização das instalações
 
-Plano de 11/12/2026, **para aprovação**. Nada aqui foi construído.
+Plano de 11/12/2026, **aprovado pelo Eli** com as recomendações da seção 8. Feito: U1.
 
 ## 1. O pedido
 

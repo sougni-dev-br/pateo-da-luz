@@ -1,6 +1,7 @@
 // Situação da loja (chips e tela 7 do Shine PDV): só leitura, sem banco nem rede de verdade.
 import { describe, expect, it, vi } from "vitest";
 
+import { VERSAO_DO_PDV } from "../loja/versao.js";
 import { criarSituacaoDaLoja } from "../situacao.service.js";
 
 const emitente = { nomeFantasia: "Restaurante Modelo", razaoSocial: "Modelo Alimentos Ltda", ambiente: "HOMOLOGACAO" as const };
@@ -18,7 +19,7 @@ describe("situação da loja", () => {
     const situacao = montar({ contarContingencias: async () => ({ naFila: 2, recusadas: 1 }) });
 
     await expect(situacao()).resolves.toEqual({
-      restaurante: "Restaurante Modelo", internet: true, emiteNota: true, notasNaFila: 2, notasRecusadas: 1,
+      restaurante: "Restaurante Modelo", internet: true, emiteNota: true, notasNaFila: 2, notasRecusadas: 1, versao: VERSAO_DO_PDV,
     });
   });
 
