@@ -1,6 +1,6 @@
 import { ArrowLeft, Lock } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { FORMAS, ROTULO_FORMA, pdv, type CaixasDoTurno as ListaDeCaixas, type EstadoPdv, type ResumoDoTurno, type SessaoAberta } from "../../api/pdv";
 import { Alert, Button, EmptyState, Tabs, TextField, abaDoPainel, idDoPainel } from "../../design-system";
@@ -31,6 +31,7 @@ type Aba = (typeof ABAS)[number]["value"];
 /** `noAparelho`: na gestão do aparelho, sem as partes que só existem no ERP (atalhos, sessões de terminal do ERP, senha própria e CSV). */
 export function TurnoDoCaixa({ noAparelho = false, aoMudar }: { noAparelho?: boolean; aoMudar?: () => void } = {}) {
   const quem = useEuNoPdv();
+  const navegar = useNavigate();
   const [parametros, setParametros] = useSearchParams();
   const aba = (ABAS.some((a) => a.value === parametros.get("aba")) ? parametros.get("aba") : "turno") as Aba;
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
@@ -80,7 +81,8 @@ export function TurnoDoCaixa({ noAparelho = false, aoMudar }: { noAparelho?: boo
       <div id={idDoPainel("pdv-turno")} role="tabpanel" aria-labelledby={abaDoPainel("pdv-turno", aba)} className="pdv-cad-painel">
       {/* As abas do dia esperam o estado do turno para abrir no dia operacional dele; se a consulta falhar, abrem em hoje. */}
       {aba === "cupons" && diaPronto && <CuponsDoDia diaDoTurno={diaDoTurno} podeReenviar={pode.movimentar} podeBaixarXml={!noAparelho && quem.pode("pdv-fiscal", "approve")}
-        podeCancelar={!noAparelho && quem.pode("pdv-fiscal", "approve")} />}
+        podeCancelar={!noAparelho && quem.pode("pdv-fiscal", "approve")}
+        aoAbrirConta={!noAparelho && quem.pode("pdv", "create") ? (pedidoId) => navegar(`/pdv/vender?conta=${pedidoId}`) : undefined} />}
       {aba === "resumos" && diaPronto && <ResumosEnviados podeReenviar={pode.conferir} diaDoTurno={diaDoTurno} />}
       {aba === "rastreabilidade" && diaPronto && <Rastreabilidade diaDoTurno={diaDoTurno} semCsv={noAparelho} />}
       {aba === "turno" && <>

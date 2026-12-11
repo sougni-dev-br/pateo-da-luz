@@ -1,10 +1,11 @@
-import { Ban, FileCode2, FileWarning, Printer, RotateCw } from "lucide-react";
+import { Ban, CopyPlus, FileCode2, FileWarning, Printer, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { novoClientId, pdv, type CupomDoDia, type CuponsDoDia as Dados, type PendenciasFiscais as Pendencias } from "../../api/pdv";
 import { Alert, Button, EmptyState, TextField } from "../../design-system";
 import { reais } from "../../lib/dinheiro";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
+import { PagamentosFechados } from "./PagamentosFechados";
 import { PendenciasFiscais } from "./PendenciasFiscais";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { hojeEmSaoPaulo } from "./ResumosEnviados";
@@ -72,8 +73,10 @@ export function ondeFoi(c: Pick<CupomDoDia, "mesa" | "comanda" | "cartao" | "par
  * Abre no dia operacional do turno aberto: depois da meia-noite o turno ainda é do dia anterior.
  * Com o fiscal (aprovar), cancela o cupom em até 30 minutos ou, depois, registra a ocorrência; sempre com supervisor.
  */
-export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = false, podeCancelar = false, identificando = false }: {
+export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = false, podeCancelar = false, identificando = false, aoAbrirConta }: {
   diaDoTurno?: string | null; podeReenviar?: boolean; podeBaixarXml?: boolean; podeCancelar?: boolean; identificando?: boolean;
+  /** Só para quem vende: sem isto o botão "Refazer a conta" não aparece. */
+  aoAbrirConta?: (pedidoId: string) => void;
 }) {
   const [dia, setDia] = useState(() => diaDoTurno ?? hojeEmSaoPaulo());
   const [dados, setDados] = useState<Dados | null>(null);
@@ -147,6 +150,17 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
     carregar();
   }
 
+  // Um clientId por conta: tocar de novo depois de uma falha de rede não abre duas.
+  const chavesDeRefazer = useRef(new Map<string, string>());
+  async function refazer(pedidoId: string) {
+    setAviso(null);
+    const clientId = chavesDeRefazer.current.get(pedidoId) ?? novoClientId();
+    chavesDeRefazer.current.set(pedidoId, clientId);
+    const nova = await rodar(() => pdv.refazerConta(clientId, pedidoId));
+    // Falhou: a lista fica como está, para a mensagem continuar na tela (o "Atualizar" relê).
+    if (nova) aoAbrirConta?.(nova.id);
+  }
+
   const baixarXml = (cupom: CupomDoDia) => void rodar(() => pdv.baixarXmlDoCupom(cupom));
 
   // Um clientId por diálogo: tentar de novo (PIN errado, SEFAZ sem resposta) não cancela duas vezes.
@@ -163,7 +177,8 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
       executar: async (aut, justificativa) => {
         try {
           const r = await pdv.cancelarCupom(clientId, c.id, justificativa, aut);
-          setAviso(resultadoDoCancelamento(r));
+          const dica = aoAbrirConta && r.parteReaberta === undefined && !r.caixaEntregue ? " Para vender de novo com a correção, use \"Refazer a conta\" na linha do cupom." : "";
+          setAviso(resultadoDoCancelamento(r) + dica);
           carregar();
           return null;
         } catch (e) {
@@ -231,6 +246,8 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
         </div>
         <Button variant="secondary" disabled={ocupado || !diaValido} onClick={atualizar}>Atualizar</Button>
       </div>
+      {/* Antes da lista: no fim de um dia cheio ninguém acharia. Vale para as contas do turno aberto, não para o dia escolhido. */}
+      {podeReenviar && <PagamentosFechados identificando={identificando} />}
       {erro && <Alert tone="error">{erro}</Alert>}
       {aviso && <Alert tone="info">{aviso}</Alert>}
       {erroDasPendencias && <Alert tone="warning">Não foi possível ler as pendências fiscais: {erroDasPendencias}</Alert>}
@@ -264,6 +281,7 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
                   <td>{reais(c.valor)}</td>
                   <td>
                     {ESTADO_DO_CUPOM[c.estado]}{c.motivo && <small> · {c.motivo}</small>}
+                    {c.refeitaEm && <small> · refeita: {ondeEsta({ mesa: c.refeitaEm.mesa, cartao: c.refeitaEm.cartao, numero: c.refeitaEm.comanda })}</small>}
                     {c.ocorrenciaRegistrada && c.estado === "AUTORIZADA" && <small className="pdv-cupom-ocorrencia"> · ocorrência registrada para o contador</small>}
                     {prazoDaContingencia(c) && <small className="pdv-cupom-ocorrencia"> · {prazoDaContingencia(c)}</small>}
                   </td>
@@ -281,6 +299,10 @@ export function CuponsDoDia({ diaDoTurno, podeReenviar = false, podeBaixarXml = 
                     {podeBaixarXml && COM_XML.includes(c.estado) && (
                       <Button size="sm" variant="secondary" leadingIcon={<FileCode2 size={14} aria-hidden />} disabled={ocupado}
                         aria-label={`Baixar o XML do cupom ${c.numero}`} onClick={() => baixarXml(c)}>XML</Button>
+                    )}
+                    {aoAbrirConta && c.podeRefazer && c.pedidoId && (
+                      <Button size="sm" variant="secondary" leadingIcon={<CopyPlus size={14} aria-hidden />} disabled={ocupado}
+                        aria-label={`Refazer a conta do cupom ${c.numero}`} onClick={() => void refazer(c.pedidoId!)}>Refazer a conta</Button>
                     )}
                     {podeCancelar && c.estado === "AUTORIZADA" && (cancelavelAgora(c) ? (
                       <Button size="sm" variant="secondary" leadingIcon={<Ban size={14} aria-hidden />} disabled={ocupado}

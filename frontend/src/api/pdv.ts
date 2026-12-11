@@ -38,6 +38,11 @@ export type CupomDoDia = {
   cancelavelAte: string | null;
   /** Já há pedido de cancelamento registrado para o contador (fora do prazo ou não confirmado na SEFAZ). */
   ocorrenciaRegistrada: boolean;
+  pedidoId?: string;
+  /** Cupom cancelado com a conta inteira, no turno aberto: dá para abrir uma conta nova igual. */
+  podeRefazer?: boolean;
+  /** Onde está a conta que refez esta. */
+  refeitaEm?: { mesa: number | null; comanda: number; cartao: number | null } | null;
   /** Em contingência: até quando a nota tem de chegar à SEFAZ (fim do dia útil seguinte). */
   transmitirAte: string | null;
   /** Só o tipo e os 2 últimos dígitos. */
@@ -74,7 +79,15 @@ export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[]; cartoes?: Co
 export type Preferencias = { mostrarMesasLivres: boolean };
 
 export type ProdutoDoCatalogo = { id: string; codigo: string; nome: string; tipo: string; atalho: string | null; categoriaId: string; categoria: string; preco: string; tabela: string | null; esgotado?: boolean };
-export type TipoDeMotivo = "CANCELAMENTO" | "DESCONTO" | "CORTESIA";
+export type TipoDeMotivo = "CANCELAMENTO" | "DESCONTO" | "CORTESIA" | "CORRECAO_PAGAMENTO";
+/** Pagamento de conta já fechada, para corrigir o que foi registrado errado. `valor` é o que valeu para a conta. */
+export type PagamentoDeContaFechada = {
+  id: string; forma: Forma; valor: string; nsu: string | null; autorizacao: string | null; bandeiraCodigo: string | null; descricaoOutro: string | null;
+  maquininhaId: string | null; maquininha: string | null; lancadoEm: string; caixaAberto: boolean; parte: number | null;
+};
+export type ContaFechada = { pedidoId: string; total: string; fechadaEm: string | null; mesa: number | null; comanda: number; cartao: number | null };
+/** Sem forma nem valor de cada pagamento: eles vêm uma conta por vez, para a entrega do caixa continuar às cegas. */
+export type ContasParaCorrigir = { contas: ContaFechada[]; maquininhas: MaquininhaDoCatalogo[]; motivos: MotivoPadrao[] };
 export type MotivoPadrao = { id: string; tipo: TipoDeMotivo; nome: string };
 export type ModificadorDoCatalogo = { id: string; produtoId: string | null; categoriaId: string | null; descricao: string; precoAdicional: string };
 export type CredenciadoraDoCatalogo = { id: string; nome: string; padrao: boolean };
@@ -103,6 +116,8 @@ export type Pedido = {
   id: string; status: "ABERTO" | "AGUARDANDO_NOTA" | "DIVIDIDA" | "FECHADO" | "CANCELADO";
   comanda: { id: string; numero: number; cartao?: number | null; status: string; pessoas: number; pessoasInformadas: boolean; mesa: { id: string; numero: number; nome: string | null } | null };
   turno: { id: string; numero: number };
+  /** Conta aberta pelo "Refazer": o número do cupom cancelado que ela substitui. */
+  refazDe?: { cupom: number | null } | null;
   itens: ItemDoPedido[]; pagamentos: PagamentoDoPedido[];
   taxaServicoPercentual: string; taxaServicoRemovida: boolean;
   descontoTipo: "PERCENTUAL" | "VALOR" | null; descontoInformado: string | null;
@@ -454,7 +469,15 @@ export const pdv = {
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/consumidor`, { clientId, documento }),
   fecharParte: (clientId: string, pedidoId: string, parteId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/fechar`, { clientId }),
   reenviarNotaDaParte: (pedidoId: string, parteId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/partes/${id(parteId)}/nota/reenviar`, {}),
+  contasParaCorrigir: () => chamar<ContasParaCorrigir>("/pdv/turno/pagamentos"),
+  pagamentosDaConta: (pedidoId: string) => chamar<{ pagamentos: PagamentoDeContaFechada[] }>(`/pdv/turno/pagamentos/${id(pedidoId)}`),
+  corrigirPagamento: (pagamentoId: string, dados: {
+    clientId: string; forma: Forma; bandeiraCodigo?: string; maquininhaId?: string; nsu?: string; codigoAutorizacao?: string; descricaoOutro?: string;
+    motivo?: string; motivoId?: string; autorizacao: Autorizacao;
+  }) => post<{ aplicada: boolean }>(`/pdv/turno/pagamentos/${id(pagamentoId)}/corrigir`, dados),
   cuponsDoDia: (dia: string) => chamar<CuponsDoDia>(`/pdv/turno/cupons?${consulta({ dia })}`),
+  /** Conta nova igual à do cupom cancelado, sem os pagamentos. */
+  refazerConta: (clientId: string, pedidoId: string) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/refazer`, { clientId }),
   danfeDoCupom: (notaId: string) => chamar<DadosDoDanfe>(`/pdv/turno/cupons/${id(notaId)}/danfe`),
   pendenciasFiscais: () => chamar<PendenciasFiscais>("/pdv/turno/cupons/pendencias"),
   reenviarCupom: (notaId: string) => post<{ situacao: "AUTORIZADA" | "REJEITADA" | "DENEGADA" | "PENDENTE" | "CONTINGENCIA" }>(`/pdv/turno/cupons/${id(notaId)}/reenviar`, {}),

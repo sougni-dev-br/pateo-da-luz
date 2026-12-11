@@ -8,7 +8,7 @@ vi.mock("../../../api/pdv", async (original) => ({
   ...(await original<typeof import("../../../api/pdv")>()),
   pdv: {
     cuponsDoDia: vi.fn(), danfeDoCupom: vi.fn(), pendenciasFiscais: vi.fn(), reenviarCupom: vi.fn(), baixarXmlDoCupom: vi.fn(),
-    cancelarCupom: vi.fn(), cancelarPorSubstituicao: vi.fn(), ocorrenciaDoCupom: vi.fn(), supervisores: vi.fn(),
+    cancelarCupom: vi.fn(), cancelarPorSubstituicao: vi.fn(), ocorrenciaDoCupom: vi.fn(), supervisores: vi.fn(), refazerConta: vi.fn(),
   },
 }));
 
@@ -373,5 +373,39 @@ describe("Caixa › Cupons: cancelamento (D-F2-6)", () => {
     fireEvent.click(within(dialogo).getByRole("button", { name: "Autorizar" }));
     await waitFor(() => expect(pdv.ocorrenciaDoCupom).toHaveBeenCalledWith(expect.any(String), "a", "Pediu no dia seguinte", { supervisorId: "g1", pin: "482915" }));
     expect(await screen.findByText("Ocorrência registrada para o contador. A nota continua autorizada.")).toBeInTheDocument();
+  });
+});
+
+describe("Caixa › Cupons: refazer a conta cancelada", () => {
+  const cancelado = cupom({ numero: 15, estado: "CANCELADA", pedidoId: "p1", podeRefazer: true });
+
+  test("quem vende abre a conta nova a partir do cupom cancelado, com o mesmo clientId se precisar tentar de novo", async () => {
+    vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([cancelado]));
+    vi.mocked(pdv.refazerConta).mockRejectedValueOnce(new Error("sem rede")).mockResolvedValue({ id: "nova" } as Awaited<ReturnType<typeof pdv.refazerConta>>);
+    const abrir = vi.fn();
+    render(<CuponsDoDia aoAbrirConta={abrir} />);
+    const botao = await screen.findByRole("button", { name: "Refazer a conta do cupom 15" });
+    fireEvent.click(botao);
+    expect(await screen.findByText("sem rede")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Refazer a conta do cupom 15" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Refazer a conta do cupom 15" }));
+    await waitFor(() => expect(abrir).toHaveBeenCalledWith("nova"));
+    const [primeira, segunda] = vi.mocked(pdv.refazerConta).mock.calls;
+    expect(primeira).toEqual([expect.any(String), "p1"]);
+    expect(segunda).toEqual(primeira);
+  });
+
+  test("sem permissão de venda não há botão; já refeita mostra onde", async () => {
+    vi.mocked(pdv.cuponsDoDia).mockResolvedValue(dados([
+      cancelado,
+      cupom({ id: "n2", numero: 16, estado: "CANCELADA", pedidoId: "p2", podeRefazer: false, refeitaEm: { mesa: 5, comanda: 5, cartao: null } }),
+    ]));
+    const { unmount } = render(<CuponsDoDia />);
+    expect(await screen.findByText(/refeita: Mesa 5/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Refazer/ })).not.toBeInTheDocument();
+    unmount();
+    render(<CuponsDoDia aoAbrirConta={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: "Refazer a conta do cupom 15" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Refazer a conta do cupom 16" })).not.toBeInTheDocument();
   });
 });

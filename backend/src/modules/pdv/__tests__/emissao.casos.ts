@@ -14,6 +14,7 @@ import { lerZip } from "../../fiscal/__tests__/zip.leitor.js";
 import { casosDeCancelamento, type NoAparelho } from "./cancelamento.casos.js";
 import { casosDeContingencia } from "./contingencia.casos.js";
 import { casosDeCancelamentoDeParte } from "./cancelamento-parte.casos.js";
+import { casosDeRefazer } from "./refazer.casos.js";
 
 type Cliente = { get: (rota: string) => Test; post: (rota: string, corpo?: object) => Test; put: (rota: string, corpo: object) => Test };
 type Como = (quem: "gerente" | "caixa" | "leitor" | "estoque" | null) => Cliente;
@@ -338,6 +339,7 @@ export function casosDeEmissao(como: Como, ids: Record<string, string>, supervis
   casosDeCancelamento({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, supervisor, sefaz, aparelho });
   casosDeContingencia({ como, contaPaga, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, sefaz, supervisor });
   casosDeCancelamentoDeParte({ como, contaAberta, modo: (m) => { modo = m; }, supervisor, sefaz });
+  casosDeRefazer({ como, contaAberta, fechar: (p) => fechar(p), modo: (m) => { modo = m; }, supervisor, produtoId: () => ids.prato });
 
   test("nfce (e): zip do mês para o contador, com XML autorizados, planilhas e trilha", async () => {
     const mes = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 7);

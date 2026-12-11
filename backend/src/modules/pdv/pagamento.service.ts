@@ -56,7 +56,7 @@ async function maquininhaDoPagamento(tx: Prisma.TransactionClient, dados: NovoPa
  * aparelho usado. Sem aparelho nem escolha vale a padrão; sem nenhuma cadastrada, o pagamento entra assim mesmo
  * (a nota confere depois).
  */
-async function dadosDoCartao(tx: Prisma.TransactionClient, dados: NovoPagamento) {
+export async function dadosDoCartao(tx: Prisma.TransactionClient, dados: NovoPagamento) {
   const maquininha = await maquininhaDoPagamento(tx, dados);
   const maquininhaId = maquininha?.id ?? null;
   if (!FORMAS_COM_CARTAO.has(dados.forma)) return { maquininhaId, bandeira: dados.bandeira || null, bandeiraCodigo: null, cnpjCredenciadora: null };

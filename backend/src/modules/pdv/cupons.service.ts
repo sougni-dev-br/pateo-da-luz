@@ -8,6 +8,7 @@ import { PRAZO_DA_SUBSTITUICAO_MS, transmitirContingenciaAgora } from "../fiscal
 import { reenviarNotaDaConta, xmlDe } from "../fiscal/emissao/emissao.service.js";
 import { conflito, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { registrarNaTrilha } from "./trilha.service.js";
+import { cancelamentosDaContaInteira, ficouPagamentoSemEstorno } from "./refazer.service.js";
 
 /** Teto de segurança: um dia do salão fica bem abaixo disso. */
 const LIMITE_DO_DIA = 2000;
@@ -39,6 +40,9 @@ function buscar(dia: string) {
         select: {
           consumidorDocumento: true,
           consumidorTipo: true,
+          status: true,
+          refeitaPor: { select: { comanda: { select: { numero: true, cartao: true, mesa: { select: { numero: true } } } } } },
+          ajustes: { where: { tipo: "CANCELAMENTO_NOTA" }, select: { detalhe: true } },
           turno: { select: { numero: true, status: true } },
           comanda: { select: { numero: true, cartao: true, mesa: { select: { numero: true } } } },
         },
@@ -83,6 +87,7 @@ export async function cuponsDoDia(dia: string) {
   const cupons = notas
     .map((n) => ({
       id: n.id,
+      pedidoId: n.pedidoId,
       chave: n.chave,
       numero: n.numero,
       serie: n.serie,
@@ -95,6 +100,12 @@ export async function cuponsDoDia(dia: string) {
       // Até quando o PDV cancela esta nota (D-F2-6); a de uma parte, só com o turno da conta aberto.
       cancelavelAte: n.estado === "AUTORIZADA" && !(n.parteId && n.pedido.turno.status !== "ABERTO") && !recusadasPorPrazo.has(n.id) ? n.prazoCancelamentoAte : null,
       ocorrenciaRegistrada: comOcorrencia.has(n.id),
+      // Cancelar e refazer: só a conta inteira, com o turno dela aberto e o pagamento estornado.
+      podeRefazer: n.estado === "CANCELADA" && Boolean(n.canceladaEm) && !n.parteId && n.pedido.status === "CANCELADO" && !n.pedido.refeitaPor
+        && n.pedido.turno.status === "ABERTO" && cancelamentosDaContaInteira(n.pedido.ajustes).length > 0 && !ficouPagamentoSemEstorno(n.pedido.ajustes),
+      refeitaEm: n.estado === "CANCELADA" && n.pedido.refeitaPor
+        ? { mesa: n.pedido.refeitaPor.comanda.mesa?.numero ?? null, comanda: n.pedido.refeitaPor.comanda.numero, cartao: n.pedido.refeitaPor.comanda.cartao }
+        : null,
       // Em contingência: até quando a nota tem de chegar à SEFAZ (a rotina transmite sozinha assim que ela responde).
       transmitirAte: n.estado === "CONTINGENCIA_PENDENTE" ? n.prazoTransmissaoAte : null,
       turno: n.pedido.turno.numero,

@@ -22,6 +22,7 @@ import { salvarMotivo } from "./motivos.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
 import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, marcarCortesia, transferirItem } from "./itens.service.js";
 import { reimprimir, salvarAmbiente, testarAmbiente } from "./producao/producao.service.js";
+import { contasParaCorrigir, corrigirPagamento, pagamentosDaConta } from "./correcao.service.js";
 import { estornarPagamento, registrarPagamento } from "./pagamento.service.js";
 import { ponte } from "./erp/ponte.js";
 import { desfazerDivisao, dividirPedido, fecharParte, informarConsumidorDaParte, redividir } from "./divisao.service.js";
@@ -39,6 +40,7 @@ import { listarSupervisores } from "./supervisao.service.js";
 import { minhasPreferencias, salvarPreferencias } from "./preferencias.service.js";
 import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
 import { cuponsDoDia, danfeDoCupom, pendenciasFiscais, reenviarCupom, xmlDoCupom } from "./cupons.service.js";
+import { refazerConta } from "./refazer.service.js";
 import { consultarTrilha, historicoDaConta, opcoesDaTrilha, trilhaEmCsv } from "./rastreabilidade.service.js";
 import {
   configuracaoDoResumo, enviarResumoDoDia, enviarTeste, enviosDoTurno, reenviarResumoDoTurno, salvarDestinatario, salvarLimiteDeAlerta,
@@ -259,6 +261,8 @@ export function registrarAtendimento(router: Router) {
   }));
   router.get("/pedidos/:id/partes/:parteId/nota/danfe", leitura((_a, r) => dadosDoDanfe(p(r), parte(r))));
   router.post("/pedidos/:id/cancelar", atendimento(s.cancelarPedidoSchema, (d, a, r) => cancelarPedido(p(r), d, a)));
+  // Cupom cancelado: abre uma conta nova igual, para corrigir e fechar de novo.
+  router.post("/pedidos/:id/refazer", atendimento(s.refazerContaSchema, (d, a, r) => refazerConta(p(r), d, a), 201));
   router.post("/pagamentos/:id/estornar", atendimento(s.estornarPagamentoSchema, (d, a, r) => estornarPagamento(p(r), d, a)));
 }
 
@@ -274,6 +278,10 @@ export function registrarCupons(router: Router) {
   // Pendências que o dia escolhido não mostra (notas de outros dias, lacunas) e o reenvio da nota pendente ou recusada.
   router.get("/turno/cupons/pendencias", leitura(() => pendenciasFiscais()));
   router.post("/turno/cupons/:id/reenviar", escrita(s.vazioSchema, (_d, a, r) => reenviarCupom(p(r), a)));
+  // Contas já fechadas do turno, os pagamentos de uma delas e a correção do que foi registrado errado.
+  router.get("/turno/pagamentos", leitura(() => contasParaCorrigir()));
+  router.get("/turno/pagamentos/:id", leitura((a, r) => pagamentosDaConta(p(r), a)));
+  router.post("/turno/pagamentos/:id/corrigir", escrita(s.corrigirPagamentoSchema, (d, a, r) => corrigirPagamento(p(r), d, a)));
 }
 
 /**

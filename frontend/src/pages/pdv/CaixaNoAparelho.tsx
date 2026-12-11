@@ -14,8 +14,9 @@ const ID = "pdvt-caixa";
  * cupons do dia, com cancelamento e ocorrência, sempre como a pessoa identificada. Abrir e encerrar o turno ficam na
  * gestão. Quem pode o quê decide o servidor; as permissões lidas aqui só escolhem os botões.
  */
-export function CaixaNoAparelho({ turnoId, euId, diaDoTurno, identificando = false, abaInicial }: {
+export function CaixaNoAparelho({ turnoId, euId, diaDoTurno, identificando = false, abaInicial, aoAbrirConta }: {
   turnoId: string; euId: string; diaDoTurno?: string | null; identificando?: boolean; abaInicial?: "cupons";
+  aoAbrirConta?: (pedidoId: string) => void;
 }) {
   const [lista, setLista] = useState<ListaDeCaixas | null>(null);
   const [eu, setEu] = useState<EuNoPdv | null>(null);
@@ -60,7 +61,8 @@ export function CaixaNoAparelho({ turnoId, euId, diaDoTurno, identificando = fal
       {veCupons && <Tabs tabs={ABAS} value={aba} onChange={setAba} idBase={ID} aria-label="Caixa" />}
       <div className="pdvt-caixa__painel" {...(veCupons ? { id: idDoPainel(ID), role: "tabpanel", "aria-labelledby": abaDoPainel(ID, aba) } : {})}>
         {noCupons
-          ? <CuponsDoDia diaDoTurno={diaDoTurno} podeReenviar={podeNoPdv(eu, "pdv-turno", "create")} podeCancelar={cancela} identificando={identificando} />
+          ? <CuponsDoDia diaDoTurno={diaDoTurno} podeReenviar={podeNoPdv(eu, "pdv-turno", "create")} podeCancelar={cancela} identificando={identificando}
+              aoAbrirConta={podeNoPdv(eu, "pdv", "create") ? aoAbrirConta : undefined} />
           : caixas}
       </div>
     </div>

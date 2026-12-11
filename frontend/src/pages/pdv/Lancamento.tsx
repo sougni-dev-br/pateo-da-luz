@@ -346,6 +346,11 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
       />
 
       {erro && <div ref={avisoRef}><Aviso tom="erro" titulo={erro} /></div>}
+      {pedido.refazDe && aberto && (
+        <Aviso titulo={pedido.refazDe.cupom ? `Conta refeita do cupom ${pedido.refazDe.cupom}` : "Conta refeita de um cupom cancelado"}>
+          Acerte o que estava errado e lance os pagamentos de novo, no mesmo caixa que recebeu. O que já foi para a produção não vai de novo.
+        </Aviso>
+      )}
       <AvisoDaProducao pedido={pedido} aoAtualizar={atualizar} />
 
       <div className={`pdv-lancamento-corpo${painel === "pagar" ? " sh-pagando" : ""}`}>
