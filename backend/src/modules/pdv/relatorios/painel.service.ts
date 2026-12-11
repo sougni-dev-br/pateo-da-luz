@@ -7,6 +7,7 @@ import type { Autor } from "../pdv.erros.js";
 import { temPermissao } from "../pessoas.service.js";
 import { caixasOnde } from "../resumo.texto.js";
 import { numerosDo, turnosDoRecorte, type Numeros, type Soma, type TipoDeConta } from "./numeros.js";
+import { produtosDo, quaseNaoVendidos, type ProdutoVendido } from "./produtos.js";
 
 export type FiltroDoPainel = { de?: string; ate?: string; turno?: number; tipo?: TipoDeConta };
 
@@ -83,12 +84,17 @@ async function caixaAbertoQueEsconde(recorte: FiltroDoPainel & { de: string; ate
 
 const doPeriodo = (r: FiltroDoPainel & { de: string; ate: string }) => ({ de: r.de, ate: r.ate, turno: r.turno ?? null, tipo: r.tipo ?? null });
 
-/** Tela de Vendas (§4): sem datas, o mês até o dia do movimento. */
-export async function relatorioDeVendas(filtro: FiltroDoPainel, autor: Autor) {
+/** Sem datas, os relatórios abrem no mês até o dia do movimento. */
+async function periodoDoRelatorio(filtro: FiltroDoPainel) {
   const topo = await cabecalho();
   const referencia = topo.turnoAberto?.dia ?? topo.hoje;
   const de = filtro.de ?? `${referencia.slice(0, 8)}01`;
-  const recorte = { ...filtro, de, ate: filtro.ate ?? filtro.de ?? referencia };
+  return { topo, referencia, recorte: { ...filtro, de, ate: filtro.ate ?? filtro.de ?? referencia } };
+}
+
+/** Tela de Vendas (§4). */
+export async function relatorioDeVendas(filtro: FiltroDoPainel, autor: Autor) {
+  const { topo, recorte } = await periodoDoRelatorio(filtro);
   const [numeros, caixaAbertoDesde] = await Promise.all([numerosDo(recorte), caixaAbertoQueEsconde(recorte, autor)]);
   const valoresOcultos = caixaAbertoDesde !== null;
   const { setores: _setores, emAberto: _emAberto, ...comum } = emTexto(numeros, valoresOcultos);
@@ -102,6 +108,31 @@ export async function relatorioDeVendas(filtro: FiltroDoPainel, autor: Autor) {
     porDia: serie(numeros.series.porDia),
     porDiaDaSemana: serie(numeros.series.porDiaDaSemana),
     porHora: serie(numeros.series.porHora),
+  };
+}
+
+/** Tela de Produtos (§4). Com os valores escondidos, as quantidades continuam e a ordem passa a ser por elas. */
+export async function relatorioDeProdutos(filtro: FiltroDoPainel, autor: Autor) {
+  const { topo, referencia, recorte } = await periodoDoRelatorio(filtro);
+  const [vendido, parados, caixaAbertoDesde] = await Promise.all([produtosDo(recorte), quaseNaoVendidos(referencia), caixaAbertoQueEsconde(recorte, autor)]);
+  const ocultar = caixaAbertoDesde !== null;
+  const venda = (valor: Dinheiro) => (ocultar ? null : comoTexto(valor));
+  const parte = (valor: Dinheiro) => (ocultar || vendido.total.isZero() ? null : valor.div(vendido.total).toDecimalPlaces(4).toNumber());
+  const ordenar = <P extends { nome: string; valor: Dinheiro; quantidade?: Dinheiro }>(lista: P[]) =>
+    [...lista].sort((a, b) => ((ocultar ? b.quantidade?.comparedTo(a.quantidade!) : b.valor.comparedTo(a.valor)) || a.nome.localeCompare(b.nome, "pt-BR")));
+  const emTextoDoProduto = (p: ProdutoVendido) => ({ id: p.id, nome: p.nome, unidade: p.unidade, quantidade: p.quantidade.toString(), valor: venda(p.valor), parte: parte(p.valor) });
+  return {
+    periodo: doPeriodo(recorte),
+    ...topo,
+    valoresOcultos: ocultar,
+    caixaAbertoDesde,
+    total: venda(vendido.total),
+    produtos: ordenar(vendido.produtos).map((p) => ({ ...emTextoDoProduto(p), grupo: p.grupo })),
+    // Escondidos os valores, a ordem dos grupos é a do nome: a do valor diria qual vendeu mais.
+    grupos: [...vendido.grupos]
+      .sort((a, b) => (ocultar ? 0 : b.valor.comparedTo(a.valor)) || a.nome.localeCompare(b.nome, "pt-BR"))
+      .map((g) => ({ id: g.id, nome: g.nome, valor: venda(g.valor), parte: parte(g.valor), produtos: ordenar(g.produtos).map(emTextoDoProduto) })),
+    quaseNaoVendem: { desde: parados.desde, produtos: parados.produtos.map((p) => ({ ...p, quantidade: p.quantidade.toString() })) },
   };
 }
 
