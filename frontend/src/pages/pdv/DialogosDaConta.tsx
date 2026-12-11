@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 
-import { novoClientId, pdv, type EstadoPdv, type Mapa, type Pedido } from "../../api/pdv";
+import { novoClientId, pdv, type EstadoPdv, type Mapa, type MotivoPadrao, type Pedido, type TipoDeMotivo } from "../../api/pdv";
 import { Dialog } from "../../components/ui/Dialog";
 import { Alert, Button, TextField } from "../../design-system";
 import { centavos, emTexto, percentualDe, reais } from "../../lib/dinheiro";
+import { EscolhaDeMotivo, motivoCompleto, SEM_MOTIVO } from "./EscolhaDeMotivo";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { tentar, useAcao } from "./useAcao";
 
@@ -14,6 +15,7 @@ export type Dialogo =
   | { tipo: "mesa" }
   | { tipo: "juntar" }
   | { tipo: "item"; itemId: string; descricao: string }
+  | { tipo: "cortesia"; itemId: string; descricao: string; valor: string }
   | { tipo: "observacao"; itemId: string; descricao: string; atual: string };
 
 type Comum = {
@@ -32,10 +34,12 @@ export function descontoPrevisto(subtotal: number, tipo: "PERCENTUAL" | "VALOR",
 /** Só dígitos; CPF com 11 e CNPJ com 14. A validação dos dígitos verificadores é do backend. */
 export const somenteDigitos = (texto: string) => texto.replace(/\D/g, "");
 
-export function DialogosDaConta({ dialogo, configuracao, ...comum }: Comum & { dialogo: Dialogo | null; configuracao: EstadoPdv["configuracao"] }) {
+export function DialogosDaConta({ dialogo, configuracao, motivos = [], ...comum }: Comum & { dialogo: Dialogo | null; configuracao: EstadoPdv["configuracao"]; motivos?: MotivoPadrao[] }) {
+  const doTipo = (tipo: TipoDeMotivo) => motivos.filter((m) => m.tipo === tipo);
   return (
     <>
-      <DialogoDesconto aberto={dialogo?.tipo === "desconto"} configuracao={configuracao} {...comum} />
+      <DialogoDesconto aberto={dialogo?.tipo === "desconto"} configuracao={configuracao} motivos={doTipo("DESCONTO")} {...comum} />
+      <DialogoCortesia dialogo={dialogo?.tipo === "cortesia" ? dialogo : null} configuracao={configuracao} motivos={doTipo("CORTESIA")} {...comum} />
       <DialogoAcrescimo aberto={dialogo?.tipo === "acrescimo"} {...comum} />
       <DialogoConsumidor aberto={dialogo?.tipo === "consumidor"} {...comum} />
       <DialogoObservacao dialogo={dialogo?.tipo === "observacao" ? dialogo : null} {...comum} />
@@ -44,33 +48,38 @@ export function DialogosDaConta({ dialogo, configuracao, ...comum }: Comum & { d
   );
 }
 
-function DialogoDesconto({ aberto, configuracao, pedido, aoFechar, aoAtualizar, pedirAutorizacao }: Comum & { aberto: boolean; configuracao: EstadoPdv["configuracao"] }) {
+function DialogoDesconto({ aberto, configuracao, motivos, pedido, aoFechar, aoAtualizar, pedirAutorizacao }: Comum & { aberto: boolean; configuracao: EstadoPdv["configuracao"]; motivos: MotivoPadrao[] }) {
   const [tipo, setTipo] = useState<"PERCENTUAL" | "VALOR">("PERCENTUAL");
   const [valor, setValor] = useState("");
-  const [motivo, setMotivo] = useState("");
+  const [escolhido, setEscolhido] = useState(SEM_MOTIVO);
   const [clientId, setClientId] = useState(novoClientId);
   const { ocupado, erro, setErro, rodar } = useAcao();
-  useEffect(() => { if (aberto) { setValor(""); setMotivo(""); setErro(null); setClientId(novoClientId()); } }, [aberto, setErro]);
+  useEffect(() => { if (aberto) { setValor(""); setEscolhido(SEM_MOTIVO); setErro(null); setClientId(novoClientId()); } }, [aberto, setErro]);
 
-  const subtotal = centavos(pedido.totais.subtotal);
+  // O desconto vale sobre o que não é cortesia.
+  const subtotal = centavos(pedido.totais.subtotal) - centavos(pedido.totais.cortesia ?? "0");
   const previsto = valor ? descontoPrevisto(subtotal, tipo, valor) : 0;
   const limite = centavos(configuracao.descontoMaximoSemSupervisor);
-  const precisaPin = previsto > limite;
+  // O limite é da conta: as cortesias já dadas contam junto.
+  const precisaPin = previsto > 0 && previsto + centavos(pedido.totais.cortesia ?? "0") > limite;
 
   function aplicar() {
     if (Number.isNaN(previsto) || previsto <= 0) return setErro("Informe o desconto, por exemplo 10 (%) ou 15,00 (R$).");
     if (tipo === "PERCENTUAL" && Number(valor.replace(",", ".")) > 100) return setErro("O percentual vai até 100.");
-    if (motivo.trim().length < 3) return setErro("Informe o motivo do desconto.");
+    if (!motivoCompleto(motivos, escolhido)) return setErro(motivos.length > 0 ? "Escolha o motivo do desconto." : "Informe o motivo do desconto.");
+    const motivo = escolhido.complemento.trim();
+    const padrao = motivos.find((m) => m.id === escolhido.motivoId);
+    const extra: [string?] = padrao ? [padrao.id] : [];
     const valorEnviado = tipo === "PERCENTUAL" ? valor.replace(",", ".") : emTexto(centavos(valor));
     if (!precisaPin) {
-      void rodar(async () => { aoAtualizar(await pdv.desconto(clientId, pedido.id, tipo, valorEnviado, motivo.trim())); aoFechar(); });
+      void rodar(async () => { aoAtualizar(await pdv.desconto(clientId, pedido.id, tipo, valorEnviado, motivo, undefined, padrao?.id)); aoFechar(); });
       return;
     }
     aoFechar();
     pedirAutorizacao({
       titulo: "Autorizar desconto",
-      resumo: `Desconto de ${reais(previsto)} (acima de ${reais(limite)} sem supervisor). Motivo: ${motivo.trim()}.`,
-      executar: (autorizacao) => tentar(async () => aoAtualizar(await pdv.desconto(clientId, pedido.id, tipo, valorEnviado, motivo.trim(), autorizacao))),
+      resumo: `Desconto de ${reais(previsto)} (acima de ${reais(limite)} sem supervisor). Motivo: ${[padrao?.nome, motivo].filter(Boolean).join(": ")}.`,
+      executar: (autorizacao) => tentar(async () => aoAtualizar(await pdv.desconto(clientId, pedido.id, tipo, valorEnviado, motivo, autorizacao, ...extra))),
     });
   }
 
@@ -86,12 +95,48 @@ function DialogoDesconto({ aberto, configuracao, pedido, aoFechar, aoAtualizar, 
         </fieldset>
         <TextField label={tipo === "PERCENTUAL" ? "Percentual" : "Valor (R$)"} inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} autoFocus
           hint={previsto > 0 ? `Desconto de ${reais(previsto)}${precisaPin ? " · pede a senha do supervisor" : ""}` : `Subtotal dos itens: ${reais(subtotal)}`} />
-        <TextField label="Motivo" value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: cortesia da casa" />
+        <EscolhaDeMotivo motivos={motivos} escolhido={escolhido} aoMudar={setEscolhido} nome="pdv-desc-motivo" exemplo="Ex.: cliente frequente" />
         {erro && <Alert tone="error">{erro}</Alert>}
         <div className="pdv-acoes">
           {pedido.descontoTipo && <Button type="button" variant="secondary" onClick={() => void remover()} disabled={ocupado}>Tirar o desconto</Button>}
           <Button type="submit" disabled={ocupado}>{precisaPin ? "Continuar com a senha" : "Aplicar"}</Button>
         </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function DialogoCortesia({ dialogo, configuracao, motivos, pedido, aoFechar, aoAtualizar, pedirAutorizacao }: Comum & { dialogo: Extract<Dialogo, { tipo: "cortesia" }> | null; configuracao: EstadoPdv["configuracao"]; motivos: MotivoPadrao[] }) {
+  const [escolhido, setEscolhido] = useState(SEM_MOTIVO);
+  const [clientId, setClientId] = useState(novoClientId);
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  useEffect(() => { if (dialogo) { setEscolhido(SEM_MOTIVO); setErro(null); setClientId(novoClientId()); } }, [dialogo, setErro]);
+  const precisaPin = dialogo ? centavos(pedido.totais.desconto) + centavos(dialogo.valor) > centavos(configuracao.descontoMaximoSemSupervisor) : false;
+
+  function confirmar() {
+    if (!dialogo) return;
+    if (!motivoCompleto(motivos, escolhido)) return setErro(motivos.length > 0 ? "Escolha o motivo da cortesia." : "Informe o motivo da cortesia.");
+    const padrao = motivos.find((m) => m.id === escolhido.motivoId);
+    const motivo = { motivo: escolhido.complemento.trim() || undefined, motivoId: padrao?.id };
+    const { itemId, descricao, valor } = dialogo;
+    if (!precisaPin) {
+      void rodar(async () => { aoAtualizar(await pdv.cortesia(clientId, itemId, true, motivo)); aoFechar(); });
+      return;
+    }
+    aoFechar();
+    pedirAutorizacao({
+      titulo: "Autorizar cortesia",
+      resumo: `${descricao} · ${reais(valor)} por conta da casa. Motivo: ${[padrao?.nome, motivo.motivo].filter(Boolean).join(": ")}.`,
+      executar: (autorizacao) => tentar(async () => aoAtualizar(await pdv.cortesia(clientId, itemId, true, motivo, autorizacao))),
+    });
+  }
+
+  return (
+    <Dialog open={dialogo !== null} onOpenChange={(a) => !a && aoFechar()} title="Cortesia" description={dialogo ? `${dialogo.descricao} · ${reais(dialogo.valor)} sai por conta da casa.` : undefined} size="sm">
+      <form className="pdv-form" onSubmit={(e) => { e.preventDefault(); confirmar(); }}>
+        <EscolhaDeMotivo motivos={motivos} escolhido={escolhido} aoMudar={setEscolhido} nome="pdv-cortesia-motivo" />
+        {erro && <Alert tone="error">{erro}</Alert>}
+        <div className="pdv-acoes"><Button type="submit" disabled={ocupado}>{precisaPin ? "Continuar com a senha" : "Dar cortesia"}</Button></div>
       </form>
     </Dialog>
   );

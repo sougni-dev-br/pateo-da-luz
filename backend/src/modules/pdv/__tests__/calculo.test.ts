@@ -47,6 +47,14 @@ describe("divisão e rateio", () => {
     expect(soma("acrescimo")).toBe(comoTexto(totais.acrescimo));
     expect(soma("taxaServico")).toBe(comoTexto(totais.taxaServico));
   });
+
+  test("item de cortesia não paga serviço: a taxa é dos outros itens", () => {
+    const brutos = ["10.00", "20.00"];
+    const totais = calcularTotais({ valoresBrutos: brutos, cortesia: "10.00", taxaServicoPercentual: "10", taxaServicoRemovida: false, desconto: null, acrescimo: "0" });
+    expect(textos([totais.taxaServico, totais.desconto, totais.total])).toEqual(["2.00", "10.00", "22.00"]);
+    const rateio = ratearPorItens(brutos, totais, [true, false]);
+    expect(textos(rateio.map((r) => r.taxaServico))).toEqual(["0.00", "2.00"]);
+  });
 });
 
 describe("troco", () => {

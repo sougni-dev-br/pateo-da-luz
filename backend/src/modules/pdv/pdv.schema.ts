@@ -94,7 +94,20 @@ export const lancarItensSchema = z.object({
   })).min(1, "nenhum item").max(50, "itens demais de uma vez"),
 });
 
-export const cancelarItemSchema = z.object({ clientId, motivo, autorizacao: autorizacaoSchema });
+/** Motivo padronizado (`motivoId`) com complemento opcional, ou o texto livre. */
+const comMotivo = { motivo: texto(200).optional(), motivoId: id.optional() };
+const temMotivo = (d: { motivo?: string; motivoId?: string }) => Boolean(d.motivoId) || (d.motivo?.length ?? 0) >= 3;
+const FALTA_O_MOTIVO = { message: "informe o motivo", path: ["motivo"] };
+
+export const cancelarItemSchema = z.object({ clientId, ...comMotivo, autorizacao: autorizacaoSchema }).refine(temMotivo, FALTA_O_MOTIVO);
+export const cortesiaSchema = z.object({ clientId, cortesia: z.boolean(), ...comMotivo, autorizacao: autorizacaoSchema.optional() })
+  .refine((d) => !d.cortesia || temMotivo(d), FALTA_O_MOTIVO);
+export const esgotadoSchema = z.object({ esgotado: z.boolean() });
+export const motivoPadraoSchema = z.object({
+  tipo: z.enum(["CANCELAMENTO", "DESCONTO", "CORTESIA"]),
+  nome: texto(60).refine((v) => v.length >= 3, "informe o nome"),
+  ativo: z.boolean().default(true),
+});
 export const transferirItemSchema = z.object({ clientId, comandaDestinoId: id, motivo });
 export const observacaoSchema = z.object({ clientId, observacao: texto(140) });
 export const enviarSchema = z.object({ clientId, itemIds: z.array(id).min(1).max(200) });
@@ -104,15 +117,15 @@ export const descontoSchema = z.object({
   clientId,
   tipo: z.enum(["PERCENTUAL", "VALOR"]).nullable(),
   valor: valor.optional(),
-  motivo,
+  ...comMotivo,
   ...comAutorizacao,
-}).refine((d) => d.tipo === null || d.valor !== undefined, { message: "informe o valor do desconto", path: ["valor"] })
+}).refine(temMotivo, FALTA_O_MOTIVO).refine((d) => d.tipo === null || d.valor !== undefined, { message: "informe o valor do desconto", path: ["valor"] })
   .refine((d) => d.tipo !== "PERCENTUAL" || Number(d.valor) <= 100, { message: "percentual acima de 100", path: ["valor"] });
 
 export const taxaSchema = z.object({ clientId, removida: z.boolean(), motivo, ...comAutorizacao });
 export const acrescimoSchema = z.object({ clientId, valor, motivo });
 export const consumidorSchema = z.object({ clientId, documento: z.string().max(20).nullable() });
-export const cancelarPedidoSchema = z.object({ clientId, motivo, autorizacao: autorizacaoSchema });
+export const cancelarPedidoSchema = z.object({ clientId, ...comMotivo, autorizacao: autorizacaoSchema }).refine(temMotivo, FALTA_O_MOTIVO);
 export const fecharPedidoSchema = z.object({ clientId });
 
 export const preContaSchema = z.object({
@@ -282,6 +295,14 @@ export const encerrarSessaoSchema = z.object({ motivo: motivo.optional() });
 export const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dia inválido (AAAA-MM-DD)")
   .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), "dia inválido");
 
+/** Período de no máximo um ano (366 dias, contando os dois). */
+export const filtroDoPainelSchema = z.object({
+  de: dia, ate: dia.optional(), turno: z.enum(["1", "2"]).transform(Number).optional(), tipo: z.enum(["MESA", "COMANDA", "BALCAO"]).optional(),
+}).refine(({ de, ate }) => {
+  const dias = (Date.parse(ate ?? de) - Date.parse(de)) / 86_400_000;
+  return dias >= 0 && dias < 366;
+}, "Escolha um período de até um ano, com o fim depois do começo.");
+
 /** WhatsApp: só dígitos, com DDI 55. Aceita "(11) 98888-7777" e completa o 55. */
 const telefone = z.string().transform((v) => v.replace(/\D/g, "")).transform((v) => (v.length === 10 || v.length === 11 ? `55${v}` : v))
   .refine((v) => /^55\d{10,11}$/.test(v), "telefone inválido: DDD e número, como (11) 98888-7777");
@@ -300,7 +321,7 @@ export const limiteAlertaSchema = z.object({ limiteAlertaDiferenca: valor });
 
 const TIPOS_DE_EVENTO = [
   "CONTA_ABERTA", "ITEM_LANCADO", "OBSERVACAO", "PESSOAS", "ENVIO_PRODUCAO", "PRE_CONTA", "CONTA_PEDIDA", "TRANSFERENCIA_ITEM",
-  "TRANSFERENCIA_MESA", "JUNCAO", "DESCONTO", "ACRESCIMO", "TAXA_SERVICO", "CONSUMIDOR", "CANCELAMENTO_ITEM", "CANCELAMENTO_PEDIDO",
+  "TRANSFERENCIA_MESA", "JUNCAO", "DESCONTO", "CORTESIA", "ACRESCIMO", "TAXA_SERVICO", "CONSUMIDOR", "CANCELAMENTO_ITEM", "CANCELAMENTO_PEDIDO",
   "PAGAMENTO", "ESTORNO_PAGAMENTO", "CONTA_FECHADA", "TURNO_ABERTO", "TURNO_FECHADO", "SANGRIA", "SUPRIMENTO", "SESSAO_ABERTA",
   "SESSAO_ENCERRADA", "PAREAMENTO_GERADO", "PAREAMENTO_FALHOU", "APARELHO_PAREADO", "APARELHO_REVOGADO", "IDENTIFICACAO",
   "IDENTIFICACAO_ENCERRADA", "SENHA_DEFINIDA", "SENHA_FALHOU", "SENHA_BLOQUEADA", "SENHA_LIBERADA", "SENHA_ZERADA", "CAIXA_ABERTO",
@@ -338,6 +359,7 @@ export const alterarPessoaSchema = z.object({
   ajustes: z.object({
     pdv: acoesSchema.nullable().optional(), "pdv-turno": acoesSchema.nullable().optional(), "pdv-supervisao": acoesSchema.nullable().optional(),
     "pdv-cadastros": acoesSchema.nullable().optional(), "pdv-fiscal": acoesSchema.nullable().optional(),
+    "pdv-relatorios": acoesSchema.nullable().optional(),
   }).strict().optional(),
 }).strict();
 

@@ -4,6 +4,7 @@
 import { Prisma, type PdvFormaPagamento } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
+import { diaDaColuna } from "../../shared/fuso-sp.js";
 import { arredondar, comoTexto, somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
 import { pessoas as pessoasPorId } from "./pessoas.service.js";
 import { registrarAjuste } from "./auditoria.service.js";
@@ -366,13 +367,16 @@ async function caixaSerializado(caixa: CaixaLinha, autor: Autor, podeConferir: b
     meu: caixa.responsavelId === autor.userId,
   };
   if (caixa.status === "ABERTO" || !pode) return { ...base, conferencia: null };
-  const [contagens, movimentos] = await Promise.all([
+  const [{ vendasPorForma, troco }, contagens, movimentos] = await Promise.all([
+    esperadoDoCaixa(prisma, caixa.id),
     prisma.turnoCaixaContagem.findMany({ where: { caixaId: caixa.id }, orderBy: { forma: "asc" } }),
     prisma.turnoCaixaMovimento.findMany({ where: { caixaId: caixa.id }, orderBy: { em: "asc" } }),
   ]);
   return {
     ...base,
     conferencia: {
+      // O que entrou em vendas neste caixa; no dinheiro, já sem o troco que voltou.
+      recebido: Object.fromEntries(Object.entries(vendasPorForma).map(([forma, valor]) => [forma, comoTexto(forma === "DINHEIRO" ? valor.minus(troco) : valor)])),
       contagens: contagens.map((c) => ({
         forma: c.forma, esperado: comoTexto(c.esperado), contado: comoTexto(c.contado),
         contadoConferencia: c.contadoConferencia === null ? null : comoTexto(c.contadoConferencia), diferenca: comoTexto(c.diferenca),
@@ -384,7 +388,7 @@ async function caixaSerializado(caixa: CaixaLinha, autor: Autor, podeConferir: b
 
 /** Os caixas do turno, com nomes. Esperado só para quem confere e só de caixa entregue ou conferido. */
 export async function listarCaixas(turnoId: string, autor: Autor) {
-  const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId }, select: { id: true, modoCaixa: true, status: true } });
+  const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId }, select: { id: true, modoCaixa: true, status: true, numero: true, dataOperacional: true } });
   if (!turno) throw naoEncontrado("Turno");
   const caixas = await prisma.pdvCaixa.findMany({ where: { turnoId }, orderBy: { abertoEm: "asc" }, include: { pontoCaixa: { select: { nome: true } } } });
   const pode = await temPermissao(autor.userId, "pdv-turno", "approve");
@@ -392,7 +396,7 @@ export async function listarCaixas(turnoId: string, autor: Autor) {
   const pessoas = new Map((await pessoasPorId(ids)).map((p) => [p.id, p.nome]));
   const nome = (id: string | null) => (id ? pessoas.get(id) ?? "Pessoa removida" : null);
   return {
-    turno,
+    turno: { ...turno, dataOperacional: diaDaColuna(turno.dataOperacional) },
     podeConferir: pode,
     caixas: await Promise.all(caixas.map(async (c) => ({
       ...(await caixaSerializado(c, autor, pode)),

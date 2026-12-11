@@ -20,6 +20,7 @@ const ABAS = [
   { value: "categorias", label: "Grupos" },
   { value: "mesas", label: "Mesas" },
   { value: "modificadores", label: "Modificadores" },
+  { value: "motivos", label: "Motivos" },
   { value: "tabelas", label: "Tabelas de preço" },
   { value: "pontos", label: "Pontos de caixa" },
   { value: "terminais", label: "Terminais" },
@@ -78,6 +79,7 @@ export function CadastrosDoPdv({ noAparelho = false }: { noAparelho?: boolean } 
         {comum && aba === "categorias" && <Categorias {...comum} />}
         {comum && aba === "mesas" && <Mesas {...comum} />}
         {comum && aba === "modificadores" && <Modificadores {...comum} />}
+        {comum && aba === "motivos" && <Motivos {...comum} />}
         {comum && aba === "tabelas" && <Tabelas {...comum} />}
         {comum && aba === "pontos" && <PontosDeCaixa {...comum} />}
         {comum && aba === "terminais" && <Terminais {...comum} />}
@@ -137,6 +139,41 @@ function CampoAtivo({ ativo, aoMudar }: { ativo: boolean; aoMudar: (v: boolean) 
   return <label className="pdv-campo pdv-campo-linha"><Switch checked={ativo} onChange={aoMudar} label="Ativo" /> <span>Ativo</span></label>;
 }
 
+const TIPOS_DE_MOTIVO = { CANCELAMENTO: "Cancelamento", DESCONTO: "Desconto", CORTESIA: "Cortesia" } as const;
+type Motivo = NonNullable<Dados["motivos"]>[number];
+function Motivos({ dados, podeEditar, aoSalvar }: Props<Motivo>) {
+  const { editando, novo, editar, fechar } = useEdicao<Motivo>();
+  const motivos = dados.motivos ?? [];
+  return (
+    <Lista titulo="Motivos de cancelamento, desconto e cortesia" vazio={motivos.length === 0} podeEditar={podeEditar} aoNovo={novo}
+      formulario={editando && <FormMotivo key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
+      {motivos.map((m) => <Linha key={m.id} titulo={m.nome} nome={`${m.nome} (${TIPOS_DE_MOTIVO[m.tipo]})`} ativo={m.ativo} podeEditar={podeEditar} aoEditar={() => editar(m)} detalhe={TIPOS_DE_MOTIVO[m.tipo]} />)}
+    </Lista>
+  );
+}
+
+function FormMotivo({ registro, aoFechar, aoSalvar }: { registro: Motivo | null; aoFechar: () => void; aoSalvar: () => void }) {
+  const [f, setF] = useState({ tipo: registro?.tipo ?? "CANCELAMENTO", nome: registro?.nome ?? "", ativo: registro?.ativo ?? true });
+  const { ocupado, erro, setErro, rodar } = useAcao();
+  const salvar = async () => {
+    if (f.nome.trim().length < 3) return setErro("Informe o motivo com pelo menos 3 letras.");
+    const ok = await rodar(() => pdv.salvar("motivos", registro?.id ?? null, { tipo: f.tipo, nome: f.nome.trim(), ativo: f.ativo }));
+    if (ok !== null) aoSalvar();
+  };
+  return (
+    <Formulario titulo={registro ? `Editar ${registro.nome}` : "Novo motivo"} aoSalvar={() => void salvar()} aoCancelar={aoFechar} ocupado={ocupado} erro={erro}>
+      <label className="pdv-campo">
+        <span>Para</span>
+        <select value={f.tipo} disabled={Boolean(registro)} onChange={(e) => setF({ ...f, tipo: e.target.value as Motivo["tipo"] })}>
+          {Object.entries(TIPOS_DE_MOTIVO).map(([v, r]) => <option key={v} value={v}>{r}</option>)}
+        </select>
+      </label>
+      <TextField label="Motivo" value={f.nome} maxLength={60} onChange={(e) => setF({ ...f, nome: e.target.value })} autoFocus />
+      <CampoAtivo ativo={f.ativo} aoMudar={(ativo) => setF({ ...f, ativo })} />
+    </Formulario>
+  );
+}
+
 type Produto = Dados["produtos"][number];
 function Produtos({ dados, podeEditar, aoSalvar }: Props<Produto>) {
   const { editando, novo, editar, fechar } = useEdicao<Produto>();
@@ -145,7 +182,7 @@ function Produtos({ dados, podeEditar, aoSalvar }: Props<Produto>) {
       formulario={editando && <FormProduto key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} dados={dados} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
       {dados.produtos.map((p) => (
         <Linha key={p.id} titulo={p.nome} ativo={p.ativo} podeEditar={podeEditar} aoEditar={() => editar(p)}
-          detalhe={`código ${p.codigo}${p.atalho ? ` · atalho ${p.atalho}` : ""} · ${p.categoria} · ${TIPOS_PRODUTO[p.tipo as keyof typeof TIPOS_PRODUTO] ?? p.tipo} · ${reais(p.precoBase)}${p.producaoAtiva ? ` · produção: ${dados.ambientes.find((a) => a.id === p.ambienteProducaoId)?.nome ?? "?"}` : ""}`} />
+          detalhe={`código ${p.codigo}${p.atalho ? ` · atalho ${p.atalho}` : ""} · ${p.categoria} · ${TIPOS_PRODUTO[p.tipo as keyof typeof TIPOS_PRODUTO] ?? p.tipo} · ${reais(p.precoBase)}${p.esgotado ? " · ESGOTADO" : ""}${p.producaoAtiva ? ` · produção: ${dados.ambientes.find((a) => a.id === p.ambienteProducaoId)?.nome ?? "?"}` : ""}`} />
       ))}
     </Lista>
   );

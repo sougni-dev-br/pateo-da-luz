@@ -12,7 +12,7 @@ import { MAX_FALHAS_CODIGO_SENHA_POR_APARELHO, zerarLimitesDePareamento } from "
 type Cliente = { get: (rota: string) => Test; post: (rota: string, corpo?: object) => Test; put?: (rota: string, corpo: object) => Test };
 type Como = (quem: "gerente" | "caixa" | "leitor" | "estoque" | null) => Cliente;
 type Ap = (token?: string) => Cliente;
-type Contexto = { gerenteId: string; caixaId: string; pin: string; gerarCodigo: (terminalId: string) => Promise<string> };
+type Contexto = { gerenteId: string; caixaId: string; senhaCaixa: string; pin: string; gerarCodigo: (terminalId: string) => Promise<string> };
 
 const sha256 = (valor: string) => createHash("sha256").update(valor).digest("hex");
 const SENHA_NOVA = "583920";
@@ -22,7 +22,7 @@ const SO_VENDE = { view: true, create: true, edit: false, delete: false, approve
 const SO_VER = { ...SO_VENDE, create: false };
 const ADMINISTRA = { view: true, create: true, edit: true, delete: true, approve: false, admin: true };
 
-export function casosDaGestaoNoAparelho(como: Como, ap: Ap, { gerenteId, caixaId, pin, gerarCodigo }: Contexto) {
+export function casosDaGestaoNoAparelho(como: Como, ap: Ap, { gerenteId, caixaId, senhaCaixa, pin, gerarCodigo }: Contexto) {
   const marca = randomUUID().slice(0, 8);
   const ids: Record<string, string> = {};
   let token = "";
@@ -62,6 +62,26 @@ export function casosDaGestaoNoAparelho(como: Como, ap: Ap, { gerenteId, caixaId
     await doGerente().get("/estado").expect(200);
     // Turno já aberto: a rota existe e chega ao serviço, que recusa.
     expect((await doGerente().post("/turno/abrir", { fundoTroco: "0.00" })).status).not.toBeOneOf([401, 403, 404, 428]);
+  });
+
+  test("quem só vê os relatórios entra com a própria senha, e só neles", async () => {
+    const linha = { ver: false, criar: false, editar: false, excluir: false, aprovar: false, administrar: false };
+    const antes = await prisma.pdvPessoaPermissao.findMany({ where: { pessoaId: caixaId } });
+    const permitir = (chave: string, ver: boolean) => prisma.pdvPessoaPermissao.upsert({
+      where: { pessoaId_chave: { pessoaId: caixaId, chave } }, update: { ...linha, ver }, create: { pessoaId: caixaId, chave, ...linha, ver },
+    });
+    await permitir("pdv-cadastros", false);
+    await permitir("pdv-relatorios", true);
+    const caixa = gestao(caixaId, senhaCaixa);
+    await caixa.get("/relatorios/painel?de=2000-01-01").expect(200);
+    await caixa.get("/eu").expect(200);
+    await caixa.get("/cadastros/pessoas").expect(403);
+    await caixa.get("/estado").expect(403);
+    await permitir("pdv-relatorios", false);
+    await caixa.get("/relatorios/painel?de=2000-01-01").expect(403);
+    // Deixa o caixa como estava para os casos seguintes.
+    await prisma.pdvPessoaPermissao.deleteMany({ where: { pessoaId: caixaId, chave: "pdv-relatorios" } });
+    if (!antes.some((p) => p.chave === "pdv-cadastros")) await prisma.pdvPessoaPermissao.deleteMany({ where: { pessoaId: caixaId, chave: "pdv-cadastros" } });
   });
 
   test("A1 (h) fiscal na gestão do aparelho: sem o ERP, no nome do gestor e com a regra de rota do /pdv", async () => {

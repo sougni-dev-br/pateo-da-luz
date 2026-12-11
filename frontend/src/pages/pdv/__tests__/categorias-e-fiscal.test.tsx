@@ -17,7 +17,7 @@ const VER: Acoes = { ...NADA, view: true };
 const TUDO: Acoes = { view: true, create: true, edit: true, delete: true, approve: true, admin: true };
 const euCom = (m: Partial<MapaDePermissoes>): EuNoPdv => ({
   pessoa: { id: "pessoa-eu", nome: "Gestora Fictícia" }, papel: { id: "papel-1", nome: "Gerente" }, contaDoErpId: "conta-eu",
-  permissoes: { pdv: NADA, "pdv-turno": NADA, "pdv-supervisao": NADA, "pdv-cadastros": NADA, "pdv-fiscal": NADA, ...m },
+  permissoes: { pdv: NADA, "pdv-turno": NADA, "pdv-supervisao": NADA, "pdv-cadastros": NADA, "pdv-fiscal": NADA, "pdv-relatorios": NADA, ...m },
 });
 
 /** Conta do ERP com tudo no PDV: depois da A1, não libera nada dentro do PDV. */

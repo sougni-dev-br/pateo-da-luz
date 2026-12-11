@@ -18,10 +18,11 @@ type Papel = { nome: string; descricao: string; tudo: boolean; permissoes: Parti
 
 const OPERAR: Partial<Acoes> = { view: true, create: true, edit: true, delete: true };
 const TOTAL: Partial<Acoes> = { admin: true };
+const VER: Partial<Acoes> = { view: true };
 
 export const PAPEIS_DA_LOJA: Papel[] = [
   { nome: "Administrador", descricao: "Tudo, inclusive o fiscal.", tudo: true, permissoes: {} },
-  { nome: "Gerente", descricao: "Vende, confere caixa, autoriza e cadastra. Sem o fiscal.", tudo: false, permissoes: { pdv: TOTAL, "pdv-turno": TOTAL, "pdv-supervisao": TOTAL, "pdv-cadastros": TOTAL } },
+  { nome: "Gerente", descricao: "Vende, confere caixa, autoriza e cadastra. Sem o fiscal.", tudo: false, permissoes: { pdv: TOTAL, "pdv-turno": TOTAL, "pdv-supervisao": TOTAL, "pdv-cadastros": TOTAL, "pdv-relatorios": VER } },
   { nome: "Caixa", descricao: "Vende, recebe e opera o próprio caixa.", tudo: false, permissoes: { pdv: OPERAR, "pdv-turno": OPERAR } },
   { nome: "Atendente", descricao: "Lança e fecha contas.", tudo: false, permissoes: { pdv: OPERAR } },
 ];

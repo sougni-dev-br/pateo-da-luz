@@ -5,6 +5,7 @@ import { prisma } from "../../config/database.js";
 import { diaDaSemanaEmSaoPaulo, horaEmSaoPaulo, horaNaFaixa } from "../../shared/fuso-sp.js";
 import { categoriasPorId, gruposDaVenda, type CategoriaDoPdv } from "./categorias.service.js";
 import { SEM_CATEGORIA } from "./erp/ponte.js";
+import { listarMotivos } from "./motivos.service.js";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -56,7 +57,7 @@ export async function catalogo(agora = new Date()) {
     prisma.pdvProduto.findMany({
       where: { ativo: true },
       orderBy: { nome: "asc" },
-      select: { id: true, codigo: true, nome: true, tipo: true, atalho: true, precoBase: true, categoriaId: true },
+      select: { id: true, codigo: true, nome: true, tipo: true, atalho: true, precoBase: true, categoriaId: true, esgotadoEm: true },
     }),
     prisma.pdvModificadorOpcao.findMany({
       where: { ativo: true },
@@ -82,7 +83,9 @@ export async function catalogo(agora = new Date()) {
         categoriaId: p.categoriaId, categoria: p.categoria,
         preco: (precos.get(p.id)?.preco ?? p.precoBase).toFixed(2),
         tabela: precos.get(p.id)?.tabela ?? null,
+        esgotado: p.esgotadoEm !== null,
       })),
+    motivos: (await listarMotivos(true)).map((m) => ({ id: m.id, tipo: m.tipo, nome: m.nome })),
     modificadores: modificadores.map((m) => ({ ...m, precoAdicional: m.precoAdicional.toFixed(2) })),
     credenciadoras,
     maquininhas,

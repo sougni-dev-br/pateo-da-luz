@@ -2,7 +2,7 @@
 // mudarem; o PDV não importa os tipos do ERP (ver pdv/erp/ponte.ts). A conta copia a regra do ERP
 // (security/menu-permissions.ts, `combinarPermissoes` e `normalizePermission`): o teste de equivalência confere.
 
-export const CHAVES_PDV = ["pdv", "pdv-turno", "pdv-supervisao", "pdv-cadastros", "pdv-fiscal"] as const;
+export const CHAVES_PDV = ["pdv", "pdv-turno", "pdv-supervisao", "pdv-cadastros", "pdv-fiscal", "pdv-relatorios"] as const;
 export type ChavePdv = (typeof CHAVES_PDV)[number];
 
 export const ACOES_PDV = ["view", "create", "edit", "delete", "approve", "admin"] as const;
@@ -62,6 +62,7 @@ function chaveDoCaminho(caminho: string): ChavePdv | null {
   if (/^\/pdv\/cadastros(\/|$)/.test(caminho)) return "pdv-cadastros";
   if (/^\/pdv\/fiscal(\/|$)/.test(caminho)) return "pdv-fiscal";
   if (/^\/pdv\/supervisao(\/|$)/.test(caminho)) return "pdv-supervisao";
+  if (/^\/pdv\/relatorios(\/|$)/.test(caminho)) return "pdv-relatorios";
   if (/^\/pdv(\/|$)/.test(caminho)) return "pdv";
   return null;
 }

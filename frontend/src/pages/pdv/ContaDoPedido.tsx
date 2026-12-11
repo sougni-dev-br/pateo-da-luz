@@ -1,9 +1,9 @@
-import { ArrowRightLeft, ChefHat, MessageSquarePlus, XCircle } from "lucide-react";
+import { ArrowRightLeft, ChefHat, Gift, MessageSquarePlus, XCircle } from "lucide-react";
 import { useState } from "react";
 
 import type { ItemDoPedido, Pedido } from "../../api/pdv";
 import { RowMenu } from "../../design-system";
-import { centavos, reais } from "../../lib/dinheiro";
+import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { HistoricoDaConta } from "./HistoricoDaConta";
 
 const ROTULO_STATUS: Record<ItemDoPedido["status"], string> = { ATIVO: "", CANCELADO: "Cancelado", PERDA: "Perda" };
@@ -17,14 +17,17 @@ type Props = {
   aoCancelarItem: (item: ItemDoPedido) => void;
   aoTransferirItem: (item: ItemDoPedido) => void;
   aoObservar: (item: ItemDoPedido) => void;
+  aoCortesia: (item: ItemDoPedido) => void;
 };
 
 /** Itens já lançados na conta e os totais. Cancelar pede PIN; item enviado à cozinha vira perda. */
-export function ContaDoPedido({ pedido, editavel, aoCancelarItem, aoTransferirItem, aoObservar }: Props) {
+export function ContaDoPedido({ pedido, editavel, aoCancelarItem, aoTransferirItem, aoObservar, aoCortesia }: Props) {
   const [mostrarCancelados, setMostrarCancelados] = useState(false);
   const cancelados = pedido.itens.filter((i) => i.status !== "ATIVO");
   const visiveis = pedido.itens.filter((i) => i.status === "ATIVO" || mostrarCancelados);
   const t = pedido.totais;
+  const cortesia = centavos(t.cortesia ?? "0");
+  const desconto = centavos(t.desconto) - cortesia;
 
   return (
     <section className="pdv-conta-itens" aria-label="Itens da conta">
@@ -37,6 +40,7 @@ export function ContaDoPedido({ pedido, editavel, aoCancelarItem, aoTransferirIt
               <span className="pdv-item-nome">
                 {item.descricao}
                 {item.enviadoProducaoEm && <ChefHat size={13} aria-label="Enviado para a produção" className="pdv-item-enviado" />}
+                {item.cortesia && item.status === "ATIVO" && <small className="pdv-item-status">Cortesia</small>}
                 {item.status !== "ATIVO" && <small className="pdv-item-status">{ROTULO_STATUS[item.status]}</small>}
               </span>
               <span className="pdv-num">{reais(item.valorBruto)}</span>
@@ -45,6 +49,7 @@ export function ContaDoPedido({ pedido, editavel, aoCancelarItem, aoTransferirIt
                   label={`Ações de ${item.descricao}`}
                   items={[
                     { label: "Observação", icon: <MessageSquarePlus size={14} aria-hidden />, abreDialogo: true, onClick: () => aoObservar(item) },
+                    { label: item.cortesia ? "Tirar a cortesia" : "Cortesia", icon: <Gift size={14} aria-hidden />, abreDialogo: !item.cortesia, onClick: () => aoCortesia(item) },
                     { label: "Transferir para outra conta", icon: <ArrowRightLeft size={14} aria-hidden />, abreDialogo: true, onClick: () => aoTransferirItem(item) },
                     { label: item.enviadoProducaoEm ? "Cancelar (vira perda)" : "Cancelar item", icon: <XCircle size={14} aria-hidden />, tone: "danger", abreDialogo: true, onClick: () => aoCancelarItem(item) },
                   ]}
@@ -63,7 +68,8 @@ export function ContaDoPedido({ pedido, editavel, aoCancelarItem, aoTransferirIt
       )}
       <dl className="pdv-totais">
         <div><dt>Subtotal</dt><dd>{reais(t.subtotal)}</dd></div>
-        {centavos(t.desconto) > 0 && <div><dt>Desconto</dt><dd>− {reais(t.desconto)}</dd></div>}
+        {cortesia > 0 && <div><dt>Cortesia</dt><dd>− {reais(t.cortesia ?? "0")}</dd></div>}
+        {desconto > 0 && <div><dt>Desconto</dt><dd>− {reais(emTexto(desconto))}</dd></div>}
         {centavos(t.acrescimo) > 0 && <div><dt>Acréscimo</dt><dd>{reais(t.acrescimo)}</dd></div>}
         <div><dt>Serviço {pedido.taxaServicoRemovida ? "(removido)" : `(${Number(pedido.taxaServicoPercentual).toLocaleString("pt-BR")}%)`}</dt><dd>{reais(t.taxaServico)}</dd></div>
         <div className="pdv-total"><dt>Total</dt><dd>{reais(t.total)}</dd></div>

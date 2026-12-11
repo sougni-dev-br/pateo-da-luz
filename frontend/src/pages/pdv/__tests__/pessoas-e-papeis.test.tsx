@@ -15,7 +15,7 @@ const NADA: Acoes = { view: false, create: false, edit: false, delete: false, ap
 const VER: Acoes = { ...NADA, view: true };
 const TUDO: Acoes = { view: true, create: true, edit: true, delete: true, approve: true, admin: true };
 const mapa = (m: Partial<MapaDePermissoes> = {}): MapaDePermissoes => ({
-  pdv: NADA, "pdv-turno": NADA, "pdv-supervisao": NADA, "pdv-cadastros": NADA, "pdv-fiscal": NADA, ...m,
+  pdv: NADA, "pdv-turno": NADA, "pdv-supervisao": NADA, "pdv-cadastros": NADA, "pdv-fiscal": NADA, "pdv-relatorios": NADA, ...m,
 });
 const euCom = (permissoes: Partial<MapaDePermissoes>): EuNoPdv => ({
   pessoa: { id: "pessoa-eu", nome: "Gestora Fictícia" }, papel: { id: "papel-1", nome: "Gerente" }, contaDoErpId: "conta-eu", permissoes: mapa(permissoes),
@@ -255,6 +255,7 @@ describe("funções da aba", () => {
     expect(estadoDaPessoa(pessoa({ ativoNoErp: null }))).toBe("ativa");
     expect(resumoDoEfetivo(mapa({ "pdv-cadastros": TUDO }))).toBe("Cadastros (tudo)");
     expect(resumoDoEfetivo(mapa())).toBe("nada no PDV");
+    expect(resumoDoEfetivo(mapa({ "pdv-relatorios": VER }))).toBe("Relatórios (ver)");
   });
   test("ajustes alterados: só o que mudou", () => {
     expect(ajustesAlterados({ pdv: VER }, { pdv: VER })).toBeUndefined();

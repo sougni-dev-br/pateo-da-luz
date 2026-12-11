@@ -17,8 +17,10 @@ import { exportarMes } from "../fiscal/emissao/exportacao.service.js";
 import { cancelarNota, registrarOcorrencia } from "../fiscal/emissao/cancelamento.service.js";
 import { cancelarPorSubstituicao } from "../fiscal/emissao/substituicao.service.js";
 import { catalogo } from "./catalogo.service.js";
+import { marcarEsgotado, podeMarcarEsgotado } from "./cadastros.service.js";
+import { salvarMotivo } from "./motivos.service.js";
 import { abrirComanda, alterarPessoas, juntarComandas, mapa, pedirConta, transferirMesa } from "./comanda.service.js";
-import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, transferirItem } from "./itens.service.js";
+import { cancelarItem, editarObservacao, enviarParaProducao, lancarItens, marcarCortesia, transferirItem } from "./itens.service.js";
 import { reimprimir, salvarAmbiente, testarAmbiente } from "./producao/producao.service.js";
 import { estornarPagamento, registrarPagamento } from "./pagamento.service.js";
 import { ponte } from "./erp/ponte.js";
@@ -41,6 +43,7 @@ import { consultarTrilha, historicoDaConta, opcoesDaTrilha, trilhaEmCsv } from "
 import {
   configuracaoDoResumo, enviarResumoDoDia, enviarTeste, enviosDoTurno, reenviarResumoDoTurno, salvarDestinatario, salvarLimiteDeAlerta,
 } from "./resumo.service.js";
+import { painel } from "./relatorios/painel.service.js";
 import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 import { copiarTrilhaAoTerminar } from "./trilha.service.js";
 import { avisarAoTerminar, fluxoDeMudancas } from "./aovivo.js";
@@ -199,7 +202,9 @@ export function registrarAtendimento(router: Router) {
     if (!(await autorDaSessao(request, response))) return;
     fluxoDeMudancas(request, response);
   });
-  router.get("/catalogo", leitura(() => catalogo()));
+  // `podeEsgotar` só escolhe o botão na tela; quem decide é o serviço.
+  router.get("/catalogo", leitura(async (a) => ({ ...(await catalogo()), podeEsgotar: await podeMarcarEsgotado(a.userId) })));
+  router.post("/produtos/:id/esgotado", escrita(s.esgotadoSchema, (d, a, r) => marcarEsgotado(p(r), d.esgotado, a)));
   router.get("/supervisores", leitura((autor) => listarSupervisores(autor.userId)));
   // Preferências de tela de quem está operando (a pessoa identificada no aparelho, ou a da conta do ERP).
   router.get("/preferencias", leitura((autor) => minhasPreferencias(autor.userId)));
@@ -221,6 +226,7 @@ export function registrarAtendimento(router: Router) {
   router.post("/pedidos/:id/itens", atendimento(s.lancarItensSchema, (d, a, r) => lancarItens(p(r), d.itens, a), 201));
   router.post("/pedidos/:id/enviar", atendimento(s.enviarSchema, (d, a, r) => enviarParaProducao(p(r), d, a)));
   router.post("/itens/:id/cancelar", atendimento(s.cancelarItemSchema, (d, a, r) => cancelarItem(p(r), d, a)));
+  router.post("/itens/:id/cortesia", atendimento(s.cortesiaSchema, (d, a, r) => marcarCortesia(p(r), d, a)));
   // Comanda de produção que não saiu (ou 2ª via): imprime agora.
   router.post("/impressoes/:id/reimprimir", atendimento(s.vazioSchema, (_d, a, r) => reimprimir(p(r), a)));
   router.post("/itens/:id/transferir", atendimento(s.transferirItemSchema, (d, a, r) => transferirItem(p(r), d, a)));
@@ -307,6 +313,9 @@ export function registrarGestao(router: Router) {
 
   registrarCupons(router);
 
+  // ── Relatórios (pdv-relatorios) ─────────────────────────────────────────────
+  router.get("/relatorios/painel", consulta(s.filtroDoPainelSchema, (d, a) => painel(d, a)));
+
   // ── Rastreabilidade (pdv-turno ver) ─────────────────────────────────────────
   router.get("/turno/rastreabilidade", consulta(s.paginaTrilhaSchema, (d, a) => consultarTrilha(d, a)));
   router.get("/turno/rastreabilidade/opcoes", consulta(s.filtroTrilhaSchema, (d) => {
@@ -332,6 +341,8 @@ export function registrarGestao(router: Router) {
   // ── Cadastros ───────────────────────────────────────────────────────────────
   router.get("/cadastros", leitura(() => listarCadastros()));
   router.post("/cadastros/produtos", escrita(s.produtoSchema, (d, a) => salvarProduto(null, d, a), 201));
+  router.post("/cadastros/motivos", escrita(s.motivoPadraoSchema, (d, a) => salvarMotivo(null, d, a), 201));
+  router.put("/cadastros/motivos/:id", escrita(s.motivoPadraoSchema, (d, a, r) => salvarMotivo(p(r), d, a)));
   router.put("/cadastros/produtos/:id", escrita(s.produtoSchema, (d, a, r) => salvarProduto(p(r), d, a)));
   router.post("/cadastros/ambientes", escrita(s.ambienteSchema, (d, a) => salvarAmbiente(null, d, a), 201));
   router.put("/cadastros/ambientes/:id", escrita(s.ambienteSchema, (d, a, r) => salvarAmbiente(p(r), d, a)));
