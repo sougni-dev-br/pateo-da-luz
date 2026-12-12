@@ -10,7 +10,12 @@ export function criarPerguntaDeSenha(aceitaEntradaRedirecionada: boolean) {
   let escondido = false;
   const saida = new Writable({
     write(parte, _codificacao, pronto) {
+      const texto = String(parte);
       if (!escondido) process.stdout.write(parte);
+      // Com a senha escondida, cada letra aparece como "*" (só para quem digita saber que o teclado está sendo lido).
+      // O apagar do readline vem como sequência de cursor: passa direto, e o "*" some.
+      else if (texto.startsWith("\x1b")) process.stdout.write(texto);
+      else if (/^[^\x00-\x1f\x7f]+$/.test(texto)) process.stdout.write("*".repeat([...texto].length));
       pronto();
     },
   });
