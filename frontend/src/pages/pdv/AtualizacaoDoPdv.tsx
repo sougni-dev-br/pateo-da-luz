@@ -127,7 +127,10 @@ export function AtualizacaoDoPdv() {
           )}
           {!painel.aplicacaoLigada && <p className="pdv-muted">Esta loja ainda não tem o atualizador instalado: quem instalou o PDV precisa ligá-lo. A versão fica baixada e conferida.</p>}
           {painel.aplicacaoLigada && !painel.emAndamento && !confirmando && (
-            <Button disabled={!condicoes?.pode} onClick={() => setConfirmando(true)}>Atualizar agora</Button>
+            <>
+              <Button disabled={!condicoes?.pode} onClick={() => setConfirmando(true)}>Atualizar agora</Button>
+              {condicoes && !condicoes.pode && <p className="pdv-muted">Falta: {condicoes.itens.filter((c) => !c.ok).map((c) => c.texto.replace(/\.$/, "")).join("; ")}. Resolva e toque em "Procurar agora".</p>}
+            </>
           )}
           {painel.aplicacaoLigada && !painel.emAndamento && confirmando && (
             <Aviso tom="aviso" titulo={`Atualizar o PDV para a versão ${disponivel.versao}?`}>

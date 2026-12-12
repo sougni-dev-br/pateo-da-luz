@@ -106,6 +106,7 @@ function EntregaAsCegas({ caixa, aoEntregar }: { caixa: CaixaDoTurno; aoEntregar
   const [aberta, setAberta] = useState(false);
   const [contado, setContado] = useState<Partial<Record<Forma, string>>>({});
   const [observacao, setObservacao] = useState("");
+  const [confirmando, setConfirmando] = useState(false);
   const { ocupado, erro, setErro, rodar } = useAcao();
 
   if (!aberta) return <Button size="sm" onClick={() => setAberta(true)}>Contar e entregar</Button>;
@@ -115,7 +116,7 @@ function EntregaAsCegas({ caixa, aoEntregar }: { caixa: CaixaDoTurno; aoEntregar
     if (!(contado.DINHEIRO ?? "").trim()) return setErro("Informe o dinheiro da gaveta (0 se não houver).");
     const invalida = FORMAS.find((f) => (contado[f] ?? "").trim() && Number.isNaN(centavos(contado[f]!)));
     if (invalida) return setErro(`Valor inválido em ${ROTULO_FORMA[invalida]}.`);
-    if (!window.confirm(`Entregar ${caixa.nome}? Depois disso ele não recebe mais pagamentos e a contagem não muda.`)) return;
+    if (!confirmando) return setConfirmando(true);
     const contagens = FORMAS.filter((f) => (contado[f] ?? "").trim()).map((f) => ({ forma: f, contado: emTexto(centavos(contado[f]!)) }));
     const ok = await rodar(() => pdv.entregarCaixa(caixa.id, contagens, observacao.trim() || undefined));
     if (ok) aoEntregar();
@@ -132,9 +133,10 @@ function EntregaAsCegas({ caixa, aoEntregar }: { caixa: CaixaDoTurno; aoEntregar
       </div>
       <TextField label="Observação (opcional)" value={observacao} maxLength={300} onChange={(e) => setObservacao(e.target.value)} />
       {erro && <Alert tone="error">{erro}</Alert>}
+      {confirmando && <Alert tone="warning" title={`Entregar ${caixa.nome}?`}>Depois disso ele não recebe mais pagamentos e a contagem não muda.</Alert>}
       <div className="pdv-acoes">
-        <Button type="button" variant="secondary" onClick={() => setAberta(false)}>Cancelar</Button>
-        <Button type="submit" disabled={ocupado}>{ocupado ? "Entregando…" : "Entregar o caixa"}</Button>
+        <Button type="button" variant="secondary" onClick={() => (confirmando ? setConfirmando(false) : setAberta(false))}>{confirmando ? "Voltar à contagem" : "Cancelar"}</Button>
+        <Button type="submit" disabled={ocupado}>{ocupado ? "Entregando…" : confirmando ? "Sim, entregar o caixa" : "Entregar o caixa"}</Button>
       </div>
     </form>
   );
@@ -175,6 +177,7 @@ function Conferencia({ caixa, pedeSenha, aoConferir }: { caixa: CaixaDoTurno; pe
 
   return (
     <form className="pdv-form" onSubmit={conferir} aria-label={`Conferir ${caixa.nome}`}>
+      <div className="pdv-tabela-rolavel">
       <table className="pdv-tabela-conferencia">
         <thead><tr><th>Forma</th><th>Esperado</th><th>Entregue</th><th>Recontagem</th><th>Diferença</th></tr></thead>
         <tbody>
@@ -192,6 +195,7 @@ function Conferencia({ caixa, pedeSenha, aoConferir }: { caixa: CaixaDoTurno; pe
           ))}
         </tbody>
       </table>
+      </div>
       <p className="pdv-diferenca-total">Diferença total: <strong className={tomDaDiferenca(total)}>{reais(total)}</strong></p>
       {acima.length > 0 && <Alert tone="warning">Houve {acima.length === 1 ? "uma sangria" : `${acima.length} sangrias`} acima do dinheiro esperado na gaveta. Confira com quem fez.</Alert>}
       <TextField label={precisaJustificar ? "Justificativa (obrigatória)" : "Justificativa (opcional)"} value={justificativa} maxLength={500} onChange={(e) => setJustificativa(e.target.value)} />

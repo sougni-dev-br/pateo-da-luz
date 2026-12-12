@@ -172,7 +172,7 @@ export async function aplicarPedido(a: Ambiente): Promise<Resultado | null> {
 const MENSAGEM_POR_PASSO: Record<Passo, string> = {
   iniciado: "Não foi possível abrir o pacote da versão nova.",
   extraido: "Não foi possível parar o PDV para a troca.",
-  parado: "O backup do banco falhou.",
+  parado: "O backup do banco falhou (confira se os programas do PostgreSQL da loja estão instalados e apontados em PDV_PG_BIN, na mesma versão do banco).",
   backup: "As migrations do banco não puderam começar.",
   migrando: "As migrations do banco falharam.",
   migrado: "Não foi possível apontar para a versão nova.",

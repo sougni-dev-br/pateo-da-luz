@@ -214,11 +214,12 @@ function SessoesAbertas({ euId }: { euId: string | null }) {
 /** Encerrar as vendas: o turno sai da venda e entra em conferência. Fecha quando todos os caixas forem conferidos. */
 function EncerrarVendas({ resumo, aoEncerrar }: { resumo: ResumoDoTurno; aoEncerrar: () => void }) {
   const [observacao, setObservacao] = useState("");
+  const [confirmando, setConfirmando] = useState(false);
   const { ocupado, erro, setErro, rodar } = useAcao();
   async function encerrar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (resumo.pedidosAbertos > 0) return setErro(`Há ${resumo.pedidosAbertos} conta(s) aberta(s). Feche ou cancele antes de encerrar as vendas.`);
-    if (!window.confirm(`Encerrar as vendas do ${resumo.turno.numero}º turno? Os terminais saem do turno e os caixas seguem para conferência.`)) return;
+    if (!confirmando) return setConfirmando(true);
     const ok = await rodar(() => pdv.encerrarVendas(resumo.turno.id, observacao.trim() || undefined));
     if (ok) aoEncerrar();
   }
@@ -227,8 +228,12 @@ function EncerrarVendas({ resumo, aoEncerrar }: { resumo: ResumoDoTurno; aoEncer
       <h2 id="pdv-encerrar-titulo"><Lock size={16} aria-hidden /> Encerrar as vendas</h2>
       <p className="pdv-muted">Depois de encerrar, ninguém vende neste turno. O turno fecha quando todos os caixas estiverem conferidos.</p>
       <TextField label="Observação (opcional)" value={observacao} maxLength={300} onChange={(e) => setObservacao(e.target.value)} />
-      {erro && <Alert tone="error">{erro}</Alert>}
-      <Button type="submit" disabled={ocupado}>{ocupado ? "Encerrando…" : "Encerrar as vendas"}</Button>
+      {erro && <Alert tone="error" role="alert">{erro}</Alert>}
+      {confirmando && <Alert tone="warning" title={`Encerrar as vendas do ${resumo.turno.numero}º turno?`}>Os terminais saem do turno e os caixas seguem para conferência.</Alert>}
+      <div className="pdv-acoes">
+        {confirmando && <Button type="button" variant="secondary" onClick={() => setConfirmando(false)}>Voltar</Button>}
+        <Button type="submit" disabled={ocupado}>{ocupado ? "Encerrando…" : confirmando ? "Sim, encerrar as vendas" : "Encerrar as vendas"}</Button>
+      </div>
     </form>
   );
 }

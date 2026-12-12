@@ -111,6 +111,12 @@ function AparelhoPareado() {
 
 class SemPermissao extends Error {}
 
+// "Fui eu" vale até o aparelho recarregar: o servidor devolve o aviso a cada identificação até a pessoa trocar a senha.
+const cientes = new Set<string>();
+const chaveDoAviso = (q: Identificado) => `${q.operadorId}|${q.senhaPorCodigo?.definidaEm ?? ""}`;
+const jaCiente = (q: Identificado) => cientes.has(chaveDoAviso(q));
+const marcarCiente = (q: Identificado) => { cientes.add(chaveDoAviso(q)); };
+
 async function exigirPermissao(rotina: RotinaDeVenda, quem: Identificado) {
   const pessoa = await aparelhoPdv.pessoa();
   if (!podeEntrar(rotina, pessoa)) throw new SemPermissao(`${quem.nome} não tem permissão para ${ROTINAS[rotina].rotulo}.`);
@@ -230,7 +236,7 @@ function Atendimento({ eu, identificado, rotina, aoMenu, balcao }: {
         />
       )}
       {erro && <Alert tone="error">{erro}</Alert>}
-      {quem.senhaPorCodigo && <AvisoDeSenhaPorCodigo key={quem.operadorId} aviso={quem.senhaPorCodigo} aoFechar={() => setQuem({ ...quem, senhaPorCodigo: null })} />}
+      {quem.senhaPorCodigo && !jaCiente(quem) && <AvisoDeSenhaPorCodigo key={quem.operadorId} aviso={quem.senhaPorCodigo} aoFechar={() => { marcarCiente(quem); setQuem({ ...quem, senhaPorCodigo: null }); }} />}
       {noCaixa && estado.turno
         ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} diaDoTurno={estado.turno.dataOperacional} identificando={Boolean(pedeIdentificacao)} abaInicial={rotina === "cupons" ? "cupons" : undefined}
             aoAbrirConta={(pedidoId) => { setContaAberta(pedidoId); setSaiuDoCaixa(quem.operadorId); }} />
