@@ -318,7 +318,7 @@
 }
 
 /* No aparelho tudo se toca com o dedo, também os botões pequenos e as abas. */
-.pdvt-tela .ds-button-sm, .pdvt-tela [role="tab"] { min-height: var(--pdv-toque, 44px); }
+.pdvt-tela .ds-button-sm, .pdvt-tela [role="tab"], .sh-inicio .ds-button-sm, .sh-inicio [role="tab"] { min-height: var(--pdv-toque, 44px); }
 
 /* ── Pré-conta em bobina de 80 mm: só aparece no papel ──────────────────────────── */
 .pc-raiz { position: fixed; left: -10000px; top: 0; visibility: hidden; }
