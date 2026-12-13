@@ -235,7 +235,7 @@ function Atendimento({ eu, identificado, rotina, aoMenu, balcao }: {
           )}
         />
       )}
-      {erro && <Alert tone="error">{erro}</Alert>}
+      {erro && <Alert tone="error" role="alert">{erro}</Alert>}
       {quem.senhaPorCodigo && !jaCiente(quem) && <AvisoDeSenhaPorCodigo key={quem.operadorId} aviso={quem.senhaPorCodigo} aoFechar={() => { marcarCiente(quem); setQuem({ ...quem, senhaPorCodigo: null }); }} />}
       {noCaixa && estado.turno
         ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} diaDoTurno={estado.turno.dataOperacional} identificando={Boolean(pedeIdentificacao)} abaInicial={rotina === "cupons" ? "cupons" : undefined}
@@ -289,9 +289,9 @@ function AvisoDeSenhaPorCodigo({ aviso, aoFechar }: { aviso: SenhaPorCodigo; aoF
         </div>
       ) : (
         <form className="pdv-form" onSubmit={trocar} autoComplete="off">
-          <TextField label="Senha atual" type="password" inputMode="numeric" value={atual} onChange={(ev) => setAtual(digitos(ev.target.value))} autoFocus />
-          <TextField label="Nova senha" type="password" inputMode="numeric" value={nova} onChange={(ev) => setNova(digitos(ev.target.value))} />
-          {erro && <Alert tone="error">{erro}</Alert>}
+          <TextField label="Senha atual" type="password" autoComplete="new-password" inputMode="numeric" value={atual} onChange={(ev) => setAtual(digitos(ev.target.value))} autoFocus />
+          <TextField label="Nova senha" type="password" autoComplete="new-password" inputMode="numeric" value={nova} onChange={(ev) => setNova(digitos(ev.target.value))} />
+          {erro && <Alert tone="error" role="alert">{erro}</Alert>}
           <div className="pdv-acoes pdv-acoes-esquerda">
             <Button size="sm" type="submit" disabled={enviando || atual.length !== 6 || nova.length !== 6}>{enviando ? "Trocando…" : "Trocar"}</Button>
             <Button size="sm" type="button" variant="secondary" onClick={() => setTrocando(false)}>Cancelar</Button>

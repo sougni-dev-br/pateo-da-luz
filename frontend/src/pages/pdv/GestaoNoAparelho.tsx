@@ -174,6 +174,8 @@ function SenhaParaAbrir({ gestores, aoEntrar, aoCancelar }: { gestores: Gestor[]
 function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: Exclude<RotinaDeGestao, "relatorios">; aoSair: () => void }) {
   const [aba, setAba] = useState<Aba>(rotina === "rastreabilidade" ? "turno" : rotina);
   const [, setParametros] = useSearchParams();
+  // Cada aba tem as próprias sub-abas no endereço: ao trocar, a anterior não fica para trás.
+  const irPara = (nova: Aba) => { setAba(nova); setParametros(nova === "turno" ? { aba: "turno" } : {}, { replace: true }); };
   // O Turno do caixa guarda a aba no endereço: a rotina escolhida no menu decide onde ele abre.
   useEffect(() => { setParametros({ aba: rotina === "rastreabilidade" ? "rastreabilidade" : "turno" }, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -184,10 +186,10 @@ function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: Ex
           <span>sem o ERP</span>
         </div>
         <nav className="pdv-segmentos" aria-label="Gestão do PDV">
-          <Button size="sm" variant={aba === "turno" ? "primary" : "secondary"} aria-pressed={aba === "turno"} onClick={() => setAba("turno")}>Turno</Button>
-          <Button size="sm" variant={aba === "cadastros" ? "primary" : "secondary"} aria-pressed={aba === "cadastros"} onClick={() => setAba("cadastros")}>Cadastros</Button>
-          <Button size="sm" variant={aba === "fiscal" ? "primary" : "secondary"} aria-pressed={aba === "fiscal"} onClick={() => setAba("fiscal")}>Fiscal</Button>
-          <Button size="sm" variant={aba === "atualizacao" ? "primary" : "secondary"} aria-pressed={aba === "atualizacao"} onClick={() => setAba("atualizacao")}>Atualização</Button>
+          <Button size="sm" variant={aba === "turno" ? "primary" : "secondary"} aria-pressed={aba === "turno"} onClick={() => irPara("turno")}>Turno</Button>
+          <Button size="sm" variant={aba === "cadastros" ? "primary" : "secondary"} aria-pressed={aba === "cadastros"} onClick={() => irPara("cadastros")}>Cadastros</Button>
+          <Button size="sm" variant={aba === "fiscal" ? "primary" : "secondary"} aria-pressed={aba === "fiscal"} onClick={() => irPara("fiscal")}>Fiscal</Button>
+          <Button size="sm" variant={aba === "atualizacao" ? "primary" : "secondary"} aria-pressed={aba === "atualizacao"} onClick={() => irPara("atualizacao")}>Atualização</Button>
         </nav>
         <div className="pdvt-chip" role="status">
           <ShieldCheck size={16} aria-hidden />
@@ -226,7 +228,7 @@ function TurnoNaGestao({ aoAbrirCaixa }: { aoAbrirCaixa?: () => void }) {
   // O Turno do caixa guarda a aba no endereço: aqui ele abre sempre no turno.
   useEffect(() => { if (aoAbrirCaixa) setParametros({ aba: "turno" }, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (erro) return <Alert tone="error">{erro} <Button size="sm" variant="secondary" onClick={() => void carregar()}>Tentar de novo</Button></Alert>;
+  if (erro) return <Alert tone="error" role="alert">{erro} <Button size="sm" variant="secondary" onClick={() => void carregar()}>Tentar de novo</Button></Alert>;
   if (!estado || quem.carregando) return <p className="pdv-muted">Carregando…</p>;
   if (estado.turno) return <TurnoDoCaixa noAparelho />;
   const abertura = <AberturaDoTurno estado={estado} podeAbrir={quem.pode("pdv-turno", "create")} aoAbrir={aoAbrirCaixa ?? (() => void carregar())} noAparelho />;

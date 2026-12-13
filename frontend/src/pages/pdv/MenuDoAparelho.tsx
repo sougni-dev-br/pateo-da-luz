@@ -61,6 +61,8 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
   const disponivel = (rotina: Rotina) =>
     eDeVenda(rotina) ? vendendo : gestoresDaRotina(eu.gestores, rotina).length > 0 && (rotina !== "rastreabilidade" || eu.turnoAberto);
 
+  const primeiroAcesso = <PrimeiroAcesso pessoas={eu.pessoas.filter((p) => p.cadastrarSenha)} aoCadastrar={aoAtualizar} />;
+
   return (
     <div className="sh-menu">
       <div className="sh-menu__marca"><Logotipo tamanho={72} /></div>
@@ -75,6 +77,7 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
             <Botao variante="secundario" icone={<RefreshCw size={20} aria-hidden />} onClick={aoAtualizar}>Atualizar</Botao>
           </section>
         )}
+        {!vendendo && primeiroAcesso}
         {GRUPOS.map((grupo) => (
           <section key={grupo.titulo} aria-label={grupo.titulo}>
             <h2 className="sh-menu__grupo">{grupo.titulo}</h2>
@@ -92,7 +95,7 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
             </div>
           </section>
         ))}
-        {!vendendo && <PrimeiroAcesso pessoas={eu.pessoas.filter((p) => p.cadastrarSenha)} aoCadastrar={aoAtualizar} />}
+        {vendendo && primeiroAcesso}
       </div>
     </div>
   );

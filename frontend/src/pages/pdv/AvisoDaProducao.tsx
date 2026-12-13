@@ -29,7 +29,7 @@ export function AvisoDaProducao({ pedido, aoAtualizar }: { pedido: Pedido; aoAtu
   useEffect(() => {
     if (!naFila || conferencias >= CONFERENCIAS_MAXIMAS) return;
     const relogio = window.setTimeout(() => {
-      pdv.pedido(pedido.id).then((p) => { aoAtualizar(p); setConferencias((n) => n + 1); }).catch(() => undefined);
+      pdv.pedido(pedido.id).then(aoAtualizar).catch(() => undefined).finally(() => setConferencias((n) => n + 1));
     }, ESPERA_PARA_CONFERIR_MS);
     return () => window.clearTimeout(relogio);
   }, [naFila, conferencias, pedido.id, aoAtualizar]);

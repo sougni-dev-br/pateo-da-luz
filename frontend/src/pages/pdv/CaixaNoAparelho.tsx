@@ -33,12 +33,15 @@ export function CaixaNoAparelho({ turnoId, euId, diaDoTurno, identificando = fal
   }, [turnoId]);
   useEffect(() => { void carregar(); }, [carregar]);
 
+  // Sem a resposta, ficam só os caixas: os cupons dependem de saber o que a pessoa pode, e a tela avisa.
+  const [semPermissoes, setSemPermissoes] = useState(false);
+  const [leitura, setLeitura] = useState(0);
   useEffect(() => {
     let vivo = true;
-    // Sem a resposta, ficam só os caixas: os cupons dependem de saber o que a pessoa pode.
-    aparelhoPdv.pessoa().then((lido) => { if (vivo) setEu(lido); }).catch(() => undefined);
+    setSemPermissoes(false);
+    aparelhoPdv.pessoa().then((lido) => { if (vivo) setEu(lido); }).catch(() => { if (vivo) setSemPermissoes(true); });
     return () => { vivo = false; };
-  }, []);
+  }, [leitura]);
 
   const veCupons = podeNoPdv(eu, "pdv-turno", "view");
   const cancela = podeNoPdv(eu, "pdv-fiscal", "approve");
@@ -46,11 +49,11 @@ export function CaixaNoAparelho({ turnoId, euId, diaDoTurno, identificando = fal
 
   const caixas = !lista
     ? (erro
-      ? <Alert tone="error">{erro} <Button size="sm" variant="secondary" onClick={() => void carregar()}>Tentar de novo</Button></Alert>
+      ? <Alert tone="error" role="alert">{erro} <Button size="sm" variant="secondary" onClick={() => void carregar()}>Tentar de novo</Button></Alert>
       : <p className="pdv-muted">Carregando os caixas…</p>)
     : (
       <>
-        {erro && <Alert tone="error">{erro}</Alert>}
+        {erro && <Alert tone="error" role="alert">{erro}</Alert>}
         <CaixasDoTurno lista={lista} euId={euId} podeEntregar pedeSenha aoMudar={() => void carregar()} />
         {lista.turno.status === "ABERTO" && <Movimento turnoId={turnoId} caixas={lista} aoSalvar={() => void carregar()} />}
       </>
@@ -58,6 +61,9 @@ export function CaixaNoAparelho({ turnoId, euId, diaDoTurno, identificando = fal
 
   return (
     <div className={noCupons ? "pdvt-caixa pdvt-caixa--largo" : "pdvt-caixa"}>
+      {semPermissoes && (
+        <Alert tone="warning">Não foi possível carregar os cupons. <Button size="sm" variant="secondary" onClick={() => setLeitura((n) => n + 1)}>Tentar de novo</Button></Alert>
+      )}
       {veCupons && <Tabs tabs={ABAS} value={aba} onChange={setAba} idBase={ID} aria-label="Caixa" />}
       <div className="pdvt-caixa__painel" {...(veCupons ? { id: idDoPainel(ID), role: "tabpanel", "aria-labelledby": abaDoPainel(ID, aba) } : {})}>
         {noCupons
