@@ -109,7 +109,7 @@ export function AtualizacaoDoPdv() {
       {disponivel && (
         <article className="pdv-atualizacao__nova">
           <h3>Atualização disponível: {disponivel.versao}</h3>
-          <p>Publicada em {dataEmPortugues(disponivel.publicadaEm)}. Já baixada e conferida.</p>
+          <p>Publicada em {new Date(disponivel.publicadaEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}. Já baixada e conferida.</p>
           <AvisoDoPrazo limite={disponivel.obrigatoriaAte} />
           <h4>O que mudou</h4>
           <ul>{disponivel.mudancas.map((m) => <li key={m}>{m}</li>)}</ul>
