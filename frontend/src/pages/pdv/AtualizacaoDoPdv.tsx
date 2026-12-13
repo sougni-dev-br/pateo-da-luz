@@ -9,6 +9,7 @@ import { Alert, Button } from "../../design-system";
 import { Aviso } from "../../ui";
 import { dataDeHoje, dataEmPortugues, situacaoDoPrazo } from "./avisoDeAtualizacao";
 import { mensagemDe } from "./useAcao";
+import { conferirVersaoDoPdv } from "./versaoDoPdv";
 
 /** O texto do prazo de uma atualização obrigatória: sempre visível, mais forte nos últimos dias. */
 export function AvisoDoPrazo({ limite, hoje = dataDeHoje() }: { limite: string | undefined; hoje?: string }) {
@@ -54,6 +55,9 @@ export function AtualizacaoDoPdv() {
     }
   }, []);
   useEffect(() => { void executar(atualizacaoDoPdv.painel); }, [executar]);
+  // A gestão não tem o topo da loja, que é quem recarrega as telas: aqui elas recarregam ao terminar a troca.
+  const instalada = painel && !painel.emAndamento ? painel.versaoInstalada : undefined;
+  useEffect(() => conferirVersaoDoPdv(instalada), [instalada]);
 
   // Durante a troca o programa para e volta: erro de conexão aqui é esperado e não vira alerta.
   const emAndamento = painel?.emAndamento ?? false;

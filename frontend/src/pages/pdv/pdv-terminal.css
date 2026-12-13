@@ -24,7 +24,7 @@ main.pdvt-tela { min-height: 100dvh; padding: var(--space-4); background: var(--
   display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 4px 0 12px;
   border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--fs-sm);
 }
-.pdvt-chip .pdv-link { min-height: 36px; font-weight: var(--fw-semibold); }
+.pdvt-chip .pdv-link { min-height: var(--pdv-toque, 44px); font-weight: var(--fw-semibold); }
 
 /* A grade por cima da conta: a conta continua montada embaixo (o rascunho não se perde). */
 .pdvt-sobreposta {
