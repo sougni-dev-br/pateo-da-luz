@@ -77,7 +77,7 @@ async function dados(where: Prisma.PdvPedidoWhereInput) {
       select: {
         id: true, refeitoDeId: true, comandaId: true, fechadoEm: true, subtotal: true, descontoValor: true, acrescimoValor: true,
         taxaServicoPercentual: true, taxaServicoRemovida: true,
-        comanda: { select: { mesaId: true, abertaPorId: true, abertaEm: true, pessoas: true, pessoasInformadas: true } },
+        comanda: { select: { mesaId: true, cartao: true, abertaPorId: true, abertaEm: true, pessoas: true, pessoasInformadas: true } },
         itens: { where: { status: "ATIVO", cortesia: true }, select: { id: true, produtoId: true, lancadoEm: true, valorBruto: true } },
       },
     }),
@@ -98,6 +98,9 @@ async function dados(where: Prisma.PdvPedidoWhereInput) {
   ]);
   return { vendidos, lancados, contasDe, fechadas, cancelados, ajustes, descontados };
 }
+
+/** Conta da mesa. A ficha que paga a própria conta não conta como mesa: quatro fichas não são quatro mesas. */
+const ehDeMesa = (c: { mesaId: string | null; cartao: number | null }) => c.mesaId !== null && c.cartao === null;
 
 async function somarPorPessoa(where: Prisma.PdvPedidoWhereInput) {
   const { vendidos, lancados, contasDe, fechadas, cancelados, ajustes, descontados } = await dados(where);
@@ -129,13 +132,13 @@ async function somarPorPessoa(where: Prisma.PdvPedidoWhereInput) {
     p.descontoProprio = somar(p.descontoProprio, item.descontoRateado);
   }
 
-  const inicio = await aberturas(new Map(fechadas.filter((f) => f.comanda.mesaId).map((f) => [f.comandaId, f.comanda.abertaEm])));
+  const inicio = await aberturas(new Map(fechadas.filter((f) => ehDeMesa(f.comanda)).map((f) => [f.comandaId, f.comanda.abertaEm])));
   const comandasContadas = new Set<string>();
   for (const f of fechadas) {
     const abriu = de(f.comanda.abertaPorId);
     abriu.contas.add(f.id);
     const cortesia = somar(ZERO, ...f.itens.map((i) => i.valorBruto));
-    if (f.comanda.mesaId) {
+    if (ehDeMesa(f.comanda)) {
       abriu.mesas += 1;
       abriu.liquidoDasMesas = somar(abriu.liquidoDasMesas, f.subtotal.minus(f.descontoValor).plus(f.acrescimoValor));
       abriu.minutos.push(Math.max(0, Math.round((f.fechadoEm!.getTime() - inicio.get(f.comandaId)!.getTime()) / 60_000)));

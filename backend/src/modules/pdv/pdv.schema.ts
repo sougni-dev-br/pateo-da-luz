@@ -78,7 +78,7 @@ export const abrirComandaSchema = z.object({
   pessoas: z.number().int().min(1).max(99).optional(),
   /** Legado da Fase 1: a sessão agora vem do cabeçalho X-Pdv-Sessao; se vier aqui, tem de ser a mesma. */
   sessaoId: id.optional(),
-}).refine((d) => !(d.mesaId && d.cartao), { message: "Escolha mesa ou comanda, não os dois.", path: ["cartao"] });
+});
 
 export const transferirComandaSchema = z.object({ clientId, mesaId: id, motivo });
 export const juntarComandasSchema = z.object({ clientId, origemId: id, motivo });
@@ -92,6 +92,7 @@ export const lancarItensSchema = z.object({
     modificadorIds: z.array(id).max(20).default([]),
     observacao: texto(140).optional(),
     posicao: z.number().int().min(1).max(99).optional(),
+  ficha: z.number().int().min(1).max(9999).optional(),
   })).min(1, "nenhum item").max(50, "itens demais de uma vez"),
 });
 
@@ -305,6 +306,7 @@ export const configuracaoSchema = z.object({
   usaBalcao: z.boolean().optional(),
   comandaDe: z.number().int().min(1).max(9999).optional(),
   comandaAte: z.number().int().min(1).max(9999).optional(),
+  fichaNaMesa: z.enum(["NAO", "IDENTIFICA", "CONTA_PROPRIA"]).optional(),
 });
 
 /** Preferências da pessoa: manda só o que mudou. */

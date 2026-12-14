@@ -16,7 +16,17 @@ import { configuracao } from "./turno.service.js";
 
 const UNIDADE: Record<PdvProdutoTipo, PdvUnidade> = { UNITARIO: "UN", FAIXA_HORARIO: "UN", POR_PESSOA: "PESSOA", PESO: "KG" };
 
-export type NovoItem = { clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string; posicao?: number };
+export type NovoItem = { clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string; posicao?: number; ficha?: number };
+
+/** A ficha só se anota em conta de mesa, com a casa usando a ficha para identificar; fora disso é ignorada. */
+function fichaDoItem(
+  ficha: number | undefined, comanda: { mesaId: string | null; cartao: number | null },
+  config: { fichaNaMesa: string; comandaDe: number; comandaAte: number },
+) {
+  if (!ficha || config.fichaNaMesa !== "IDENTIFICA" || !comanda.mesaId || comanda.cartao !== null) return null;
+  if (ficha < config.comandaDe || ficha > config.comandaAte) throw invalido(`As fichas vão de ${config.comandaDe} a ${config.comandaAte}.`);
+  return ficha;
+}
 
 export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Autor) {
   if (new Set(itens.map((i) => i.clientId)).size !== itens.length) throw invalido("clientId repetido no mesmo envio.");
@@ -47,6 +57,7 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
         return opcao;
       });
       const preco = precos.get(produto.id)?.preco ?? produto.precoBase;
+      const ficha = fichaDoItem(item.ficha, pedido.comanda, config);
       const criado = await tx.pdvItemPedido.create({
         data: {
           clientId: item.clientId, pedidoId, produtoId: produto.id,
@@ -54,7 +65,7 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
           categoriaId: produto.categoriaId, setor: setorDoGrupo(produto.categoriaId),
           quantidade: item.quantidade, precoUnitario: preco,
           valorBruto: valorBrutoDoItem(item.quantidade, preco, mods.map((m) => m.precoAdicional)),
-          observacao: item.observacao || null, posicao: item.posicao ?? null, lancadoPorId: autor.userId, operadorId: autor.userId,
+          observacao: item.observacao || null, posicao: item.posicao ?? null, ficha, lancadoPorId: autor.userId, operadorId: autor.userId,
           modificadores: { create: mods.map((m) => ({ descricao: m.descricao, precoAdicional: m.precoAdicional })) },
         },
         include: { modificadores: { select: { descricao: true } } },
@@ -66,6 +77,7 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
           codigo: produto.codigo, descricao: produto.nome, quantidade: item.quantidade, valor: criado.valorBruto.toFixed(2),
           modificadores: mods.map((m) => m.descricao), observacao: item.observacao || null,
           ...(item.posicao ? { posicao: item.posicao } : {}),
+          ...(ficha ? { ficha } : {}),
         },
       });
     }

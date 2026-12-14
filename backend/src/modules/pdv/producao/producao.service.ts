@@ -23,6 +23,7 @@ export type ItemParaComanda = {
   descricaoVendida: string;
   observacao: string | null;
   posicao?: number | null;
+  ficha?: number | null;
   modificadores: Array<{ descricao: string }>;
 };
 
@@ -77,7 +78,7 @@ const conteudoDe = (g: ComandaGravada): ConteudoDaComanda => montarComanda({ ...
 
 const itemDaComanda = (i: ItemParaComanda): ItemDaComanda & { id: string } => ({
   id: i.id, quantidade: i.quantidade.toString(), unidade: i.unidade, descricao: i.descricaoVendida,
-  modificadores: i.modificadores.map((m) => m.descricao), observacao: i.observacao, posicao: i.posicao ?? null,
+  modificadores: i.modificadores.map((m) => m.descricao), observacao: i.observacao, posicao: i.posicao ?? null, ficha: i.ficha ?? null,
 });
 
 async function nomeDe(autor: Autor) {

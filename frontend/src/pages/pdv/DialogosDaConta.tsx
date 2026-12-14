@@ -237,10 +237,15 @@ function DialogoDestino({ dialogo, pedido, aoFechar, aoAtualizar }: Comum & { di
     void rodar(async () => setMapa(await pdv.mapa()));
   }, [dialogo, rodar, setErro]);
 
-  const comandas = mapa ? [...mapa.mesas.flatMap((m) => m.comandas.map((c) => ({ ...c, rotulo: `Mesa ${m.numero}` }))), ...(mapa.cartoes ?? []).map((c) => ({ ...c, rotulo: `Comanda ${c.numero}` })), ...mapa.avulsas.map((c) => ({ ...c, rotulo: `Balcão · nº ${c.numero}` }))]
+  const cartoes = mapa?.cartoes ?? [];
+  const idsDeCartao = new Set(cartoes.map((c) => c.id));
+  const naMesa = new Set((mapa?.mesas ?? []).flatMap((m) => m.comandas.map((c) => c.id)));
+  // A comanda que está numa mesa aparece uma vez só, com os dois números.
+  const comandas = mapa ? [...mapa.mesas.flatMap((m) => m.comandas.map((c) => ({ ...c, rotulo: idsDeCartao.has(c.id) ? `Mesa ${m.numero} · Comanda ${c.numero}` : `Mesa ${m.numero}` }))), ...cartoes.filter((c) => !naMesa.has(c.id)).map((c) => ({ ...c, rotulo: `Comanda ${c.numero}` })), ...mapa.avulsas.map((c) => ({ ...c, rotulo: `Balcão · nº ${c.numero}` }))]
     .filter((c) => c.id !== pedido.comanda.id && c.pedidoId) : [];
   const opcoes = tipo === "mesa"
-    ? (mapa?.mesas ?? []).filter((m) => m.status === "LIVRE").map((m) => ({ id: m.id, rotulo: `Mesa ${m.numero}${m.nome ? ` (${m.nome})` : ""}` }))
+    // A comanda que paga a própria conta senta em mesa que já tem gente; a conta da mesa só vai para mesa livre.
+    ? (mapa?.mesas ?? []).filter((m) => (pedido.comanda.cartao != null && mapa?.modos?.fichaNaMesa === "CONTA_PROPRIA" ? m.id !== pedido.comanda.mesa?.id : m.status === "LIVRE")).map((m) => ({ id: m.id, rotulo: `Mesa ${m.numero}${m.nome ? ` (${m.nome})` : ""}` }))
     : comandas.map((c) => ({ id: c.id, rotulo: `${c.rotulo} · ${reais(c.total)}` }));
 
   async function confirmar() {

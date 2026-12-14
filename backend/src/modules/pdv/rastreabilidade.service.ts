@@ -67,7 +67,7 @@ export function detalheDoEvento(e: EventoLinha, podeVerCaixa: boolean, naTrilha 
       return `${c.aplicada === false ? "não aplicada (caixa entregue): " : ""}${troca}${motivo}`;
     }
     case "CONTA_ABERTA": return d.refazCupom ? `refaz o cupom ${texto(d.refazCupom)}` : e.motivo ?? "";
-    case "CONTA_REFEITA": return d.cartao ? `na comanda ${texto(d.cartao)}` : d.mesa ? `na mesa ${texto(d.mesa)}` : `no balcão ${texto(d.comanda)}`;
+    case "CONTA_REFEITA": return d.cartao ? `${d.mesa ? `na mesa ${texto(d.mesa)}, ` : ""}na comanda ${texto(d.cartao)}` : d.mesa ? `na mesa ${texto(d.mesa)}` : `no balcão ${texto(d.comanda)}`;
     case "CONSUMIDOR": return d.tipo ? `${texto(d.tipo)} final ${texto(d.final)}` : "removido";
     case "RESUMO_ENVIADO": return `${texto(d.resumo) === "DIA" ? "do dia" : "do turno"} · ${CANAL_LEGIVEL[texto(d.canal)] ?? "sem canal"} · ${texto(d.destinatario) || "ninguém cadastrado"} · ${STATUS_LEGIVEL[texto(d.status)] ?? texto(d.status)}${motivo}`;
     case "CAIXA_CONFERIDO": return `diferença ${valorEmReais(d.diferencaTotal)}${motivo}`;

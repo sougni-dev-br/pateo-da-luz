@@ -21,7 +21,7 @@ export async function exigirDetalhe(autor: Autor) {
 
 const CONTA = { select: { numero: true, cartao: true, mesa: { select: { numero: true } } } } as const;
 function nomeDaConta(comanda: { cartao: number | null; mesa: { numero: number } | null }) {
-  if (comanda.mesa) return `Mesa ${comanda.mesa.numero}`;
+  if (comanda.mesa) return comanda.cartao !== null ? `Mesa ${comanda.mesa.numero} · Comanda ${comanda.cartao}` : `Mesa ${comanda.mesa.numero}`;
   return comanda.cartao !== null ? `Comanda ${comanda.cartao}` : "Balcão";
 }
 

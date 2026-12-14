@@ -1,7 +1,7 @@
 import { Ban, ChefHat, CreditCard, FileText, Merge, Percent, Plus, Printer, Receipt, Repeat, UserRound, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { EVENTO_IDENTIFICACAO_NECESSARIA, novoClientId, pdv, type Catalogo as CatalogoDados, type EstadoPdv, type ItemDoPedido, type Pedido, type ProdutoDoCatalogo, type TipoDeMotivo } from "../../api/pdv";
+import { MODOS_PADRAO, EVENTO_IDENTIFICACAO_NECESSARIA, novoClientId, pdv, type Catalogo as CatalogoDados, type EstadoPdv, type ItemDoPedido, type Pedido, type ProdutoDoCatalogo, type TipoDeMotivo } from "../../api/pdv";
 import { reais } from "../../lib/dinheiro";
 import { Aviso, BarraTopo, Botao, Folha, useCelular } from "../../ui";
 import { Catalogo } from "./Catalogo";
@@ -11,6 +11,7 @@ import { Fechamento } from "./Fechamento";
 import { useImpressaoDaPreConta } from "./ImpressaoPreConta";
 import { usePreferencias } from "./MinhasPreferencias";
 import { PosicoesDaMesa } from "./PosicoesDaMesa";
+import { FichaDaMesa, fichaForaDaFaixa } from "./FichaDaMesa";
 import { PessoasDaConta } from "./PessoasDaConta";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { Rascunho, valorDaLinha, type LinhaDoRascunho } from "./Rascunho";
@@ -93,12 +94,18 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
   const { prefs, recarregar: recarregarPreferencias, esquecer: esquecerPreferencias } = usePreferencias();
   // Lugar de quem está pedindo: vale para os próximos produtos tocados.
   const [posicao, setPosicao] = useState<number | null>(null);
-  useEffect(() => { esquecerPreferencias(); setPosicao(null); void recarregarPreferencias(); }, [operadorId, esquecerPreferencias, recarregarPreferencias]);
+  const [ficha, setFicha] = useState("");
+  useEffect(() => { esquecerPreferencias(); setPosicao(null); setFicha(""); void recarregarPreferencias(); }, [operadorId, esquecerPreferencias, recarregarPreferencias]);
   // Resposta que chega depois de a tela ter saído desta conta não pode fechar a que está aberta.
   const montado = useRef(true);
   useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
   const comPosicao = prefs.exibirPosicaoNaMesa && Boolean(pedido?.comanda.mesa);
   const posicaoDoProximo = comPosicao ? posicao : null;
+  // A ficha só se anota quando a mesa paga; na conta da própria ficha o número já está no título.
+  const modos = { ...MODOS_PADRAO, ...configuracao.modos };
+  const comFicha = modos.fichaNaMesa === "IDENTIFICA" && Boolean(pedido?.comanda.mesa) && pedido?.comanda.cartao == null;
+  const fichaDoProximo = comFicha && ficha ? Number(ficha) : null;
+  const fichaRecusada = comFicha && fichaForaDaFaixa(ficha, modos.comandaDe, modos.comandaAte);
 
   // O aviso fica no topo da conta: com a página rolada (rascunho comprido), ele vem para a vista.
   const mostrarAviso = useCallback(() => avisoRef.current?.scrollIntoView?.({ block: "nearest" }), []);
@@ -107,7 +114,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
   useEffect(() => { if (rascunho.length === 0) setErro((atual) => (atual === AVISO_DO_RASCUNHO ? null : atual)); }, [rascunho.length, setErro]);
 
   const carregar = useCallback(() => rodar(async () => setPedido(await pdv.pedido(pedidoId))), [pedidoId, rodar]);
-  useEffect(() => { setPedido(null); setRascunho([]); setPosicao(null); setPainel("conta"); void carregar(); }, [carregar]);
+  useEffect(() => { setPedido(null); setRascunho([]); setPosicao(null); setFicha(""); setPainel("conta"); void carregar(); }, [carregar]);
   // Ao vivo: outra pessoa mexeu nesta conta (lançou, pagou, transferiu). Relê calado; durante uma ação daqui, quem
   // atualiza é a resposta dela. O rascunho não é tocado.
   // Só vale a resposta da conta que está na tela e se nada foi gravado daqui enquanto ela vinha: uma leitura atrasada
@@ -135,14 +142,15 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
   const aberto = pedido?.status === "ABERTO";
 
   const escolher = useCallback((produto: ProdutoDoCatalogo, quantidade = 1) => {
+    if (fichaRecusada) return setErro(`As fichas vão de ${modos.comandaDe} a ${modos.comandaAte}. Corrija a ficha antes de lançar.`);
     setRascunho((atual) => {
-      const igual = atual.find((l) => l.produto.id === produto.id && l.modificadorIds.length === 0 && !l.observacao && l.posicao === posicaoDoProximo && produto.tipo !== "PESO");
+      const igual = atual.find((l) => l.produto.id === produto.id && l.modificadorIds.length === 0 && !l.observacao && l.posicao === posicaoDoProximo && l.ficha === fichaDoProximo && produto.tipo !== "PESO");
       if (igual) return atual.map((l) => (l === igual ? { ...l, clientId: novoClientId(), quantidade: Math.min(999, l.quantidade + quantidade) } : l));
-      return [...atual, { chave: novoClientId(), clientId: novoClientId(), produto, quantidade: produto.tipo === "PESO" ? 0 : Math.min(999, quantidade), modificadorIds: [], observacao: "", posicao: posicaoDoProximo }];
+      return [...atual, { chave: novoClientId(), clientId: novoClientId(), produto, quantidade: produto.tipo === "PESO" ? 0 : Math.min(999, quantidade), modificadorIds: [], observacao: "", posicao: posicaoDoProximo, ficha: fichaDoProximo }];
     });
     // O peso é digitado na conta: no celular ela fica recolhida, então abre.
     if (produto.tipo === "PESO") setAbaMobile("conta");
-  }, [posicaoDoProximo]);
+  }, [posicaoDoProximo, fichaDoProximo, fichaRecusada, modos.comandaDe, modos.comandaAte, setErro]);
 
   // "Permanecer na mesa" desligado: enviado o pedido de uma mesa ou comanda, volta ao mapa. O balcão ainda vai receber,
   // e comanda que não saiu segura a tela para o aviso ser visto.
@@ -162,10 +170,11 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
       quantidade: l.produto.tipo === "PESO" ? l.quantidade.toFixed(3) : String(l.quantidade),
       observacao: l.observacao.trim() || undefined,
       ...(l.posicao ? { posicao: l.posicao } : {}),
+      ...(l.ficha ? { ficha: l.ficha } : {}),
     }));
     const atualizado = await rodar(() => pdv.lancar(pedido.id, itens));
     if (atualizado) {
-      setPedido(atualizado); setRascunho([]); setPosicao(null); setAbaMobile("produtos");
+      setPedido(atualizado); setRascunho([]); setPosicao(null); setFicha(""); setAbaMobile("produtos");
       if (!voltarDepoisDeEnviar(atualizado)) buscaRef.current?.focus();
       return;
     }
@@ -350,7 +359,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
                   <Botao variante="secundario" icone={<UserRound size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "consumidor" })}>
                     {pedido.consumidorFinal ? `${pedido.consumidorTipo} final ${pedido.consumidorFinal}` : "CPF/CNPJ"}
                   </Botao>
-                  {pedido.comanda.mesa && configuracao.modos?.usaMesas !== false && <Botao variante="secundario" icone={<Repeat size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "mesa" })}>Mudar de mesa</Botao>}
+                  {(pedido.comanda.mesa || (pedido.comanda.cartao != null && modos.fichaNaMesa === "CONTA_PROPRIA")) && modos.usaMesas && <Botao variante="secundario" icone={<Repeat size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "mesa" })}>Mudar de mesa</Botao>}
                   <Botao variante="secundario" icone={<Merge size={18} aria-hidden />} onClick={() => setDialogo({ tipo: "juntar" })} disabled={temPagamento}>Juntar contas</Botao>
                   <Botao variante="perigo" icone={<Ban size={18} aria-hidden />} onClick={() => cancelarConta()} disabled={temPagamento}
                     title={temPagamento ? "Estorne os pagamentos antes de cancelar" : undefined}>Cancelar conta</Botao>
@@ -387,6 +396,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
         {(!celular || painel === "conta") && (
           <div className="pdv-coluna-produtos">
             {aberto && comPosicao && <PosicoesDaMesa pessoas={pedido.comanda.pessoas} escolhida={posicao} aoEscolher={setPosicao} />}
+            {aberto && comFicha && <FichaDaMesa valor={ficha} de={modos.comandaDe} ate={modos.comandaAte} aoMudar={setFicha} />}
             {aberto ? (
               <Catalogo ref={buscaRef} catalogo={catalogo} erro={erroCatalogo} desabilitado={ocupado} aoEscolher={escolher} aoEnterVazio={() => void lancar()}
                 aoMarcarEsgotado={catalogo?.podeEsgotar ? (p, esgotado) => void rodar(async () => { await pdv.esgotado(p.id, esgotado); setCatalogo(await pdv.catalogo()); }) : undefined} />

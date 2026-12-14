@@ -16,6 +16,8 @@ export type LinhaDoRascunho = {
   observacao: string;
   /** Lugar na mesa de quem pediu. */
   posicao?: number | null;
+  /** Ficha de quem pediu, em mesa que paga junto. */
+  ficha?: number | null;
 };
 
 export const modificadoresDo = (produto: ProdutoDoCatalogo, todos: ModificadorDoCatalogo[]) =>
@@ -56,7 +58,7 @@ export function Rascunho({ linhas, modificadores, enviando, aoMudar, aoRemover, 
           return (
             <li key={linha.chave} className="pdv-rascunho-linha">
               <div className="pdv-rascunho-topo">
-                <strong>{linha.produto.nome}{linha.posicao ? <small className="pdv-rascunho-posicao">Posição {linha.posicao}</small> : null}</strong>
+                <strong>{linha.produto.nome}{linha.posicao ? <small className="pdv-rascunho-posicao">Posição {linha.posicao}</small> : null}{linha.ficha ? <small className="pdv-rascunho-posicao">Ficha {linha.ficha}</small> : null}</strong>
                 {linha.produto.tipo === "PESO" ? (
                   <label className="pdv-peso">
                     <span className="sr-only">Peso de {linha.produto.nome} em kg</span>

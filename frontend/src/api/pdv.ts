@@ -11,7 +11,9 @@ export type ModoTerminal = "PESSOAL" | "COMPARTILHADO";
 export type ModoCaixa = "FIXO" | "POR_PESSOA";
 export type Terminal = { id: string; nome: string; tipo: "CAIXA" | "GARCOM" };
 /** O que a casa usa para abrir conta (o gestor liga em Cadastros). */
-export type ModosDeVenda = { usaMesas: boolean; usaComandas: boolean; usaBalcao: boolean; comandaDe: number; comandaAte: number };
+/** Ficha do cliente numa mesa: não usa, só identifica quem pediu (a mesa paga) ou cada ficha paga a sua. */
+export type FichaNaMesa = "NAO" | "IDENTIFICA" | "CONTA_PROPRIA";
+export type ModosDeVenda = { usaMesas: boolean; usaComandas: boolean; usaBalcao: boolean; comandaDe: number; comandaAte: number; fichaNaMesa?: FichaNaMesa };
 export const MODOS_PADRAO: ModosDeVenda = { usaMesas: true, usaComandas: false, usaBalcao: true, comandaDe: 1, comandaAte: 300 };
 export type ConfiguracaoDoPdv = { taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean };
 
@@ -70,7 +72,7 @@ export type PendenciasFiscais = {
 export type ComandaNoMapa = {
   id: string; numero: number; status: "ABERTA" | "CONTA_PEDIDA"; pessoas: number; abertaEm: string; pedidoId: string | null; aguardandoNota?: boolean; total: string; itens: number;
   /** Há comanda de produção que não saiu (impressora sem resposta ou sem impressora). */
-  producaoParada?: boolean;
+  producaoParada?: boolean; cartao?: number | null;
   /** Conta dividida: quantas partes já fecharam ("Dividida · 1 de 3"). */
   divisao?: { partes: number; concluidas: number } | null;
 };
@@ -104,7 +106,7 @@ export type Catalogo = { produtos: ProdutoDoCatalogo[]; modificadores: Modificad
 
 export type ItemDoPedido = {
   id: string; produtoId: string; codigo: string; descricao: string; unidade: string; quantidade: string; precoUnitario: string; valorBruto: string;
-  observacao: string | null; status: "ATIVO" | "CANCELADO" | "PERDA"; enviadoProducaoEm: string | null; lancadoEm: string; cortesia?: boolean; posicao?: number | null;
+  observacao: string | null; status: "ATIVO" | "CANCELADO" | "PERDA"; enviadoProducaoEm: string | null; lancadoEm: string; cortesia?: boolean; posicao?: number | null; ficha?: number | null;
   modificadores: Array<{ descricao: string; precoAdicional: string }>;
 };
 export type PagamentoDoPedido = { id: string; forma: Forma; valor: string; status: "APROVADO" | "CANCELADO"; pagadorRotulo: string | null; bandeira: string | null; lancadoEm: string; parteId?: string | null };
@@ -442,7 +444,7 @@ export const pdv = {
   pedido: (pedidoId: string) => chamar<Pedido>(`/pdv/pedidos/${id(pedidoId)}`),
   /** POST: cada pré-conta impressa fica na trilha da conta. */
   preConta: (pedidoId: string, pessoas?: number, clientId = novoClientId()) => post<PreConta>(`/pdv/pedidos/${id(pedidoId)}/pre-conta`, { clientId, pessoas }),
-  lancar: (pedidoId: string, itens: Array<{ clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string; posicao?: number }>) =>
+  lancar: (pedidoId: string, itens: Array<{ clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string; posicao?: number; ficha?: number }>) =>
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/itens`, { itens }),
   enviar: (pedidoId: string, itemIds: string[], clientId = novoClientId()) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/enviar`, { clientId, itemIds }),
   cancelarItem: (clientId: string, itemId: string, motivo: string, autorizacao: Autorizacao, motivoId?: string) =>

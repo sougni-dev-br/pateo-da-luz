@@ -37,6 +37,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
   const [mapa, setMapa] = useState<Mapa | null>(null);
   const [escolha, setEscolha] = useState<MesaNoMapa | null>(null);
   const [numero, setNumero] = useState("");
+  const [fichaDaMesa, setFichaDaMesa] = useState("");
   const [tipoEscolhido, setTipoEscolhido] = useState<TipoDeNumero>(tipoLembrado);
   const [aviso, setAviso] = useState<string | null>(null);
   // A atualização do mapa e a abertura de mesa têm estados separados: atualizar não trava toque nem teclado.
@@ -54,12 +55,12 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
   // A ref abrindo segura o toque duplo. Se a abertura falhar (a rede caiu depois de o servidor gravar), tocar de novo
   // na mesma mesa reenvia o mesmo clientId e recebe a mesma conta, em vez de abrir uma segunda comanda.
   const tentativa = useRef<{ alvo: string; clientId: string } | null>(null);
-  // Uma mesa, o número de uma comanda do cliente, ou null para a venda de balcão.
-  const abrir = async (destino: MesaNoMapa | number | null) => {
+  // Uma mesa, o número de uma comanda do cliente, ou null para a venda de balcão. Na mesa, a comanda é a de quem paga a própria conta.
+  const abrir = async (destino: MesaNoMapa | number | null, naMesa?: number) => {
     if (abrindo.current) return;
-    const cartao = typeof destino === "number" ? destino : undefined;
+    const cartao = typeof destino === "number" ? destino : naMesa;
     const mesaId = typeof destino === "number" ? undefined : destino?.id;
-    const alvo = mesaId ?? (cartao !== undefined ? `cartao-${cartao}` : "balcao");
+    const alvo = mesaId ? `${mesaId}${cartao !== undefined ? `-${cartao}` : ""}` : cartao !== undefined ? `cartao-${cartao}` : "balcao";
     if (tentativa.current?.alvo !== alvo) tentativa.current = { alvo, clientId: novoClientId() };
     const { clientId } = tentativa.current;
     abrindo.current = true;
@@ -103,7 +104,9 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
 
   const tocarMesa = (mesa: MesaNoMapa) => {
     const comPedido = mesa.comandas.filter((c) => c.pedidoId);
-    if (comPedido.length === 1) aoAbrirConta(comPedido[0].pedidoId!);
+    // Cada comanda paga a sua: a mesa mostra as contas dela e recebe mais uma.
+    if (fichaPaga && podeVender) { setFichaDaMesa(""); setAviso(null); setEscolha(mesa); }
+    else if (comPedido.length === 1) aoAbrirConta(comPedido[0].pedidoId!);
     else if (comPedido.length > 1) setEscolha(mesa);
     else if (podeVender) void abrir(mesa);
   };
@@ -118,6 +121,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
   };
   const modos = mapa?.modos ?? MODOS_PADRAO;
   const cartoes = mapa?.cartoes ?? [];
+  const fichaPaga = modos.fichaNaMesa === "CONTA_PROPRIA" && modos.usaMesas && modos.usaComandas;
   const tipo: TipoDeNumero = modos.usaMesas && modos.usaComandas ? tipoEscolhido : modos.usaComandas ? "cartao" : "mesa";
   const trocarTipo = (novo: TipoDeNumero) => {
     teclar(() => "");
@@ -134,6 +138,17 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
     if (!podeVender) return setAviso(`A comanda ${cartao} não tem conta aberta para você ver.`);
     if (cartao < modos.comandaDe || cartao > modos.comandaAte) return setAviso(`As comandas vão de ${modos.comandaDe} a ${modos.comandaAte}.`);
     void abrir(cartao);
+  };
+
+  const abrirNaMesa = (mesa: MesaNoMapa) => {
+    const cartao = Number(fichaDaMesa);
+    if (!fichaDaMesa || abrindo.current) return;
+    const aberta = cartoes.find((c) => c.numero === cartao && c.pedidoId);
+    if (!aberta && (cartao < modos.comandaDe || cartao > modos.comandaAte)) return setAviso(`As comandas vão de ${modos.comandaDe} a ${modos.comandaAte}.`);
+    setEscolha(null);
+    // Já aberta, aqui ou em outro lugar: é a conta dela que se quer; a mesa se troca lá dentro.
+    if (aberta) return aoAbrirConta(aberta.pedidoId!);
+    void abrir(mesa, cartao);
   };
 
   const irParaMesa = () => {
@@ -157,7 +172,10 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
   if (!mapa || !preferencias.lidas) return erro ? <div className="sh sh-venda"><Aviso tom="erro" titulo={erro} /></div> : <p className="sh sh-venda sh-carregando">Carregando mesas…</p>;
 
   const livres = mapa.mesas.filter((m) => m.status === "LIVRE").length;
-  const abertas = mapa.mesas.length - livres + mapa.avulsas.length + cartoes.length;
+  // A comanda que está numa mesa já conta (e aparece) na mesa.
+  const nasMesas = new Set(mapa.mesas.flatMap((m) => m.comandas.map((c) => c.id)));
+  const soltas = cartoes.filter((c) => !nasMesas.has(c.id));
+  const abertas = mapa.mesas.length - livres + mapa.avulsas.length + soltas.length;
   const esconderLivres = !preferencias.prefs.mostrarMesasLivres;
   const comFiltro = { todas: null, livres: "LIVRE", ocupadas: "OCUPADA", conta: "CONTA_PEDIDA" }[filtro];
   const semEscondidas = esconderLivres ? mapa.mesas.filter((m) => m.status !== "LIVRE") : mapa.mesas;
@@ -174,11 +192,23 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
     <>
       <DialogoDePreferencias aberto={vendoPreferencias} aoFechar={() => setVendoPreferencias(false)} {...preferencias} />
 
-      <Painel aberta={escolha !== null} aoFechar={() => setEscolha(null)} titulo={`Mesa ${escolha?.numero ?? ""}`} descricao="Esta mesa tem mais de uma comanda aberta.">
+      <Painel aberta={escolha !== null} aoFechar={() => setEscolha(null)} titulo={`Mesa ${escolha?.numero ?? ""}`} descricao={fichaPaga ? "Cada comanda paga a sua conta." : "Esta mesa tem mais de uma comanda aberta."}>
         <ul className="sh-venda sh-comandas">
-          {escolha?.comandas.map((c) => <li key={c.id}><CartaoDaComanda comanda={c} aoAbrir={(id) => { setEscolha(null); aoAbrirConta(id); }} /></li>)}
+          {escolha?.comandas.map((c) => <li key={c.id}><CartaoDaComanda comanda={c} naMesa aoAbrir={(id) => { setEscolha(null); aoAbrirConta(id); }} /></li>)}
         </ul>
-        {podeVender && escolha && modos.usaMesas && <Botao variante="secundario" cheio disabled={ocupado} onClick={() => { const mesa = escolha; setEscolha(null); void abrir(mesa); }}>Abrir outra comanda nesta mesa</Botao>}
+        {fichaPaga && podeVender && escolha && (
+          <form className="sh-venda pdv-ficha-abrir" onSubmit={(e) => { e.preventDefault(); abrirNaMesa(escolha); }}>
+            <Campo rotulo="Comanda nº" value={fichaDaMesa} inputMode="numeric" maxLength={4} autoComplete="off" autoFocus
+              onChange={(e) => { setAviso(null); setFichaDaMesa(e.target.value.replace(/\D/g, "").slice(0, 4)); }} />
+            <Botao type="submit" disabled={ocupado || !fichaDaMesa}>Abrir nesta mesa</Botao>
+            {aviso && <Aviso tom="aviso" titulo={aviso} />}
+          </form>
+        )}
+        {podeVender && escolha && modos.usaMesas && (
+          <Botao variante="secundario" cheio disabled={ocupado} onClick={() => { const mesa = escolha; setEscolha(null); void abrir(mesa); }}>
+            {!fichaPaga ? "Abrir outra comanda nesta mesa" : escolha.comandas.length === 0 ? "Abrir a mesa sem comanda" : "Abrir conta sem comanda nesta mesa"}
+          </Botao>
+        )}
       </Painel>
     </>
   );
@@ -216,7 +246,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
   );
   const comandasAbertas = (
     <>
-      {lista("Comandas abertas", cartoes)}
+      {lista("Comandas abertas", soltas)}
       {lista("Contas de balcão", mapa.avulsas)}
     </>
   );
@@ -224,7 +254,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
   if (!vendoMesas) {
     // Com conta aberta, as ocupadas ficam à vista à esquerda e o digitador vai para o canto direito.
     const ocupadas = mapa.mesas.filter((m) => m.status !== "LIVRE");
-    const temVisor = ocupadas.length + mapa.avulsas.length + cartoes.length > 0;
+    const temVisor = ocupadas.length + mapa.avulsas.length + soltas.length > 0;
     const usaNumero = modos.usaMesas || modos.usaComandas;
     const deCartao = tipo === "cartao";
     const coisa = deCartao ? "comanda" : "mesa";
@@ -321,10 +351,12 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
   );
 }
 
-function CartaoDaComanda({ comanda, aoAbrir }: { comanda: ComandaNoMapa; aoAbrir: (pedidoId: string) => void }) {
+function CartaoDaComanda({ comanda, aoAbrir, naMesa = false }: { comanda: ComandaNoMapa; aoAbrir: (pedidoId: string) => void; naMesa?: boolean }) {
+  // A comanda 5 e a conta da mesa 5 podem estar lado a lado: cada uma diz o que é.
+  const nome = comanda.cartao != null ? `Comanda ${comanda.cartao}` : naMesa ? `Mesa ${comanda.numero}` : `#${comanda.numero}`;
   return (
     <button type="button" className={`pdv-mesa pdv-mesa-${comanda.status === "CONTA_PEDIDA" ? "conta_pedida" : "ocupada"}`} disabled={!comanda.pedidoId} onClick={() => comanda.pedidoId && aoAbrir(comanda.pedidoId)}>
-      <span className="pdv-mesa-numero">#{comanda.numero}</span>
+      <span className="pdv-mesa-numero">{nome}</span>
       <span className="pdv-mesa-status">
         {comanda.producaoParada ? "Produção não saiu" : comanda.divisao ? rotuloDaDivisao(comanda.divisao) : comanda.aguardandoNota ? "Paga · esperando a nota" : `${comanda.itens} ${comanda.itens === 1 ? "item" : "itens"}`}
       </span>

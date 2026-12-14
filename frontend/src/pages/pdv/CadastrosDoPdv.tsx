@@ -2,7 +2,7 @@ import { ArrowLeft, ListPlus, Pencil, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { MODOS_PADRAO, pdv, type CadastrosDoPdv as Dados, type SetorDoPdv } from "../../api/pdv";
+import { MODOS_PADRAO, pdv, type CadastrosDoPdv as Dados, type SetorDoPdv, type FichaNaMesa } from "../../api/pdv";
 import { Alert, Button, EmptyState, Switch, Tabs, TextField, abaDoPainel, idDoPainel } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import "./pdv.css";
@@ -710,12 +710,18 @@ function FormTerminal({ registro, pontos, aoFechar, aoSalvar }: { registro: Term
   );
 }
 
+const OPCOES_DE_FICHA: Array<{ valor: FichaNaMesa; texto: string }> = [
+  { valor: "NAO", texto: "Não usar na mesa" },
+  { valor: "IDENTIFICA", texto: "A mesa paga: a ficha só identifica quem pediu" },
+  { valor: "CONTA_PROPRIA", texto: "Cada ficha paga a sua conta, sentada na mesa" },
+];
+
 function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
   const atual = dados.configuracao ?? { taxaServicoPercentual: "10.00", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false, modoCaixa: "FIXO" as const };
   const m = { ...MODOS_PADRAO, ...dados.configuracao };
   const [f, setF] = useState({
     taxa: atual.taxaServicoPercentual.replace(".", ","), desconto: atual.descontoMaximoSemSupervisor.replace(".", ","), peso: atual.vendaPorPesoAtiva, modoCaixa: atual.modoCaixa,
-    mesas: m.usaMesas, comandas: m.usaComandas, balcao: m.usaBalcao, de: String(m.comandaDe), ate: String(m.comandaAte),
+    mesas: m.usaMesas, comandas: m.usaComandas, balcao: m.usaBalcao, de: String(m.comandaDe), ate: String(m.comandaAte), ficha: m.fichaNaMesa ?? "NAO",
   });
   const [salvo, setSalvo] = useState(false);
   const { ocupado, erro, setErro, rodar } = useAcao();
@@ -728,10 +734,12 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
     if (!desconto) return setErro("Desconto sem supervisor inválido.");
     if (!f.mesas && !f.comandas && !f.balcao) return setErro("Deixe ligado pelo menos um: mesa, comanda ou balcão.");
     const de = Number(f.de), ate = Number(f.ate);
-    if (f.comandas && !(de >= 1 && ate >= de)) return setErro("Informe a numeração das comandas: da primeira até a última.");
+    if (f.ficha === "IDENTIFICA" && !f.mesas) return setErro("A ficha na mesa precisa de Mesas ligado.");
+    if (f.ficha === "CONTA_PROPRIA" && !(f.mesas && f.comandas)) return setErro("Cada ficha pagar a sua conta na mesa precisa de Mesas e Comandas ligadas.");
+    if ((f.comandas || f.ficha === "IDENTIFICA") && !(de >= 1 && ate >= de)) return setErro("Informe a numeração das comandas: da primeira até a última.");
     const ok = await rodar(() => pdv.salvarConfiguracao({
       taxaServicoPercentual: taxa, descontoMaximoSemSupervisor: desconto, vendaPorPesoAtiva: f.peso, modoCaixa: f.modoCaixa,
-      usaMesas: f.mesas, usaComandas: f.comandas, usaBalcao: f.balcao, ...(f.comandas ? { comandaDe: de, comandaAte: ate } : {}),
+      usaMesas: f.mesas, usaComandas: f.comandas, usaBalcao: f.balcao, ...(f.comandas || f.ficha === "IDENTIFICA" ? { comandaDe: de, comandaAte: ate } : {}), fichaNaMesa: f.ficha,
     }));
     if (ok !== null) { setSalvo(true); aoSalvar(); }
   }
@@ -750,13 +758,21 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
         <label className="pdv-campo pdv-campo-linha"><Switch checked={f.mesas} onChange={(mesas) => setF({ ...f, mesas })} disabled={!podeEditar} label="Mesas" /> <span>Mesas: a conta é pelo número da mesa</span></label>
         <label className="pdv-campo pdv-campo-linha"><Switch checked={f.comandas} onChange={(comandas) => setF({ ...f, comandas })} disabled={!podeEditar} label="Comandas numeradas" /> <span>Comandas: a conta é pelo número do cartão que o cliente carrega</span></label>
         <label className="pdv-campo pdv-campo-linha"><Switch checked={f.balcao} onChange={(balcao) => setF({ ...f, balcao })} disabled={!podeEditar} label="Balcão" /> <span>Balcão: venda sem número</span></label>
-        {f.comandas && (
+        <p className="pdv-muted">Desligar uma opção não fecha o que está aberto: só impede abrir contas novas por ela.</p>
+      </fieldset>
+      <fieldset className="pdv-modos" disabled={!podeEditar}>
+        <legend>Ficha ou cartão do cliente na mesa</legend>
+        {OPCOES_DE_FICHA.map((o) => (
+          <label key={o.valor} className="pdv-campo pdv-campo-linha">
+            <input type="radio" name="pdv-ficha-na-mesa" checked={f.ficha === o.valor} onChange={() => setF({ ...f, ficha: o.valor })} /> <span>{o.texto}</span>
+          </label>
+        ))}
+        {(f.comandas || f.ficha === "IDENTIFICA") && (
           <div className="pdv-linha-campos">
             <TextField label="Primeira comanda" inputMode="numeric" maxLength={4} value={f.de} onChange={(e) => setF({ ...f, de: e.target.value.replace(/\D/g, "") })} />
             <TextField label="Última comanda" inputMode="numeric" maxLength={4} value={f.ate} onChange={(e) => setF({ ...f, ate: e.target.value.replace(/\D/g, "") })} />
           </div>
         )}
-        <p className="pdv-muted">Desligar uma opção não fecha o que está aberto: só impede abrir contas novas por ela.</p>
       </fieldset>
       <fieldset className="pdv-segmentos" disabled={!podeEditar}>
         <legend>Caixa</legend>
