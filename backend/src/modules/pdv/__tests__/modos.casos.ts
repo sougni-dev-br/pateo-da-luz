@@ -14,7 +14,7 @@ type Como = (quem: "gerente" | "caixa" | "leitor" | "estoque" | null) => Cliente
 
 const uid = () => randomUUID();
 const BASE = { taxaServicoPercentual: "10.00", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false };
-const PADRAO = { usaMesas: true, usaComandas: false, usaBalcao: true, comandaDe: 1, comandaAte: 300 };
+const PADRAO = { usaMesas: true, usaComandas: false, usaBalcao: true, comandaDe: 1, comandaAte: 300, fichaNaMesa: "NAO" as const };
 
 export function casosDosModosDeVenda(como: Como, ids: Record<string, string>) {
   describe("modos de venda: mesa, comanda numerada e balcão", () => {
@@ -58,7 +58,7 @@ export function casosDosModosDeVenda(como: Como, ids: Record<string, string>) {
       expect(aberta.comanda).toMatchObject({ numero: 27, cartao: 27, mesa: null });
       expect((await abrir({ cartao: 27 }).expect(409)).body.message).toBe("A comanda 27 já está aberta.");
       await abrir({ cartao: 101 }).expect(422);
-      await abrir({ cartao: 28, mesaId: mesas[0] }).expect(400);
+      expect((await abrir({ cartao: 28, mesaId: mesas[0] }).expect(409)).body.message).toContain("a comanda não fica na mesa");
 
       const visto = await mapa();
       expect(visto.cartoes).toEqual(expect.arrayContaining([expect.objectContaining({ numero: 27, pedidoId: aberta.id })]));
@@ -77,6 +77,7 @@ export function casosDosModosDeVenda(como: Como, ids: Record<string, string>) {
       expect(ondeEsta(null, 27, 27)).toBe("COMANDA 27");
       expect(ondeEsta(null, 3)).toBe("BALCAO 3");
       expect(ondeEsta(12, 12, null)).toBe("MESA 12");
+      expect(ondeEsta(12, 27, 27)).toBe("MESA 12 · COMANDA 27");
     });
 
     // Cupom cancelado reabre a conta fechada: o cartão pode já estar com outro cliente.
@@ -113,6 +114,80 @@ export function casosDosModosDeVenda(como: Como, ids: Record<string, string>) {
       expect((await abrir({}).expect(409)).body.message).toBe("O restaurante não usa venda de balcão.");
       expect((await mapa()).cartoes.length).toBeGreaterThan(0);
       expect((await c().get("/pdv/estado").expect(200)).body.configuracao.modos).toMatchObject({ usaMesas: false, usaComandas: true, usaBalcao: false });
+    });
+
+    test("a tela de Cadastros recebe os modos gravados: salvar de volta não muda nada", async () => {
+      await configurar({ usaMesas: true, usaComandas: true, usaBalcao: false, comandaDe: 5, comandaAte: 90, fichaNaMesa: "CONTA_PROPRIA" });
+      const lida = (await g().get("/pdv/cadastros").expect(200)).body.configuracao;
+      expect(lida).toMatchObject({ usaMesas: true, usaComandas: true, usaBalcao: false, comandaDe: 5, comandaAte: 90, fichaNaMesa: "CONTA_PROPRIA" });
+      await g().put("/pdv/cadastros/configuracao", lida).expect(200);
+      expect((await mapa()).modos).toMatchObject({ usaComandas: true, usaBalcao: false, fichaNaMesa: "CONTA_PROPRIA" });
+      await configurar(PADRAO);
+    });
+
+    describe("ficha na mesa", () => {
+      const abertas: string[] = [];
+      const lancar = (pedido: string, ficha?: unknown) => c().post(`/pdv/pedidos/${pedido}/itens`, { itens: [{ clientId: uid(), produtoId: ids.suco, quantidade: 1, ...(ficha === undefined ? {} : { ficha }) }] });
+      const abrirNaMesa = async (extra: object) => {
+        const conta = (await abrir(extra).expect(201)).body;
+        abertas.push(conta.comanda.id);
+        return conta;
+      };
+      // Os casos que vêm depois esperam as mesas livres.
+      afterAll(async () => { await prisma.pdvComanda.updateMany({ where: { id: { in: abertas } }, data: { status: "FECHADA" } }); });
+
+      test("cada forma exige os modos de que depende", async () => {
+        await configurar({ usaMesas: false, usaComandas: true, fichaNaMesa: "IDENTIFICA" }, 422);
+        await configurar({ usaMesas: true, usaComandas: false, fichaNaMesa: "CONTA_PROPRIA" }, 422);
+        await configurar({ fichaNaMesa: "OUTRA" }, 400);
+      });
+
+      test("a mesa paga: a ficha fica anotada no item, dentro da faixa; desligada, é ignorada", async () => {
+        await configurar({ usaMesas: true, usaComandas: false, usaBalcao: true, comandaDe: 1, comandaAte: 100, fichaNaMesa: "IDENTIFICA" });
+        const conta = await abrirNaMesa({ mesaId: mesas[0] });
+        await lancar(conta.id, 0).expect(400);
+        await lancar(conta.id, 101).expect(422);
+        const lancado = (await lancar(conta.id, 57).expect(201)).body;
+        expect(lancado.itens.map((i: { ficha: number | null }) => i.ficha)).toEqual([57]);
+
+        await configurar({ fichaNaMesa: "NAO" });
+        const depois = (await lancar(conta.id, 58).expect(201)).body;
+        expect(depois.itens.map((i: { ficha: number | null }) => i.ficha)).toEqual([57, null]);
+        await prisma.pdvComanda.update({ where: { id: conta.comanda.id }, data: { status: "FECHADA" } });
+      });
+
+      test("cada ficha paga a sua: várias na mesma mesa, cada número aberto uma vez só, e a mesa pode ser trocada", async () => {
+        await configurar({ usaMesas: true, usaComandas: true, comandaDe: 1, comandaAte: 100, fichaNaMesa: "CONTA_PROPRIA" });
+        const um = await abrirNaMesa({ mesaId: mesas[0], cartao: 61 });
+        const outro = await abrirNaMesa({ mesaId: mesas[0], cartao: 62 });
+        const numeroDaMesa = um.comanda.mesa.numero as number;
+        expect(um.comanda).toMatchObject({ numero: 61, cartao: 61 });
+        expect((await abrir({ mesaId: mesas[1], cartao: 61 }).expect(409)).body.message).toBe("A comanda 61 já está aberta.");
+
+        const visto = await mapa();
+        const mesa = visto.mesas.find((m: { numero: number }) => m.numero === numeroDaMesa);
+        expect(mesa.comandas.map((x: { numero: number }) => x.numero)).toEqual([61, 62]);
+        expect(visto.cartoes.map((x: { numero: number }) => x.numero)).toEqual(expect.arrayContaining([61, 62]));
+
+        // Na conta da ficha não se anota outra ficha.
+        const lancado = (await lancar(um.id, 62).expect(201)).body;
+        expect(lancado.itens[0].ficha).toBeNull();
+
+        const movida = (await c().post(`/pdv/comandas/${outro.comanda.id}/transferir`, { clientId: uid(), mesaId: mesas[1], motivo: "mudou de lugar" }).expect(200)).body;
+        expect(movida.comanda).toMatchObject({ numero: 62, cartao: 62 });
+        expect(movida.comanda.mesa.numero).not.toBe(numeroDaMesa);
+      });
+
+      test("reabrir ficha de mesa cujo número já está com outro cliente: volta como conta da mesa", async () => {
+        const conta = await abrirNaMesa({ mesaId: mesas[0], cartao: 63 });
+        await prisma.pdvComanda.update({ where: { id: conta.comanda.id }, data: { status: "FECHADA" } });
+        await abrirNaMesa({ cartao: 63 });
+        const voltou = await prisma.$transaction(async (tx) => {
+          const atual = await tx.pdvComanda.findUniqueOrThrow({ where: { id: conta.comanda.id }, select: { mesaId: true, numero: true, cartao: true } });
+          return tx.pdvComanda.update({ where: { id: conta.comanda.id }, data: { status: "ABERTA", ...(await dadosParaReabrir(tx, atual)) } });
+        });
+        expect(voltou).toMatchObject({ cartao: null, mesaId: mesas[0], numero: conta.comanda.mesa.numero });
+      });
     });
   });
 }

@@ -520,3 +520,9 @@
 /* Cupons: correção do pagamento de conta fechada */
 .pdv-pagamentos-fechados { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); }
 .pdv-pagamentos-fechados caption { text-align: left; font-weight: 600; padding-bottom: var(--space-2); }
+
+.pdv-ficha { max-width: 200px; }
+.pdv-ficha-abrir { display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; }
+.pdv-ficha-abrir.sh-venda .sh-campo { flex: 0 0 auto; }
+/* "Comanda 1234" cabe numa linha no cartão do painel da mesa. */
+.sh-venda.sh-comandas .pdv-mesa-numero { font-size: var(--fs-lg, 18px); white-space: nowrap; }

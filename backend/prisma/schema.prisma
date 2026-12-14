@@ -5968,6 +5968,8 @@ model PdvItemPedido {
   observacao         String?
   /// Lugar na mesa de quem pediu (1 a 99); sai na comanda de produção.
   posicao            Int?
+  /// Número da ficha de quem pediu, numa conta de mesa (a mesa paga).
+  ficha             Int?
   status             PdvItemStatus        @default(ATIVO)
   /// Item dado pela casa: sai de graça (desconto do próprio valor) e continua na nota.
   cortesia           Boolean              @default(false)
@@ -6316,6 +6318,12 @@ model PdvTabelaPrecoItem {
   @@unique([tabelaId, produtoId])
 }
 
+enum PdvFichaNaMesa {
+  NAO
+  IDENTIFICA
+  CONTA_PROPRIA
+}
+
 model PdvConfiguracao {
   id                          String       @id @default("unica")
   taxaServicoPercentual       Decimal      @default(10) @db.Decimal(5, 2)
@@ -6329,6 +6337,8 @@ model PdvConfiguracao {
   emitirNfce                  Boolean      @default(false)
   usaMesas                    Boolean      @default(true)
   usaComandas                 Boolean      @default(false)
+  /// Ficha do cliente em conta de mesa: não usa, só identifica quem pediu, ou cada ficha paga a sua.
+  fichaNaMesa                 PdvFichaNaMesa @default(NAO)
   usaBalcao                   Boolean      @default(true)
   comandaDe                   Int          @default(1)
   comandaAte                  Int          @default(300)

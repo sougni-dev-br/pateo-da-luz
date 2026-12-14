@@ -27,7 +27,7 @@ export async function mapa() {
     }),
   ]);
   const visao = (c: (typeof comandas)[number]) => ({
-    id: c.id, numero: c.numero, status: c.status, pessoas: c.pessoas, abertaEm: c.abertaEm,
+    id: c.id, numero: c.numero, cartao: c.cartao, status: c.status, pessoas: c.pessoas, abertaEm: c.abertaEm,
     pedidoId: c.pedidos[0]?.id ?? null, aguardandoNota: c.pedidos[0]?.status === "AGUARDANDO_NOTA", total: comoTexto(c.pedidos[0]?.total ?? 0), itens: c.pedidos[0]?._count.itens ?? 0,
     producaoParada: (c.pedidos[0]?.impressoes.length ?? 0) > 0,
     // Conta dividida: quantas partes já fecharam ("Dividida · 1 de 3").
@@ -61,12 +61,13 @@ async function proximoNumeroAvulso(tx: Tx) {
 
 /**
  * O que muda ao reabrir uma conta fechada (cupom cancelado). Balcão e cartão podem ter sido reusados nesse meio tempo:
- * a conta de um cartão que já está com outro cliente volta como balcão (o número dele fica na trilha da abertura).
+ * a conta de um cartão que já está com outro cliente volta sem ele, como conta da mesa em que estava ou como balcão
+ * (o número do cartão fica na trilha da abertura).
  */
 export async function dadosParaReabrir(tx: Tx, comanda: { mesaId: string | null; numero: number; cartao: number | null }) {
-  if (comanda.mesaId) return {};
-  if (comanda.cartao === null) return { numero: await numeroLivreNoBalcao(tx, comanda.numero) };
+  if (comanda.cartao === null) return comanda.mesaId ? {} : { numero: await numeroLivreNoBalcao(tx, comanda.numero) };
   if ((await comandasAbertasDoCartao(tx, comanda.cartao)) === 0) return {};
+  if (comanda.mesaId) return { cartao: null, numero: (await tx.pdvMesa.findUniqueOrThrow({ where: { id: comanda.mesaId } })).numero };
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pdv-comanda-balcao'))`;
   return { cartao: null, numero: await proximoNumeroAvulso(tx) };
 }
@@ -102,11 +103,18 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; c
       if (!sessaoEhDoAutor(sessao, autor)) throw conflito("Esta sessão é de outro operador.");
       const config = await configuracao(tx);
       let numero: number;
+      let numeroDaMesa: number | null = null;
       if (dados.mesaId) {
         if (!config.usaMesas) throw conflito("O restaurante não usa mesas.");
         const mesa = await tx.pdvMesa.findUnique({ where: { id: dados.mesaId } });
         if (!mesa?.ativa) throw naoEncontrado("Mesa");
-        numero = mesa.numero;
+        numero = numeroDaMesa = mesa.numero;
+        if (dados.cartao) {
+          if (config.fichaNaMesa !== "CONTA_PROPRIA" || !config.usaComandas) throw conflito("Aqui a comanda não fica na mesa: abra uma das duas.");
+          const jaAberta = await conferirCartao(tx, dados.clientId, dados.cartao, config);
+          if (jaAberta) return jaAberta;
+          numero = dados.cartao;
+        }
       } else if (dados.cartao) {
         if (!config.usaComandas) throw conflito("O restaurante não usa comanda numerada.");
         const jaAberta = await conferirCartao(tx, dados.clientId, dados.cartao, config);
@@ -135,7 +143,7 @@ export async function abrirComanda(dados: { clientId: string; mesaId?: string; c
       });
       await registrarEvento(tx, autor, {
         chave: chaveDoEvento(dados.clientId), tipo: "CONTA_ABERTA", turnoId: turno.id, comandaId: criada.id, pedidoId: criada.pedidos[0]?.id,
-        depois: { mesa: dados.mesaId ? numero : null, comanda: numero, pessoas, ...(dados.cartao ? { cartao: dados.cartao } : {}) },
+        depois: { mesa: numeroDaMesa, comanda: numero, pessoas, ...(dados.cartao ? { cartao: dados.cartao } : {}) },
       });
       return criada;
     }),
@@ -198,11 +206,15 @@ export async function transferirMesa(comandaId: string, dados: { clientId: strin
     const pedido = await pedidoAbertoDaComanda(tx, comandaId);
     const mesa = await tx.pdvMesa.findUnique({ where: { id: dados.mesaId } });
     if (!mesa?.ativa) throw naoEncontrado("Mesa");
-    if (pedido.comanda.cartao !== null) throw invalido("Comanda numerada não muda de mesa: o cliente segue com o número dele.");
-    if (!(await configuracao(tx)).usaMesas) throw conflito("O restaurante não usa mesas.");
+    const config = await configuracao(tx);
+    // Fora do "cada ficha paga a sua", a comanda que o cliente carrega não se senta numa mesa; a que já está, pode mudar.
+    if (pedido.comanda.cartao !== null && pedido.comanda.mesaId === null && config.fichaNaMesa !== "CONTA_PROPRIA") {
+      throw invalido("Comanda numerada não muda de mesa: o cliente segue com o número dele.");
+    }
+    if (!config.usaMesas) throw conflito("O restaurante não usa mesas.");
     if (pedido.comanda.mesaId === mesa.id) throw invalido("A comanda já está nesta mesa.");
-    await tx.pdvComanda.update({ where: { id: comandaId }, data: { mesaId: mesa.id, numero: mesa.numero } });
-    const naNovaMesa = { ...pedido, comanda: { ...pedido.comanda, numero: mesa.numero, mesa } };
+    await tx.pdvComanda.update({ where: { id: comandaId }, data: { mesaId: mesa.id, numero: pedido.comanda.cartao ?? mesa.numero } });
+    const naNovaMesa = { ...pedido, comanda: { ...pedido.comanda, numero: pedido.comanda.cartao ?? mesa.numero, mesa } };
     aImprimir = await avisarMudancaDeMesa(tx, {
       chave: dados.clientId, de: pedido, para: naNovaMesa, itens: pedido.itens.filter((i) => i.status === "ATIVO"), autor, motivo: dados.motivo,
     });

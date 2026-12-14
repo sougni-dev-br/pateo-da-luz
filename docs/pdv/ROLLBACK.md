@@ -1092,3 +1092,12 @@ e a trilha das contas refeitas falham ao abrir. A coluna pode ficar: o programa 
 Acrescenta as colunas `PdvPreferencias.permanecerNaMesa`, `PdvPreferencias.exibirPosicaoNaMesa` (as duas com padrão) e
 `PdvItemPedido.posicao` (opcional). Nada é apagado nem alterado: para voltar, basta o código anterior; as colunas podem
 ficar, o programa antigo não as lê.
+
+## Ficha na mesa (`20270103100000_pdv_ficha_na_mesa`)
+
+Acrescenta o tipo `PdvFichaNaMesa`, as colunas `PdvConfiguracao.fichaNaMesa` (padrão `NAO`) e `PdvItemPedido.ficha`
+(opcional) e **retira** a trava `PdvComanda_cartao_sem_mesa`. Nada é apagado.
+
+Para voltar, basta o código anterior: as colunas podem ficar, e uma comanda que esteja numa mesa aparece como conta da
+mesa. Antes de voltar, feche as contas de comanda abertas em mesa. A trava só pode ser recriada se não houver nenhuma
+linha com `cartao` e `mesaId` preenchidos.

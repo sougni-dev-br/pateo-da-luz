@@ -12,7 +12,8 @@ export type TipoDeConta = "MESA" | "COMANDA" | "BALCAO";
 export type Recorte = { turnoId: string } | { de: string; ate: string; turno?: number; tipo?: TipoDeConta };
 
 const DO_TIPO: Record<TipoDeConta, Prisma.PdvComandaWhereInput> = {
-  MESA: { mesaId: { not: null } },
+  // A comanda que paga a própria conta é "comanda" mesmo sentada numa mesa: os três tipos não se sobrepõem.
+  MESA: { mesaId: { not: null }, cartao: null },
   COMANDA: { cartao: { not: null } },
   BALCAO: { mesaId: null, cartao: null },
 };

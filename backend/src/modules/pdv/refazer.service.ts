@@ -100,7 +100,7 @@ export async function refazerConta(pedidoId: string, dados: { clientId: string }
             clientId: `${dados.clientId}:i${indice}`, pedidoId: criada.id, produtoId: item.produtoId,
             codigoVendido: item.codigoVendido, descricaoVendida: item.descricaoVendida, categoriaId: item.categoriaId, setor: item.setor,
             unidade: item.unidade, quantidade: item.quantidade, precoUnitario: item.precoUnitario, valorBruto: item.valorBruto,
-            observacao: item.observacao, posicao: item.posicao, cortesia: item.cortesia, enviadoProducaoEm: item.enviadoProducaoEm,
+            observacao: item.observacao, posicao: item.posicao, ficha: item.ficha, cortesia: item.cortesia, enviadoProducaoEm: item.enviadoProducaoEm,
             lancadoPorId: item.lancadoPorId, operadorId: item.operadorId, lancadoEm: item.lancadoEm,
             modificadores: { create: item.modificadores.map((m) => ({ descricao: m.descricao, precoAdicional: m.precoAdicional })) },
           },
@@ -111,13 +111,14 @@ export async function refazerConta(pedidoId: string, dados: { clientId: string }
       await recalcular(tx, criada.id);
 
       const cupom = await numeroDoCupomCancelado(tx, pedidoId);
+      const mesa = comanda.mesaId ? (await tx.pdvMesa.findUniqueOrThrow({ where: { id: comanda.mesaId } })).numero : null;
       await registrarEvento(tx, autor, {
         chave: chaveDoEvento(dados.clientId), tipo: "CONTA_ABERTA", turnoId: turno.id, comandaId: comanda.id, pedidoId: criada.id,
-        depois: { mesa: comanda.mesaId ? comanda.numero : null, comanda: comanda.numero, pessoas: comanda.pessoas, refazCupom: cupom },
+        depois: { mesa, comanda: comanda.numero, pessoas: comanda.pessoas, refazCupom: cupom },
       });
       await registrarEvento(tx, autor, {
         chave: `${chaveDoEvento(dados.clientId)}:refeita`, tipo: "CONTA_REFEITA", turnoId: antiga.turnoId, comandaId: antiga.comandaId, pedidoId,
-        depois: { comanda: comanda.numero, mesa: comanda.mesaId ? comanda.numero : null, cartao: comanda.cartao },
+        depois: { comanda: comanda.numero, mesa, cartao: comanda.cartao },
       });
       await registrarNaTrilha(tx, autor, {
         acao: "PDV_CONTA_REFEITA", entidade: "PdvPedido", entidadeId: pedidoId, depois: { contaNova: criada.id, cupomCancelado: cupom },

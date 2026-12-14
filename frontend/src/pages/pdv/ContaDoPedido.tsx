@@ -58,6 +58,7 @@ export function ContaDoPedido({ pedido, editavel, aoCancelarItem, aoTransferirIt
             </div>
             {item.modificadores.length > 0 && <p className="pdv-item-mods">{item.modificadores.map((m) => `+ ${m.descricao}${centavos(m.precoAdicional) > 0 ? ` (${reais(m.precoAdicional)})` : ""}`).join(" · ")}</p>}
             {item.posicao ? <p className="pdv-item-mods">Posição {item.posicao}</p> : null}
+            {item.ficha ? <p className="pdv-item-mods">Ficha {item.ficha}</p> : null}
             {item.observacao && <p className="pdv-item-obs">“{item.observacao}”</p>}
           </li>
         ))}

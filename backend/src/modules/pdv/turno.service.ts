@@ -1,6 +1,6 @@
 // Turno do Caixa Operacional Diário (1º/2º) visto pelo PDV e sessões de terminal.
 // Tabelas próprias: nada aqui grava no faturamento do dia, no formulário do Caixa, no estoque ou na DRE.
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PdvFichaNaMesa } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto, somar, ZERO } from "../../shared/dinheiro.js";
@@ -17,8 +17,8 @@ import { auditar, registrarNaTrilha } from "./trilha.service.js";
 type Tx = Prisma.TransactionClient;
 
 /** O que a casa usa para abrir conta, como as telas recebem. */
-export const modosDeVenda = (c: { usaMesas: boolean; usaComandas: boolean; usaBalcao: boolean; comandaDe: number; comandaAte: number }) =>
-  ({ usaMesas: c.usaMesas, usaComandas: c.usaComandas, usaBalcao: c.usaBalcao, comandaDe: c.comandaDe, comandaAte: c.comandaAte });
+export const modosDeVenda = (c: { usaMesas: boolean; usaComandas: boolean; usaBalcao: boolean; comandaDe: number; comandaAte: number; fichaNaMesa: PdvFichaNaMesa }) =>
+  ({ usaMesas: c.usaMesas, usaComandas: c.usaComandas, usaBalcao: c.usaBalcao, comandaDe: c.comandaDe, comandaAte: c.comandaAte, fichaNaMesa: c.fichaNaMesa });
 
 export async function configuracao(db: Tx | typeof prisma = prisma) {
   const config = await db.pdvConfiguracao.findUnique({ where: { id: "unica" } });

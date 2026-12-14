@@ -1,5 +1,5 @@
 // Cadastros do PDV. Sem exclusão física: desativar. Toda alteração vai para a trilha do PDV (e a cópia no AuditLog).
-import type { PdvModoCaixa, PdvModoTerminal, PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
+import type { PdvFichaNaMesa, PdvModoCaixa, PdvModoTerminal, PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto } from "../../shared/dinheiro.js";
@@ -64,6 +64,8 @@ export async function listarCadastros() {
       descontoMaximoSemSupervisor: comoTexto(config.descontoMaximoSemSupervisor),
       vendaPorPesoAtiva: config.vendaPorPesoAtiva,
       modoCaixa: config.modoCaixa,
+      // Sem os modos a tela mostraria o padrão, e salvar desligaria o que a casa usa.
+      ...modosDeVenda(config),
     },
   };
 }
@@ -219,7 +221,7 @@ export async function salvarPontoCaixa(id: string | null, dados: { nome: string;
 // ── Configuração ────────────────────────────────────────────────────────────
 type ConfiguracaoEntrada = {
   taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean; modoCaixa?: PdvModoCaixa;
-  usaMesas?: boolean; usaComandas?: boolean; usaBalcao?: boolean; comandaDe?: number; comandaAte?: number;
+  usaMesas?: boolean; usaComandas?: boolean; usaBalcao?: boolean; comandaDe?: number; comandaAte?: number; fichaNaMesa?: PdvFichaNaMesa;
 };
 
 export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Autor) {
@@ -233,8 +235,11 @@ export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Auto
   const modos = {
     usaMesas: dados.usaMesas ?? antes.usaMesas, usaComandas: dados.usaComandas ?? antes.usaComandas, usaBalcao: dados.usaBalcao ?? antes.usaBalcao,
     comandaDe: dados.comandaDe ?? antes.comandaDe, comandaAte: dados.comandaAte ?? antes.comandaAte,
+    fichaNaMesa: dados.fichaNaMesa ?? antes.fichaNaMesa,
   };
   if (!modos.usaMesas && !modos.usaComandas && !modos.usaBalcao) throw invalido("Deixe ligado pelo menos um: mesa, comanda ou balcão.");
+  if (modos.fichaNaMesa === "IDENTIFICA" && !modos.usaMesas) throw invalido("A ficha na mesa precisa de Mesas ligado.");
+  if (modos.fichaNaMesa === "CONTA_PROPRIA" && !(modos.usaMesas && modos.usaComandas)) throw invalido("Cada ficha pagar a sua conta na mesa precisa de Mesas e Comandas ligadas.");
   if (modos.comandaAte < modos.comandaDe) throw invalido("A última comanda não pode ser menor que a primeira.");
   const depois = await prisma.pdvConfiguracao.update({
     where: { id: "unica" },

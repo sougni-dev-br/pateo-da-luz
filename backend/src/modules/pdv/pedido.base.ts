@@ -174,7 +174,7 @@ export function serializarPedido(pedido: PedidoCompleto) {
     itens: pedido.itens.map((i) => ({
       id: i.id, produtoId: i.produtoId, codigo: i.codigoVendido, descricao: i.descricaoVendida, unidade: i.unidade,
       quantidade: i.quantidade.toString(), precoUnitario: comoTexto(i.precoUnitario), valorBruto: comoTexto(i.valorBruto),
-      observacao: i.observacao, posicao: i.posicao, status: i.status, cortesia: i.cortesia, enviadoProducaoEm: i.enviadoProducaoEm, lancadoEm: i.lancadoEm,
+      observacao: i.observacao, posicao: i.posicao, ficha: i.ficha, status: i.status, cortesia: i.cortesia, enviadoProducaoEm: i.enviadoProducaoEm, lancadoEm: i.lancadoEm,
       modificadores: i.modificadores.map((m) => ({ descricao: m.descricao, precoAdicional: comoTexto(m.precoAdicional) })),
     })),
     pagamentos: pedido.pagamentos.map((p) => ({

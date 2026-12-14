@@ -11,6 +11,8 @@ export type ItemDaComanda = {
   observacao: string | null;
   /** Lugar na mesa; comandas gravadas antes não têm o campo. */
   posicao?: number | null;
+  /** Ficha de quem pediu; comandas gravadas antes não têm o campo. */
+  ficha?: number | null;
 };
 
 export type DadosDaComanda = {
@@ -60,7 +62,7 @@ export function quebrar(texto: string, largura = COLUNAS, recuo = ""): string[] 
 }
 
 export const ondeEsta = (mesa: number | null, comanda: number, cartao: number | null = null) =>
-  mesa !== null ? `MESA ${mesa}` : cartao !== null ? `COMANDA ${cartao}` : `BALCAO ${comanda}`;
+  mesa !== null ? (cartao !== null ? `MESA ${mesa} · COMANDA ${cartao}` : `MESA ${mesa}`) : cartao !== null ? `COMANDA ${cartao}` : `BALCAO ${comanda}`;
 
 const TITULO = {
   PRODUCAO: { texto: "PRODUCAO" },
@@ -80,6 +82,7 @@ export function montarComanda(d: DadosDaComanda): ConteudoDaComanda {
   for (const item of d.itens) {
     for (const l of quebrar(`${quantidadeNaComanda(item.quantidade, item.unidade)} ${item.descricao}`, COLUNAS, "   ")) linhas.push({ texto: l, grande: false });
     if (item.posicao) linhas.push({ texto: `    Posição ${item.posicao}` });
+    if (item.ficha) linhas.push({ texto: `    Ficha ${item.ficha}` });
     for (const m of item.modificadores) for (const l of quebrar(`+ ${m}`, COLUNAS - 4, "  ")) linhas.push({ texto: `    ${l}` });
     if (item.observacao) for (const l of quebrar(`Obs: ${item.observacao}`, COLUNAS - 4, "  ")) linhas.push({ texto: `    ${l}` });
   }
