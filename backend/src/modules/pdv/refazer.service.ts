@@ -100,7 +100,7 @@ export async function refazerConta(pedidoId: string, dados: { clientId: string }
             clientId: `${dados.clientId}:i${indice}`, pedidoId: criada.id, produtoId: item.produtoId,
             codigoVendido: item.codigoVendido, descricaoVendida: item.descricaoVendida, categoriaId: item.categoriaId, setor: item.setor,
             unidade: item.unidade, quantidade: item.quantidade, precoUnitario: item.precoUnitario, valorBruto: item.valorBruto,
-            observacao: item.observacao, cortesia: item.cortesia, enviadoProducaoEm: item.enviadoProducaoEm,
+            observacao: item.observacao, posicao: item.posicao, cortesia: item.cortesia, enviadoProducaoEm: item.enviadoProducaoEm,
             lancadoPorId: item.lancadoPorId, operadorId: item.operadorId, lancadoEm: item.lancadoEm,
             modificadores: { create: item.modificadores.map((m) => ({ descricao: m.descricao, precoAdicional: m.precoAdicional })) },
           },

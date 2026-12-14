@@ -16,7 +16,7 @@ import { configuracao } from "./turno.service.js";
 
 const UNIDADE: Record<PdvProdutoTipo, PdvUnidade> = { UNITARIO: "UN", FAIXA_HORARIO: "UN", POR_PESSOA: "PESSOA", PESO: "KG" };
 
-export type NovoItem = { clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string };
+export type NovoItem = { clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string; posicao?: number };
 
 export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Autor) {
   if (new Set(itens.map((i) => i.clientId)).size !== itens.length) throw invalido("clientId repetido no mesmo envio.");
@@ -54,7 +54,7 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
           categoriaId: produto.categoriaId, setor: setorDoGrupo(produto.categoriaId),
           quantidade: item.quantidade, precoUnitario: preco,
           valorBruto: valorBrutoDoItem(item.quantidade, preco, mods.map((m) => m.precoAdicional)),
-          observacao: item.observacao || null, lancadoPorId: autor.userId, operadorId: autor.userId,
+          observacao: item.observacao || null, posicao: item.posicao ?? null, lancadoPorId: autor.userId, operadorId: autor.userId,
           modificadores: { create: mods.map((m) => ({ descricao: m.descricao, precoAdicional: m.precoAdicional })) },
         },
         include: { modificadores: { select: { descricao: true } } },
@@ -65,6 +65,7 @@ export async function lancarItens(pedidoId: string, itens: NovoItem[], autor: Au
         depois: {
           codigo: produto.codigo, descricao: produto.nome, quantidade: item.quantidade, valor: criado.valorBruto.toFixed(2),
           modificadores: mods.map((m) => m.descricao), observacao: item.observacao || null,
+          ...(item.posicao ? { posicao: item.posicao } : {}),
         },
       });
     }
@@ -172,9 +173,9 @@ export async function transferirItem(itemId: string, dados: { clientId: string; 
     const { pedido, item } = await itemDoPedido(tx, itemId);
     if (item.status !== "ATIVO") throw conflito("Só item ativo pode ser transferido.");
     if (pagamentosAprovados(pedido.pagamentos).length > 0) throw conflito("A conta de origem já tem pagamento. Estorne antes de transferir itens.");
-    await tx.pdvItemPedido.update({ where: { id: itemId }, data: { pedidoId: destino.id } });
+    await tx.pdvItemPedido.update({ where: { id: itemId }, data: { pedidoId: destino.id, posicao: null } });
     const paraOnde = await travarPedidoAberto(tx, destino.id);
-    aImprimir = await avisarMudancaDeMesa(tx, { chave: dados.clientId, de: pedido, para: paraOnde, itens: [item], autor, motivo: dados.motivo });
+    aImprimir = await avisarMudancaDeMesa(tx, { chave: dados.clientId, de: pedido, para: paraOnde, itens: [{ ...item, posicao: null }], autor, motivo: dados.motivo });
     await recalcular(tx, pedido.id);
     await recalcular(tx, destino.id);
     await registrarAjuste(tx, {

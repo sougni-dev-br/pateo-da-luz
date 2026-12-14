@@ -16,7 +16,7 @@ type Contexto = {
   supervisor: () => { supervisorId: string; pin: string };
   produtoId: () => string;
 };
-type Item = { id: string; descricao: string; cortesia: boolean; observacao: string | null; status: string; enviadoProducaoEm: string | null };
+type Item = { id: string; descricao: string; cortesia: boolean; observacao: string | null; status: string; enviadoProducaoEm: string | null; posicao: number | null };
 
 const uid = () => randomUUID();
 
@@ -47,7 +47,7 @@ export function casosDeRefazer(ctx: Contexto) {
   async function cancelada() {
     modo("autorizar");
     const id = await contaAberta();
-    await lancar(id, { observacao: "sem cebola" });
+    await lancar(id, { observacao: "sem cebola", posicao: 2 });
     const [primeiro, segundo] = (await ver(id)).itens as Item[];
     await c().post(`/pdv/pedidos/${id}/enviar`, { clientId: uid(), itemIds: [primeiro.id, segundo.id] }).expect(200);
     await c().post(`/pdv/itens/${segundo.id}/cortesia`, { clientId: uid(), cortesia: true, motivoId: "motivo_cort_aniversario", autorizacao: supervisor() }).expect(200);
@@ -73,7 +73,8 @@ export function casosDeRefazer(ctx: Contexto) {
     expect(nova.totais).toEqual(antiga.totais);
     expect([nova.descontoTipo, nova.descontoInformado]).toEqual(["PERCENTUAL", "10.00"]);
     expect(nova.pagamentos).toEqual([]);
-    const resumo = (i: Item) => [i.descricao, i.cortesia, i.observacao, i.status, i.enviadoProducaoEm];
+    const resumo = (i: Item) => [i.descricao, i.cortesia, i.observacao, i.status, i.enviadoProducaoEm, i.posicao];
+    expect(antiga.itens.map((i: Item) => i.posicao)).toContain(2);
     expect(nova.itens.map(resumo)).toEqual(antiga.itens.map(resumo));
     expect(nova.refazDe).toEqual({ cupom: nota.numero });
     expect(await prisma.pdvImpressao.count({ where: { pedidoId: nova.id } })).toBe(0);

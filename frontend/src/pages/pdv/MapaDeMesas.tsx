@@ -188,18 +188,20 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
     const desde = mesa.comandas[0]?.abertaEm;
     const pessoas = mesa.comandas.reduce((s, c) => s + c.pessoas, 0);
     const dividida = mesa.comandas.find((c) => c.divisao)?.divisao;
+    const producaoParada = mesa.comandas.some((c) => c.producaoParada);
     return (
       <li key={mesa.id}>
         <MesaTile
           numero={mesa.numero} onClick={() => tocarMesa(mesa)}
           situacao={mesa.status === "LIVRE" ? "livre" : mesa.status === "CONTA_PEDIDA" ? "conta" : "ocupada"}
           detalhes={mesa.status === "LIVRE" ? [] : [
+            ...(producaoParada ? ["Produção não saiu"] : []),
             ...(dividida ? [rotuloDaDivisao(dividida)] : []),
             `${desde ? `${minutosDesde(desde)} · ` : ""}${pessoas} pess.`,
             reais(total)
           ]}
           disabled={mesa.status === "LIVRE" && (!podeVender || ocupado)}
-          aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}`}
+          aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}${producaoParada ? ", produção não saiu" : ""}`}
         />
       </li>
     );
@@ -249,6 +251,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
           )}
           {erros}
           <div className="pdv-digitador-atalhos">
+            {podeVender && <Botao variante="secundario" tamanho="g" icone={<SlidersHorizontal size={20} aria-hidden />} onClick={() => setVendoPreferencias(true)}>Configurações</Botao>}
             {podeVender && modos.usaBalcao && <Botao variante="secundario" tamanho="g" icone={<Plus size={20} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Balcão</Botao>}
             {modos.usaMesas && (
               <Botao variante="secundario" tamanho="g" icone={<Grid3x3 size={20} aria-hidden />} onClick={() => setVendoMesas(true)}>
@@ -282,7 +285,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
         </div>
         <div className="pdv-acoes">
           <Botao variante="secundario" icone={<Keyboard size={20} aria-hidden />} onClick={() => setVendoMesas(false)}>Teclado</Botao>
-          {podeVender && <Botao variante="secundario" icone={<SlidersHorizontal size={20} aria-hidden />} onClick={() => setVendoPreferencias(true)}>Preferências</Botao>}
+          {podeVender && <Botao variante="secundario" icone={<SlidersHorizontal size={20} aria-hidden />} onClick={() => setVendoPreferencias(true)}>Configurações</Botao>}
           {podeVender && modos.usaBalcao && <Botao variante="escuro" icone={<Plus size={20} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Venda de balcão</Botao>}
         </div>
       </div>
@@ -323,7 +326,7 @@ function CartaoDaComanda({ comanda, aoAbrir }: { comanda: ComandaNoMapa; aoAbrir
     <button type="button" className={`pdv-mesa pdv-mesa-${comanda.status === "CONTA_PEDIDA" ? "conta_pedida" : "ocupada"}`} disabled={!comanda.pedidoId} onClick={() => comanda.pedidoId && aoAbrir(comanda.pedidoId)}>
       <span className="pdv-mesa-numero">#{comanda.numero}</span>
       <span className="pdv-mesa-status">
-        {comanda.divisao ? rotuloDaDivisao(comanda.divisao) : comanda.aguardandoNota ? "Paga · esperando a nota" : `${comanda.itens} ${comanda.itens === 1 ? "item" : "itens"}`}
+        {comanda.producaoParada ? "Produção não saiu" : comanda.divisao ? rotuloDaDivisao(comanda.divisao) : comanda.aguardandoNota ? "Paga · esperando a nota" : `${comanda.itens} ${comanda.itens === 1 ? "item" : "itens"}`}
       </span>
       <strong className="pdv-mesa-total">{reais(comanda.total)}</strong>
       <span className="pdv-mesa-meta"><Users size={12} aria-hidden /> {comanda.pessoas} · {minutosDesde(comanda.abertaEm)}</span>

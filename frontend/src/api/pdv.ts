@@ -69,6 +69,8 @@ export type PendenciasFiscais = {
 
 export type ComandaNoMapa = {
   id: string; numero: number; status: "ABERTA" | "CONTA_PEDIDA"; pessoas: number; abertaEm: string; pedidoId: string | null; aguardandoNota?: boolean; total: string; itens: number;
+  /** Há comanda de produção que não saiu (impressora sem resposta ou sem impressora). */
+  producaoParada?: boolean;
   /** Conta dividida: quantas partes já fecharam ("Dividida · 1 de 3"). */
   divisao?: { partes: number; concluidas: number } | null;
 };
@@ -76,7 +78,11 @@ export type MesaNoMapa = { id: string; numero: number; nome: string | null; capa
 /** `avulsas` é o balcão; `cartoes` são as comandas numeradas abertas. */
 export type Mapa = { mesas: MesaNoMapa[]; avulsas: ComandaNoMapa[]; cartoes?: ComandaNoMapa[]; modos?: ModosDeVenda };
 /** Preferências de tela de quem está operando (valem no ERP e em qualquer aparelho). */
-export type Preferencias = { mostrarMesasLivres: boolean };
+export type Preferencias = {
+  mostrarMesasLivres: boolean;
+  permanecerNaMesa: boolean;
+  exibirPosicaoNaMesa: boolean;
+};
 
 export type ProdutoDoCatalogo = { id: string; codigo: string; nome: string; tipo: string; atalho: string | null; categoriaId: string; categoria: string; preco: string; tabela: string | null; esgotado?: boolean };
 export type TipoDeMotivo = "CANCELAMENTO" | "DESCONTO" | "CORTESIA" | "CORRECAO_PAGAMENTO";
@@ -98,7 +104,7 @@ export type Catalogo = { produtos: ProdutoDoCatalogo[]; modificadores: Modificad
 
 export type ItemDoPedido = {
   id: string; produtoId: string; codigo: string; descricao: string; unidade: string; quantidade: string; precoUnitario: string; valorBruto: string;
-  observacao: string | null; status: "ATIVO" | "CANCELADO" | "PERDA"; enviadoProducaoEm: string | null; lancadoEm: string; cortesia?: boolean;
+  observacao: string | null; status: "ATIVO" | "CANCELADO" | "PERDA"; enviadoProducaoEm: string | null; lancadoEm: string; cortesia?: boolean; posicao?: number | null;
   modificadores: Array<{ descricao: string; precoAdicional: string }>;
 };
 export type PagamentoDoPedido = { id: string; forma: Forma; valor: string; status: "APROVADO" | "CANCELADO"; pagadorRotulo: string | null; bandeira: string | null; lancadoEm: string; parteId?: string | null };
@@ -436,7 +442,7 @@ export const pdv = {
   pedido: (pedidoId: string) => chamar<Pedido>(`/pdv/pedidos/${id(pedidoId)}`),
   /** POST: cada pré-conta impressa fica na trilha da conta. */
   preConta: (pedidoId: string, pessoas?: number, clientId = novoClientId()) => post<PreConta>(`/pdv/pedidos/${id(pedidoId)}/pre-conta`, { clientId, pessoas }),
-  lancar: (pedidoId: string, itens: Array<{ clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string }>) =>
+  lancar: (pedidoId: string, itens: Array<{ clientId: string; produtoId: string; quantidade: string; modificadorIds: string[]; observacao?: string; posicao?: number }>) =>
     post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/itens`, { itens }),
   enviar: (pedidoId: string, itemIds: string[], clientId = novoClientId()) => post<Pedido>(`/pdv/pedidos/${id(pedidoId)}/enviar`, { clientId, itemIds }),
   cancelarItem: (clientId: string, itemId: string, motivo: string, autorizacao: Autorizacao, motivoId?: string) =>

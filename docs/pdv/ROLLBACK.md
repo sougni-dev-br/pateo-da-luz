@@ -1086,3 +1086,9 @@ Nada é apagado nem alterado.
 
 **Atenção ao voltar o código:** mantenha `CONTA_REFEITA` no `enum PdvEventoTipo` do `schema.prisma`; sem ele, o histórico
 e a trilha das contas refeitas falham ao abrir. A coluna pode ficar: o programa antigo não a lê.
+
+## Configurações do aparelho (`20270103090000_pdv_configuracoes_do_aparelho`)
+
+Acrescenta as colunas `PdvPreferencias.permanecerNaMesa`, `PdvPreferencias.exibirPosicaoNaMesa` (as duas com padrão) e
+`PdvItemPedido.posicao` (opcional). Nada é apagado nem alterado: para voltar, basta o código anterior; as colunas podem
+ficar, o programa antigo não as lê.
