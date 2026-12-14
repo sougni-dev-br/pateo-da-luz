@@ -138,6 +138,15 @@ describe("procurar versão nova", () => {
     expect(existsSync(join(pasta, "baixados", "1.2.0"))).toBe(false);
   });
 
+  it("depois da troca, não oferece a versão que já está instalada, mesmo antes de procurar de novo", async () => {
+    await montar({ instalada: "1.0.0" }).procurador.procurar();
+
+    // O programa voltou já na versão nova; o pacote ainda está em `baixados` (o atualizador não apaga mais).
+    const estado = await montar({ instalada: "1.2.0" }).procurador.estado();
+
+    expect(estado.disponivel).toBeNull();
+  });
+
   it("recusa assinatura de outra chave, sem baixar nada", async () => {
     servidor.chave = outras.privada;
     const { procurador, pedidos } = montar();
@@ -303,7 +312,8 @@ describe("cópia guardada e estado (revisão de segurança do U3)", () => {
     const estado = await procurador.procurar();
 
     expect(pedidos).toEqual([]);
-    expect(estado.disponivel?.versao).toBe("1.2.0");
+    // A 1.2.0 já está instalada: não se oferece, mas o que está guardado fica como estava.
+    expect(estado.disponivel).toBeNull();
     expect(readFileSync(join(pasta, "estado.json"), "utf8")).toBe(antes);
     expect(existsSync(pastaDoPacote())).toBe(true);
   });

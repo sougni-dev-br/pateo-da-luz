@@ -106,8 +106,9 @@ export function criarProcurador({ config, versaoInstalada, chavePublica, rede, a
     await rename(temporario, arquivoDoEstado);
   }
 
-  /** O que já estava baixado só vale se o arquivo ainda está lá. */
-  const aindaBaixado = (d: Disponivel | null) => (d && existsSync(pacoteDa(d.versao)) ? d : null);
+  /** O que já estava baixado só vale se o arquivo ainda está lá e a versão é posterior à instalada (logo depois da
+   * troca o pacote continua na pasta, até a próxima procura). */
+  const aindaBaixado = (d: Disponivel | null) => (d && compararVersoes(d.versao, versaoInstalada) > 0 && existsSync(pacoteDa(d.versao)) ? d : null);
   const publico = ({ ultimaProcura, ultimoErro, disponivel }: Guardado): EstadoDaAtualizacao => ({ ultimaProcura, ultimoErro, disponivel: aindaBaixado(disponivel) });
 
   /** Pacote, manifesto e assinatura guardados são exatamente os de agora? Qualquer diferença baixa de novo. */
