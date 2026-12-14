@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { registrarModulosNovos } from "./modules/avisos/modulos-novos.service.js";
 import { initBaileys } from "./modules/notifications/baileys.service.js";
 import { startNoventaNoveCronScheduler } from "./modules/integrations/delivery/noventa-nove/noventa-nove-cron.service.js";
+import { iniciarAvisosDeExperiencia } from "./modules/payroll/experiencia.service.js";
 import { iniciarExpurgoFichas } from "./modules/payroll/ficha-cadastral-expurgo.js";
 import { iniciarExpurgoFotosDeDesperdicio } from "./modules/waste/waste-photo-expurgo.js";
 
@@ -41,6 +42,9 @@ app.listen(env.port, () => {
 
   // LGPD: ficha cadastral cancelada ou vencida some 90 dias depois (dados e fotos). Uma vez por dia.
   iniciarExpurgoFichas();
+
+  // Prazos de experiência: avisa quem cuida de Pessoas antes de cada vencimento.
+  iniciarAvisosDeExperiencia();
 
   // Fotos de desperdício com mais de 90 dias saem; o lançamento fica. Uma vez por dia.
   iniciarExpurgoFotosDeDesperdicio();

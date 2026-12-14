@@ -1,0 +1,69 @@
+import { request } from "./client";
+
+export type SituacaoExperiencia = "EM_ANDAMENTO" | "DECIDIR" | "VENCIDO" | "EFETIVADO" | "ENCERRAR" | "DESLIGADO" | "DISPENSADO";
+export type DecisaoExperiencia = "PRORROGAR" | "EFETIVAR" | "ENCERRAR";
+
+export type AvaliacaoExperiencia = {
+  etapa: 1 | 2;
+  pontualidade: number | null;
+  qualidade: number | null;
+  equipe: number | null;
+  postura: number | null;
+  comentario: string | null;
+  decisao: DecisaoExperiencia | null;
+  autor: string | null;
+  em: string;
+};
+
+export type LinhaExperiencia = {
+  employeeId: string;
+  nome: string;
+  apelido: string | null;
+  cargo: string | null;
+  setor: string | null;
+  tipo: "REGISTRADO" | "TESTE";
+  inicio: string;
+  dias1: number;
+  dias2: number;
+  dispensado: boolean;
+  observacao: string | null;
+  ajustado: boolean;
+  situacao: SituacaoExperiencia;
+  etapa: 1 | 2;
+  decisao: DecisaoExperiencia | null;
+  fim: string;
+  fim1: string;
+  fim2: string | null;
+  decidirAte: string;
+  diasRestantes: number;
+  saidaAnterior: string | null; diasAntesDoRegistro: number;
+  indenizacaoSeDesligarHoje: number | null;
+  desligamento: string | null;
+  avaliacoes: AvaliacaoExperiencia[];
+};
+
+export type ListaExperiencia = {
+  hoje: string;
+  linhas: LinhaExperiencia[];
+  fora: Array<{ employeeId: string; nome: string; tipo: "REGISTRADO" | "TESTE" }>;
+};
+
+export type IndicadoresExperiencia = {
+  de: string;
+  ate: string;
+  faltas: string[];
+  atestados: string[];
+  atrasos: { dias: number; minutos: number } | null;
+  ocorrencias: Array<{ data: string; tipo: string; descricao: string }>;
+};
+
+export type PrazosExperiencia = { inicio: string; dias1: number; dias2: number; dispensado: boolean; observacao: string | null };
+export type DadosAvaliacao = Pick<AvaliacaoExperiencia, "pontualidade" | "qualidade" | "equipe" | "postura" | "comentario" | "decisao">;
+
+const gravar = (corpo: unknown): RequestInit => ({ method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+
+export const getExperiencias = () => request<ListaExperiencia>("/payroll/experiencia");
+export const getIndicadoresExperiencia = (id: string) => request<IndicadoresExperiencia>(`/payroll/experiencia/${id}/indicadores`);
+export const salvarPrazosExperiencia = (id: string, prazos: PrazosExperiencia) => request<LinhaExperiencia>(`/payroll/experiencia/${id}`, gravar(prazos));
+export const salvarAvaliacaoExperiencia = (id: string, etapa: 1 | 2, dados: DadosAvaliacao) =>
+  request<LinhaExperiencia>(`/payroll/experiencia/${id}/avaliacao/${etapa}`, gravar(dados));

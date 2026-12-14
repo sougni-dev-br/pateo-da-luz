@@ -8,6 +8,7 @@ export const ROTAS_RH = {
   ferias: "/rh/ferias",
   brindes: "/rh/brindes",
   ocorrencias: "/rh/ocorrencias",
+  experiencia: "/rh/experiencia",
   gorjeta: "/rh/gorjeta",
   rescisoes: "/rh/rescisoes",
   folha: "/rh/folha",

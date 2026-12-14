@@ -1,4 +1,4 @@
-import { KeyRound, Megaphone, ShieldMinus, Sparkles, UserCog, type LucideIcon } from "lucide-react";
+import { Hourglass, KeyRound, Megaphone, ShieldMinus, Sparkles, UserCog, type LucideIcon } from "lucide-react";
 import type { TipoDoAviso } from "../../api/avisos";
 
 const ICONES: Record<TipoDoAviso, LucideIcon> = {
@@ -6,7 +6,8 @@ const ICONES: Record<TipoDoAviso, LucideIcon> = {
   PERMISSION_GRANTED: KeyRound,
   PERMISSION_REVOKED: ShieldMinus,
   PROFILE_CHANGED: UserCog,
-  ANNOUNCEMENT: Megaphone
+  ANNOUNCEMENT: Megaphone,
+  DEADLINE: Hourglass
 };
 
 export function IconeDoAviso({ tipo }: { tipo: TipoDoAviso }) {
