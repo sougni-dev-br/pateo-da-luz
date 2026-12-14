@@ -5966,6 +5966,8 @@ model PdvItemPedido {
   acrescimoRateado   Decimal              @default(0) @db.Decimal(14, 2)
   taxaServicoRateada Decimal              @default(0) @db.Decimal(14, 2)
   observacao         String?
+  /// Lugar na mesa de quem pediu (1 a 99); sai na comanda de produção.
+  posicao            Int?
   status             PdvItemStatus        @default(ATIVO)
   /// Item dado pela casa: sai de graça (desconto do próprio valor) e continua na nota.
   cortesia           Boolean              @default(false)
@@ -6723,6 +6725,10 @@ model PdvPreferencias {
   pessoa             PdvPessoa @relation(fields: [pessoaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// Falso: o mapa esconde as mesas livres (a mesa livre ainda abre pelo número).
   mostrarMesasLivres Boolean   @default(true)
+  /// Falso: depois de enviar o pedido de uma mesa ou comanda, a tela volta ao mapa.
+  permanecerNaMesa       Boolean   @default(true)
+  /// Pede, no lançamento, a posição (lugar) de quem fez o pedido.
+  exibirPosicaoNaMesa    Boolean   @default(false)
   atualizadoEm       DateTime  @default(now()) @updatedAt
 }
 

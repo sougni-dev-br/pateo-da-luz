@@ -4,6 +4,7 @@
 import type { PdvImpressaoTipo, PdvUnidade, Prisma } from "@prisma/client";
 
 import { prisma } from "../../../config/database.js";
+import { avisarMudanca } from "../aovivo.js";
 import { conflito, invalido, naoEncontrado, violouUnico, type Autor } from "../pdv.erros.js";
 import { pessoas } from "../pessoas.service.js";
 import { auditar } from "../trilha.service.js";
@@ -21,6 +22,7 @@ export type ItemParaComanda = {
   unidade: PdvUnidade;
   descricaoVendida: string;
   observacao: string | null;
+  posicao?: number | null;
   modificadores: Array<{ descricao: string }>;
 };
 
@@ -75,7 +77,7 @@ const conteudoDe = (g: ComandaGravada): ConteudoDaComanda => montarComanda({ ...
 
 const itemDaComanda = (i: ItemParaComanda): ItemDaComanda & { id: string } => ({
   id: i.id, quantidade: i.quantidade.toString(), unidade: i.unidade, descricao: i.descricaoVendida,
-  modificadores: i.modificadores.map((m) => m.descricao), observacao: i.observacao,
+  modificadores: i.modificadores.map((m) => m.descricao), observacao: i.observacao, posicao: i.posicao ?? null,
 });
 
 async function nomeDe(autor: Autor) {
@@ -228,6 +230,8 @@ export async function imprimirUma(id: string, { segundaVia = false } = {}): Prom
     const motivo = safeErrorMessage(erro, String(erro));
     // 2ª via que falha não desfaz a primeira impressão.
     await prisma.pdvImpressao.update({ where: { id }, data: { status: segunda ? "IMPRESSA" : "FALHOU", ultimoErro: motivo } });
+    // A falha acontece depois da resposta: sem o aviso, o mapa só saberia na próxima mudança.
+    avisarMudanca();
     return "FALHOU";
   }
 }

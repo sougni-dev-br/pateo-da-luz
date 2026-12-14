@@ -24,7 +24,7 @@ describe("tela de venda", () => {
   test("tela cheia com o digitador; os atalhos ficam no menu, que fecha ao tocar fora e com Esc", async () => {
     vi.mocked(pdv.estado).mockResolvedValue(estado);
     vi.mocked(pdv.mapa).mockResolvedValue({ mesas: [], avulsas: [] } as never);
-    vi.mocked(pdv.preferencias).mockResolvedValue({ mostrarMesasLivres: true });
+    vi.mocked(pdv.preferencias).mockResolvedValue({ mostrarMesasLivres: true, permanecerNaMesa: true, exibirPosicaoNaMesa: false });
     render(<MemoryRouter><Pdv /></MemoryRouter>);
     await screen.findByText("Caixa principal");
     expect(document.querySelector(".pdv-venda")).not.toBeNull();

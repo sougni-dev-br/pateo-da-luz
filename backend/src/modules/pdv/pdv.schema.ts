@@ -91,6 +91,7 @@ export const lancarItensSchema = z.object({
     quantidade,
     modificadorIds: z.array(id).max(20).default([]),
     observacao: texto(140).optional(),
+    posicao: z.number().int().min(1).max(99).optional(),
   })).min(1, "nenhum item").max(50, "itens demais de uma vez"),
 });
 
@@ -307,7 +308,11 @@ export const configuracaoSchema = z.object({
 });
 
 /** Preferências da pessoa: manda só o que mudou. */
-export const preferenciasSchema = z.object({ mostrarMesasLivres: z.boolean().optional() }).strict();
+export const preferenciasSchema = z.object({
+  mostrarMesasLivres: z.boolean().optional(),
+  permanecerNaMesa: z.boolean().optional(),
+  exibirPosicaoNaMesa: z.boolean().optional(),
+}).strict();
 
 export const vazioSchema = z.object({}).passthrough().transform(() => ({}));
 export const pessoasSchema = z.object({ clientId, pessoas: z.number().int().min(1).max(99) });

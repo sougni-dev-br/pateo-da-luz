@@ -869,18 +869,25 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
   });
 
   test("preferências: cada pessoa tem as suas, no aparelho e no ERP; sem nada salvo, o padrão", async () => {
+    const PADRAO = { mostrarMesasLivres: true, permanecerNaMesa: true, exibirPosicaoNaMesa: false };
     const pc = ap(aparelho.salao);
     await pc.post("/identificar", { operadorId: USUARIOS.caixa.id, senha: SENHA_CAIXA }).expect(200);
-    expect((await pc.get("/preferencias").expect(200)).body).toEqual({ mostrarMesasLivres: true });
-    expect((await pc.post("/preferencias", { mostrarMesasLivres: false }).expect(200)).body).toEqual({ mostrarMesasLivres: false });
+    expect((await pc.get("/preferencias").expect(200)).body).toEqual({ ...PADRAO, mostrarMesasLivres: true });
+    expect((await pc.post("/preferencias", { mostrarMesasLivres: false }).expect(200)).body).toEqual({ ...PADRAO, mostrarMesasLivres: false });
     // A mesma pessoa pelo ERP vê o que salvou no aparelho; outra pessoa continua no padrão.
-    expect((await como("caixa").get("/pdv/preferencias").expect(200)).body).toEqual({ mostrarMesasLivres: false });
-    expect((await como("gerente").get("/pdv/preferencias").expect(200)).body).toEqual({ mostrarMesasLivres: true });
+    expect((await como("caixa").get("/pdv/preferencias").expect(200)).body).toEqual({ ...PADRAO, mostrarMesasLivres: false });
+    expect((await como("gerente").get("/pdv/preferencias").expect(200)).body).toEqual({ ...PADRAO, mostrarMesasLivres: true });
     // Corpo vazio não apaga nada; campo desconhecido ou tipo errado é recusado.
-    expect((await como("caixa").post("/pdv/preferencias", {}).expect(200)).body).toEqual({ mostrarMesasLivres: false });
+    expect((await como("caixa").post("/pdv/preferencias", {}).expect(200)).body).toEqual({ ...PADRAO, mostrarMesasLivres: false });
     await como("caixa").post("/pdv/preferencias", { mostrarMesasLivres: "não" }).expect(400);
     await como("caixa").post("/pdv/preferencias", { outra: true }).expect(400);
-    expect((await como("caixa").post("/pdv/preferencias", { mostrarMesasLivres: true }).expect(200)).body).toEqual({ mostrarMesasLivres: true });
+    expect((await como("caixa").post("/pdv/preferencias", { mostrarMesasLivres: true }).expect(200)).body).toEqual({ ...PADRAO, mostrarMesasLivres: true });
+    // As três configurações do aparelho: cada uma muda sozinha.
+    expect((await como("caixa").post("/pdv/preferencias", { permanecerNaMesa: false }).expect(200)).body).toEqual({ ...PADRAO, permanecerNaMesa: false });
+    expect((await como("caixa").post("/pdv/preferencias", { exibirPosicaoNaMesa: true }).expect(200)).body)
+      .toEqual({ ...PADRAO, permanecerNaMesa: false, exibirPosicaoNaMesa: true });
+    await como("caixa").post("/pdv/preferencias", { exibirPosicaoNaMesa: "sim" }).expect(400);
+    await como("caixa").post("/pdv/preferencias", { permanecerNaMesa: true, exibirPosicaoNaMesa: false }).expect(200);
     await pc.post("/identificar", { operadorId: USUARIOS.gerente.id, senha: PIN }).expect(200);
   });
 

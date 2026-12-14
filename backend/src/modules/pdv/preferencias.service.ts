@@ -1,11 +1,17 @@
 import { prisma } from "../../config/database.js";
 
 /** Preferências de tela da pessoa do PDV. Só aparência: não muda permissão, venda nem caixa, e não vai à trilha. */
-export type Preferencias = { mostrarMesasLivres: boolean };
+export type Preferencias = {
+  mostrarMesasLivres: boolean;
+  permanecerNaMesa: boolean;
+  exibirPosicaoNaMesa: boolean;
+};
 
-export const PREFERENCIAS_PADRAO: Preferencias = { mostrarMesasLivres: true };
+export const PREFERENCIAS_PADRAO: Preferencias = {
+  mostrarMesasLivres: true, permanecerNaMesa: true, exibirPosicaoNaMesa: false,
+};
 
-const CAMPOS = { mostrarMesasLivres: true } as const;
+const CAMPOS = { mostrarMesasLivres: true, permanecerNaMesa: true, exibirPosicaoNaMesa: true } as const;
 
 /** As preferências de quem está operando; sem nada salvo, o padrão. */
 export async function minhasPreferencias(pessoaId: string): Promise<Preferencias> {

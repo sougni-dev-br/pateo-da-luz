@@ -5,7 +5,9 @@ import { Dialog } from "../../components/ui/Dialog";
 import { Alert, Switch } from "../../design-system";
 import { mensagemDe } from "./useAcao";
 
-export const PREFERENCIAS_PADRAO: Preferencias = { mostrarMesasLivres: true };
+export const PREFERENCIAS_PADRAO: Preferencias = {
+  mostrarMesasLivres: true, permanecerNaMesa: true, exibirPosicaoNaMesa: false,
+};
 
 /**
  * Preferências de quem está operando. `lidas` diz se a primeira leitura já terminou (bem ou mal): a tela espera por
@@ -49,22 +51,33 @@ export function usePreferencias() {
     }
   };
 
-  return { prefs, mudar, erro, salvando, lidas, recarregar };
+  /** Outra pessoa assumiu o aparelho: volta ao padrão até a leitura dela chegar. */
+  const esquecer = useCallback(() => { versao.current += 1; setPrefs(PREFERENCIAS_PADRAO); setErro(null); }, []);
+
+  return { prefs, mudar, erro, salvando, lidas, recarregar, esquecer };
 }
 
 type Props = { aberto: boolean; aoFechar: () => void } & ReturnType<typeof usePreferencias>;
 
+const OPCOES: Array<{ chave: keyof Preferencias; titulo: string; explica: string }> = [
+  { chave: "mostrarMesasLivres", titulo: "Mostrar as mesas livres no mapa", explica: "Escondidas, a mesa livre continua abrindo pelo número, no campo Mesa nº." },
+  { chave: "permanecerNaMesa", titulo: "Permanecer na mesa após enviar o pedido", explica: "Desligado, a tela volta às mesas depois de lançar. No balcão continua na conta." },
+  { chave: "exibirPosicaoNaMesa", titulo: "Exibir posição na mesa", explica: "Ao lançar, escolha o lugar de quem pediu. Ele sai na comanda de produção." },
+];
+
 export function DialogoDePreferencias({ aberto, aoFechar, prefs, mudar, erro, salvando }: Props) {
   return (
-    <Dialog open={aberto} onOpenChange={(a) => !a && aoFechar()} title="Minhas preferências" description="Valem para você, no ERP e em qualquer aparelho do PDV." size="sm">
-      <div className="pdv-preferencia">
-        <div>
-          <strong id="pref-mesas-livres">Mostrar as mesas livres no mapa</strong>
-          <p className="pdv-muted">Escondidas, a mesa livre continua abrindo pelo número, no campo Mesa nº.</p>
+    <Dialog open={aberto} onOpenChange={(a) => !a && aoFechar()} title="Configurações" description="Valem para você, no ERP e em qualquer aparelho do PDV." size="sm">
+      {OPCOES.map(({ chave, titulo, explica }) => (
+        <div key={chave} className="pdv-preferencia">
+          <div>
+            <strong id={`pref-${chave}`}>{titulo}</strong>
+            <p className="pdv-muted">{explica}</p>
+          </div>
+          <Switch checked={prefs[chave]} disabled={salvando} aria-labelledby={`pref-${chave}`}
+            onChange={(ligado) => void mudar({ [chave]: ligado })} />
         </div>
-        <Switch checked={prefs.mostrarMesasLivres} disabled={salvando} aria-labelledby="pref-mesas-livres"
-          onChange={(mostrar) => void mudar({ mostrarMesasLivres: mostrar })} />
-      </div>
+      ))}
       {erro && <Alert tone="error">{erro}</Alert>}
     </Dialog>
   );

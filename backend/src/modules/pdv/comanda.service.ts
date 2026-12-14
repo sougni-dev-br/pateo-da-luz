@@ -21,7 +21,7 @@ export async function mapa() {
       include: {
         pedidos: {
           where: { status: { in: ["ABERTO", "AGUARDANDO_NOTA", "DIVIDIDA"] } },
-          select: { id: true, status: true, total: true, partes: { where: { status: { not: "SUBSTITUIDA" } }, select: { status: true } }, _count: { select: { itens: { where: { status: "ATIVO" } } } } },
+          select: { id: true, status: true, total: true, impressoes: { where: { status: { in: ["FALHOU", "SEM_IMPRESSORA"] } }, select: { id: true }, take: 1 }, partes: { where: { status: { not: "SUBSTITUIDA" } }, select: { status: true } }, _count: { select: { itens: { where: { status: "ATIVO" } } } } },
         },
       },
     }),
@@ -29,6 +29,7 @@ export async function mapa() {
   const visao = (c: (typeof comandas)[number]) => ({
     id: c.id, numero: c.numero, status: c.status, pessoas: c.pessoas, abertaEm: c.abertaEm,
     pedidoId: c.pedidos[0]?.id ?? null, aguardandoNota: c.pedidos[0]?.status === "AGUARDANDO_NOTA", total: comoTexto(c.pedidos[0]?.total ?? 0), itens: c.pedidos[0]?._count.itens ?? 0,
+    producaoParada: (c.pedidos[0]?.impressoes.length ?? 0) > 0,
     // Conta dividida: quantas partes já fecharam ("Dividida · 1 de 3").
     divisao: c.pedidos[0]?.status === "DIVIDIDA"
       ? { partes: c.pedidos[0].partes.length, concluidas: c.pedidos[0].partes.filter((p) => p.status === "CONCLUIDA").length }
@@ -236,9 +237,9 @@ export async function juntarComandas(destinoId: string, dados: { clientId: strin
     if (origem.descontoTipo || !origem.acrescimoValor.isZero() || origem.taxaServicoRemovida !== destino.taxaServicoRemovida) {
       throw conflito("A comanda de origem tem desconto, acréscimo ou serviço diferente desta. Desfaça esses ajustes antes de juntar.");
     }
-    await tx.pdvItemPedido.updateMany({ where: { pedidoId: origem.id }, data: { pedidoId: destino.id } });
+    await tx.pdvItemPedido.updateMany({ where: { pedidoId: origem.id }, data: { pedidoId: destino.id, posicao: null } });
     aImprimir = await avisarMudancaDeMesa(tx, {
-      chave: dados.clientId, de: origem, para: destino, itens: origem.itens.filter((i) => i.status === "ATIVO"), autor, motivo: dados.motivo,
+      chave: dados.clientId, de: origem, para: destino, itens: origem.itens.filter((i) => i.status === "ATIVO").map((i) => ({ ...i, posicao: null })), autor, motivo: dados.motivo,
     });
     await recalcular(tx, origem.id);
     await recalcular(tx, destino.id);

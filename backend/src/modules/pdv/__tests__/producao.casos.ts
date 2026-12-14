@@ -109,6 +109,37 @@ export function casosDaProducao(como: Como, ids: Record<string, string>, supervi
       expect(conta.impressoesPendentes).toEqual([expect.objectContaining({ ambiente: "Bar", tipo: "PRODUCAO", status: "SEM_IMPRESSORA" })]);
     });
 
+    test("posição na mesa: vai no item e na comanda de produção; transferir para outra conta apaga", async () => {
+      const pedido = await contaAberta();
+      for (const posicao of [0, 100, 1.5, "2"]) {
+        await c().post(`/pdv/pedidos/${pedido}/itens`, { itens: [{ clientId: uid(), produtoId: local.risoto, quantidade: 1, posicao }] }).expect(400);
+      }
+      const lancado = (await c().post(`/pdv/pedidos/${pedido}/itens`, { itens: [
+        { clientId: uid(), produtoId: local.risoto, quantidade: 1, posicao: 1 },
+        { clientId: uid(), produtoId: local.risoto, quantidade: 1, posicao: 3, observacao: "sem queijo" },
+        { clientId: uid(), produtoId: ids.suco, quantidade: 1 },
+      ] }).expect(201)).body;
+      await assentar(pedido);
+      expect(lancado.itens.map((i: { posicao: number | null }) => i.posicao)).toEqual([1, 3, null]);
+      const saida = impressas.at(-1)!.texto;
+      expect(saida).toContain("Posição 1");
+      expect(saida).toContain("Posição 3");
+
+      const destino = await contaAberta();
+      const { comanda } = (await c().get(`/pdv/pedidos/${destino}`).expect(200)).body;
+      await c().post(`/pdv/itens/${lancado.itens[1].id}/transferir`, { clientId: uid(), comandaDestinoId: comanda.id, motivo: "mudou de lugar" }).expect(200);
+      await assentar(destino);
+      const movido = await prisma.pdvItemPedido.findUniqueOrThrow({ where: { id: lancado.itens[1].id }, select: { pedidoId: true, posicao: true } });
+      expect(movido).toEqual({ pedidoId: destino, posicao: null });
+      expect(impressas.at(-1)!.texto).not.toContain("Posição");
+
+      // Juntar contas também apaga: as posições de uma mesa não valem na outra.
+      const daOrigem = (await c().get(`/pdv/pedidos/${pedido}`).expect(200)).body;
+      await c().post(`/pdv/comandas/${comanda.id}/juntar`, { clientId: uid(), origemId: daOrigem.comanda.id, motivo: "sentaram juntos" }).expect(200);
+      await assentar(destino);
+      expect(await prisma.pdvItemPedido.count({ where: { pedidoId: destino, posicao: { not: null } } })).toBe(0);
+    });
+
     test("produção: cancelar item já enviado vira perda e sai a comanda de cancelamento; item sem produção não imprime", async () => {
       const pedido = local.pedido;
       const conta = (await c().get(`/pdv/pedidos/${pedido}`).expect(200)).body;
@@ -142,6 +173,8 @@ export function casosDaProducao(como: Como, ids: Record<string, string>, supervi
       ]);
 
       // A rotina não tenta de novo antes da espera; depois, sim.
+      const noMapa = (await c().get("/pdv/mapa").expect(200)).body;
+      expect(noMapa.avulsas.find((x: { pedidoId: string }) => x.pedidoId === pedido)).toMatchObject({ producaoParada: true });
       falhar = null;
       await imprimirPendentes(Date.now());
       expect((await prisma.pdvImpressao.findUniqueOrThrow({ where: { id: falhou.id } })).status).toBe("FALHOU");

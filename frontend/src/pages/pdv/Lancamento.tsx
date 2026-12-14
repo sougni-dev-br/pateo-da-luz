@@ -9,6 +9,8 @@ import { ContaDoPedido, quantidadeDoItem } from "./ContaDoPedido";
 import { DialogosDaConta, type Dialogo } from "./DialogosDaConta";
 import { Fechamento } from "./Fechamento";
 import { useImpressaoDaPreConta } from "./ImpressaoPreConta";
+import { usePreferencias } from "./MinhasPreferencias";
+import { PosicoesDaMesa } from "./PosicoesDaMesa";
 import { PessoasDaConta } from "./PessoasDaConta";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { Rascunho, valorDaLinha, type LinhaDoRascunho } from "./Rascunho";
@@ -25,6 +27,8 @@ type Props = {
   aoTrocarDeConta: (pedidoId: string) => void;
   /** Quem está lançando, no aparelho pareado: o botão de trocar fica no topo da conta. */
   acoesDoTopo?: ReactNode;
+  /** Quem está operando, no aparelho pareado: trocou a pessoa, valem as configurações dela. */
+  operadorId?: string;
 };
 
 /** Teclas do PDV. As de função valem até dentro do campo de busca; as outras, só fora dos campos. Exportada para teste. */
@@ -65,7 +69,7 @@ function motivoSemItens(status: string) {
   return `Esta conta está ${status === "FECHADO" ? "fechada" : "cancelada"}: não aceita itens.`;
 }
 
-export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, acoesDoTopo }: Props) {
+export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, acoesDoTopo, operadorId }: Props) {
   const celular = useCelular();
   // A grade de nomes abre por cima da tela: a folha da conta sai da frente (o rascunho fica).
   useEffect(() => {
@@ -86,6 +90,15 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
   const avisoRef = useRef<HTMLDivElement>(null);
   const { ocupado, erro, setErro, rodar } = useAcao();
   const { imprimir, portal } = useImpressaoDaPreConta();
+  const { prefs, recarregar: recarregarPreferencias, esquecer: esquecerPreferencias } = usePreferencias();
+  // Lugar de quem está pedindo: vale para os próximos produtos tocados.
+  const [posicao, setPosicao] = useState<number | null>(null);
+  useEffect(() => { esquecerPreferencias(); setPosicao(null); void recarregarPreferencias(); }, [operadorId, esquecerPreferencias, recarregarPreferencias]);
+  // Resposta que chega depois de a tela ter saído desta conta não pode fechar a que está aberta.
+  const montado = useRef(true);
+  useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
+  const comPosicao = prefs.exibirPosicaoNaMesa && Boolean(pedido?.comanda.mesa);
+  const posicaoDoProximo = comPosicao ? posicao : null;
 
   // O aviso fica no topo da conta: com a página rolada (rascunho comprido), ele vem para a vista.
   const mostrarAviso = useCallback(() => avisoRef.current?.scrollIntoView?.({ block: "nearest" }), []);
@@ -94,7 +107,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
   useEffect(() => { if (rascunho.length === 0) setErro((atual) => (atual === AVISO_DO_RASCUNHO ? null : atual)); }, [rascunho.length, setErro]);
 
   const carregar = useCallback(() => rodar(async () => setPedido(await pdv.pedido(pedidoId))), [pedidoId, rodar]);
-  useEffect(() => { setPedido(null); setRascunho([]); setPainel("conta"); void carregar(); }, [carregar]);
+  useEffect(() => { setPedido(null); setRascunho([]); setPosicao(null); setPainel("conta"); void carregar(); }, [carregar]);
   // Ao vivo: outra pessoa mexeu nesta conta (lançou, pagou, transferiu). Relê calado; durante uma ação daqui, quem
   // atualiza é a resposta dela. O rascunho não é tocado.
   // Só vale a resposta da conta que está na tela e se nada foi gravado daqui enquanto ela vinha: uma leitura atrasada
@@ -123,13 +136,23 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
 
   const escolher = useCallback((produto: ProdutoDoCatalogo, quantidade = 1) => {
     setRascunho((atual) => {
-      const igual = atual.find((l) => l.produto.id === produto.id && l.modificadorIds.length === 0 && !l.observacao && produto.tipo !== "PESO");
+      const igual = atual.find((l) => l.produto.id === produto.id && l.modificadorIds.length === 0 && !l.observacao && l.posicao === posicaoDoProximo && produto.tipo !== "PESO");
       if (igual) return atual.map((l) => (l === igual ? { ...l, clientId: novoClientId(), quantidade: Math.min(999, l.quantidade + quantidade) } : l));
-      return [...atual, { chave: novoClientId(), clientId: novoClientId(), produto, quantidade: produto.tipo === "PESO" ? 0 : Math.min(999, quantidade), modificadorIds: [], observacao: "" }];
+      return [...atual, { chave: novoClientId(), clientId: novoClientId(), produto, quantidade: produto.tipo === "PESO" ? 0 : Math.min(999, quantidade), modificadorIds: [], observacao: "", posicao: posicaoDoProximo }];
     });
     // O peso é digitado na conta: no celular ela fica recolhida, então abre.
     if (produto.tipo === "PESO") setAbaMobile("conta");
-  }, []);
+  }, [posicaoDoProximo]);
+
+  // "Permanecer na mesa" desligado: enviado o pedido de uma mesa ou comanda, volta ao mapa. O balcão ainda vai receber,
+  // e comanda que não saiu segura a tela para o aviso ser visto.
+  const voltarDepoisDeEnviar = useCallback((conta: Pedido) => {
+    const deMesa = Boolean(conta.comanda.mesa) || conta.comanda.cartao != null;
+    const naoSaiu = (conta.impressoesPendentes ?? []).some((i) => i.status === "FALHOU" || i.status === "SEM_IMPRESSORA");
+    if (prefs.permanecerNaMesa || !deMesa || naoSaiu || !montado.current || conta.id !== contaNaTela.current) return false;
+    aoVoltar();
+    return true;
+  }, [prefs.permanecerNaMesa, aoVoltar]);
 
   const lancar = useCallback(async () => {
     if (!pedido || rascunho.length === 0 || ocupado) return;
@@ -138,15 +161,20 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
       clientId: l.clientId, produtoId: l.produto.id, modificadorIds: l.modificadorIds,
       quantidade: l.produto.tipo === "PESO" ? l.quantidade.toFixed(3) : String(l.quantidade),
       observacao: l.observacao.trim() || undefined,
+      ...(l.posicao ? { posicao: l.posicao } : {}),
     }));
     const atualizado = await rodar(() => pdv.lancar(pedido.id, itens));
-    if (atualizado) { setPedido(atualizado); setRascunho([]); setAbaMobile("produtos"); buscaRef.current?.focus(); return; }
+    if (atualizado) {
+      setPedido(atualizado); setRascunho([]); setPosicao(null); setAbaMobile("produtos");
+      if (!voltarDepoisDeEnviar(atualizado)) buscaRef.current?.focus();
+      return;
+    }
     // Falhou: a gravação pode ter chegado ao servidor. Relê a conta para o operador ver o que entrou;
     // reenviar o rascunho igual não duplica (mesmo clientId), e mudar a linha gera um clientId novo.
     // A recusa pode ser um produto que esgotou agora: o cardápio é relido.
     void pdv.catalogo().then(setCatalogo).catch(() => undefined);
     void pdv.pedido(pedido.id).then(setPedido).catch(() => undefined);
-  }, [pedido, rascunho, ocupado, rodar, setErro]);
+  }, [pedido, rascunho, ocupado, rodar, setErro, voltarDepoisDeEnviar]);
 
   // A comanda foi juntada em outra: o pedido daqui foi cancelado, segue para o destino.
   const atualizar = useCallback((proximo: Pedido) => {
@@ -307,7 +335,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
           {aberto && (
             <div className="pdv-acoes-conta">
               <Botao variante="secundario" icone={<ChefHat size={18} aria-hidden />} disabled={ocupado || naoEnviados.length === 0}
-                onClick={() => void rodar(async () => setPedido(await pdv.enviar(pedido.id, naoEnviados)))}>
+                onClick={() => void rodar(async () => { const enviado = await pdv.enviar(pedido.id, naoEnviados); setPedido(enviado); voltarDepoisDeEnviar(enviado); })}>
                 Enviar para produção{naoEnviados.length ? ` (${naoEnviados.length})` : ""}
               </Botao>
               <Botao variante="secundario" icone={<Printer size={18} aria-hidden />} onClick={preConta} disabled={ocupado}>Pré-conta (F2)</Botao>
@@ -358,6 +386,7 @@ export function Lancamento({ pedidoId, configuracao, aoVoltar, aoTrocarDeConta, 
         {!contaEmFolha && <div className="pdv-coluna-conta">{conta}</div>}
         {(!celular || painel === "conta") && (
           <div className="pdv-coluna-produtos">
+            {aberto && comPosicao && <PosicoesDaMesa pessoas={pedido.comanda.pessoas} escolhida={posicao} aoEscolher={setPosicao} />}
             {aberto ? (
               <Catalogo ref={buscaRef} catalogo={catalogo} erro={erroCatalogo} desabilitado={ocupado} aoEscolher={escolher} aoEnterVazio={() => void lancar()}
                 aoMarcarEsgotado={catalogo?.podeEsgotar ? (p, esgotado) => void rodar(async () => { await pdv.esgotado(p.id, esgotado); setCatalogo(await pdv.catalogo()); }) : undefined} />

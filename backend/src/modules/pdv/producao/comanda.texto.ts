@@ -9,6 +9,8 @@ export type ItemDaComanda = {
   descricao: string;
   modificadores: string[];
   observacao: string | null;
+  /** Lugar na mesa; comandas gravadas antes não têm o campo. */
+  posicao?: number | null;
 };
 
 export type DadosDaComanda = {
@@ -77,6 +79,7 @@ export function montarComanda(d: DadosDaComanda): ConteudoDaComanda {
   ];
   for (const item of d.itens) {
     for (const l of quebrar(`${quantidadeNaComanda(item.quantidade, item.unidade)} ${item.descricao}`, COLUNAS, "   ")) linhas.push({ texto: l, grande: false });
+    if (item.posicao) linhas.push({ texto: `    Posição ${item.posicao}` });
     for (const m of item.modificadores) for (const l of quebrar(`+ ${m}`, COLUNAS - 4, "  ")) linhas.push({ texto: `    ${l}` });
     if (item.observacao) for (const l of quebrar(`Obs: ${item.observacao}`, COLUNAS - 4, "  ")) linhas.push({ texto: `    ${l}` });
   }

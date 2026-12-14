@@ -241,7 +241,7 @@ function Atendimento({ eu, identificado, rotina, aoMenu, balcao }: {
         ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} diaDoTurno={estado.turno.dataOperacional} identificando={Boolean(pedeIdentificacao)} abaInicial={rotina === "cupons" ? "cupons" : undefined}
             aoAbrirConta={(pedidoId) => { setContaAberta(pedidoId); setSaiuDoCaixa(quem.operadorId); }} />
         : estado.sessao && (contaAberta
-        ? <Lancamento pedidoId={contaAberta} configuracao={estado.configuracao} aoVoltar={() => setContaAberta(null)} aoTrocarDeConta={setContaAberta} acoesDoTopo={quemLanca} />
+        ? <Lancamento pedidoId={contaAberta} configuracao={estado.configuracao} aoVoltar={() => setContaAberta(null)} aoTrocarDeConta={setContaAberta} acoesDoTopo={quemLanca} operadorId={quem.operadorId} />
         : <MapaDeMesas key={quem.operadorId} sessaoId={estado.sessao.id} podeVender aoAbrirConta={setContaAberta}
             abrirBalcao={abrirBalcao} aoTomarBalcao={() => setAbrirBalcao(false)} balcao={balcao} />)}
       {grade}

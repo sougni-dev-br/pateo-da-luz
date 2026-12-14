@@ -16,6 +16,12 @@ describe("comanda de produção", () => {
     expect(texto).toContain("2 x Picanha na chapa\n    + Ao ponto\n    Obs: sem cebola");
   });
 
+  test("posição na mesa sai embaixo do item; sem posição, nada muda", () => {
+    const item = { quantidade: "1.0000", unidade: "UN" as const, descricao: "Risoto", modificadores: [], observacao: null };
+    const texto = comoTextoSimples(montarComanda({ tipo: "PRODUCAO", ambiente: "Cozinha", mesa: 2, comanda: 1, quem: null, em: EM, itens: [{ ...item, posicao: 4 }, item] }));
+    expect(texto).toContain("1 x Risoto\n    Posição 4\n1 x Risoto\n");
+  });
+
   test("balcão, peso em kg e cancelamento com motivo", () => {
     const texto = comoTextoSimples(montarComanda({
       tipo: "CANCELAMENTO", ambiente: "Buffet", mesa: null, comanda: 7, quem: null, em: EM, motivo: "cliente desistiu",
