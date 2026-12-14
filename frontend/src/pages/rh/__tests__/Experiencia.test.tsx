@@ -16,7 +16,7 @@ import { marcasDaBarra } from "../experiencia/experienciaTela";
 
 // Pessoa fictícia na prorrogação, a 10 dias do fim.
 const linha: LinhaExperiencia = {
-  employeeId: "p1", nome: "Maria Exemplo", apelido: null, cargo: "Cozinheira", setor: null, tipo: "REGISTRADO",
+  employeeId: "p1", nome: "Maria Exemplo", apelido: null, cargo: "Cozinheira", setor: null, 
   inicio: "2026-09-17", dias1: 45, dias2: 45, dispensado: false, observacao: null, ajustado: false,
   situacao: "DECIDIR", etapa: 2, decisao: null, fim: "2026-12-15", fim1: "2026-10-31", fim2: "2026-12-15", decidirAte: "2026-12-15",
   saidaAnterior: null, diasRestantes: 10, diasAntesDoRegistro: 30, indenizacaoSeDesligarHoje: 433.33, desligamento: null, avaliacoes: [],

@@ -52,22 +52,21 @@ experienciaRouter.put("/:employeeId", async (request, response) => {
   if (!pessoa) return response.status(404).json({ message: "Funcionário não encontrado." });
 
   const antes = contratoDa(pessoa);
-  const tipo = pessoa.modality === "CLT" ? "REGISTRADO" as const : "TESTE" as const;
-  if (tipo === "TESTE" && dados.data.dias2 > 0) return response.status(400).json({ message: "Teste sem registro não tem prorrogação." });
-  if (antes?.derivado && antes.derivado > somarDias(dados.data.inicio, dados.data.dias1 + dados.data.dias2)) {
+  if (!antes) return response.status(404).json({ message: "Sem data de registro no cadastro: informe a admissão em carteira." });
+  if (antes.derivado > somarDias(dados.data.inicio, dados.data.dias1 + dados.data.dias2)) {
     return response.status(400).json({ message: "Com esse início, o prazo acaba antes da admissão no cadastro. Confira a data." });
   }
-  const atual = antes?.gravado ?? null;
+  const atual = antes.gravado;
   const valores = {
     inicio: paraData(dados.data.inicio), dias1: dados.data.dias1, dias2: dados.data.dias2,
-    inicioManual: dados.data.inicio !== antes?.derivado,
+    inicioManual: dados.data.inicio !== antes.derivado,
     dispensado: dados.data.dispensado ?? false, observacao: dados.data.observacao || null,
     updatedById: sessao.id, updatedByName: sessao.name,
   };
   await prisma.$transaction(async (tx) => {
     const salvo = atual
       ? await tx.experienciaContrato.update({ where: { id: atual.id }, data: valores })
-      : await tx.experienciaContrato.create({ data: { employeeId: pessoa.id, tipo, ...valores } });
+      : await tx.experienciaContrato.create({ data: { employeeId: pessoa.id, tipo: "REGISTRADO", ...valores } });
     await auditLog({ userId: sessao.id, action: "EXPERIENCIA_PRAZOS", entity: "ExperienciaContrato", entityId: salvo.id, previousValue: atual, newValue: dados.data, ...auditoria(request) }, tx);
   });
   avisarPrazosDeExperiencia().catch((error) => console.error("[experiencia] avisos falharam:", error));
@@ -102,7 +101,7 @@ experienciaRouter.put("/:employeeId/avaliacao/:etapa", async (request, response)
     const atual = contrato.gravado;
     const contratoId = atual?.id ?? (await tx.experienciaContrato.create({
       data: {
-        employeeId: pessoa.id, tipo: contrato.tipo, inicio: paraData(contrato.inicio), dias1: contrato.dias1, dias2: contrato.dias2,
+        employeeId: pessoa.id, tipo: "REGISTRADO", inicio: paraData(contrato.inicio), dias1: contrato.dias1, dias2: contrato.dias2,
         updatedById: sessao.id, updatedByName: sessao.name,
       },
     })).id;

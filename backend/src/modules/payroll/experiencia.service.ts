@@ -9,7 +9,7 @@ import {
   PADRAO, decidirAte, diasEntre, indenizacaoAntecipada, marcoDoAviso, situacaoDoContrato, somarDias, type Decisao, type Etapa,
 } from "./experiencia.js";
 
-// Quem entra sozinho na lista: admitido há no máximo tantos dias (90 de experiência + 30 para ver o desfecho).
+// Quem entra sozinho na lista: registrado há no máximo tantos dias (90 de experiência + 30 para ver o desfecho).
 const JANELA_DIAS = 120;
 
 const isoDia = (d: Date) => d.toISOString().slice(0, 10);
@@ -17,7 +17,7 @@ const paraData = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
 const selecao = {
   id: true, firstName: true, lastName: true, displayName: true, position: true, sector: true, modality: true,
-  admissionDate: true, admissaoCarteira: true, inicioGorjeta: true, terminationDate: true, baseSalary: true, isActive: true,
+  admissionDate: true, admissaoCarteira: true, terminationDate: true, baseSalary: true, isActive: true,
   vinculos: { where: { deletedAt: null, saida: { not: null } }, select: { saida: true } },
   contratosExperiencia: { orderBy: { inicio: "desc" as const }, include: { avaliacoes: { orderBy: { etapa: "asc" as const } } } },
 };
@@ -35,41 +35,45 @@ function saidaAntesDe(p: Pessoa, data: string): string | null {
 }
 
 /**
- * O contrato que vale: o gravado ou, sem ele, o calculado pela admissão com o prazo padrão. Linha gravada de outro
- * vínculo (era teste e foi registrado, ou saiu e voltou depois do prazo) fica como histórico e não vale mais.
+ * A data de registro em carteira do vínculo atual. Só quem a tem no cadastro está em experiência: quem não é
+ * registrado fica de fora, e data anterior a uma saída (voltou e ninguém atualizou) é do vínculo passado.
+ */
+function registroAtual(p: Pessoa): string | null {
+  if (p.modality !== "CLT" || !p.admissaoCarteira) return null;
+  const registro = isoDia(p.admissaoCarteira);
+  const antigo = !p.terminationDate && (p.vinculos ?? []).some((v) => v.saida && isoDia(v.saida) >= registro);
+  return antigo ? null : registro;
+}
+
+/**
+ * O contrato que vale: o gravado ou, sem ele, o calculado pelo registro com o prazo padrão. Linha gravada de outro
+ * vínculo (saiu e voltou depois do prazo) fica como histórico e não vale mais.
  */
 export function contratoDa(p: Pessoa) {
-  const tipo = p.modality === "CLT" ? "REGISTRADO" as const : "TESTE" as const;
-  const data = tipo === "REGISTRADO" ? p.admissaoCarteira ?? p.admissionDate : p.admissionDate;
-  const derivado = data ? isoDia(data) : null;
-  const saida = derivado ? saidaAntesDe(p, derivado) : null;
+  const derivado = registroAtual(p);
+  if (!derivado) return null;
+  const saida = saidaAntesDe(p, derivado);
   const gravado = p.contratosExperiencia.find(
-    (c) => c.tipo === tipo
-      && !(derivado && derivado > somarDias(isoDia(c.inicio), c.dias1 + c.dias2))
+    (c) => c.tipo === "REGISTRADO"
+      && derivado <= somarDias(isoDia(c.inicio), c.dias1 + c.dias2)
       // Decisão do vínculo anterior não vale para quem foi readmitido.
       && !(saida && isoDia(c.inicio) <= saida),
   );
   if (gravado) {
-    // Sem data escolhida à mão, vale a do cadastro: o registro em carteira costuma chegar depois.
-    const inicio = gravado.inicioManual ? isoDia(gravado.inicio) : derivado ?? isoDia(gravado.inicio);
+    // Sem data escolhida à mão, vale a do cadastro, que pode ter sido corrigida depois.
+    const inicio = gravado.inicioManual ? isoDia(gravado.inicio) : derivado;
     return {
-      tipo, inicio, derivado, dias1: gravado.dias1, dias2: gravado.dias2, dispensado: gravado.dispensado,
+      inicio, derivado, dias1: gravado.dias1, dias2: gravado.dias2, dispensado: gravado.dispensado,
       observacao: gravado.observacao, ajustado: true, gravado,
     };
   }
-  if (!derivado) return null;
-  const dias = tipo === "REGISTRADO" ? PADRAO : { dias1: PADRAO.dias1, dias2: 0 };
-  return { tipo, inicio: derivado, derivado, ...dias, dispensado: false, observacao: null, ajustado: false, gravado: null };
+  return { inicio: derivado, derivado, ...PADRAO, dispensado: false, observacao: null, ajustado: false, gravado: null };
 }
 
 export function entraNaLista(p: Pessoa, hoje: string): boolean {
   const contrato = contratoDa(p);
   // Inativado sem data de saída não tem prazo para cuidar.
   if (!contrato || (!p.isActive && !p.terminationDate)) return false;
-  // Teste sem registro que o dono já colocou na gorjeta está decidido, mesmo com nota gravada.
-  const naGorjeta = p.inicioGorjeta && isoDia(p.inicioGorjeta) <= hoje && isoDia(p.inicioGorjeta) >= contrato.inicio;
-  const vaiSair = contrato.gravado?.avaliacoes.some((a) => a.decisao === "ENCERRAR");
-  if (contrato.tipo === "TESTE" && naGorjeta && !vaiSair) return false;
   return contrato.ajustado || diasEntre(contrato.inicio, hoje) <= JANELA_DIAS;
 }
 
@@ -94,8 +98,8 @@ export function linhaDa(p: Pessoa, hoje: string, comSalario = false) {
     ...contrato,
     ...situacao,
     // Trabalhou antes do registro: a contabilidade precisa saber, porque a experiência pode ser contestada.
-    diasAntesDoRegistro: contrato.tipo === "REGISTRADO" && inicioReal && inicioReal < contrato.inicio ? diasEntre(inicioReal, contrato.inicio) : 0,
-    indenizacaoSeDesligarHoje: contrato.tipo === "REGISTRADO" ? indenizacaoAntecipada(salario, situacao.diasRestantes) : null,
+    diasAntesDoRegistro: inicioReal && inicioReal < contrato.inicio ? diasEntre(inicioReal, contrato.inicio) : 0,
+    indenizacaoSeDesligarHoje: indenizacaoAntecipada(salario, situacao.diasRestantes),
     desligamento: p.terminationDate ? isoDia(p.terminationDate) : null,
     saidaAnterior: saidaAntesDe(p, contrato.inicio),
     avaliacoes: avaliacoes.map((a) => ({
@@ -111,8 +115,8 @@ export async function listarExperiencias(hoje = hojeEmSaoPaulo(), comSalario = f
   const pessoas = await buscarPessoas({});
   const linhas = pessoas.filter((p) => entraNaLista(p, hoje)).map((p) => linhaDa(p, hoje, comSalario)!);
   const fora = pessoas
-    .filter((p) => p.isActive && !p.terminationDate && !entraNaLista(p, hoje))
-    .map((p) => ({ employeeId: p.id, nome: nomeCompleto(p), tipo: p.modality === "CLT" ? "REGISTRADO" : "TESTE" }));
+    .filter((p) => p.isActive && !p.terminationDate && contratoDa(p) && !entraNaLista(p, hoje))
+    .map((p) => ({ employeeId: p.id, nome: nomeCompleto(p) }));
   return {
     hoje,
     linhas: linhas.sort((a, b) => a.fim.localeCompare(b.fim) || a.nome.localeCompare(b.nome, "pt-BR")),
@@ -173,7 +177,7 @@ const dataBr = (iso: string) => iso.split("-").reverse().join("/");
 
 function textoDoAviso(l: LinhaExperiencia, marco: string, hoje: string) {
   const nome = l.apelido ?? l.nome;
-  const oQue = l.tipo === "TESTE" ? "o período de teste (sem registro)" : l.etapa === 2 ? "a prorrogação da experiência" : "a experiência";
+  const oQue = l.etapa === 2 ? "a prorrogação da experiência" : "a experiência";
   const OQue = oQue.charAt(0).toUpperCase() + oQue.slice(1);
   if (l.decisao === "ENCERRAR" && marco === "vencido") {
     return { title: `${nome}: prazo venceu sem rescisão lançada`, body: `A decisão foi não continuar, mas ${oQue} terminou em ${dataBr(l.fim)} sem rescisão lançada. O contrato pode ter passado a prazo indeterminado: fale com a contabilidade.` };

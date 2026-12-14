@@ -68,15 +68,21 @@ describe("listarExperiencias", () => {
   });
 
   test("admitido há muito tempo fica de fora e pode ser incluído à mão", async () => {
-    db.employee.findMany.mockResolvedValue([pessoa({ admissionDate: d("2024-01-01"), admissaoCarteira: null })]);
+    db.employee.findMany.mockResolvedValue([pessoa({ admissionDate: d("2024-01-01"), admissaoCarteira: d("2024-01-01") })]);
     const lista = await listarExperiencias("2026-12-19");
     expect(lista.linhas).toEqual([]);
-    expect(lista.fora).toEqual([{ employeeId: "p1", nome: "Maria Exemplo", tipo: "REGISTRADO" }]);
+    expect(lista.fora).toEqual([{ employeeId: "p1", nome: "Maria Exemplo" }]);
   });
 
-  test("teste sem registro já na gorjeta está decidido", async () => {
-    db.employee.findMany.mockResolvedValue([pessoa({ modality: "NAO_CLT", admissaoCarteira: null, admissionDate: d("2026-12-01"), inicioGorjeta: d("2026-12-10") })]);
-    expect((await listarExperiencias("2026-12-19")).linhas).toEqual([]);
+  test.each([
+    ["sem registro em carteira", { modality: "NAO_CLT", admissaoCarteira: null }],
+    ["CLT sem a data de registro no cadastro", { admissaoCarteira: null }],
+    ["registro antigo de quem saiu e voltou", { vinculos: [{ saida: d("2026-10-10") }] }],
+  ])("não entra nem na lista nem em quem pode ser incluído: %s", async (_caso, over) => {
+    db.employee.findMany.mockResolvedValue([pessoa(over)]);
+    const lista = await listarExperiencias("2026-12-05");
+    expect(lista.linhas).toEqual([]);
+    expect(lista.fora).toEqual([]);
   });
 });
 
@@ -101,11 +107,6 @@ describe("avisarPrazosDeExperiencia", () => {
     });
   });
 
-  test("o texto do teste sem registro concorda no masculino", async () => {
-    db.employee.findMany.mockResolvedValue([pessoa({ modality: "NAO_CLT", admissaoCarteira: null, admissionDate: d("2026-11-03") })]);
-    await avisarPrazosDeExperiencia("2026-12-14");
-    expect(vi.mocked(notifyUsers).mock.calls[0][1].body).toMatch(/^O período de teste \(sem registro\) termina em 17\/12\/2026\./);
-  });
 
   const corpo = () => vi.mocked(notifyUsers).mock.calls[0][1].body;
   const registrada = (inicio: string, over: Record<string, unknown> = {}) =>
@@ -122,7 +123,7 @@ describe("avisarPrazosDeExperiencia", () => {
 
   test("fim no domingo: no fim de semana não diz que é hoje o último dia", async () => {
     // 45 dias a partir de 29/10 terminam no domingo 13/12; o último dia útil foi 11/12.
-    db.employee.findMany.mockResolvedValue([registrada("2026-10-29", { modality: "NAO_CLT", admissaoCarteira: null })]);
+    db.employee.findMany.mockResolvedValue([registrada("2026-10-29", {})]);
     await avisarPrazosDeExperiencia("2026-12-12");
     expect(vi.mocked(notifyUsers).mock.calls[0][1].title).toContain("o último dia útil para decidir já passou");
     expect(corpo()).toContain("11/12/2026");
@@ -171,13 +172,6 @@ describe("auditoria: quem entra na lista e o que pode ser gravado", () => {
     id: "c1", tipo: "TESTE", inicio: d("2026-11-01"), inicioManual: false, dias1: 45, dias2: 0, dispensado: false, observacao: null,
     avaliacoes: [{ etapa: 1, decisao: null, updatedAt: d("2026-11-10") }], ...over,
   });
-  const teste = (over: Record<string, unknown> = {}) =>
-    pessoa({ modality: "NAO_CLT", admissaoCarteira: null, admissionDate: d("2026-11-01"), ...over });
-
-  test("teste que já entrou na gorjeta sai da lista mesmo com nota gravada", async () => {
-    db.employee.findMany.mockResolvedValue([teste({ inicioGorjeta: d("2026-12-01"), contratosExperiencia: [linhaDe({})] })]);
-    expect((await listarExperiencias("2026-12-14")).linhas).toEqual([]);
-  });
 
   test("readmitido não herda a decisão do vínculo anterior e é avisado disso", async () => {
     const antigo = linhaDe({ tipo: "REGISTRADO", inicio: d("2026-09-01"), dias2: 45, avaliacoes: [{ etapa: 1, decisao: "ENCERRAR", updatedAt: d("2026-10-01") }] });
@@ -191,19 +185,20 @@ describe("auditoria: quem entra na lista e o que pode ser gravado", () => {
     expect(db.experienciaContrato.create).not.toHaveBeenCalled();
   });
 
-  test("teste sem registro não aceita prorrogação", async () => {
-    db.employee.findMany.mockResolvedValue([teste()]);
-    const r = await request(app).put("/payroll/experiencia/p1").send({ inicio: "2026-11-01", dias1: 45, dias2: 45 });
-    expect(r.status).toBe(400);
+  test("não grava prazo para quem não tem data de registro", async () => {
+    db.employee.findMany.mockResolvedValue([pessoa({ admissaoCarteira: null })]);
+    const r = await request(app).put("/payroll/experiencia/p1").send({ inicio: "2026-09-17", dias1: 45, dias2: 45 });
+    expect(r.status).toBe(404);
+    expect(db.experienciaContrato.create).not.toHaveBeenCalled();
   });
 
   test("indicadores só de quem está na lista", async () => {
-    db.employee.findMany.mockResolvedValue([pessoa({ admissionDate: d("2024-01-01"), admissaoCarteira: null })]);
+    db.employee.findMany.mockResolvedValue([pessoa({ admissionDate: d("2024-01-01"), admissaoCarteira: d("2024-01-01") })]);
     expect((await request(app).get("/payroll/experiencia/p1/indicadores")).status).toBe(404);
   });
 
   test("quem só vê não recebe os nomes de fora da lista", async () => {
-    db.employee.findMany.mockResolvedValue([pessoa({ admissionDate: d("2024-01-01"), admissaoCarteira: null })]);
+    db.employee.findMany.mockResolvedValue([pessoa({ admissionDate: d("2024-01-01"), admissaoCarteira: d("2024-01-01") })]);
     vi.mocked(userHasPermission).mockResolvedValue(false);
     expect((await request(app).get("/payroll/experiencia")).body.fora).toEqual([]);
   });

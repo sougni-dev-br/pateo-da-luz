@@ -3063,7 +3063,7 @@ model Employee {
   admissionDate          DateTime?
   // Data de registro na carteira (vem do extrato da contabilidade). Pode ser depois do
   // início real (admissionDate): quem começa sem registro, em teste ou recebendo seguro.
-  // Só informativo: gorjeta, VT e escala contam pelo admissionDate.
+  // Gorjeta, VT e escala contam pelo admissionDate; a rotina Experiência conta por esta data.
   admissaoCarteira       DateTime?                  @db.Date
   // Início do 13º: quando a contagem de avos RECOMEÇA (ex.: rescisão formal e a pessoa seguiu trabalhando sem registro).
   // Vazio = conta pelo início real (admissionDate). Só vale para o 13º de quem não é CLT; vale o que for mais recente.

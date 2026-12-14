@@ -93,7 +93,6 @@ export function Ficha({ linha, podeEditar, ocupado, onAvaliar, onPrazos, rascunh
           Já trabalhou aqui antes (saiu em {diaBr(linha.saidaAnterior)}). Nova experiência para quem volta pode ser contestada (CLT art. 452): confirme com a contabilidade.
         </Alert>
       )}
-      {linha.tipo === "TESTE" && <Alert tone="warning">Período de teste sem carteira assinada: não há contrato de experiência que proteja a empresa.</Alert>}
       {linha.indenizacaoSeDesligarHoje !== null && linha.situacao !== "DESLIGADO" && (
         <p className="ex-custo">
           Desligar hoje, antes do fim: indenização estimada de <strong>{moeda(linha.indenizacaoSeDesligarHoje)}</strong> (metade dos dias que faltam,
@@ -112,7 +111,7 @@ export function Ficha({ linha, podeEditar, ocupado, onAvaliar, onPrazos, rascunh
       )}
 
       <form className="ex-avaliacao" onSubmit={(e) => { e.preventDefault(); void onAvaliar(linha.etapa, form); }}>
-        <h4>{linha.tipo === "TESTE" ? "Avaliação do teste" : linha.etapa === 2 ? "Avaliação da prorrogação" : "Avaliação do primeiro período"}</h4>
+        <h4>{linha.etapa === 2 ? "Avaliação da prorrogação" : "Avaliação do primeiro período"}</h4>
         <div className="ex-notas">
           {CRITERIOS.map((c) => (
             <fieldset key={c.chave} disabled={!podeEditar}>
@@ -154,7 +153,7 @@ export function Ficha({ linha, podeEditar, ocupado, onAvaliar, onPrazos, rascunh
         </div>
       </form>
 
-      {ajustando && <FormPrazos semProrrogacao={linha.tipo === "TESTE"} inicial={linha} ocupado={ocupado} onSalvar={async (d) => { if (await onPrazos(d)) setAjustando(false); }} />}
+      {ajustando && <FormPrazos inicial={linha} ocupado={ocupado} onSalvar={async (d) => { if (await onPrazos(d)) setAjustando(false); }} />}
     </div>
   );
 }
