@@ -60,6 +60,16 @@ describe("roteiro do administrador", () => {
     expect(ps).toContain('"$raiz\\protegido\\backups"');
     expect(ps).toContain('"$raiz\\protegido\\logs"');
   });
+  it("a pasta do certificado é escrita só por administradores; o programa lê", () => {
+    expect(ps).toContain('Fechar "$raiz\\certificado" @("${conta}:(OI)(CI)RX")');
+  });
+  it("o firewall abre só a porta do HTTPS, para a rede local, fora das redes públicas", () => {
+    const regra = ps.split("\n").find((l) => l.startsWith("New-NetFirewallRule"))!;
+    expect(regra).toContain("-LocalPort 3443");
+    expect(regra).toContain("-RemoteAddress LocalSubnet");
+    expect(regra).toContain("-Profile Private,Domain");
+    expect(ps).not.toMatch(/-LocalPort (3401|5432)/);
+  });
   it("só a conta do serviço pode ler e disparar a tarefa; confere a conta instalada e falha alto", () => {
     expect(ps).toContain("(A;;GRGX;;;$sid)");
     expect(ps).toContain("SetSecurityDescriptor");
