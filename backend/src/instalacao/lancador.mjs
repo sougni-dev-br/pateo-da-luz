@@ -66,7 +66,9 @@ function principal() {
   const entrada = process.argv[2] ?? "loja";
   const { versao, pasta, programa, node } = caminhosDaVersao(raiz, readFileSync(join(raiz, "atual.json"), "utf8"), existsSync, process.platform, entrada);
 
-  const logs = join(raiz, "dados", "logs");
+  // O atualizador roda como SYSTEM: o registro dele fica onde a conta do serviço não escreve (senão um atalho plantado
+  // em `dados` faria o SYSTEM gravar em qualquer arquivo do computador).
+  const logs = entrada === "atualizador" ? join(raiz, "protegido", "logs") : join(raiz, "dados", "logs");
   mkdirSync(logs, { recursive: true });
   const log = createWriteStream(join(logs, `${entrada}-${new Date().toISOString().slice(0, 10)}.log`), { flags: "a" });
   log.write(`${new Date().toISOString()} ligando a versão ${versao}\n`);

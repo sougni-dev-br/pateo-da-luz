@@ -153,7 +153,7 @@ $soma = (Get-FileHash -Algorithm SHA256 -LiteralPath $winsw).Hash.ToLower()
 if ($soma -ne '${WINSW_SHA256}') { throw "WinSW-x64.exe com SHA-256 diferente do esperado ($soma). Nada foi instalado." }
 
 # 2. Pastas.
-foreach ($p in @($raiz, "$raiz\\versoes", "$raiz\\dados", "$raiz\\dados\\logs", "$raiz\\node", $atualizacao, "$atualizacao\\baixados", "$atualizacao\\estado", $backups)) {
+foreach ($p in @($raiz, "$raiz\\versoes", "$raiz\\dados", "$raiz\\dados\\logs", "$raiz\\node", $atualizacao, "$atualizacao\\baixados", "$atualizacao\\estado", $backups, "$raiz\\protegido", "$raiz\\protegido\\backups", "$raiz\\protegido\\logs")) {
   New-Item -ItemType Directory -Force -Path $p | Out-Null
 }
 
@@ -170,6 +170,7 @@ Fechar "$raiz\\dados" @("\${conta}:(OI)(CI)M")  # logs; nada que o SYSTEM leia f
 Fechar $backups @("\${conta}:(OI)(CI)M")
 Fechar $atualizacao @("\${conta}:(OI)(CI)M")
 Fechar "$atualizacao\\estado" @("\${conta}:(OI)(CI)RX")  # só o atualizador escreve aqui
+Fechar "$raiz\\protegido" @()  # backups da atualização e registro do atualizador: nem a leitura é do programa
 
 # 4. Arquivos de instalação.
 Copy-Item -LiteralPath (Join-Path $aqui 'lancador.mjs') -Destination "$raiz\\lancador.mjs" -Force

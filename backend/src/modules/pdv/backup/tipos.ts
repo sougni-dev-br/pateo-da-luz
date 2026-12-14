@@ -18,7 +18,19 @@ export const esquemaDoBackup = z.object({
 }).strict();
 export type InfoDoBackup = z.infer<typeof esquemaDoBackup>;
 
-export type ConfigDoBackup = { pasta: string; copia: string | null };
+export type LocalDoBackup = { pasta: string; copia: string | null };
+
+/**
+ * `pasta` é a que o programa da loja escreve (o backup diário). `protegida` é a que só o atualizador (SYSTEM) e o
+ * administrador escrevem: nela ficam os backups que um deles faz e depois restaura, para o programa não poder
+ * trocá-los nem plantar um atalho onde o SYSTEM vai escrever.
+ */
+export type ConfigDoBackup = LocalDoBackup & { protegida?: LocalDoBackup };
+
+export const localDoMotivo = (config: ConfigDoBackup, motivo: Motivo): LocalDoBackup => (motivo === "diario" ? config : config.protegida ?? config);
+
+/** O motivo está no nome do arquivo; nome fora do formato cai na pasta comum, onde a conferência o recusa. */
+export const motivoDoNome = (arquivo: string): Motivo => (NOME_DO_BACKUP.exec(arquivo)?.[1] as Motivo | undefined) ?? "diario";
 
 /** O instante que o nome do arquivo diz (AAAAMMDDTHHMMSSZ). O nome é o que manda: o manifesto ao lado não tem como mentir sobre ele. */
 export function instanteDoNome(arquivo: string): string {

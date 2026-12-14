@@ -55,6 +55,11 @@ describe("roteiro do administrador", () => {
     expect(ps).toContain('Fechar $raiz @("${conta}:(OI)(CI)RX")');
     expect(ps).toContain('Fechar "$raiz\\dados" @("${conta}:(OI)(CI)M")');
   });
+  it("a pasta protegida é só de SYSTEM e administradores", () => {
+    expect(ps).toContain('Fechar "$raiz\\protegido" @()');
+    expect(ps).toContain('"$raiz\\protegido\\backups"');
+    expect(ps).toContain('"$raiz\\protegido\\logs"');
+  });
   it("só a conta do serviço pode ler e disparar a tarefa; confere a conta instalada e falha alto", () => {
     expect(ps).toContain("(A;;GRGX;;;$sid)");
     expect(ps).toContain("SetSecurityDescriptor");

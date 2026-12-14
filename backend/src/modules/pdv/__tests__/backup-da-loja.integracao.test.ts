@@ -3,7 +3,7 @@
 // Sem o Docker ou sem a imagem postgres:16, o teste é pulado.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fazerBackup, listarBackups, type Dependencias } from "../backup/backup.js";
 import { executarProgramaDoPg, type Executar } from "../backup/executar.js";
-import { restaurarBackup } from "../backup/restaurar.js";
+import { conferirScriptDeRestauracao, restaurarBackup } from "../backup/restaurar.js";
 
 const IMAGEM = "postgres:16";
 const temDocker = () => {
@@ -54,6 +54,8 @@ describe.skipIf(!DOCKER)("backup com o PostgreSQL de verdade", { timeout: 180_00
     espacoLivre: async () => 10 * 1024 ** 3,
     tamanhoDoBanco: async () => 10 * 1024 ** 2,
     env: { ...process.env },
+    // A temporária padrão fica fora da pasta montada no contêiner.
+    pastaTemporaria: raiz,
   });
 
   beforeAll(() => {
@@ -107,6 +109,23 @@ describe.skipIf(!DOCKER)("backup com o PostgreSQL de verdade", { timeout: 180_00
     // Desfaz a restauração.
     await restaurarBackup(antesDeRestaurar.arquivo, { ...dependencias(), contarMovimento: async () => ({ pedidos: 0, pagamentos: 0, notas: 0, turnos: 0 }) });
     expect(sql("select count(*) from pedido where id = 9")).toBe("1");
+  });
+
+  it("o script que o pg_restore gera entra em modo restrito, e nele o psql não roda comando de programa", async () => {
+    const { info } = await fazerBackup("diario", dependencias());
+    await executar("pg_restore", ["--no-owner", "--no-acl", "--file", join(pasta, "conferir.sql"), join(pasta, info.arquivo)], { ...process.env, PGPASSWORD: senhaDoServidor });
+    const script = readFileSync(join(pasta, "conferir.sql"), "utf8");
+    await expect(conferirScriptDeRestauracao(join(pasta, "conferir.sql"))).resolves.toBeUndefined();
+
+    // O que um backup adulterado tentaria: um comando do psql no meio de uma linha, onde o filtro não olha.
+    writeFileSync(join(pasta, "ataque.sql"), script.replace(/^(\\restrict .*)$/m, "$1\nSELECT 1; \\! touch /dump/invadido"));
+    expect(() => noContenedor("psql", "-U", "postgres", "-d", nomeDoBanco, "--no-psqlrc", "--set", "ON_ERROR_STOP=1", "--file", "/dump/backups/ataque.sql")).toThrow();
+    expect(existsSync(join(raiz, "invadido"))).toBe(false);
+
+    // Controle: sem o modo restrito o mesmo comando rodaria; é ele que segura.
+    writeFileSync(join(pasta, "sem-restricao.sql"), "SELECT 1; \\! touch /dump/invadido\n");
+    noContenedor("psql", "-U", "postgres", "-d", nomeDoBanco, "--no-psqlrc", "--file", "/dump/backups/sem-restricao.sql");
+    expect(existsSync(join(raiz, "invadido"))).toBe(true);
   });
 
   it("com movimento depois do backup, recusa e o banco segue intacto", async () => {

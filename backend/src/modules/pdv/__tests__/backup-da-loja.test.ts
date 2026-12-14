@@ -26,6 +26,8 @@ let n = 0;
 let chamadas: Chamada[];
 let falhas: { dump?: string; lista?: string; restore?: string; listaVazia?: boolean; versaoDoBanco?: string };
 let relogio: Date;
+let scriptGerado: string;
+const SCRIPT_BOM = "--\n-- PostgreSQL database dump\n--\n\n\\restrict k3y\nSELECT 1;\n\\unrestrict k3y\n";
 
 /** pg_dump de mentira: escreve o arquivo que recebeu em --file. */
 const executar: Executar = async (programa, args, env) => {
@@ -46,7 +48,7 @@ const executar: Executar = async (programa, args, env) => {
     return falhas.listaVazia ? "  \n" : `; Archive created\n; Dumped from database version: ${falhas.versaoDoBanco ?? "16.4"}\n; Dumped by pg_dump version: 16.4\n3; 1259 TABLE public pedido\n`;
   }
   if (args.includes("--file")) {
-    writeFileSync(args[args.indexOf("--file") + 1], "-- script de restauração");
+    writeFileSync(args[args.indexOf("--file") + 1], scriptGerado);
     return "";
   }
   if (falhas.restore) throw new ErroDeBackup(falhas.restore);
@@ -73,6 +75,7 @@ beforeEach(() => {
   copia = join(raiz, `copia-${n}`);
   chamadas = [];
   falhas = {};
+  scriptGerado = SCRIPT_BOM;
   relogio = new Date("2026-01-10T15:30:45.000Z");
 });
 
@@ -284,7 +287,7 @@ describe("restaurar", () => {
     expect(r.restaurado.arquivo).toBe(feito.arquivo);
     expect(r.guardaDoEstadoAnterior.info.motivo).toBe("antes-de-restaurar");
     const gerouScript = chamadas.find((c) => c.programa === "pg_restore" && c.args.includes("--file"))!;
-    expect(gerouScript.args.at(-1)).toMatch(/\.restauracao-[^\\/]+[\\/]backup\.dump$/);
+    expect(gerouScript.args.at(-1)).toMatch(/shine-restauracao-[^\\/]+[\\/]backup\.dump$/);
     // Aplica numa transação só: "apagar o schema e recriar" mais o conteúdo do backup. Nada de --clean, que deixaria
     // para trás o que foi criado depois do backup.
     const restaurou = chamadas.find((c) => c.programa === "psql")!;
@@ -379,11 +382,11 @@ describe("restaurar", () => {
 describe("script de restauração", () => {
   const conferir = async (conteudo: string) => {
     const arquivo = join(raiz, `script-${++n}.sql`);
-    writeFileSync(arquivo, conteudo);
+    writeFileSync(arquivo, conteudo.startsWith("\\restrict") ? conteudo : `\\restrict k3y\n${conteudo}\\unrestrict k3y\n`);
     return conferirScriptDeRestauracao(arquivo);
   };
 
-  it("aceita SQL comum, blocos COPY com dados estranhos e \\restrict", async () => {
+  it("aceita SQL comum, blocos COPY com dados estranhos, dentro do modo restrito", async () => {
     await expect(conferir("\\restrict abc123\nCREATE TABLE a(x text);\nCOPY public.a (x) FROM stdin;\n\\! não é comando, é dado\n\\N\n\\.\nSELECT 1;\n\\unrestrict abc123\n")).resolves.toBeUndefined();
   });
 
@@ -395,6 +398,71 @@ describe("script de restauração", () => {
     ["COPY para programa", "COPY a TO PROGRAM 'calc.exe';\n"],
   ])("recusa %s", async (_nome, conteudo) => {
     await expect(conferir(conteudo)).rejects.toThrow(/não é de dados/);
+  });
+});
+
+describe("modo restrito do psql", () => {
+  const conferir = async (conteudo: string) => {
+    const arquivo = join(raiz, `script-${++n}.sql`);
+    writeFileSync(arquivo, conteudo);
+    return conferirScriptDeRestauracao(arquivo);
+  };
+
+  it.each([
+    ["sem \\restrict (pg_restore antigo)", "-- dump\nSELECT 1;\n"],
+    ["com SQL antes do \\restrict", "SELECT 1;\n\\restrict k\n\\unrestrict k\n"],
+    ["que sai do modo restrito no meio", "\\restrict k\n\\unrestrict k\nSELECT 1;\n\\unrestrict k\n"],
+    ["que não fecha o modo restrito", "\\restrict k\nSELECT 1;\n"],
+    ["que fecha com outra chave", "\\restrict k\nSELECT 1;\n\\unrestrict x\n"],
+  ])("recusa script %s", async (_nome, conteudo) => {
+    await expect(conferir(conteudo)).rejects.toThrow(/Não vou restaurar/);
+  });
+});
+
+describe("pasta protegida (só o atualizador e o administrador escrevem)", () => {
+  let protegida: string;
+  let segundaProtegida: string;
+  const comProtegida = () => montar({ config: { pasta, copia, protegida: { pasta: protegida, copia: segundaProtegida } } });
+  beforeEach(() => {
+    protegida = join(raiz, `protegido-${n}`);
+    segundaProtegida = join(raiz, `copia-protegida-${n}`);
+  });
+
+  it("guarda o antes-de-atualizar nela e na segunda cópia dela; o diário segue na pasta do programa", async () => {
+    const { info: antes } = await fazerBackup("antes-de-atualizar", comProtegida());
+    const { info: diario } = await fazerBackup("diario", comProtegida());
+
+    expect(readdirSync(protegida)).toContain(antes.arquivo);
+    expect(readdirSync(segundaProtegida)).toContain(antes.arquivo);
+    expect(readdirSync(pasta)).not.toContain(antes.arquivo);
+    expect(readdirSync(pasta)).toContain(diario.arquivo);
+    expect(readdirSync(copia)).not.toContain(antes.arquivo);
+  });
+
+  it("um antes-de-atualizar plantado na pasta do programa não vale", async () => {
+    const { info } = await fazerBackup("antes-de-atualizar", montar({}, false));
+
+    await expect(restaurarBackup(info.arquivo, { ...comProtegida(), contarMovimento: async () => SEM_MOVIMENTO })).rejects.toThrow(/Não achei/);
+    expect(chamadas.some((c) => c.programa === "psql")).toBe(false);
+  });
+
+  it("os arquivos que o psql lê ficam fora da pasta que o programa escreve", async () => {
+    const { info } = await fazerBackup("diario", comProtegida());
+    chamadas = [];
+    relogio = new Date("2026-01-10T16:00:00.000Z");
+
+    await restaurarBackup(info.arquivo, { ...comProtegida(), contarMovimento: async () => SEM_MOVIMENTO });
+
+    const lidos = chamadas.find((c) => c.programa === "psql")!.args.filter((_a, i, todos) => todos[i - 1] === "--file");
+    expect(lidos).toHaveLength(2);
+    for (const arquivo of lidos) expect(arquivo.startsWith(pasta)).toBe(false);
+  });
+
+  it("a configuração tira a pasta protegida da pasta de instalação", () => {
+    const { config } = configDoBackup({ PDV_BACKUP_DIR: "/loja/backups", PDV_BACKUP_COPIA_DIR: "/d/copia", PDV_BACKUP_COPIA_PROTEGIDA_DIR: "/d/so-admin", PDV_INSTALACAO_DIR: "/loja" });
+    expect(config?.protegida?.pasta.replace(/\\/g, "/")).toBe("/loja/protegido/backups");
+    expect(config?.protegida?.copia).toBe("/d/so-admin");
+    expect(configDoBackup({ PDV_BACKUP_DIR: "/loja/backups" }).config?.protegida).toBeUndefined();
   });
 });
 

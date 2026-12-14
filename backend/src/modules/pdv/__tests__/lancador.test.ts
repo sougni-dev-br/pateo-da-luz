@@ -1,6 +1,6 @@
 // O lançador que o serviço liga (U6): escolhe a versão pelo atual.json e roda o programa dela.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,7 +94,9 @@ describe("rodando de verdade", () => {
     writeFileSync(join(base, "versoes", "1.0.0", "dist", "atualizador.js"), 'console.log("atualizador", process.env.DE_ARQUIVO);');
     const r = spawnSync(process.execPath, [LANCADOR, "atualizador"], { env: { PATH: process.env.PATH ?? "", PDV_INSTALACAO_DIR: base }, encoding: "utf8" });
     expect(r.status).toBe(0);
-    expect(readFileSync(join(base, "dados", "logs", `atualizador-${new Date().toISOString().slice(0, 10)}.log`), "utf8")).toMatch(/atualizador sim/);
+    expect(readFileSync(join(base, "protegido", "logs", `atualizador-${new Date().toISOString().slice(0, 10)}.log`), "utf8")).toMatch(/atualizador sim/);
+    // O SYSTEM não escreve em `dados`, que a conta do serviço controla.
+    expect(existsSync(join(base, "dados", "logs"))).toBe(false);
     expect(spawnSync(process.execPath, [LANCADOR, "../x"], { env: { PATH: process.env.PATH ?? "", PDV_INSTALACAO_DIR: base }, encoding: "utf8" }).status).toBe(1);
   });
 

@@ -163,6 +163,17 @@ nos últimos 7 dias, e passado o prazo diz que a emissão pode ser recusada. Nad
 - Restauração: só se NADA entrou depois do backup (pedido, pagamento, nota, turno; contado duas vezes, antes e depois de guardar o estado de agora). Senão: voltar só o programa. Restaura de uma cópia conferida; o script gerado só pode ter SQL comum e blocos de dados (comandos do psql como `\!` são recusados); `DROP SCHEMA public` + recriação numa transação só; antes guarda um backup `antes-de-restaurar` (restaurar tem volta).
 - Revisão de segurança (agente independente), tratado: script com comandos do psql, data do manifesto (futuro/diferente do nome), arquivo trocado entre conferir e restaurar, venda no intervalo, retenção, lock_timeout. **Ainda por fazer (U5/U6):** ACL restrita na pasta de backups e do `DATABASE_URL`; manifesto assinado (HMAC com chave fora da pasta); conferir `--version` do `pg_restore`/`psql`; exigir PostgreSQL com `\restrict` (16.10+/17.6+) e papel do banco sem superusuário; limpar resíduos `.restauracao-*`/`*.parcial` ao ligar; conferência profunda dos dados do dump.
 
+## 6.2.1 Permissões: o que o SYSTEM lê e escreve
+
+O atualizador roda como SYSTEM e a loja como uma conta de poucos poderes. Regra: **o atualizador não escreve, apaga nem executa nada a partir de pasta que a conta da loja escreve.**
+
+- `protegido\` (dentro da pasta de instalação; só SYSTEM e administradores): backups `antes-de-atualizar` e `antes-de-restaurar`, a pasta temporária da restauração e o registro do atualizador (`protegido\logs`). O backup diário segue em `backups\`, e de lá só o diário é aceito.
+- Segunda cópia: com `PDV_BACKUP_COPIA_DIR` definido, o atualizador exige `PDV_BACKUP_COPIA_PROTEGIDA_DIR`, numa pasta que só administradores escrevem.
+- O script de restauração só roda se começar com `\restrict` e terminar com o `\unrestrict` da mesma chave (PostgreSQL 16.10+, 17.6+ ou 18): nesse modo o `psql` recusa comandos como `\!`.
+- O pacote baixado é apagado pela própria loja, na procura seguinte.
+- **Instalação já feita:** rodar de novo o roteiro do administrador (ou copiar o `lancador.mjs` novo para a raiz): o lançador fica fora das versões e a atualização não o troca.
+- O restaurar manual precisa de `PDV_INSTALACAO_DIR` no ambiente para achar os backups de `protegido\`.
+
 ## 6.3 O que o U5 fixou (atualizador; para o U6)
 
 **Como o gestor aciona.** Na aba Atualização, **Atualizar agora** (só com as condições em ordem e com o atualizador instalado) pede confirmação e chama `POST /api/pdv-atualizacao/aplicar { versao }`. A rota só confere (gestor, versão que ele viu, condições, nada em andamento), grava `pedido.json` (um só: o segundo toque é recusado) e dispara a tarefa agendada `PDV_ATUALIZADOR_TAREFA` (`schtasks /Run`). Quem troca é o **atualizador** (`dist/atualizador.js`), que confere tudo de novo por conta própria: assinatura, SHA-256, versão posterior, condições. A tela acompanha ("Atualizando, aguarde") e mostra o resultado, que o gestor dispensa com **Entendi**.

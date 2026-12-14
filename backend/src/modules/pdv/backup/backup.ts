@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { ambienteDoPg, conexaoDe, programaDoPg } from "./conexao.js";
 import { ErroDeBackup, type Executar } from "./executar.js";
-import { esquemaDoBackup, instanteDoNome, NOME_DO_BACKUP, type ConfigDoBackup, type InfoDoBackup, type Motivo } from "./tipos.js";
+import { esquemaDoBackup, instanteDoNome, localDoMotivo, NOME_DO_BACKUP, type ConfigDoBackup, type InfoDoBackup, type Motivo } from "./tipos.js";
 
 export type Dependencias = {
   config: ConfigDoBackup;
@@ -19,6 +19,8 @@ export type Dependencias = {
   espacoLivre: (pasta: string) => Promise<number>;
   tamanhoDoBanco: () => Promise<number>;
   env?: NodeJS.ProcessEnv;
+  /** Onde montar a restauração; sem ela, a pasta protegida ou a temporária de quem está rodando. */
+  pastaTemporaria?: string;
 };
 
 export type ResultadoDoBackup = { info: InfoDoBackup; copia: "ok" | "falhou" | "desligada" };
@@ -74,7 +76,7 @@ export function conferirVersaoDosProgramas(lista: string) {
 export async function fazerBackup(motivo: Motivo, d: Dependencias): Promise<ResultadoDoBackup> {
   const conexao = conexaoDe(d.databaseUrl);
   const env = ambienteDoPg(conexao, d.env);
-  const { pasta, copia } = d.config;
+  const { pasta, copia } = localDoMotivo(d.config, motivo);
   await mkdir(pasta, { recursive: true });
   if ((await d.espacoLivre(pasta)) < (await d.tamanhoDoBanco()) * FOLGA_DO_BACKUP) {
     throw new ErroDeBackup("Sem espaço em disco para fazer o backup do banco.");
@@ -128,6 +130,14 @@ export async function listarBackups(pasta: string): Promise<InfoDoBackup[]> {
     }
   }
   return infos.sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
+}
+
+/** Os backups que podem ser usados: com pasta protegida, da pasta do programa só vale o diário. */
+export async function listarTodosOsBackups(config: ConfigDoBackup): Promise<InfoDoBackup[]> {
+  const comuns = await listarBackups(config.pasta);
+  if (!config.protegida) return comuns;
+  const protegidos = (await listarBackups(config.protegida.pasta)).filter((i) => i.motivo !== "diario");
+  return [...comuns.filter((i) => i.motivo === "diario"), ...protegidos].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
 }
 
 /** O arquivo ainda é o que foi gravado e o PostgreSQL consegue lê-lo? */

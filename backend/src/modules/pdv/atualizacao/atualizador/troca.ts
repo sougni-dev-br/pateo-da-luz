@@ -165,7 +165,7 @@ export async function aplicarPedido(a: Ambiente): Promise<Resultado | null> {
   await limparCopia(a);
   await concluir(a, manifesto.versao, "atualizada", `A loja está na versão ${manifesto.versao}.`);
   await limparAntigas(a, manifesto.versao, emUso).catch((erro) => a.registrar(`limpeza das versões antigas: ${String(erro)}`));
-  await rm(join(a.pasta, "baixados", manifesto.versao), { recursive: true, force: true }).catch(() => undefined);
+  // O pacote em `baixados` fica: o programa o apaga na próxima procura. O SYSTEM não apaga nada em pasta que ele escreve.
   return lerResultadoGravado(a);
 }
 

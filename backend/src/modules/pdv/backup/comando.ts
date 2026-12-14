@@ -3,10 +3,10 @@
 import { parseArgs } from "node:util";
 
 import { safeErrorMessage } from "../../../shared/http-error.js";
-import { conferirBackup, fazerBackup, listarBackups, type Dependencias } from "./backup.js";
+import { conferirBackup, fazerBackup, listarBackups, listarTodosOsBackups, type Dependencias } from "./backup.js";
 import { descreverMovimento, restaurarBackup, type ContarMovimento } from "./restaurar.js";
 import { aplicarRetencao } from "./retencao.js";
-import { MOTIVOS, type Motivo } from "./tipos.js";
+import { localDoMotivo, motivoDoNome, MOTIVOS, type Motivo } from "./tipos.js";
 
 type Ambiente = {
   /** Null: backup desligado (sem PDV_BACKUP_DIR). */
@@ -57,11 +57,11 @@ export async function executarBackup(args: string[], ambiente: Ambiente): Promis
   }
   try {
     if (comando === "listar") {
-      const infos = await listarBackups(dependencias.config.pasta);
+      const infos = await listarTodosOsBackups(dependencias.config);
       if (infos.length === 0) escrever("Nenhum backup guardado.");
       infos.forEach((i) => escrever(`${i.arquivo}  ${quando(i.criadoEm)}  ${emMb(i.tamanho)}  versão ${i.versaoDoPrograma}`));
     } else if (comando === "conferir") {
-      const info = await conferirBackup(dependencias.config.pasta, lidos.arquivo, dependencias);
+      const info = await conferirBackup(localDoMotivo(dependencias.config, motivoDoNome(lidos.arquivo)).pasta, lidos.arquivo, dependencias);
       escrever(`Backup inteiro: ${info.arquivo} (${quando(info.criadoEm)}, ${emMb(info.tamanho)}).`);
     } else if (comando === "fazer") {
       const motivo = (lidos.motivo ?? "diario") as Motivo;
@@ -70,7 +70,8 @@ export async function executarBackup(args: string[], ambiente: Ambiente): Promis
         return 1;
       }
       const { info, copia } = await fazerBackup(motivo, dependencias);
-      await aplicarRetencao(dependencias.config.pasta, await listarBackups(dependencias.config.pasta));
+      const guardadoEm = localDoMotivo(dependencias.config, motivo).pasta;
+      await aplicarRetencao(guardadoEm, await listarBackups(guardadoEm));
       escrever(`Backup feito: ${info.arquivo} (${emMb(info.tamanho)}).`);
       escrever(copia === "ok" ? "Cópia no segundo meio: conferida." : copia === "falhou" ? "ATENÇÃO: a cópia no segundo meio falhou. O backup existe só neste disco." : "Sem segundo meio configurado: o backup existe só neste disco.");
       // O atualizador só segue se a cópia que configurou deu certo.

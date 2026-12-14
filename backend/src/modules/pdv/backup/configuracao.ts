@@ -1,5 +1,5 @@
 // Onde a loja guarda os backups. Sem pasta, o backup fica desligado e a loja avisa: venda não depende dele.
-import { posix, win32 } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 import type { ConfigDoBackup } from "./tipos.js";
 
@@ -16,5 +16,11 @@ export function configDoBackup(env: Record<string, string | undefined>): Leitura
   if (copia && !completo(copia)) return { config: null, problema: "PDV_BACKUP_COPIA_DIR precisa ser um caminho completo." };
   // Uma cópia na mesma pasta não protege de nada.
   if (copia && mesmo(copia, pasta)) return { config: null, problema: "PDV_BACKUP_COPIA_DIR precisa ser outro lugar (de preferência outro disco)." };
-  return { config: { pasta, copia }, problema: null };
+  const instalacao = env.PDV_INSTALACAO_DIR?.trim();
+  if (!instalacao || !completo(instalacao)) return { config: { pasta, copia }, problema: null };
+  const copiaProtegida = env.PDV_BACKUP_COPIA_PROTEGIDA_DIR?.trim() || null;
+  if (copiaProtegida && (!completo(copiaProtegida) || mesmo(copiaProtegida, pasta) || (copia !== null && mesmo(copiaProtegida, copia)))) {
+    return { config: null, problema: "PDV_BACKUP_COPIA_PROTEGIDA_DIR precisa ser um caminho completo, diferente das outras pastas de backup." };
+  }
+  return { config: { pasta, copia, protegida: { pasta: join(instalacao, "protegido", "backups"), copia: copiaProtegida } }, problema: null };
 }

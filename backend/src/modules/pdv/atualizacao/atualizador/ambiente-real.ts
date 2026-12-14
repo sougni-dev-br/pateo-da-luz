@@ -2,11 +2,13 @@
 // loja para loja vem do ambiente (variáveis), no mesmo estilo do programa da loja.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { appendFile } from "node:fs/promises";
+import { appendFile, mkdir } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
 
 import { prisma } from "../../../../config/database.js";
-import { fazerBackup } from "../../backup/backup.js";
+import { fazerBackup, listarBackups } from "../../backup/backup.js";
+import { aplicarRetencao } from "../../backup/retencao.js";
+import { localDoMotivo } from "../../backup/tipos.js";
 import { conexaoDe } from "../../backup/conexao.js";
 import { ErroDeBackup, executarProgramaDoPg, limpar } from "../../backup/executar.js";
 import { restaurarBackup } from "../../backup/restaurar.js";
@@ -37,6 +39,9 @@ export function problemasDoAtualizador(env: Variaveis): string[] {
   if (!env.PDV_SERVICO_NOME) problemas.push("Defina PDV_SERVICO_NOME com o nome do serviço do PDV.");
   if (!env.DATABASE_URL) problemas.push("Defina DATABASE_URL com o banco da loja.");
   if (!dependenciasDoBackup(env as NodeJS.ProcessEnv).dependencias) problemas.push("O backup precisa estar ligado (PDV_BACKUP_DIR): sem backup a troca não começa.");
+  if (env.PDV_BACKUP_COPIA_DIR?.trim() && !env.PDV_BACKUP_COPIA_PROTEGIDA_DIR?.trim()) {
+    problemas.push("Defina PDV_BACKUP_COPIA_PROTEGIDA_DIR, numa pasta que só administradores escrevem, para a segunda cópia do backup da atualização.");
+  }
   return problemas;
 }
 
@@ -63,6 +68,9 @@ export function criarAmbienteReal(env: Variaveis = process.env): Ambiente {
     servico: criarControleDoServico(env.PDV_SERVICO_NOME!, executarSemSaida, esperar),
     backup: async () => {
       const { info, copia } = await fazerBackup("antes-de-atualizar", backup);
+      // O programa não escreve na pasta protegida, então a limpeza dela é do atualizador.
+      const { pasta: guardadoEm } = localDoMotivo(backup.config, "antes-de-atualizar");
+      if (backup.config.protegida) await aplicarRetencao(guardadoEm, await listarBackups(guardadoEm)).catch((erro) => console.warn("Limpeza dos backups antigos:", descrever(erro)));
       return { arquivo: info.arquivo, copia };
     },
     restaurar: async (arquivo) => { await restaurarBackup(arquivo, { ...backup, contarMovimento: contarMovimentoDaLoja }); },
@@ -91,7 +99,9 @@ export function criarAmbienteReal(env: Variaveis = process.env): Ambiente {
     registrar: (linha) => {
       const texto = `${new Date().toISOString()} ${linha}`;
       console.log(texto);
-      appendFile(join(pasta, "atualizador.log"), `${texto}\n`).catch(() => undefined);
+      // Fora das pastas do programa: o SYSTEM não escreve onde a conta do serviço pode plantar um atalho.
+      const logs = join(raiz, "protegido", "logs");
+      mkdir(logs, { recursive: true }).then(() => appendFile(join(logs, "atualizador.log"), `${texto}\n`)).catch(() => undefined);
     },
   };
 }

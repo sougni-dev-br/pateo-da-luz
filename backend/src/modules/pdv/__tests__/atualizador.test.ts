@@ -1,5 +1,6 @@
 // O atualizador (plano docs/pdv/PLANO_ATUALIZACAO.md, PR U5): abrir o pacote com segurança e trocar de versão, voltando
 // quando algo falha. Sistema de arquivos de verdade em pasta temporária; serviço, backup, migrations e saúde simulados.
+import { problemasDoAtualizador } from "../atualizacao/atualizador/ambiente-real.js";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -239,10 +240,11 @@ describe("trocar de versão", () => {
     expect(await lerPonteiro(c.instalacao)).toMatchObject({ versao: "0.2.0", anterior: "0.1.0" });
     expect(existsSync(join(c.instalacao, "versoes", "0.2.0", "dist", "loja.js"))).toBe(true);
     expect(existsSync(join(c.instalacao, "versoes", "0.2.0.novo"))).toBe(false);
-    // A trava e o pedido saem; o pacote baixado também (já está instalado).
+    // A trava e o pedido saem. O pacote baixado fica: o atualizador (SYSTEM) não apaga nada em pasta que o programa
+    // escreve (um atalho plantado ali apagaria outra coisa); quem limpa é o próprio programa, na procura seguinte.
     expect(await trocaExiste(c.pasta)).toBe(false);
     expect(existsSync(join(c.pasta, "pedido.json"))).toBe(false);
-    expect(existsSync(join(c.pasta, "baixados", "0.2.0"))).toBe(false);
+    expect(existsSync(join(c.pasta, "baixados", "0.2.0"))).toBe(true);
   });
 
   it("registra cada passo no arquivo `aplicando` enquanto anda (a procura de versão respeita esse arquivo)", async () => {
@@ -730,5 +732,15 @@ describe("o pacote que se confere é o que se usa", () => {
     expect(extraidoDe[0]).not.toBe(original);
     expect(extraidoDe[0]).toContain(join("estado", "em-uso"));
     expect(readFileSync(join(c.instalacao, "versoes", "0.2.0", "dist", "loja.js"), "utf8")).toBe("// programa");
+  });
+});
+
+describe("configuração do atualizador", () => {
+  const base = { PDV_INSTALACAO_DIR: "/loja", PDV_ATUALIZACAO_DIR: "/loja/atualizacao", PDV_VERSAO_INICIAL: "0.1.0", PDV_SERVICO_NOME: "ShinePDV", DATABASE_URL: "postgresql://u:s@h/db", PDV_BACKUP_DIR: "/loja/backups" };
+
+  it("com segunda cópia configurada, exige a pasta dela que só administradores escrevem", () => {
+    expect(problemasDoAtualizador(base)).toEqual([]);
+    expect(problemasDoAtualizador({ ...base, PDV_BACKUP_COPIA_DIR: "/d/copia" }).join(" ")).toMatch(/PDV_BACKUP_COPIA_PROTEGIDA_DIR/);
+    expect(problemasDoAtualizador({ ...base, PDV_BACKUP_COPIA_DIR: "/d/copia", PDV_BACKUP_COPIA_PROTEGIDA_DIR: "/d/so-admin" })).toEqual([]);
   });
 });
