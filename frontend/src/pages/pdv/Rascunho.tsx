@@ -64,7 +64,7 @@ export function Rascunho({ linhas, modificadores, enviando, aoMudar, aoRemover, 
                   </label>
                 ) : (
                   <div className="pdv-contador" role="group" aria-label={`Quantidade de ${linha.produto.nome}`}>
-                    <button type="button" aria-label="Diminuir" onClick={() => (linha.quantidade > 1 ? aoMudar(linha.chave, { quantidade: linha.quantidade - 1 }) : aoRemover(linha.chave))}><Minus size={14} aria-hidden /></button>
+                    <button type="button" aria-label="Diminuir" disabled={linha.quantidade <= 1} onClick={() => aoMudar(linha.chave, { quantidade: linha.quantidade - 1 })}><Minus size={14} aria-hidden /></button>
                     <output aria-live="polite">{linha.quantidade}</output>
                     <button type="button" aria-label="Aumentar" onClick={() => aoMudar(linha.chave, { quantidade: Math.min(999, linha.quantidade + 1) })}><Plus size={14} aria-hidden /></button>
                   </div>

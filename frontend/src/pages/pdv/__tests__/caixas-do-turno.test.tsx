@@ -37,12 +37,16 @@ describe("caixas do turno", () => {
   });
 
   test("entrega envia só as formas preenchidas, em texto com 2 casas", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirmar = vi.spyOn(window, "confirm");
     const aoMudar = vi.fn();
     render(<CaixasDoTurno lista={lista([caixa({})], emConferencia)} euId="u-caixa" podeEntregar aoMudar={aoMudar} />);
     fireEvent.click(screen.getByRole("button", { name: "Contar e entregar" }));
     fireEvent.change(screen.getByLabelText("Dinheiro (R$)"), { target: { value: "240,5" } });
     fireEvent.click(screen.getByRole("button", { name: "Entregar o caixa" }));
+    expect(await screen.findByText(/não recebe mais pagamentos/)).toBeTruthy();
+    expect(pdv.entregarCaixa).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sim, entregar o caixa" }));
+    expect(confirmar).not.toHaveBeenCalled();
     await waitFor(() => expect(pdv.entregarCaixa).toHaveBeenCalledWith("cx1", [{ forma: "DINHEIRO", contado: "240.50" }], undefined));
     await waitFor(() => expect(aoMudar).toHaveBeenCalled());
   });

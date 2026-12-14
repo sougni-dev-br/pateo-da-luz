@@ -41,7 +41,7 @@
 .pdv-segmentos, .pdv-formas, .pdv-dias { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .pdv-segmentos legend, .pdv-formas legend, .pdv-dias legend, .pdv-itens-divisao legend, .pdv-tabela-precos legend { font-size: var(--fs-sm); font-weight: var(--fw-medium); margin-bottom: 6px; padding: 0; }
 .pdv-segmentos label, .pdv-formas label, .pdv-dias label {
-  position: relative; display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--line-strong);
+  position: relative; display: inline-flex; align-items: center; min-height: var(--pdv-toque, 44px); padding: 0 14px; border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill); cursor: pointer; font-size: var(--fs-sm); background: var(--paper); transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 .pdv-segmentos input, .pdv-formas input, .pdv-dias input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
@@ -49,22 +49,22 @@
 .pdv-segmentos label:has(input:focus-visible), .pdv-formas label:has(input:focus-visible), .pdv-dias label:has(input:focus-visible) { box-shadow: var(--focus-ring); }
 
 .pdv-contador { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); overflow: hidden; background: var(--paper); }
-.pdv-contador button { width: 40px; height: 40px; border: 0; background: transparent; font-size: 18px; cursor: pointer; display: grid; place-items: center; color: var(--text); }
+.pdv-contador button { width: var(--pdv-toque, 44px); height: var(--pdv-toque, 44px); border: 0; background: transparent; font-size: 18px; cursor: pointer; display: grid; place-items: center; color: var(--text); }
 .pdv-contador button:hover:not(:disabled) { background: var(--row-hover); }
 .pdv-contador button:disabled { opacity: 0.4; cursor: not-allowed; }
 .pdv-contador output { min-width: 32px; text-align: center; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .pdv-contador-pequeno { gap: 2px; padding-left: 10px; color: var(--muted); }
-.pdv-contador-pequeno button { width: 34px; height: 34px; }
+.pdv-contador-pequeno button { width: var(--pdv-toque, 44px); height: var(--pdv-toque, 44px); }
 
-.pdv-icone, .pdv-icone-vazio { width: 36px; height: 36px; flex: 0 0 36px; }
+.pdv-icone, .pdv-icone-vazio { width: var(--pdv-toque, 44px); height: var(--pdv-toque, 44px); flex: 0 0 var(--pdv-toque, 44px); }
 .pdv-icone { border: 0; background: transparent; border-radius: var(--radius-sm); color: var(--muted); display: grid; place-items: center; cursor: pointer; }
 .pdv-icone:hover { background: var(--row-hover); color: var(--text); }
 .pdv-icone:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
-.pdv-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); text-decoration: none; cursor: pointer; }
+.pdv-link { display: inline-flex; align-items: center; gap: 6px; min-height: var(--pdv-toque, 44px); padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); text-decoration: none; cursor: pointer; }
 .pdv-link:hover { background: var(--row-hover); }
 .pdv-link:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.pdv-link-discreto { color: var(--muted); align-self: flex-start; min-height: 32px; }
+.pdv-link-discreto { color: var(--muted); align-self: flex-start; min-height: var(--pdv-toque, 44px); }
 
 .pdv-lista-simples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .pdv-lista-simples li { display: flex; justify-content: space-between; gap: var(--space-3); align-items: baseline; font-size: var(--fs-sm); padding: 6px 0; border-bottom: 1px dashed var(--line); }
@@ -306,7 +306,7 @@
   .pdv-digitador .pdv-teclado button { min-height: 60px; }
   .pdv-mesa { min-height: 96px; padding: 10px 12px; }
   .pdv-lancamento-topo .pdv-contador { margin-left: 0; }
-  .pdv-rascunho-topo { grid-template-columns: minmax(0, 1fr) auto 36px; }
+  .pdv-rascunho-topo { grid-template-columns: minmax(0, 1fr) auto auto; }
   .pdv-rascunho-topo .pdv-num { grid-column: 1; grid-row: 2; text-align: left; }
   .pdv-acoes-conta > * { flex: 1 1 calc(50% - 6px); }
   .pdv-contagem-linha { grid-template-columns: minmax(0, 1fr) 96px; }
@@ -316,6 +316,9 @@
   .pdv-mesa, .pdv-produto, .pdv-terminal, .pdv-pin-visor span, .pdv-teclado button { transition: none; }
   .pdv-teclado button:active:not(:disabled) { transform: none; }
 }
+
+/* No aparelho tudo se toca com o dedo, também os botões pequenos e as abas. */
+.pdvt-tela .ds-button-sm, .pdvt-tela [role="tab"], .sh-inicio .ds-button-sm, .sh-inicio [role="tab"] { min-height: var(--pdv-toque, 44px); }
 
 /* ── Pré-conta em bobina de 80 mm: só aparece no papel ──────────────────────────── */
 .pc-raiz { position: fixed; left: -10000px; top: 0; visibility: hidden; }
@@ -358,7 +361,8 @@
 .pdv-caixa-topo .pdv-muted { font-size: var(--fs-sm); }
 .pdv-caixa-novo { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius-md); margin-bottom: var(--space-3); }
 
-.pdv-tabela-conferencia { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pdv-tabela-rolavel { overflow-x: auto; max-width: 100%; }
+.pdv-tabela-conferencia { width: 100%; min-width: 480px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .pdv-tabela-conferencia th, .pdv-tabela-conferencia td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 .pdv-tabela-conferencia th:first-child, .pdv-tabela-conferencia td:first-child { text-align: left; }
 .pdv-tabela-conferencia thead th { font-size: var(--fs-xs); color: var(--muted); text-transform: uppercase; letter-spacing: var(--ls-eyebrow); font-weight: var(--fw-medium); }

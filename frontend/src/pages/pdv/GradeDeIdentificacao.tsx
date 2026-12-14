@@ -143,8 +143,8 @@ function CadastroPorCodigo({ pessoa, aoCadastrar, aoVoltar }: { pessoa: EuDoApar
     <form className="sh-senha" onSubmit={cadastrar} autoComplete="off">
       <p>Digite o código que o gestor gerou para você e escolha a sua senha do PDV (6 dígitos, sem sequências, repetições nem datas).</p>
       <CampoCodigo rotulo="Código do gestor" valor={codigo} aoMudar={setCodigo} placeholder="ABCD-EF23" autoFocus />
-      <Campo rotulo="Nova senha" type="password" inputMode="numeric" value={nova} onChange={(e) => setNova(SO_DIGITOS(e.target.value))} />
-      <Campo rotulo="Repita a nova senha" type="password" inputMode="numeric" value={repetida} onChange={(e) => setRepetida(SO_DIGITOS(e.target.value))} />
+      <Campo rotulo="Nova senha" type="password" autoComplete="new-password" inputMode="numeric" value={nova} onChange={(e) => setNova(SO_DIGITOS(e.target.value))} />
+      <Campo rotulo="Repita a nova senha" type="password" autoComplete="new-password" inputMode="numeric" value={repetida} onChange={(e) => setRepetida(SO_DIGITOS(e.target.value))} />
       {erro && <Aviso tom="erro" titulo={erro} />}
       <Botao type="submit" tamanho="g" cheio disabled={enviando || codigo.replace("-", "").length !== 8 || nova.length !== TAMANHO || repetida.length !== TAMANHO}>
         {enviando ? "Cadastrando…" : "Cadastrar senha"}
