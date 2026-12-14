@@ -7,6 +7,12 @@ import { PAGINA_DA_LOJA } from "./telas.js";
 
 type Ambiente = Record<string, string | undefined>;
 
+/**
+ * A loja imprime sem ninguém precisar lembrar de ligar: só o programa da loja chama isto (a nuvem nunca alcança a
+ * térmica). PDV_IMPRESSAO_REDE=0 desliga; com a impressora simulada, nada sai pela rede.
+ */
+export const impressaoDaLoja = (env: Ambiente) => env.PDV_IMPRESSAO_REDE ?? (env.PDV_IMPRESSORA_SIMULADA ? undefined : "1");
+
 export function problemasDoAmbiente(env: Ambiente, minutosDoFuso: number, existe: (caminho: string) => boolean = existsSync): string[] {
   const problemas: string[] = [];
   if (!env.DATABASE_URL) problemas.push("Defina DATABASE_URL com o banco da loja.");

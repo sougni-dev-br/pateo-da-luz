@@ -910,7 +910,7 @@ Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_jun
 - Cancelar item já impresso na cozinha é perda e sai a comanda de cancelamento. Se a comanda ainda não tinha saído (térmica fora, sem impressora), o item é retirado dela e fica só cancelado. Uma comanda sem itens fica `DESCARTADA`.
 - Item que muda de mesa (transferir item, mudar de mesa, juntar contas): se a comanda já saiu, o ambiente que fez o prato recebe a comanda de transferência "DE … PARA …"; se ainda não saiu, ela é refeita com a mesa de destino.
 - A conta mostra a comanda que não saiu, com "Reimprimir". Uma comanda já impressa sai como 2ª via.
-- O envio pela rede só liga com `PDV_IMPRESSAO_REDE=1`, que só deve ser definido no servidor da loja. Em desenvolvimento, `PDV_IMPRESSORA_SIMULADA=<pasta>` grava cada comanda como .txt. Sem nenhuma das duas, a rotina nem roda e o envio falha com aviso na conta.
+- O envio pela rede só liga com `PDV_IMPRESSAO_REDE=1`. O programa da loja (`loja.js`) já assume `1` quando a variável não existe; o ERP na nuvem nunca a define. Em desenvolvimento, `PDV_IMPRESSORA_SIMULADA=<pasta>` grava cada comanda como .txt. Sem nenhuma das duas, a rotina nem roda e o envio falha com aviso na conta.
 
 **Migrations (só criam, nada existente muda de valor):**
 - `20261225090000_pdv_producao_impressao`: tabelas `PdvAmbienteProducao` e `PdvImpressao`; colunas `producaoAtiva` e `ambienteProducaoId` em `PdvProduto`.
@@ -919,7 +919,7 @@ Ela só acrescenta. Por enquanto foi aplicada apenas nos bancos locais (`pdv_jun
 
 **Reverter:**
 
-1. Desligar sem reverter código: tirar `PDV_IMPRESSAO_REDE` do servidor da loja e reiniciar. Nada sai na térmica e a conta avisa "não saiu". Para parar também o aviso, desligar "Produção" nos produtos:
+1. Desligar sem reverter código: pôr `PDV_IMPRESSAO_REDE=0` no `loja.env` e reiniciar o serviço. Com `NODE_ENV=production` o programa recusa subir assim: desligue então pela opção "Produção" dos produtos. Nada sai na térmica e a conta avisa "não saiu". Para parar também o aviso, desligar "Produção" nos produtos:
 
    ```sql
    UPDATE "PdvProduto" SET "producaoAtiva" = false WHERE "producaoAtiva";

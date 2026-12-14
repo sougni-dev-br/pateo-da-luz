@@ -7,12 +7,15 @@ import { resolve } from "node:path";
 import { env } from "./config/env.js";
 import { criarAppDaLoja } from "./loja-app.js";
 import { iniciarRecuperacaoDeNotas } from "./modules/fiscal/emissao/emissao.service.js";
-import { problemasDoAmbiente } from "./modules/pdv/loja/ambiente.js";
+import { impressaoDaLoja, problemasDoAmbiente } from "./modules/pdv/loja/ambiente.js";
 import { criarServicoDeAtualizacao, iniciarProcuraDeVersao } from "./modules/pdv/atualizacao/servico.js";
 import { criarBackupDiarioDaLoja } from "./modules/pdv/backup/servico.js";
 import { iniciarBackupDiario } from "./modules/pdv/backup/diario.js";
 import { VERSAO_DO_PDV } from "./modules/pdv/loja/versao.js";
 import { iniciarImpressaoDaProducao } from "./modules/pdv/producao/producao.service.js";
+
+const impressao = impressaoDaLoja(process.env);
+if (impressao !== undefined) process.env.PDV_IMPRESSAO_REDE = impressao;
 
 const problemas = problemasDoAmbiente(process.env, new Date().getTimezoneOffset());
 if (problemas.length > 0) {
