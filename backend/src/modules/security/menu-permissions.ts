@@ -64,6 +64,8 @@ export const menuCatalog = [
   // Ocorrências (atraso, uniforme…): descontam pontos da gorjeta do ciclo. Cancelar pede "excluir";
   // criar e editar os tipos (e os pontos padrão) pede "administrar".
   { id: "employee-occurrences", label: "Ocorrências", group: "Pessoas" },
+  // Contrato de experiência: prazos, avisos e a avaliação para decidir se a pessoa fica.
+  { id: "employee-probation", label: "Experiência", group: "Pessoas" },
   { id: "payroll", label: "Folha de pagamento (inclui Ponto, 1ª quinzena, Adiantamento, 13º salário, Vale-transporte e Rescisões)", group: "Folha" },
   { id: "ferias", label: "Férias", group: "Pessoas" },
   { id: "brindes", label: "Brindes", group: "Pessoas" },
@@ -532,6 +534,7 @@ function menuFromRequest(request: Request): MenuId | null {
   // 403 nos de folha/imposto, mesmo com editar no Contas a Pagar. Estorno continua no menu de origem.
   if (/^\/payroll\/(folha-lotes\/)?[^/]+\/pay$/.test(path) || /^\/tax-payments\/[^/]+\/pay$/.test(path)) return "payables";
   if (path.startsWith("/payroll/ocorrencias")) return "employee-occurrences";
+  if (path.startsWith("/payroll/experiencia")) return "employee-probation";
   // Antes de /payroll: a gorjeta tem modulo proprio no controle de acesso.
   if (path.startsWith("/payroll/tip")) return "payroll-tips";
   // Telas de RH com liga/desliga proprio (antes herdavam a Folha).

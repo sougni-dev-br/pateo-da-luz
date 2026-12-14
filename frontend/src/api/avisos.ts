@@ -7,7 +7,8 @@ export type TipoDoAviso =
   | "PERMISSION_GRANTED"
   | "PERMISSION_REVOKED"
   | "PROFILE_CHANGED"
-  | "ANNOUNCEMENT";
+  | "ANNOUNCEMENT"
+  | "DEADLINE";
 
 export type Aviso = {
   id: string;

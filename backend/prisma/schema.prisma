@@ -3171,6 +3171,7 @@ model Employee {
   brindesRecebidos       BrindeEntrega[]
   ocorrencias            Ocorrencia[]
   anotacoesCarteira      EmployeeAnotacaoCarteira[]
+  contratosExperiencia   ExperienciaContrato[]
   // Auditoria / soft delete
   createdById            String
   updatedById            String?
@@ -5440,6 +5441,8 @@ enum NotificationType {
   MODULE_RELEASED
   PROFILE_CHANGED
   ANNOUNCEMENT
+  /// Prazo que o sistema acompanha (hoje: contrato de experiência).
+  DEADLINE
 }
 
 enum NotificationPriority {
@@ -5523,4 +5526,61 @@ model EmployeeVinculo {
   deletedById  String?
 
   @@index([employeeId])
+}
+
+enum ExperienciaTipo {
+  REGISTRADO
+  TESTE
+}
+
+enum ExperienciaDecisao {
+  PRORROGAR
+  EFETIVAR
+  ENCERRAR
+}
+
+// Contrato de experiência (ou período de teste sem registro). Só existe linha quando alguém ajustou os
+// prazos ou avaliou; sem ela, a tela calcula pela admissão com o prazo padrão.
+model ExperienciaContrato {
+  id            String                @id @default(cuid())
+  employeeId    String
+  employee      Employee              @relation(fields: [employeeId], references: [id])
+  /// Vínculo a que a linha pertence: teste sem registro e contrato em carteira não se misturam.
+  tipo          ExperienciaTipo
+  inicio        DateTime              @db.Date
+  /// Início escolhido à mão; sem isto, vale a data do cadastro.
+  inicioManual  Boolean               @default(false)
+  dias1         Int
+  /// 0 = sem prorrogação.
+  dias2         Int
+  /// A pessoa não está em experiência (já era da casa): sai dos alertas.
+  dispensado    Boolean               @default(false)
+  observacao    String?
+  updatedById   String
+  updatedByName String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  avaliacoes    ExperienciaAvaliacao[]
+
+  @@unique([employeeId, tipo, inicio])
+}
+
+model ExperienciaAvaliacao {
+  id           String              @id @default(cuid())
+  contratoId   String
+  contrato     ExperienciaContrato @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  /// 1 = primeiro período; 2 = prorrogação.
+  etapa        Int
+  pontualidade Int?
+  qualidade    Int?
+  equipe       Int?
+  postura      Int?
+  comentario   String?
+  decisao      ExperienciaDecisao?
+  authorId     String
+  authorName   String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@unique([contratoId, etapa])
 }

@@ -35,6 +35,7 @@ import {
   ScrollText,
   Shield,
   ShieldAlert,
+  Hourglass,
   ShoppingCart,
   Trash2,
   Truck,
@@ -130,6 +131,7 @@ const ExtratoRh = lazy(() => import("./pages/ExtratoRh").then((module) => ({ def
 const Ponto = lazy(() => import("./pages/rh/Ponto").then((module) => ({ default: module.Ponto })));
 const ImportarFicha = lazy(() => import("./pages/rh/ImportarFicha").then((module) => ({ default: module.ImportarFicha })));
 const Brindes = lazy(() => import("./pages/rh/Brindes").then((module) => ({ default: module.Brindes })));
+const Experiencia = lazy(() => import("./pages/rh/Experiencia").then((module) => ({ default: module.Experiencia })));
 const Ocorrencias = lazy(() => import("./pages/rh/Ocorrencias").then((module) => ({ default: module.Ocorrencias })));
 const Ferias = lazy(() => import("./pages/rh/Ferias").then((module) => ({ default: module.Ferias })));
 const Rescisoes = lazy(() => import("./pages/rh/Rescisoes").then((module) => ({ default: module.Rescisoes })));
@@ -261,6 +263,7 @@ const sections = [
   // das rotas /payroll/ferias, para o admin liberar sem abrir a Folha inteira.
   { id: "ferias", label: "Férias", icon: Palmtree, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.ferias, matchers: [ROTAS_RH.ferias], description: "Programação de férias: período aquisitivo, prazo para gozo, alerta de vencimento e datas decididas" },
   { id: "brindes", label: "Brindes", icon: Gift, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.brindes, matchers: [ROTAS_RH.brindes], description: "Brinde de Natal e outras datas: lista dos funcionários ativos e quem já recebeu, com data e PDF para a assinatura de quem retira" },
+  { id: "employee-probation", label: "Experiência", icon: Hourglass, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.experiencia, matchers: [ROTAS_RH.experiencia], description: "Contrato de experiência: prazos, avisos e avaliação para decidir se a pessoa fica" },
   // Ocorrências descontam pontos da gorjeta do ciclo; módulo próprio para o admin liberar a quem registra.
   { id: "employee-occurrences", label: "Ocorrências", icon: ShieldAlert, showInSidebar: true, group: "Pessoas", path: ROTAS_RH.ocorrencias, matchers: [ROTAS_RH.ocorrencias], description: "Atrasos, uniforme e outras situações da equipe: cada ocorrência desconta pontos da gorjeta do ciclo" },
   // A antiga "Folha e VT" virou três telas; as três usam a permissão da Folha ("payroll"),
@@ -892,6 +895,7 @@ export function App() {
               <Route path={ROTAS_RH.ferias} element={<Ferias />} />
               <Route path={ROTAS_RH.brindes} element={<Brindes />} />
               <Route path={ROTAS_RH.ocorrencias} element={<Ocorrencias />} />
+              <Route path={ROTAS_RH.experiencia} element={<Experiencia />} />
               <Route path={ROTAS_RH.ponto} element={<Ponto />} />
               <Route path={ROTAS_RH.rescisoes} element={<Rescisoes />} />
               <Route path={ROTAS_RH.folha} element={<Folha key="lancamentos" secao="lancamentos" />} />
