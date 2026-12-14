@@ -748,7 +748,7 @@ export function Funcionarios() {
                 <FormField label="Início do trabalho" hint="Conta para gorjeta, VT e escala">
                   <TextField type="date" value={form.admissionDate} onChange={(e) => setForm({ ...form, admissionDate: e.target.value })} />
                 </FormField>
-                <FormField label="Admissão em carteira" hint="Do extrato da contabilidade; só informativo">
+                <FormField label="Admissão em carteira" hint="Do extrato da contabilidade; conta para a Experiência">
                   <TextField type="date" value={form.admissaoCarteira} onChange={(e) => setForm({ ...form, admissaoCarteira: e.target.value })} />
                 </FormField>
                 <FormField label="Início do 13º" hint="Só quando a contagem recomeça (ex.: rescisão no papel e a pessoa seguiu trabalhando sem registro). Vazio = conta pelo início do trabalho.">

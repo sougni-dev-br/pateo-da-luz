@@ -1,6 +1,6 @@
 // Regras do contrato de experiência (CLT art. 445, parágrafo único, e 451): até 90 dias, com uma única
 // prorrogação. Passado o último prazo com a pessoa trabalhando, o contrato vira por prazo indeterminado.
-// Quem está em teste sem registro entra na mesma conta só para lembrar a data de decidir.
+// Só vale para quem tem a data de registro em carteira no cadastro.
 import { z } from "zod";
 import { holidaysForYear } from "./holidays.js";
 

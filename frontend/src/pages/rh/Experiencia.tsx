@@ -95,7 +95,7 @@ export function Experiencia() {
   const cartao = (l: LinhaExperiencia) => {
     const s = situacaoDe(l);
     const estaAberta = aberta === l.employeeId;
-    const contrato = l.tipo === "TESTE" ? "teste sem registro" : `${l.dias1}${l.dias2 ? ` + ${l.dias2}` : ""} dias`;
+    const contrato = `${l.dias1}${l.dias2 ? ` + ${l.dias2}` : ""} dias`;
     return (
       <li key={l.employeeId} className={`ex-cartao ex-cartao--${l.situacao.toLowerCase()}`}>
         <button type="button" className="ex-resumo" aria-expanded={estaAberta} onClick={(e) => abrir(l.employeeId, e.currentTarget)}>
@@ -134,7 +134,7 @@ export function Experiencia() {
       <p className="ex-sr" role="status" aria-live="polite">{retorno?.tom === "success" ? retorno.texto : ""}</p>
       {erro && <Alert tone="error">{erro}</Alert>}
 
-      {dados.linhas.length === 0 && <EmptyState title="Ninguém em experiência" description="Quem for admitido aparece aqui com os prazos." />}
+      {dados.linhas.length === 0 && <EmptyState title="Ninguém em experiência" description="Aparece aqui quem tem a data de registro em carteira no cadastro." />}
 
       {dados.linhas.length > 0 && (
         <>
@@ -169,8 +169,7 @@ export function Experiencia() {
           </label>
           {escolhido && (
             <FormPrazos key={escolhido.employeeId} ocupado={ocupado}
-              inicial={{ inicio: "", dias1: 45, dias2: escolhido.tipo === "TESTE" ? 0 : 45, dispensado: false, observacao: null }}
-              semProrrogacao={escolhido.tipo === "TESTE"}
+              inicial={{ inicio: "", dias1: 45, dias2: 45, dispensado: false, observacao: null }}
               onSalvar={async (d) => { if (await executar("incluir", () => salvarPrazosExperiencia(escolhido.employeeId, d), `${escolhido.nome} incluído.`)) setIncluindo(""); }} />
           )}
         </details>

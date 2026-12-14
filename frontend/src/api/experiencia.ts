@@ -21,7 +21,6 @@ export type LinhaExperiencia = {
   apelido: string | null;
   cargo: string | null;
   setor: string | null;
-  tipo: "REGISTRADO" | "TESTE";
   inicio: string;
   dias1: number;
   dias2: number;
@@ -45,7 +44,7 @@ export type LinhaExperiencia = {
 export type ListaExperiencia = {
   hoje: string;
   linhas: LinhaExperiencia[];
-  fora: Array<{ employeeId: string; nome: string; tipo: "REGISTRADO" | "TESTE" }>;
+  fora: Array<{ employeeId: string; nome: string }>;
 };
 
 export type IndicadoresExperiencia = {
