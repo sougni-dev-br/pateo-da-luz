@@ -73,7 +73,8 @@ describe.skipIf(!DOCKER)("backup com o PostgreSQL de verdade", { timeout: 180_00
     }
     noContenedor("createdb", "-U", "postgres", "-h", "127.0.0.1", nomeDoBanco);
     sql("create table pedido(id int primary key, descricao text); insert into pedido values (1, 'original'), (2, 'original')");
-  });
+  // Subir um PostgreSQL passa dos 10 s do padrão com a máquina ocupada.
+  }, 120_000);
 
   afterAll(() => {
     try { execFileSync("docker", ["rm", "-f", contenedor], { stdio: "ignore" }); } catch { /* já saiu */ }

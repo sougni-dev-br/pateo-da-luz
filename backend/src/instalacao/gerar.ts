@@ -153,7 +153,7 @@ $soma = (Get-FileHash -Algorithm SHA256 -LiteralPath $winsw).Hash.ToLower()
 if ($soma -ne '${WINSW_SHA256}') { throw "WinSW-x64.exe com SHA-256 diferente do esperado ($soma). Nada foi instalado." }
 
 # 2. Pastas.
-foreach ($p in @($raiz, "$raiz\\versoes", "$raiz\\dados", "$raiz\\dados\\logs", "$raiz\\node", $atualizacao, "$atualizacao\\baixados", "$atualizacao\\estado", $backups, "$raiz\\protegido", "$raiz\\protegido\\backups", "$raiz\\protegido\\logs")) {
+foreach ($p in @($raiz, "$raiz\\versoes", "$raiz\\dados", "$raiz\\dados\\logs", "$raiz\\node", $atualizacao, "$atualizacao\\baixados", "$atualizacao\\estado", $backups, "$raiz\\protegido", "$raiz\\protegido\\backups", "$raiz\\protegido\\logs", "$raiz\\certificado")) {
   New-Item -ItemType Directory -Force -Path $p | Out-Null
 }
 
@@ -171,6 +171,14 @@ Fechar $backups @("\${conta}:(OI)(CI)M")
 Fechar $atualizacao @("\${conta}:(OI)(CI)M")
 Fechar "$atualizacao\\estado" @("\${conta}:(OI)(CI)RX")  # só o atualizador escreve aqui
 Fechar "$raiz\\protegido" @()  # backups da atualização e registro do atualizador: nem a leitura é do programa
+Fechar "$raiz\\certificado" @("\${conta}:(OI)(CI)RX")  # certificado HTTPS: o programa só lê; quem renova é o administrador
+
+# Só a porta do HTTPS, só para a rede local, nunca em rede pública. Sem certificado não há quem responda nela.
+# Quem mudar PDV_HTTPS_PORTA muda também esta regra.
+$regra = 'Shine PDV (HTTPS)'
+Get-NetFirewallRule -DisplayName $regra -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+New-NetFirewallRule -DisplayName $regra -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3443 -RemoteAddress LocalSubnet -Profile Private,Domain | Out-Null
+if (Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'Public') { Write-Warning 'A rede deste computador está como Pública: mude para Privada, senão os aparelhos não alcançam o PDV.' }
 
 # 4. Arquivos de instalação.
 Copy-Item -LiteralPath (Join-Path $aqui 'lancador.mjs') -Destination "$raiz\\lancador.mjs" -Force

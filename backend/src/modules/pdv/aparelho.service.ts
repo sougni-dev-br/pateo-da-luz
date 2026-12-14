@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { prisma } from "../../config/database.js";
 import { registrarEvento } from "./evento.service.js";
 import { ErroDoPdv, naoEncontrado, type Autor } from "./pdv.erros.js";
-import { contarFalhaDePareamento, pareamentoBloqueado } from "./pareamento.limite.js";
+import { devolverTentativaDePareamento, reservarTentativaDePareamento } from "./pareamento.limite.js";
 import { temPermissao } from "./senha.service.js";
 import { auditar } from "./trilha.service.js";
 
@@ -48,17 +48,23 @@ type Origem = { ip: string | null; navegador: string };
 
 /** Sem login: o código vale como credencial uma vez. Códigos errados demais bloqueiam o pareamento por 10 minutos. */
 export async function parear(dados: { codigo: string; nome?: string }, origem: Origem, agora = new Date()) {
-  if (pareamentoBloqueado(origem.ip, agora.getTime())) throw new ErroDoPdv(429, "Muitos códigos errados. Espere 10 minutos e peça um código novo ao gestor.");
+  // A tentativa conta antes da consulta: pedidos simultâneos não passam juntos do teto.
+  const momento = agora.getTime();
+  if (!reservarTentativaDePareamento(origem.ip, momento)) throw new ErroDoPdv(429, "Muitos códigos errados. Espere 10 minutos e peça um código novo ao gestor.");
 
   const codigo = normalizarCodigo(dados.codigo);
-  const pareamento = await prisma.pdvPareamento.findUnique({ where: { codigoHash: hashDe(codigo) }, include: { terminal: true } });
+  const pareamento = await prisma.pdvPareamento.findUnique({ where: { codigoHash: hashDe(codigo) }, include: { terminal: true } }).catch((erro) => {
+    devolverTentativaDePareamento(origem.ip, momento);
+    throw erro;
+  });
   const valido = pareamento && !pareamento.usadoEm && !pareamento.canceladoEm && pareamento.expiraEm > agora && pareamento.terminal.ativo;
   if (!pareamento || !valido) {
-    contarFalhaDePareamento(origem.ip, agora.getTime());
     const anonimo: Autor = { userId: "", ipAddress: origem.ip, userAgent: origem.navegador, forma: "SENHA_PDV" };
     await registrarEvento(prisma, anonimo, { chave: `pareamento:falha:${randomUUID()}`, tipo: "PAREAMENTO_FALHOU", depois: { ip: origem.ip } });
     throw new ErroDoPdv(403, "Código inválido, vencido ou já usado. Peça um código novo ao gestor.");
   }
+
+  devolverTentativaDePareamento(origem.ip, momento);
 
   const token = `${PREFIXO_TOKEN}${randomBytes(32).toString("hex")}`;
   const nome = dados.nome?.trim() || pareamento.terminal.nome;

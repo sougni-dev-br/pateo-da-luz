@@ -38,17 +38,19 @@ function limiteDeFalhas({ porChave: maxPorChave, geral: maxGeral, janelaMs }: Li
       if (chave) porChave.set(chave, [...(porChave.get(chave) ?? []), agora]);
     },
     /** Conta a tentativa já, antes de qualquer espera: pedidos simultâneos não passam do teto juntos. */
-    reservar(chave: string, agora: number) {
-      limpar(agora);
-      if ((porChave.get(chave)?.length ?? 0) >= maxPorChave) return false;
-      porChave.set(chave, [...(porChave.get(chave) ?? []), agora]);
+    reservar(chave: string | null, agora: number) {
+      if (this.bloqueado(chave, agora)) return false;
+      this.contar(chave, agora);
       return true;
     },
     /** Devolve a tentativa reservada que deu certo (ou que nem chegou a ser um palpite). */
-    devolver(chave: string, momento: number) {
-      const lista = porChave.get(chave) ?? [];
-      const i = lista.lastIndexOf(momento);
-      if (i >= 0) porChave.set(chave, [...lista.slice(0, i), ...lista.slice(i + 1)]);
+    devolver(chave: string | null, momento: number) {
+      const sem = (lista: number[]) => {
+        const i = lista.lastIndexOf(momento);
+        return i < 0 ? lista : [...lista.slice(0, i), ...lista.slice(i + 1)];
+      };
+      geral = sem(geral);
+      if (chave) porChave.set(chave, sem(porChave.get(chave) ?? []));
     },
     zerar() {
       porChave.clear();
@@ -60,10 +62,10 @@ function limiteDeFalhas({ porChave: maxPorChave, geral: maxGeral, janelaMs }: Li
 const pareamento = limiteDeFalhas({ porChave: MAX_FALHAS_POR_IP, geral: MAX_FALHAS_GERAL, janelaMs: JANELA_FALHAS_MS });
 const codigoSenha = limiteDeFalhas({ porChave: MAX_FALHAS_CODIGO_SENHA_POR_APARELHO, geral: null, janelaMs: JANELA_FALHAS_MS });
 
-/** True: este endereço (ou o servidor inteiro) errou códigos demais nos últimos 10 minutos. */
-export const pareamentoBloqueado = (ip: string | null, agora = Date.now()) => pareamento.bloqueado(ip, agora);
-/** Conta um código errado. */
-export const contarFalhaDePareamento = (ip: string | null, agora = Date.now()) => pareamento.contar(ip, agora);
+/** Reserva uma tentativa de pareamento; false se este endereço (ou o servidor inteiro) errou códigos demais. */
+export const reservarTentativaDePareamento = (ip: string | null, agora = Date.now()) => pareamento.reservar(ip, agora);
+/** O código estava certo (ou nem chegou a ser um palpite): a tentativa não conta como erro. */
+export const devolverTentativaDePareamento = (ip: string | null, momento: number) => pareamento.devolver(ip, momento);
 
 /** Reserva uma tentativa de código de cadastro de senha neste aparelho; false se já errou demais nos últimos 10 minutos. */
 export const reservarTentativaDeCodigoSenha = (aparelhoId: string, agora = Date.now()) => codigoSenha.reservar(aparelhoId, agora);

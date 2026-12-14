@@ -38,7 +38,7 @@ Confira e anote **sim/não** em cada linha:
 - [ ] `C:\ShinePDV\dados\logs\loja-<data>.log` existe e diz "ligando a versão 0.1.0".
 - [ ] Parar o processo `node.exe` do serviço pelo Gerenciador de Tarefas: em até ~1 minuto ele volta sozinho.
 - [ ] Reiniciar a máquina: o serviço volta sozinho, sem ninguém entrar no Windows.
-- [ ] Abrir o PDV de outro aparelho da mesma rede (`http://<ip-da-máquina>:3401`) funciona. Se não abrir, o problema provável é o firewall: anote.
+- [ ] Abrir o PDV de outro aparelho da mesma rede (`https://<nome da loja>:3443`, ver `HTTPS_DA_LOJA.md`) funciona. Em `http://` a rede não atende, de propósito.
 - [ ] Permissões: numa janela de PowerShell **sem** administrador, tentar criar um arquivo em `C:\ShinePDV\versoes` e em `C:\ShinePDV\atualizacao\estado` deve dar **acesso negado**. Em `C:\ShinePDV\dados` e `C:\ShinePDV\backups` o serviço escreve (o backup diário aparece em `backups` no dia seguinte, ou rodando o backup manual da tela).
 - [ ] A tarefa `ShinePDV-Atualizador` aparece no Agendador de Tarefas, conta SYSTEM, "Não iniciar uma nova instância" nas regras de várias instâncias.
 
