@@ -26,6 +26,6 @@ Rodar de novo o roteiro do administrador, ou criar a pasta `certificado\` com as
 
 ## Falta
 
-- **Emitir e renovar o certificado** (decisão D-A3-3): público com nome nosso, por validação de DNS, ou autoridade própria.
+- **Emitir e renovar o certificado.** Decidido em 14/12 (D-A3-3): certificado público, com um nome num domínio do dono do restaurante, por validação de DNS. A credencial guardada na loja só pode alterar o registro de validação daquele nome (§3.5 do plano). Falta definir o domínio e onde o DNS dele é administrado.
 - Aviso do vencimento na tela da gestão.
 - Registro do nome no roteador (§3.5 do plano) e teste com a internet desligada em cada tipo de aparelho.
