@@ -12,7 +12,7 @@ import { criarAppDaLoja } from "../../../loja-app.js";
 import { ponte, usarPonte } from "../erp/ponte.js";
 import { ponteErp } from "../erp/ponte-erp.js";
 import { ponteVazia } from "../erp/ponte-vazia.js";
-import { problemasDoAmbiente } from "../loja/ambiente.js";
+import { impressaoDaLoja, problemasDoAmbiente } from "../loja/ambiente.js";
 import { daPropriaMaquina } from "../loja/maquina.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -179,6 +179,15 @@ describe("ambiente do servidor da loja", () => {
 
   it("completo: nada a reclamar", () => {
     expect(conferir(bom)).toEqual([]);
+  });
+
+  it("a loja liga a impressão sozinha: esquecer a linha no loja.env não deixa a cozinha sem comanda", () => {
+    expect(impressaoDaLoja({})).toBe("1");
+  });
+
+  it("quem desligou, ou usa a impressora simulada, continua como pediu", () => {
+    expect(impressaoDaLoja({ PDV_IMPRESSAO_REDE: "0" })).toBe("0");
+    expect(impressaoDaLoja({ PDV_IMPRESSORA_SIMULADA: "pasta" })).toBeUndefined();
   });
 
   it("sem banco ou fora de UTC, não sobe nem em desenvolvimento", () => {
