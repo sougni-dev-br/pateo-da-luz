@@ -79,6 +79,24 @@ export function prorrogacaoNaoConfirmada(s: SituacaoCalculada, hoje: string): bo
   return s.situacao === "VENCIDO" && s.etapa === 1 && !s.decisao && s.fim2 !== null && hoje <= s.fim2;
 }
 
+/**
+ * O próximo prazo que ainda dá para cumprir; `null` quando só resta consultar. Sem a prorrogação registrada, o que
+ * ainda está à frente é o prazo final.
+ */
+export function proximoPrazo(s: SituacaoCalculada, hoje: string) {
+  if (s.situacao === "DISPENSADO" || s.situacao === "DESLIGADO" || s.situacao === "EFETIVADO") return null;
+  const prorrogacaoSemRegistro = prorrogacaoNaoConfirmada(s, hoje);
+  const data = prorrogacaoSemRegistro ? s.fim2! : s.fim;
+  if (data < hoje) return null;
+  const etapa: Etapa = prorrogacaoSemRegistro ? 2 : s.etapa;
+  const limite = decidirAte(data);
+  return {
+    data, etapa, decidirAte: limite, faltam: diasEntre(hoje, limite), prorrogacaoSemRegistro,
+    // O prazo seguinte, se a pessoa continuar.
+    depois: etapa === 1 && s.decisao !== "ENCERRAR" ? s.fim2 : null,
+  };
+}
+
 export type Marco = "30" | "15" | "7" | "0" | "vencido";
 
 const marcoDe = (faltam: number): Marco =>

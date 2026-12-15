@@ -37,6 +37,8 @@ export type LinhaExperiencia = {
   diasRestantes: number;
   saidaAnterior: string | null; diasAntesDoRegistro: number;
   indenizacaoSeDesligarHoje: number | null;
+  /** O próximo prazo que ainda dá para cumprir; `null` quando só resta consultar. */
+  proximo: { data: string; etapa: 1 | 2; decidirAte: string; faltam: number; prorrogacaoSemRegistro: boolean; depois: string | null } | null;
   desligamento: string | null;
   avaliacoes: AvaliacaoExperiencia[];
 };

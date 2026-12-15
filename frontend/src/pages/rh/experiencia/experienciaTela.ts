@@ -30,25 +30,39 @@ export function situacaoDe(l: LinhaExperiencia): { tom: StatusTone; texto: strin
   return SITUACAO[l.situacao];
 }
 
-export function prazoEmTexto(l: LinhaExperiencia): string {
+export type ComPrazo = LinhaExperiencia & { proximo: NonNullable<LinhaExperiencia["proximo"]> };
+
+/** O que precisa ser feito até a data. */
+export function oQueFazer(l: ComPrazo): string {
+  if (l.decisao === "ENCERRAR") return "Lançar a rescisão";
+  if (l.decisao === "PRORROGAR") return "Assinar a prorrogação";
+  return l.proximo.etapa === 2 || !l.fim2 ? "Efetivar ou encerrar" : "Prorrogar ou encerrar";
+}
+
+export function quantoFalta(faltam: number): string {
+  if (faltam < 0) return "último dia útil já passou";
+  if (faltam === 0) return "é hoje";
+  return faltam === 1 ? "é amanhã" : `faltam ${faltam} dias`;
+}
+
+export const urgencia = (faltam: number) => (faltam <= 7 ? "urgente" : faltam <= 30 ? "perto" : "longe");
+
+export function diaDaSemana(iso: string) {
+  return new Date(`${iso}T12:00:00.000Z`).toLocaleDateString("pt-BR", { weekday: "long", timeZone: "UTC" });
+}
+
+export function terminouEm(l: LinhaExperiencia): string {
   if (l.situacao === "DESLIGADO" && l.desligamento) return `saiu em ${diaBr(l.desligamento)}`;
-  if (l.diasRestantes < 0) return `terminou em ${diaBr(l.fim)}`;
-  if (l.diasRestantes === 0) return "termina hoje";
-  return `${l.diasRestantes} ${l.diasRestantes === 1 ? "dia" : "dias"} · termina em ${diaBr(l.fim)}`;
+  return l.diasRestantes < 0 ? `terminou em ${diaBr(l.fim)}` : `termina em ${diaBr(l.fim)}`;
 }
 
-export function agrupar(linhas: LinhaExperiencia[]) {
+/** Os prazos por cumprir, juntos por data e do mais próximo ao mais distante; o resto fica para consulta. */
+export function separar(linhas: LinhaExperiencia[]) {
+  const comPrazo = linhas.filter((l): l is ComPrazo => l.proximo !== null)
+    .sort((a, b) => a.proximo.decidirAte.localeCompare(b.proximo.decidirAte));
+  const datas = [...new Set(comPrazo.map((l) => l.proximo.decidirAte))];
   return {
-    decidir: linhas.filter((l) => ["DECIDIR", "VENCIDO", "ENCERRAR"].includes(l.situacao)),
-    andamento: linhas.filter((l) => l.situacao === "EM_ANDAMENTO"),
-    resolvidos: linhas.filter((l) => !["DECIDIR", "VENCIDO", "ENCERRAR", "EM_ANDAMENTO"].includes(l.situacao)),
+    prazos: datas.map((data) => ({ data, linhas: comPrazo.filter((l) => l.proximo.decidirAte === data) })),
+    consulta: linhas.filter((l) => l.proximo === null),
   };
-}
-
-/** Quanto da barra (o contrato inteiro) já passou e onde acaba o primeiro período, em %. */
-export function marcasDaBarra(l: LinhaExperiencia) {
-  const total = l.dias1 + l.dias2;
-  const atePrazoAtual = l.etapa === 2 ? total : l.dias1;
-  const limitar = (n: number) => Math.max(0, Math.min(100, n));
-  return { andado: limitar(((atePrazoAtual - l.diasRestantes) / total) * 100), divisa: l.dias2 > 0 ? limitar((l.dias1 / total) * 100) : null };
 }
