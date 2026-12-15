@@ -51,7 +51,7 @@ describe("A1: script de preenchimento", () => {
 // não um id que precise virar pessoa.
 const TABELAS_DA_A1 = new Set(["PdvPessoa", "PdvPapel", "PdvPapelPermissao", "PdvPessoaPermissao", "PdvCategoria", "PdvAuditoria", "PdvCodigoSenha", "PdvPreferencias", "FiscalOcorrencia"]);
 /** Colunas de pessoa criadas depois da contração (PR (g)): o preenchimento não roda mais, então não precisam estar nele. */
-const DEPOIS_DA_CONTRACAO = new Set(["NotaFiscal.canceladaPorId", "NotaFiscal.cancelamentoSupervisorId"]);
+const DEPOIS_DA_CONTRACAO = new Set(["NotaFiscal.canceladaPorId", "NotaFiscal.cancelamentoSupervisorId", "TurnoCaixa.confirmadoPorId"]);
 const DO_PDV = /^(Pdv|Fiscal|NotaFiscal|TurnoCaixa)/;
 const DE_PESSOA = /(Por|^usuario|^operador|^supervisor|^responsavel|^autor|^user|^pessoa)Id$/;
 

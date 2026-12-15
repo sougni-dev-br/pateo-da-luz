@@ -48,7 +48,7 @@ import {
 import { painel, relatorioDeVendas, relatorioDeProdutos } from "./relatorios/painel.service.js";
 import { pagamentosEmCsv, relatorioDeCancelamentos, relatorioDePagamentos } from "./relatorios/conferencia.service.js";
 import { relatorioDeAtendentes } from "./relatorios/atendentes.service.js";
-import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
+import { abrirSessao, abrirTurno, abrirTurnoPeloAtendente, confirmarTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 import { copiarTrilhaAoTerminar } from "./trilha.service.js";
 import { avisarAoTerminar, fluxoDeMudancas } from "./aovivo.js";
 
@@ -313,6 +313,9 @@ registrarCaixas(pdvRouter);
 export function registrarGestao(router: Router) {
   // ── Turno e sessão ──────────────────────────────────────────────────────────
   router.post("/turno/abrir", escrita(s.abrirTurnoSchema, (d, a) => abrirTurno(d, a), 201));
+  // Sem a senha do gestor: vale só se a loja deixou o atendente abrir (configuração "quem abre o turno").
+  router.post("/turno/abrir-pelo-atendente", escrita(s.abrirTurnoSchema, (d, a) => abrirTurnoPeloAtendente(d, a), 201));
+  router.post("/turno/:id/confirmar", escrita(s.confirmarTurnoSchema, (d, a, r) => confirmarTurno(p(r), d, a)));
   router.get("/turno/:id/resumo", leitura((a, r) => resumoDoTurno(p(r), a)));
   router.get("/turno/:id/resumo/envios", leitura((_a, r) => enviosDoTurno(p(r))));
   router.post("/turno/:id/resumo/reenviar", escrita(s.vazioSchema, (_d, a, r) => reenviarResumoDoTurno(p(r), a)));

@@ -27,8 +27,11 @@ type Aba = "turno" | "cadastros" | "fiscal" | "atualizacao";
  * PDV. Nome e senha ficam só em memória e vão em cada chamada; o servidor confere de novo a cada ação. Sair, ficar
  * parado ou ter a senha recusada apaga os dois.
  */
-export function GestaoNoAparelho({ gestores: todos, aoSair, abrirCaixa, rotina = "turno" }: {
+export function GestaoNoAparelho({ gestores: todos, abridores = [], pelaAtendente = false, aoSair, abrirCaixa, rotina = "turno" }: {
   gestores: Gestor[];
+  /** Quem abre o turno sem ser gestor, quando a loja deixou (a lista vem vazia quando só o gestor abre). */
+  abridores?: Array<{ id: string; nome: string }>;
+  pelaAtendente?: boolean;
   aoSair: () => void;
   /** A rotina escolhida no menu inicial. */
   rotina?: RotinaDeGestao;
@@ -36,7 +39,11 @@ export function GestaoNoAparelho({ gestores: todos, aoSair, abrirCaixa, rotina =
   abrirCaixa?: ReactNode;
 }) {
   const [dentro, setDentro] = useState<Gestor | null>(null);
-  const gestores = gestoresDaRotina(todos, rotina);
+  const dosGestores = gestoresDaRotina(todos, rotina);
+  // "Abrir caixa" aceita também quem a loja deixou abrir; as outras rotinas continuam só para o gestor.
+  const gestores: Gestor[] = abrirCaixa && pelaAtendente
+    ? [...dosGestores, ...abridores.filter((a) => !dosGestores.some((g) => g.id === a.id))]
+    : dosGestores;
 
   const sair = useCallback(() => {
     usarGestor(null);
@@ -79,7 +86,7 @@ export function GestaoNoAparelho({ gestores: todos, aoSair, abrirCaixa, rotina =
     return (
       <main className="sh sh-inicio">
         <BarraTopo titulo="Abrir caixa" subtitulo={dentro.nome} aoVoltar={sair} />
-        <TurnoNaGestao aoAbrirCaixa={sair} />
+        <TurnoNaGestao aoAbrirCaixa={sair} pelaAtendente={pelaAtendente} />
       </main>
     );
   }
@@ -206,7 +213,7 @@ function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: Ex
 }
 
 /** Sem turno: abrir (com liberação, se houver dia anterior por conferir) e tratar o que ficou. Com turno: o Turno do caixa do ERP, sem o que é só do ERP. */
-function TurnoNaGestao({ aoAbrirCaixa }: { aoAbrirCaixa?: () => void }) {
+function TurnoNaGestao({ aoAbrirCaixa, pelaAtendente = false }: { aoAbrirCaixa?: () => void; pelaAtendente?: boolean }) {
   const quem = useEuNoPdv();
   const [estado, setEstado] = useState<EstadoPdv | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -231,7 +238,7 @@ function TurnoNaGestao({ aoAbrirCaixa }: { aoAbrirCaixa?: () => void }) {
   if (erro) return <Alert tone="error" role="alert">{erro} <Button size="sm" variant="secondary" onClick={() => void carregar()}>Tentar de novo</Button></Alert>;
   if (!estado || quem.carregando) return <p className="pdv-muted">Carregando…</p>;
   if (estado.turno) return <TurnoDoCaixa noAparelho />;
-  const abertura = <AberturaDoTurno estado={estado} podeAbrir={quem.pode("pdv-turno", "create")} aoAbrir={aoAbrirCaixa ?? (() => void carregar())} noAparelho />;
+  const abertura = <AberturaDoTurno estado={estado} podeAbrir={quem.pode("pdv-turno", "create")} aoAbrir={aoAbrirCaixa ?? (() => void carregar())} noAparelho pelaAtendente={pelaAtendente} />;
   // Vendas encerradas não terminam o turno: contar, conferir e imprimir o fechamento continuam aqui, com ou sem turno novo.
   if (verAnteriores) return <><TurnoDoCaixa noAparelho aoMudar={() => void carregar()} />{abertura}</>;
   if (!estado.turnosFechados?.length) return abertura;

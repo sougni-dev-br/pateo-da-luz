@@ -103,6 +103,7 @@ export function TurnoDoCaixa({ noAparelho = false, aoMudar }: { noAparelho?: boo
       {!quem.carregando && resumo && caixas && (
         <div className="pdv-turno-grade">
           <ResumoDoCaixa resumo={resumo} />
+          {aberto && resumo.turno.abertura?.aguardaConfirmacao && <ConfirmarAbertura resumo={resumo} podeConfirmar={pode.conferir} aoConfirmar={mudou} />}
           <CaixasDoTurno lista={caixas} euId={euId} podeEntregar={pode.movimentar} pedeSenha={noAparelho} aoMudar={mudou} />
           {aberto && pode.movimentar && <Movimento turnoId={resumo.turno.id} caixas={caixas} aoSalvar={carregar} />}
           {aberto && pode.conferir && !noAparelho && <SessoesAbertas euId={euId} />}
@@ -116,11 +117,32 @@ export function TurnoDoCaixa({ noAparelho = false, aoMudar }: { noAparelho?: boo
   );
 }
 
+/** Turno aberto pelo atendente com "o gestor confirma depois": fica sinalizado até outra pessoa que confere caixa conferir o fundo de troco. */
+function ConfirmarAbertura({ resumo, podeConfirmar, aoConfirmar }: { resumo: ResumoDoTurno; podeConfirmar: boolean; aoConfirmar: () => void }) {
+  const { ocupado, erro, rodar } = useAcao();
+  const quemAbriu = resumo.turno.abertura?.abertoPor ?? "um atendente";
+  async function confirmar() {
+    const ok = await rodar(() => pdv.confirmarTurno(resumo.turno.id));
+    if (ok) aoConfirmar();
+  }
+  return (
+    <section className="pdv-cartao" aria-labelledby="pdv-confirmar-titulo">
+      <h2 id="pdv-confirmar-titulo">Turno aguardando confirmação</h2>
+      <Alert tone="warning">Aberto por {quemAbriu} sem o gestor. Confira o fundo de troco na gaveta e confirme para tirar o aviso. Quem abriu não confirma o próprio turno.</Alert>
+      {erro && <Alert tone="error" role="alert">{erro}</Alert>}
+      {podeConfirmar
+        ? <Button onClick={() => void confirmar()} disabled={ocupado}>{ocupado ? "Confirmando…" : "Confirmar o turno"}</Button>
+        : <p className="pdv-muted">Quem confere o caixa confirma. Chame o gestor.</p>}
+    </section>
+  );
+}
+
 function ResumoDoCaixa({ resumo }: { resumo: ResumoDoTurno }) {
   const { porForma } = resumo;
   return (
     <section className="pdv-cartao" aria-labelledby="pdv-resumo-titulo">
       <h2 id="pdv-resumo-titulo">{resumo.turno.numero}º turno de {dataCurta(resumo.turno.dataOperacional)} · {STATUS[resumo.turno.status]}</h2>
+      {resumo.turno.abertura?.regra === "ATENDENTE_CONFIRMA" && resumo.turno.abertura.confirmadoEm && <p className="pdv-muted">Aberto por {resumo.turno.abertura.abertoPor}, confirmado por {resumo.turno.abertura.confirmadoPor}.</p>}
       {resumo.turno.liberadoComDiaAberto && <Alert tone="warning">Aberto com turno de dia anterior por conferir. Motivo: {resumo.turno.motivoLiberacao}</Alert>}
       <dl className="pdv-totais">
         {resumo.totalVendido !== null && <div><dt>Vendido (contas fechadas)</dt><dd>{reais(resumo.totalVendido)}</dd></div>}

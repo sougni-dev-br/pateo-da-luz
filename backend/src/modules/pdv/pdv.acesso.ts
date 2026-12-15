@@ -7,7 +7,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { configuracao, modosDeVenda } from "./turno.service.js";
 import { eu, liberaRota, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES } from "./pessoas.service.js";
 import { autenticarAparelho, parear, type AparelhoAutenticado } from "./aparelho.service.js";
-import { autorDoAparelho, gestoresDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
+import { abridoresDoAparelho, autorDoAparelho, gestoresDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
 import { usarCodigoDeSenha } from "./codigo-senha.service.js";
 import { gestaoDoAparelho } from "./pdv.gestao.js";
 import { ErroDoPdv, type SessaoDoAutor } from "./pdv.erros.js";
@@ -73,6 +73,16 @@ async function sessaoOuErro(request: ComAparelho, response: Response) {
   }
 }
 
+/** O que o menu precisa da loja: o que ela usa e quem pode abrir o turno (só lista abridores se a loja deixou). */
+async function abertura() {
+  const config = await configuracao();
+  return {
+    modos: modosDeVenda(config),
+    quemAbreOTurno: config.quemAbreOTurno,
+    abridores: config.quemAbreOTurno === "GESTOR" ? [] : await abridoresDoAparelho(),
+  };
+}
+
 /** A tela do aparelho: quem é, em que terminal, se há turno, quem está identificado e a grade de nomes. */
 pdvAparelhoRouter.get("/eu", async (request, response) => {
   const req = request as ComAparelho;
@@ -93,7 +103,7 @@ pdvAparelhoRouter.get("/eu", async (request, response) => {
     ocupado,
     identificacao,
     // O menu do aparelho mostra só o que a casa usa.
-    modos: modosDeVenda(await configuracao()),
+    ...(await abertura()),
     // Sem turno só aparece quem tem um código de primeira senha valendo: é assim que o primeiro gestor entra.
     pessoas: sessao ? await pessoasDaGrade() : (await pessoasDaGrade()).filter((p) => p.cadastrarSenha),
     // Para a gestão no aparelho (nome e senha a cada ação), que vale também sem turno aberto.

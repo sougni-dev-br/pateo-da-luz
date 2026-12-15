@@ -59,6 +59,13 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
 }) {
   const vendendo = eu.turnoAberto && !eu.ocupado;
   const temGestor = gestoresDaRotina(eu.gestores, "turno").length > 0;
+  // Com a regra aberta, quem a loja deixou abrir também abre o turno (sem entrar na gestão).
+  const regra = eu.quemAbreOTurno ?? "GESTOR";
+  const textoDeAbrir = !(temGestor || (regra !== "GESTOR" && (eu.abridores?.length ?? 0) > 0)) ? "Ninguém com senha de gestão está cadastrado. Peça ao gestor para abrir o turno."
+    : regra === "GESTOR" ? "O gerente confirma com a senha dele. Venda, Caixa, Cupons e Rastreabilidade liberam quando o turno abrir."
+    : regra === "ATENDENTE" ? "Quem tem a permissão de abrir o caixa digita nome e senha. Venda, Caixa, Cupons e Rastreabilidade liberam quando o turno abrir."
+    : "Quem tem a permissão de abrir o caixa digita nome e senha; o gestor confirma o fundo de troco depois. Venda, Caixa, Cupons e Rastreabilidade liberam quando o turno abrir.";
+  const alguemAbre = temGestor || ((eu.quemAbreOTurno ?? "GESTOR") !== "GESTOR" && (eu.abridores?.length ?? 0) > 0);
   const modos = eu.modos ?? MODOS_PADRAO;
   // Sem turno não há venda, cupons nem rastreabilidade (a tela dela é a do turno); sem gestor com senha, ninguém entra na gestão.
   const disponivel = (rotina: Rotina) =>
@@ -86,14 +93,12 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
         {eu.ocupado && <Aviso tom="aviso" titulo={eu.ocupado} />}
         {!eu.turnoAberto && !eu.ocupado && (
           <>
-            <button type="button" className="sh-menu__principal" disabled={!temGestor} onClick={() => aoEscolher("turno")}>
+            <button type="button" className="sh-menu__principal" disabled={!alguemAbre} onClick={() => aoEscolher("turno")}>
               <Clock size={32} aria-hidden />
               <span>Abrir turno</span>
             </button>
             <p className="sh-menu__explica">
-              {temGestor
-                ? "O gerente confirma com a senha dele. Venda, Caixa, Cupons e Rastreabilidade liberam quando o turno abrir."
-                : "Ninguém com senha de gestão está cadastrado. Peça ao gestor para abrir o turno."}
+              {textoDeAbrir}
             </p>
           </>
         )}

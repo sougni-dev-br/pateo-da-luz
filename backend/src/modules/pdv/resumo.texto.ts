@@ -72,7 +72,7 @@ export async function caixasOnde(where: Prisma.PdvCaixaWhereInput) {
   }));
 }
 
-async function alertasDoTurno(turno: { id: string; abertoEm: Date; fechadoEm: Date | null; liberadoComDiaAbertoPorId: string | null; motivoLiberacao: string | null }, caixas: CaixaDoResumo[], limite: Dinheiro) {
+async function alertasDoTurno(turno: { id: string; abertoEm: Date; fechadoEm: Date | null; liberadoComDiaAbertoPorId: string | null; motivoLiberacao: string | null; regraDeAbertura: string; abertoPorId: string; confirmadoEm: Date | null }, caixas: CaixaDoResumo[], limite: Dinheiro) {
   const ate = turno.fechadoEm ?? new Date();
   const janela = { gte: turno.abertoEm, lte: ate };
   const [sangriasAcima, bloqueios, autoaprovacoes] = await Promise.all([
@@ -88,6 +88,10 @@ async function alertasDoTurno(turno: { id: string; abertoEm: Date; fechadoEm: Da
   if (turno.liberadoComDiaAbertoPorId) {
     const nome = await nomes([turno.liberadoComDiaAbertoPorId]);
     alertas.push(`Turno aberto com o dia anterior por bater, liberado por ${nome(turno.liberadoComDiaAbertoPorId)}: "${turno.motivoLiberacao ?? ""}".`);
+  }
+  if (turno.regraDeAbertura === "ATENDENTE_CONFIRMA" && !turno.confirmadoEm) {
+    const nome = await nomes([turno.abertoPorId]);
+    alertas.push(`Turno aberto por ${nome(turno.abertoPorId)} sem o gestor e ainda não confirmado.`);
   }
   if (sangriasAcima > 0) alertas.push(`${plural(sangriasAcima, "sangria", "sangrias")} acima do dinheiro esperado na gaveta.`);
   if (bloqueios > 0) alertas.push(`${plural(bloqueios, "bloqueio", "bloqueios")} de senha do PDV durante o turno.`);

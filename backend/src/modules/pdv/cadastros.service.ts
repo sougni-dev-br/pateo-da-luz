@@ -1,5 +1,5 @@
 // Cadastros do PDV. Sem exclusão física: desativar. Toda alteração vai para a trilha do PDV (e a cópia no AuditLog).
-import type { PdvFichaNaMesa, PdvModoCaixa, PdvModoTerminal, PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
+import type { PdvFichaNaMesa, PdvModoCaixa, PdvModoTerminal, PdvQuemAbreTurno, PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto } from "../../shared/dinheiro.js";
@@ -64,6 +64,7 @@ export async function listarCadastros() {
       descontoMaximoSemSupervisor: comoTexto(config.descontoMaximoSemSupervisor),
       vendaPorPesoAtiva: config.vendaPorPesoAtiva,
       modoCaixa: config.modoCaixa,
+      quemAbreOTurno: config.quemAbreOTurno,
       // Sem os modos a tela mostraria o padrão, e salvar desligaria o que a casa usa.
       ...modosDeVenda(config),
     },
@@ -222,6 +223,7 @@ export async function salvarPontoCaixa(id: string | null, dados: { nome: string;
 type ConfiguracaoEntrada = {
   taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean; modoCaixa?: PdvModoCaixa;
   usaMesas?: boolean; usaComandas?: boolean; usaBalcao?: boolean; comandaDe?: number; comandaAte?: number; fichaNaMesa?: PdvFichaNaMesa;
+  quemAbreOTurno?: PdvQuemAbreTurno;
 };
 
 export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Autor) {
@@ -248,13 +250,14 @@ export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Auto
       descontoMaximoSemSupervisor: arredondar(dados.descontoMaximoSemSupervisor),
       vendaPorPesoAtiva: dados.vendaPorPesoAtiva,
       ...(dados.modoCaixa ? { modoCaixa: dados.modoCaixa } : {}),
+      ...(dados.quemAbreOTurno ? { quemAbreOTurno: dados.quemAbreOTurno } : {}),
       ...modos,
       atualizadoPorId: autor.userId,
     },
   });
   await auditar(autor, {
     acao: "PDV_CONFIGURACAO_ALTERADA", entidade: "PdvConfiguracao", entidadeId: "unica",
-    antes: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva, modoCaixa: antes.modoCaixa, ...modosDeVenda(antes) },
+    antes: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva, modoCaixa: antes.modoCaixa, quemAbreOTurno: antes.quemAbreOTurno, ...modosDeVenda(antes) },
     depois: dados
   });
   return depois;

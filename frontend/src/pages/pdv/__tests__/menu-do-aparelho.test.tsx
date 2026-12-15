@@ -163,6 +163,19 @@ describe("menu inicial do aparelho", () => {
     expect(await screen.findByText("gestão: abrir caixa")).toBeTruthy();
   });
 
+  test("caixa fechado, sem gestor, mas a loja deixa o atendente abrir: Abrir turno fica ligado e explica", async () => {
+    vi.mocked(aparelhoPdv.eu).mockResolvedValue(eu({ turnoAberto: false, pessoas: [], gestores: [], quemAbreOTurno: "ATENDENTE_CONFIRMA", abridores: [{ id: "a1", nome: "Atendente A" }] }));
+    render(<PdvTerminal />);
+    expect(((await rotina("Abrir turno")) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByText(/o gestor confirma o fundo de troco depois/)).toBeTruthy();
+  });
+
+  test("regra só do gestor: quem tem permissão de abrir não muda o menu", async () => {
+    vi.mocked(aparelhoPdv.eu).mockResolvedValue(eu({ turnoAberto: false, pessoas: [], gestores: [], quemAbreOTurno: "GESTOR", abridores: [{ id: "a1", nome: "Atendente A" }] }));
+    render(<PdvTerminal />);
+    expect(((await rotina("Abrir turno")) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   test("caixa fechado e sem gestor com senha: Abrir turno fica apagado e diz o que fazer", async () => {
     vi.mocked(aparelhoPdv.eu).mockResolvedValue(eu({ turnoAberto: false, pessoas: [], gestores: [] }));
     render(<PdvTerminal />);

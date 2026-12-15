@@ -49,6 +49,8 @@ export const abrirTurnoSchema = z.object({
   liberacao: z.object({ supervisorId: id, pin: autorizacaoSchema.shape.pin, motivo }).optional(),
 });
 
+export const confirmarTurnoSchema = z.object({ observacao: texto(300).optional() });
+
 export const movimentoSchema = z.object({
   clientId,
   tipo: z.enum(["SANGRIA", "SUPRIMENTO"]),
@@ -307,6 +309,8 @@ export const configuracaoSchema = z.object({
   comandaDe: z.number().int().min(1).max(9999).optional(),
   comandaAte: z.number().int().min(1).max(9999).optional(),
   fichaNaMesa: z.enum(["NAO", "IDENTIFICA", "CONTA_PROPRIA"]).optional(),
+  // Quem pode abrir o turno. Quem não manda mantém o que está gravado (o padrão é só o gestor).
+  quemAbreOTurno: z.enum(["GESTOR", "ATENDENTE", "ATENDENTE_CONFIRMA"]).optional(),
 });
 
 /** Preferências da pessoa: manda só o que mudou. */

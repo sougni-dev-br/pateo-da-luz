@@ -5665,6 +5665,10 @@ model TurnoCaixa {
   /// Supervisor que liberou abrir o dia com turno de dia anterior por conferir, e o motivo.
   liberadoComDiaAbertoPorId String?
   motivoLiberacao           String?
+  /// Regra com que o turno abriu (copiada da loja). ATENDENTE_CONFIRMA fica provisório até `confirmadoEm`.
+  regraDeAbertura           PdvQuemAbreTurno      @default(GESTOR)
+  confirmadoPorId           String?
+  confirmadoEm              DateTime?
   caixas                    PdvCaixa[]
   movimentos                TurnoCaixaMovimento[]
   contagens                 TurnoCaixaContagem[]
@@ -6324,6 +6328,12 @@ enum PdvFichaNaMesa {
   CONTA_PROPRIA
 }
 
+enum PdvQuemAbreTurno {
+  GESTOR
+  ATENDENTE
+  ATENDENTE_CONFIRMA
+}
+
 model PdvConfiguracao {
   id                          String       @id @default("unica")
   taxaServicoPercentual       Decimal      @default(10) @db.Decimal(5, 2)
@@ -6340,6 +6350,8 @@ model PdvConfiguracao {
   /// Ficha do cliente em conta de mesa: não usa, só identifica quem pediu, ou cada ficha paga a sua.
   fichaNaMesa                 PdvFichaNaMesa @default(NAO)
   usaBalcao                   Boolean      @default(true)
+  /// Quem pode abrir o turno: só o gestor (padrão), o atendente com permissão, ou o atendente com o gestor confirmando depois.
+  quemAbreOTurno              PdvQuemAbreTurno @default(GESTOR)
   comandaDe                   Int          @default(1)
   comandaAte                  Int          @default(300)
   atualizadoEm                DateTime     @updatedAt

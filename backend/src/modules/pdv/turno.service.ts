@@ -6,6 +6,7 @@ import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto, somar, ZERO } from "../../shared/dinheiro.js";
 import { dataDaColuna, diaDaColuna, diaEmSaoPaulo } from "../../shared/fuso-sp.js";
 import { pessoas as pessoasPorId } from "./pessoas.service.js";
+import { decidirAbertura, decidirConfirmacao, type QuemAbreOTurno } from "./abertura.regra.js";
 import { abrirCaixasFixos, fecharTurnoSeConferido } from "./caixa.service.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { numerosDo } from "./relatorios/numeros.js";
@@ -51,7 +52,10 @@ export async function estado(dono: DonoDaSessao, sessaoPedida: string | null = n
     : null;
   return {
     hoje: diaEmSaoPaulo(),
-    turno: turno && { id: turno.id, numero: turno.numero, dataOperacional: diaDaColuna(turno.dataOperacional), modoCaixa: turno.modoCaixa, abertoEm: turno.abertoEm },
+    turno: turno && {
+      id: turno.id, numero: turno.numero, dataOperacional: diaDaColuna(turno.dataOperacional), modoCaixa: turno.modoCaixa, abertoEm: turno.abertoEm,
+      aguardaConfirmacao: turno.regraDeAbertura === "ATENDENTE_CONFIRMA" && !turno.confirmadoEm,
+    },
     turnosEmConferencia: emConferencia.map((t) => ({ id: t.id, numero: t.numero, dataOperacional: diaDaColuna(t.dataOperacional) })),
     turnosFechados: fechados.map((t) => ({ id: t.id, numero: t.numero, dataOperacional: diaDaColuna(t.dataOperacional) })),
     modoCaixa: config.modoCaixa,
@@ -62,6 +66,7 @@ export async function estado(dono: DonoDaSessao, sessaoPedida: string | null = n
       taxaServicoPercentual: comoTexto(config.taxaServicoPercentual),
       descontoMaximoSemSupervisor: comoTexto(config.descontoMaximoSemSupervisor),
       vendaPorPesoAtiva: config.vendaPorPesoAtiva,
+      quemAbreOTurno: config.quemAbreOTurno,
       modos: modosDeVenda(config),
     },
   };
@@ -111,7 +116,11 @@ async function validarLiberacao(liberacao: AbrirTurno["liberacao"], autor: Autor
   return { supervisorId: liberacao.supervisorId, motivo: liberacao.motivo };
 }
 
-export async function abrirTurno(dados: AbrirTurno, autor: Autor) {
+/** Como o turno está abrindo: pelo gestor (de sempre) ou pelo atendente, com a regra da loja. */
+export type ComoAbre = { regra: QuemAbreOTurno };
+const PELO_GESTOR: ComoAbre = { regra: "GESTOR" };
+
+export async function abrirTurno(dados: AbrirTurno, autor: Autor, como: ComoAbre = PELO_GESTOR) {
   const dia = diaEmSaoPaulo();
   const mesmo = await prisma.turnoCaixa.findUnique({ where: { dataOperacional_numero: { dataOperacional: dataDaColuna(dia), numero: dados.numero } } });
   if (mesmo?.status === "ABERTO") return mesmo;
@@ -134,9 +143,10 @@ export async function abrirTurno(dados: AbrirTurno, autor: Autor) {
         data: {
           dataOperacional: dataDaColuna(dia), numero: dados.numero, fundoTroco: fundoTotal, abertoPorId: autor.userId, observacao: dados.observacao || null,
           modoCaixa: config.modoCaixa, liberadoComDiaAbertoPorId: liberado?.supervisorId ?? null, motivoLiberacao: liberado?.motivo ?? null,
+          regraDeAbertura: como.regra,
         },
       });
-      const depois = { dia, numero: dados.numero, modoCaixa: config.modoCaixa, fundos: Object.fromEntries([...fundos].map(([k, v]) => [k, comoTexto(v)])) };
+      const depois = { dia, numero: dados.numero, modoCaixa: config.modoCaixa, regraDeAbertura: como.regra, fundos: Object.fromEntries([...fundos].map(([k, v]) => [k, comoTexto(v)])) };
       await registrarNaTrilha(tx, autor, { acao: "PDV_TURNO_ABERTO", entidade: "TurnoCaixa", entidadeId: turno.id, depois: depois });
       await registrarEvento(tx, autor, { chave: `turno:${turno.id}:aberto`, tipo: "TURNO_ABERTO", turnoId: turno.id, depois });
       if (liberado && pendente) {
@@ -156,6 +166,43 @@ export async function abrirTurno(dados: AbrirTurno, autor: Autor) {
     if (agora?.numero === dados.numero && diaDaColuna(agora.dataOperacional) === dia) return agora;
     throw erro;
   }
+}
+
+/**
+ * Abertura sem a senha do gestor: a pessoa se identificou (nome e senha) e a loja precisa ter escolhido deixar o
+ * atendente abrir. Com "gestor confirma depois", o turno nasce provisório. O padrão da loja recusa.
+ */
+export async function abrirTurnoPeloAtendente(dados: AbrirTurno, autor: Autor) {
+  const config = await configuracao();
+  const decisao = decidirAbertura(config.quemAbreOTurno, {
+    podeAbrir: await temPermissao(autor.userId, "pdv-turno", "create"),
+    eGestor: await temPermissao(autor.userId, "pdv-cadastros", "admin"),
+  });
+  if (!decisao.ok) {
+    await auditar(autor, { acao: "PDV_ABERTURA_DE_TURNO_RECUSADA", entidade: "TurnoCaixa", depois: { regraDaLoja: config.quemAbreOTurno, motivo: decisao.motivo } });
+    throw new ErroDoPdv(decisao.status, decisao.motivo);
+  }
+  return abrirTurno(dados, autor, { regra: decisao.regra });
+}
+
+/**
+ * O gestor confirma o turno aberto pelo atendente (fundo de troco e dados conferidos). Outra pessoa que não a que
+ * abriu, com a permissão de conferir caixa. Fica na trilha com quem confirmou e quando.
+ */
+export async function confirmarTurno(turnoId: string, dados: { observacao?: string }, autor: Autor) {
+  const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId } });
+  if (!turno) throw naoEncontrado("Turno");
+  const decisao = decidirConfirmacao(
+    { regra: turno.regraDeAbertura, confirmadoEm: turno.confirmadoEm, abertoPorId: turno.abertoPorId, status: turno.status },
+    { id: autor.userId, podeConferir: await temPermissao(autor.userId, "pdv-turno", "approve") },
+  );
+  if (!decisao.ok) throw new ErroDoPdv(decisao.status, decisao.motivo);
+  await prisma.$transaction(async (tx) => {
+    const feito = await tx.turnoCaixa.updateMany({ where: { id: turnoId, confirmadoEm: null }, data: { confirmadoPorId: autor.userId, confirmadoEm: new Date() } });
+    if (feito.count === 0) return;
+    await registrarNaTrilha(tx, autor, { acao: "PDV_TURNO_CONFIRMADO", entidade: "TurnoCaixa", entidadeId: turnoId, depois: { abertoPorId: turno.abertoPorId, fundoTroco: comoTexto(turno.fundoTroco), observacao: dados.observacao || null } });
+  });
+  return resumoDoTurno(turnoId, autor);
 }
 
 /**
@@ -194,6 +241,7 @@ export async function encerrarVendas(turnoId: string, dados: { observacao?: stri
 export async function resumoDoTurno(turnoId: string, autor: Autor) {
   const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId }, include: { movimentos: { orderBy: { em: "asc" } } } });
   if (!turno) throw naoEncontrado("Turno");
+  const nomes = new Map((await pessoasPorId([turno.abertoPorId, ...(turno.confirmadoPorId ? [turno.confirmadoPorId] : [])])).map((p) => [p.id, p.nome]));
   const [numeros, caixasAbertos, pode] = await Promise.all([
     numerosDo({ turnoId }),
     prisma.pdvCaixa.count({ where: { turnoId, status: "ABERTO" } }),
@@ -209,6 +257,10 @@ export async function resumoDoTurno(turnoId: string, autor: Autor) {
     turno: {
       id: turno.id, numero: turno.numero, status: turno.status, modoCaixa: turno.modoCaixa, dataOperacional: diaDaColuna(turno.dataOperacional),
       abertoEm: turno.abertoEm, fechadoEm: turno.fechadoEm, liberadoComDiaAberto: turno.liberadoComDiaAbertoPorId !== null, motivoLiberacao: turno.motivoLiberacao,
+      abertura: {
+        regra: turno.regraDeAbertura, abertoPor: nomes.get(turno.abertoPorId) ?? null, confirmadoPor: turno.confirmadoPorId ? nomes.get(turno.confirmadoPorId) ?? null : null,
+        confirmadoEm: turno.confirmadoEm, aguardaConfirmacao: turno.regraDeAbertura === "ATENDENTE_CONFIRMA" && !turno.confirmadoEm,
+      },
     },
     valoresOcultos,
     totalVendido: valoresOcultos ? null : comoTexto(numeros.vendas.total),

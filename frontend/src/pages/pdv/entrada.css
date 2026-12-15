@@ -183,3 +183,13 @@
 .sh-chip--botao { border: 0; cursor: pointer; min-height: 32px; font-family: inherit; }
 .sh-chip--botao:active { filter: brightness(.95); }
 .sh .sh-chip--botao:focus-visible { outline: 3px solid var(--sh-acafrao); outline-offset: 2px; }
+
+/* Fundo de troco: o teclado da tela fica à vista em qualquer tela (o do iPhone não tem tecla de confirmar). */
+.sh-abertura .pdv-teclado { display: grid; margin: var(--sh-s-3, 12px) 0; }
+.sh-abertura .pdv-teclado button { min-height: 56px; font-size: 24px; }
+.sh-abertura .pdv-teclado-acoes button { font-size: 15px; }
+@media (max-height: 520px) {
+  .sh-abertura .pdv-teclado { margin: 8px 0; gap: 6px; }
+  .sh-abertura .pdv-teclado-digitos, .sh-abertura .pdv-teclado-acoes { gap: 6px; }
+  .sh-abertura .pdv-teclado button { min-height: 44px; font-size: 20px; }
+}

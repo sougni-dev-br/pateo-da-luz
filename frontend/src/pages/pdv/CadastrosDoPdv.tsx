@@ -2,7 +2,7 @@ import { ArrowLeft, ListPlus, Pencil, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { MODOS_PADRAO, pdv, type CadastrosDoPdv as Dados, type SetorDoPdv, type FichaNaMesa } from "../../api/pdv";
+import { MODOS_PADRAO, pdv, type CadastrosDoPdv as Dados, type QuemAbreOTurno, type SetorDoPdv, type FichaNaMesa } from "../../api/pdv";
 import { Alert, Button, EmptyState, Switch, Tabs, TextField, abaDoPainel, idDoPainel } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import "./pdv.css";
@@ -716,12 +716,18 @@ const OPCOES_DE_FICHA: Array<{ valor: FichaNaMesa; texto: string }> = [
   { valor: "CONTA_PROPRIA", texto: "Cada ficha paga a sua conta, sentada na mesa" },
 ];
 
+const OPCOES_QUEM_ABRE: Array<{ valor: QuemAbreOTurno; titulo: string; texto: string }> = [
+  { valor: "GESTOR", titulo: "Só o gestor", texto: "O turno só abre com a senha de quem administra o PDV. É como funciona hoje." },
+  { valor: "ATENDENTE", titulo: "O atendente abre sozinho", texto: "Quem tem a permissão de abrir o caixa abre o turno e informa o fundo de troco, sem chamar o gestor." },
+  { valor: "ATENDENTE_CONFIRMA", titulo: "O atendente abre e o gestor confirma depois", texto: "O turno abre provisório e fica sinalizado até outra pessoa que confere caixa confirmar o fundo de troco." },
+];
+
 function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
   const atual = dados.configuracao ?? { taxaServicoPercentual: "10.00", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false, modoCaixa: "FIXO" as const };
   const m = { ...MODOS_PADRAO, ...dados.configuracao };
   const [f, setF] = useState({
     taxa: atual.taxaServicoPercentual.replace(".", ","), desconto: atual.descontoMaximoSemSupervisor.replace(".", ","), peso: atual.vendaPorPesoAtiva, modoCaixa: atual.modoCaixa,
-    mesas: m.usaMesas, comandas: m.usaComandas, balcao: m.usaBalcao, de: String(m.comandaDe), ate: String(m.comandaAte), ficha: m.fichaNaMesa ?? "NAO",
+    quemAbre: dados.configuracao?.quemAbreOTurno ?? ("GESTOR" as QuemAbreOTurno), mesas: m.usaMesas, comandas: m.usaComandas, balcao: m.usaBalcao, de: String(m.comandaDe), ate: String(m.comandaAte), ficha: m.fichaNaMesa ?? "NAO",
   });
   const [salvo, setSalvo] = useState(false);
   const { ocupado, erro, setErro, rodar } = useAcao();
@@ -738,7 +744,7 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
     if (f.ficha === "CONTA_PROPRIA" && !(f.mesas && f.comandas)) return setErro("Cada ficha pagar a sua conta na mesa precisa de Mesas e Comandas ligadas.");
     if ((f.comandas || f.ficha === "IDENTIFICA") && !(de >= 1 && ate >= de)) return setErro("Informe a numeração das comandas: da primeira até a última.");
     const ok = await rodar(() => pdv.salvarConfiguracao({
-      taxaServicoPercentual: taxa, descontoMaximoSemSupervisor: desconto, vendaPorPesoAtiva: f.peso, modoCaixa: f.modoCaixa,
+      taxaServicoPercentual: taxa, descontoMaximoSemSupervisor: desconto, vendaPorPesoAtiva: f.peso, modoCaixa: f.modoCaixa, quemAbreOTurno: f.quemAbre,
       usaMesas: f.mesas, usaComandas: f.comandas, usaBalcao: f.balcao, ...(f.comandas || f.ficha === "IDENTIFICA" ? { comandaDe: de, comandaAte: ate } : {}), fichaNaMesa: f.ficha,
     }));
     if (ok !== null) { setSalvo(true); aoSalvar(); }
@@ -778,6 +784,15 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
         <legend>Caixa</legend>
         <label className={f.modoCaixa === "FIXO" ? "ativo" : ""}><input type="radio" name="pdv-modo-caixa" checked={f.modoCaixa === "FIXO"} onChange={() => setF({ ...f, modoCaixa: "FIXO" })} /> Fixo por ponto</label>
         <label className={f.modoCaixa === "POR_PESSOA" ? "ativo" : ""}><input type="radio" name="pdv-modo-caixa" checked={f.modoCaixa === "POR_PESSOA"} onChange={() => setF({ ...f, modoCaixa: "POR_PESSOA" })} /> Por pessoa</label>
+      </fieldset>
+      <fieldset className="pdv-modos" disabled={!podeEditar}>
+        <legend>Quem pode abrir o turno</legend>
+        {OPCOES_QUEM_ABRE.map((o) => (
+          <label key={o.valor} className="pdv-campo pdv-campo-linha">
+            <input type="radio" name="pdv-quem-abre" checked={f.quemAbre === o.valor} onChange={() => setF({ ...f, quemAbre: o.valor })} /> <span><strong>{o.titulo}.</strong> {o.texto}</span>
+          </label>
+        ))}
+        <p className="pdv-muted">Vale para a permissão, não para o cargo: quem não tem a permissão de abrir o caixa nunca abre. Quem abriu não confirma o próprio turno, e cada abertura fica registrada com quem abriu, a regra da loja e quem confirmou.</p>
       </fieldset>
       <p className="pdv-muted">
         {f.modoCaixa === "FIXO"

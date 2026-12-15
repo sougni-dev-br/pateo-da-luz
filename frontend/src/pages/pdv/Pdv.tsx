@@ -7,6 +7,7 @@ import { Alert, Button, EmptyState, TextField } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { Lancamento } from "./Lancamento";
 import { MapaDeMesas } from "./MapaDeMesas";
+import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
 import { MinhaSenhaDoPdv } from "./MinhaSenhaDoPdv";
 import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import "./pdv.css";
@@ -119,11 +120,17 @@ function TelaDeVenda({ estado, pode, erro, aoSair, children }: { estado: EstadoP
 }
 
 /** Também na gestão do aparelho (`noAparelho`): lá não há as páginas do ERP, então os atalhos viram texto. */
-export function AberturaDoTurno({ estado, podeAbrir, aoAbrir, noAparelho = false }: { estado: EstadoPdv; podeAbrir: boolean; aoAbrir: () => void; noAparelho?: boolean }) {
+export function AberturaDoTurno({ estado, podeAbrir, aoAbrir, noAparelho = false, pelaAtendente = false }: {
+  estado: EstadoPdv; podeAbrir: boolean; aoAbrir: () => void; noAparelho?: boolean;
+  /** A loja deixou o atendente abrir: a abertura vai pela rota que confere a regra da loja (e marca o turno provisório, se for o caso). */
+  pelaAtendente?: boolean;
+}) {
   const [numero, setNumero] = useState<1 | 2>(new Date().getHours() < 16 ? 1 : 2);
   const [fundos, setFundos] = useState<Record<string, string>>({});
   const [liberando, setLiberando] = useState<PedidoDeAutorizacao | null>(null);
+  const [pontoAtivo, setPontoAtivo] = useState<string | null>(null);
   const { ocupado, erro, setErro, rodar } = useAcao();
+  const abrirNoServidor = pelaAtendente ? pdv.abrirTurnoPeloAtendente : pdv.abrirTurno;
   const fixo = estado.modoCaixa === "FIXO";
   const pendentes = estado.turnosEmConferencia.filter((t) => t.dataOperacional < estado.hoje);
 
@@ -147,13 +154,19 @@ export function AberturaDoTurno({ estado, podeAbrir, aoAbrir, noAparelho = false
     return lista;
   }
 
-  async function abrir(e: FormEvent) {
-    e.preventDefault();
+  async function abrir(e?: FormEvent) {
+    e?.preventDefault();
     const f = fundosInformados();
     if (typeof f === "string") return setErro(f);
-    const ok = await rodar(() => pdv.abrirTurno({ numero, fundos: f }));
+    const ok = await rodar(() => abrirNoServidor({ numero, fundos: f }));
     if (ok) aoAbrir();
   }
+
+  // O teclado da tela preenche o fundo do ponto em foco (o primeiro, se nenhum foi tocado).
+  const ponto = pontoAtivo ?? estado.pontosCaixa[0]?.id ?? null;
+  const teclarNoFundo = (mudar: (atual: string) => string) => {
+    if (ponto) setFundos((atual) => ({ ...atual, [ponto]: mudar(atual[ponto] ?? "") }));
+  };
 
   function pedirLiberacao() {
     const f = fundosInformados();
@@ -162,7 +175,7 @@ export function AberturaDoTurno({ estado, podeAbrir, aoAbrir, noAparelho = false
       titulo: "Liberar o dia com turno por conferir",
       resumo: `Abrir o ${numero}º turno com ${pendentes.map((t) => `o ${t.numero}º turno de ${t.dataOperacional.split("-").reverse().join("/")}`).join(" e ")} ainda por conferir. Fica registrado com o seu nome e o motivo.`,
       pedeMotivo: true,
-      executar: (autorizacao, motivo) => tentar(() => pdv.abrirTurno({ numero, fundos: f, liberacao: { ...autorizacao, motivo } }), aoAbrir),
+      executar: (autorizacao, motivo) => tentar(() => abrirNoServidor({ numero, fundos: f, liberacao: { ...autorizacao, motivo } }), aoAbrir),
     });
   }
 
@@ -184,9 +197,15 @@ export function AberturaDoTurno({ estado, podeAbrir, aoAbrir, noAparelho = false
         {semPonto && <Aviso tom="aviso" titulo="Nenhum ponto de caixa ativo.">{noAparelho ? "Cadastre um ponto de caixa em Cadastros." : <Link to="/pdv/cadastros?aba=pontos">Cadastrar um ponto de caixa</Link>}</Aviso>}
         {fixo && estado.pontosCaixa.map((ponto, i) => (
           <Campo key={ponto.id} rotulo={estado.pontosCaixa.length === 1 ? "Fundo de troco (R$)" : `Fundo de troco · ${ponto.nome} (R$)`} inputMode="decimal"
-            value={fundos[ponto.id] ?? ""} onChange={(e) => setFundos((atual) => ({ ...atual, [ponto.id]: e.target.value }))} placeholder="0,00" autoFocus={i === 0}
+            value={fundos[ponto.id] ?? ""} onChange={(e) => setFundos((atual) => ({ ...atual, [ponto.id]: e.target.value }))} onFocus={() => setPontoAtivo(ponto.id)} placeholder="0,00" autoFocus={i === 0}
             ajuda={fundos[ponto.id] && !Number.isNaN(centavos(fundos[ponto.id])) ? reais(centavos(fundos[ponto.id])) : "Dinheiro na gaveta antes da primeira venda"} />
         ))}
+        {fixo && !semPonto && (
+          <TecladoNumerico rotulo="fundo de troco" comVirgula desabilitado={ocupado}
+            aoTeclar={(t) => teclarNoFundo((atual) => teclarNoTexto(atual, t, { decimal: true }))}
+            aoApagar={() => teclarNoFundo((atual) => atual.slice(0, -1))} aoLimpar={() => teclarNoFundo(() => "")}
+            aoConfirmar={() => void abrir()} textoDoOk="Abrir caixa" />
+        )}
         {!fixo && <p>Caixa por pessoa: depois de abrir o turno, cada pessoa abre o próprio caixa, com o próprio fundo, em Turno do caixa.</p>}
         {erro && <Aviso tom="erro" titulo={erro} />}
         <Botao type="submit" tamanho="xg" cheio disabled={ocupado || semPonto}>{ocupado ? "Abrindo…" : `Abrir caixa do ${numero}º turno`}</Botao>
