@@ -41,10 +41,10 @@ function Fatos({ id }: { id: string }) {
   if (!dados) return <p className="ex-sub">Buscando faltas, atrasos e ocorrências…</p>;
   const numeros = [
     { rotulo: "Faltas", valor: String(dados.faltas.length), alerta: dados.faltas.length > 0 },
-    { rotulo: "Atestados", valor: String(dados.atestados.length), alerta: false },
+    { rotulo: "Atestados", valor: dados.atestados ? String(dados.atestados.length) : "sem acesso", alerta: false },
     // Sem ponto apurado não se afirma zero.
     { rotulo: "Dias com atraso", valor: dados.atrasos ? String(dados.atrasos.dias) : "sem ponto", alerta: (dados.atrasos?.dias ?? 0) > 0 },
-    { rotulo: "Ocorrências", valor: String(dados.ocorrencias.length), alerta: dados.ocorrencias.length > 0 },
+    { rotulo: "Ocorrências", valor: dados.ocorrencias ? String(dados.ocorrencias.length) : "sem acesso", alerta: (dados.ocorrencias?.length ?? 0) > 0 },
   ];
   return (
     <div className="ex-fatos">
@@ -59,7 +59,7 @@ function Fatos({ id }: { id: string }) {
       </dl>
       {dados.faltas.length > 0 && <p className="ex-sub">Faltas em {dados.faltas.map(diaBr).join(", ")}</p>}
       {dados.atrasos && dados.atrasos.minutos > 0 && <p className="ex-sub">{dados.atrasos.minutos} minutos de atraso no total</p>}
-      {dados.ocorrencias.length > 0 && (
+      {dados.ocorrencias && dados.ocorrencias.length > 0 && (
         <ul className="ex-ocorrencias">
           {dados.ocorrencias.map((o, i) => <li key={`${o.data}-${i}`}><strong>{diaBr(o.data)}</strong> {o.tipo}: {o.descricao}</li>)}
         </ul>
@@ -148,7 +148,7 @@ export function Ficha({ linha, podeEditar, ocupado, onAvaliar, onPrazos, rascunh
         </fieldset>
         <label className="ex-campo">
           <span>{form.decisao === "ENCERRAR" ? "Motivo (obrigatório)" : "Observações"}</span>
-          <textarea rows={3} maxLength={1000} value={form.comentario ?? ""} disabled={!podeEditar}
+          <textarea rows={3} maxLength={1000} value={form.comentario ?? ""} disabled={!podeEditar || ocupado}
             onChange={(e) => setForm({ ...form, comentario: e.target.value })} />
         </label>
         {salvo && <p className="ex-sub">Última gravação: {salvo.autor ?? "—"} em {new Date(salvo.em).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</p>}

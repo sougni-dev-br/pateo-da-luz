@@ -8,8 +8,8 @@ import { apurarMes } from "./ponto.service.js";
 import {
   PADRAO, decidirAte, diasEntre, desfechoDo, indenizacaoAntecipada, marcoDoAviso, situacaoDoContrato, somarDias, type Decisao, type Etapa, proximoPrazo, } from "./experiencia.js";
 
-// Quem entra sozinho na lista: registrado há no máximo tantos dias (90 de experiência + 30 para ver o desfecho).
-const JANELA_DIAS = 120;
+// Quem entra na lista: até tantos dias depois do último prazo, para ver o desfecho.
+const JANELA_APOS_FIM_DIAS = 30;
 
 const isoDia = (d: Date) => d.toISOString().slice(0, 10);
 const paraData = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
@@ -75,11 +75,12 @@ export function entraNaLista(p: Pessoa, hoje: string): boolean {
   const contrato = contratoDa(p);
   // Inativado sem data de saída não tem prazo para cuidar.
   if (!contrato || (!p.isActive && !p.terminationDate)) return false;
-  return contrato.ajustado || diasEntre(contrato.inicio, hoje) <= JANELA_DIAS;
+  return diasEntre(somarDias(contrato.inicio, contrato.dias1 + contrato.dias2), hoje) <= JANELA_APOS_FIM_DIAS;
 }
 
 // A estimativa de indenização revela o salário: só vai para quem já pode vê-lo (`comSalario`).
-export function linhaDa(p: Pessoa, hoje: string, comSalario = false) {
+// O motivo do desligamento vem do cadastro: só vai para quem já pode ver funcionários (`comMotivo`).
+export function linhaDa(p: Pessoa, hoje: string, comSalario = false, comMotivo = false) {
   const calculado = contratoDa(p);
   if (!calculado) return null;
   const { gravado, derivado: _derivado, ...contrato } = calculado;
@@ -101,10 +102,10 @@ export function linhaDa(p: Pessoa, hoje: string, comSalario = false) {
     proximo: proximoPrazo(situacao, hoje),
     desfecho: desfechoDo({
       situacao: situacao.situacao, desligamento: p.terminationDate ? isoDia(p.terminationDate) : null, fim1: situacao.fim1, fim2: situacao.fim2,
-      motivo: p.terminationReason, rescisaoLancada: p.payrollItems.length > 0,
+      motivo: comMotivo ? p.terminationReason : null, rescisaoLancada: p.payrollItems.length > 0,
     }),
     // Seguiu para o último prazo sem ninguém registrar a prorrogação.
-    seguiuSemDecisao: situacao.etapa === 2 && !decisoes[1],
+    seguiuSemDecisao: situacao.etapa === 2 && !decisoes[1] && hoje > situacao.fim1,
     // Trabalhou antes do registro: a contabilidade precisa saber, porque a experiência pode ser contestada.
     diasAntesDoRegistro: inicioReal && inicioReal < contrato.inicio ? diasEntre(inicioReal, contrato.inicio) : 0,
     indenizacaoSeDesligarHoje: indenizacaoAntecipada(salario, situacao.diasRestantes),
@@ -119,9 +120,9 @@ export function linhaDa(p: Pessoa, hoje: string, comSalario = false) {
 
 export type LinhaExperiencia = NonNullable<ReturnType<typeof linhaDa>>;
 
-export async function listarExperiencias(hoje = hojeEmSaoPaulo(), comSalario = false) {
+export async function listarExperiencias(hoje = hojeEmSaoPaulo(), comSalario = false, comMotivo = false) {
   const pessoas = await buscarPessoas({});
-  const linhas = pessoas.filter((p) => entraNaLista(p, hoje)).map((p) => linhaDa(p, hoje, comSalario)!);
+  const linhas = pessoas.filter((p) => entraNaLista(p, hoje)).map((p) => linhaDa(p, hoje, comSalario, comMotivo)!);
   const fora = pessoas
     .filter((p) => p.isActive && !p.terminationDate && contratoDa(p) && !entraNaLista(p, hoje))
     .map((p) => ({ employeeId: p.id, nome: nomeCompleto(p) }));
@@ -148,10 +149,32 @@ function mesesEntre(de: string, ate: string) {
   return meses;
 }
 
-/** O que o sistema já registrou sobre a pessoa desde o início da experiência. */
-export async function indicadoresDa(p: Pessoa, hoje = hojeEmSaoPaulo()) {
+const CACHE_INDICADORES_MS = 60 * 1000;
+const cacheIndicadores = new Map<string, { expira: number; dados: Promise<Indicadores | null> }>();
+
+export type Indicadores = NonNullable<Awaited<ReturnType<typeof apurarIndicadores>>>;
+
+/** Sem a permissão de Ocorrências, só ficam as faltas e os atrasos: atestados e descrições são de outro módulo. */
+export function semDetalhes(i: Indicadores) {
+  return { ...i, atestados: null, ocorrencias: null };
+}
+
+/** O que o sistema já registrou sobre a pessoa desde o início da experiência (guardado por 1 minuto: apurar é caro). */
+export function indicadoresDa(p: Pessoa, hoje = hojeEmSaoPaulo()): Promise<Indicadores | null> {
   const contrato = contratoDa(p);
-  if (!contrato) return null;
+  if (!contrato) return Promise.resolve(null);
+  const chave = `${p.id}|${contrato.inicio}|${contrato.dias1 + contrato.dias2}|${hoje}`;
+  const agora = Date.now();
+  const guardado = cacheIndicadores.get(chave);
+  if (guardado && guardado.expira > agora) return guardado.dados;
+  for (const [k, v] of cacheIndicadores) if (v.expira <= agora) cacheIndicadores.delete(k);
+  const dados = apurarIndicadores(p, hoje, contrato);
+  cacheIndicadores.set(chave, { expira: agora + CACHE_INDICADORES_MS, dados });
+  dados.catch(() => cacheIndicadores.delete(chave));
+  return dados;
+}
+
+async function apurarIndicadores(p: Pessoa, hoje: string, contrato: NonNullable<ReturnType<typeof contratoDa>>) {
   const teto = somarDias(contrato.inicio, contrato.dias1 + contrato.dias2);
   const ate = hoje < teto ? hoje : teto;
   const periodo = { gte: paraData(contrato.inicio), lte: paraData(ate) };
@@ -230,10 +253,12 @@ export async function avisarPrazosDeExperiencia(hoje = hojeEmSaoPaulo()): Promis
   let criados = 0;
   for (const { l, marco } of pendentes) {
     const atrasado = marco === "0" && hoje > l.decidirAte ? ":passou" : "";
-    const dedupeKey = `experiencia:${l.employeeId}:${l.fim}:${marco}${atrasado}${l.decisao === "ENCERRAR" ? ":rescisao" : l.seguiuSemDecisao ? ":confirmar" : ""}`;
+    const dedupeKey = `experiencia:${l.employeeId}:${l.fim}:${marco}${atrasado}${l.decisao === "ENCERRAR" ? ":rescisao" : ""}`;
+    // Avisos já enviados levavam ":confirmar" quando a prorrogação não estava registrada: não repetir.
+    const chaves = [dedupeKey, `${dedupeKey}:confirmar`];
     // Outra rodada pode gravar o mesmo aviso ao mesmo tempo: a chave recusa e os demais seguem.
     const criado = await prisma.$transaction(async (tx) => {
-      const existente = await tx.notification.findUnique({ where: { dedupeKey }, select: { id: true } });
+      const existente = await tx.notification.findFirst({ where: { dedupeKey: { in: chaves } }, select: { id: true } });
       if (existente) {
         // Rotina liberada depois que o aviso nasceu: o prazo continua aberto e a pessoa também precisa saber.
         await tx.notificationRecipient.createMany({

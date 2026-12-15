@@ -109,7 +109,8 @@ export function desfechoDo(i: {
   const saiu = i.desligamento;
   const quando = saiu >= decidirAte(fimFinal) && saiu <= fimFinal ? "no fim do contrato"
     : saiu > fimFinal ? "depois do fim do contrato, já por prazo indeterminado"
-    : i.fim2 && saiu <= i.fim1 ? "durante o primeiro período, antes do fim"
+    : i.fim2 && saiu >= decidirAte(i.fim1) && saiu <= i.fim1 ? "no fim do primeiro período"
+    : i.fim2 && saiu < i.fim1 ? "durante o primeiro período, antes do fim"
     : i.fim2 ? "durante a prorrogação, antes do fim"
     : "durante o contrato, antes do fim";
   const motivo = i.motivo?.trim() ? ` Motivo: ${i.motivo.trim()}.` : "";
