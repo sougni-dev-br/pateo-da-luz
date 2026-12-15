@@ -50,6 +50,8 @@ export const ambienteDoPrograma = (arquivo, atual, pastaDaVersao, instalacao = {
   TZ: "UTC",
   // Cada versão traz as próprias telas: elas trocam junto com o programa.
   ...(pastaDaVersao ? { PDV_TELAS_DIR: join(pastaDaVersao, "telas") } : {}),
+  // As raízes ICP-Brasil também vêm na versão: sem elas toda conexão com a SEFAZ falharia.
+  ...(pastaDaVersao ? { FISCAL_SEFAZ_CA_ARQUIVO: join(pastaDaVersao, "certificados", "icp-brasil.pem") } : {}),
   ...arquivo,
   ...atual,
   // Onde está cada coisa da instalação (escrito pelo instalador, só administradores alteram): nada sobrepõe, porque o

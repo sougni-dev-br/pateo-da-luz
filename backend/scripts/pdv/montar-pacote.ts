@@ -85,7 +85,7 @@ function copiarTelas(destino: string) {
   cpSync(join(FRONTEND, "dist-loja"), join(destino, "telas"), { recursive: true });
 }
 
-/** Só para a Parte A do roteiro de teste: a pasta da versão, sem Node, sem certificados, sem manifesto e SEM assinatura. */
+/** Só para a Parte A do roteiro de teste: a pasta da versão, sem Node, com um arquivo de raízes de teste, sem manifesto e SEM assinatura. */
 function montarSoPasta(saida: string) {
   const destino = resolve(saida);
   if (existsSync(destino)) throw new Error(`${destino} já existe; indique uma pasta nova.`);
@@ -94,6 +94,9 @@ function montarSoPasta(saida: string) {
     mkdirSync(destino, { recursive: true });
     copiarPrograma(destino, trabalho);
     copiarTelas(destino);
+    // Com a loja em produção o programa exige o arquivo das raízes: um vazio basta para o teste de instalação (sem SEFAZ).
+    mkdirSync(join(destino, "certificados"));
+    writeFileSync(join(destino, "certificados", "icp-brasil.pem"), "# arquivo de teste: sem raízes de verdade\n");
     console.log(`Pasta de teste (NÃO assinada, NÃO serve para publicar): ${destino}`);
   } finally {
     rmSync(trabalho, { recursive: true, force: true });

@@ -50,7 +50,7 @@ export const nomeDaConta = (conta: string) => conta.split("\\")[1];
 
 const xml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** Variáveis que o programa e o atualizador precisam; a senha do banco fica só em `dados\loja.env`, nunca aqui. */
+/** Variáveis que o programa e o atualizador precisam; a senha do banco fica só em `loja.env` (na raiz), nunca aqui. */
 export function variaveisDoPrograma(i: Instalacao): Record<string, string> {
   return {
     PDV_INSTALACAO_DIR: i.raiz,
@@ -58,6 +58,8 @@ export function variaveisDoPrograma(i: Instalacao): Record<string, string> {
     PDV_SERVICO_NOME: i.servico,
     PDV_ATUALIZADOR_TAREFA: i.tarefa,
     PDV_BACKUP_DIR: i.backups,
+    // Sem isto a loja sobe como desenvolvimento e pula as conferências de ambiente (chave fiscal, raízes da SEFAZ).
+    NODE_ENV: "production",
   };
 }
 
@@ -128,9 +130,47 @@ export function gerarXmlDaTarefa(i: Instalacao): string {
 }
 
 /**
+ * A chave que cifra os certificados fiscais guardados no banco da loja. É uma por loja, gerada uma só vez no computador
+ * dela e gravada no `loja.env` sem passar pela tela. Trocá-la deixaria os certificados guardados ilegíveis.
+ */
+export function gerarRoteiroDaChaveFiscal(i: Instalacao): string {
+  validarInstalacao(i);
+  const arquivo = `${i.raiz}\\loja.env`.replace(/'/g, "''");
+  return `# Chave fiscal da loja (gerado). Rode no PowerShell COMO ADMINISTRADOR, depois de criar o loja.env.
+$ErrorActionPreference = 'Stop'
+$arquivo = '${arquivo}'
+if (-not (Test-Path -LiteralPath $arquivo)) { throw "Crie primeiro o $arquivo (com a senha do banco) e rode de novo." }
+$inicio = [System.IO.File]::ReadAllBytes($arquivo) | Select-Object -First 2
+if ($inicio.Count -ge 2 -and (($inicio[0] -eq 255 -and $inicio[1] -eq 254) -or ($inicio[0] -eq 254 -and $inicio[1] -eq 255))) {
+  throw 'O loja.env está em UTF-16 (criado com > ou Out-File). Salve-o como ASCII/UTF-8 e rode de novo.'
+}
+$existente = Select-String -LiteralPath $arquivo -Pattern '^\\s*FISCAL_CHAVE_MESTRA=(.*)$' | Select-Object -First 1
+if ($existente) {
+  $valor = $existente.Matches[0].Groups[1].Value.Trim().Trim('"', "'")
+  $tamanho = 0
+  try { $tamanho = [Convert]::FromBase64String($valor).Length } catch { $tamanho = 0 }
+  if ($tamanho -ne 32) { throw 'O loja.env tem a linha FISCAL_CHAVE_MESTRA= vazia ou inválida (precisa de 32 bytes em base64). Apague essa linha e rode de novo.' }
+  Write-Host 'O loja.env já tem a chave fiscal. Nada foi trocado: trocar a chave deixaria os certificados guardados ilegíveis.'
+  return
+}
+$bytes = New-Object byte[] 32
+$gerador = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$gerador.GetBytes($bytes)
+$gerador.Dispose()
+$chave = [Convert]::ToBase64String($bytes)
+$conteudo = [System.IO.File]::ReadAllText($arquivo)
+$quebra = ''
+if ($conteudo.Length -gt 0 -and -not $conteudo.EndsWith("\`n")) { $quebra = "\`r\`n" }
+[System.IO.File]::AppendAllText($arquivo, "\${quebra}FISCAL_CHAVE_MESTRA=$chave\`r\`n", [System.Text.Encoding]::ASCII)
+if ((& icacls $arquivo) -match 'Users|Everyone|Authenticated Users|Usuários') { Write-Warning 'O loja.env está legível por usuários comuns. Refaça as permissões: só SYSTEM, Administradores e a conta do serviço (leitura).' }
+Write-Host 'Chave fiscal gravada no loja.env. Guarde uma cópia desse arquivo fora do computador: sem a chave, os certificados guardados no banco não abrem.'
+`;
+}
+
+/**
  * O roteiro do administrador. Ordem: confere o WinSW → cria as pastas → fecha as permissões → grava as configurações →
  * instala o serviço e a tarefa. Não liga o serviço: antes é preciso colocar a primeira versão em `versoes\` e escrever
- * `dados\loja.env` (com a senha do banco), e isso é feito de propósito à mão.
+ * `loja.env` na raiz (com a senha do banco), e isso é feito de propósito à mão; depois `chave-fiscal.ps1` gera a chave fiscal.
  */
 export function gerarRoteiro(i: Instalacao): string {
   validarInstalacao(i);
@@ -194,6 +234,9 @@ $agenda.GetFolder('\').GetTask($tarefa).SetSecurityDescriptor("D:(A;;FA;;;SY)(A;
 $instalado = Get-CimInstance Win32_Service -Filter "Name='$servico'"
 if ($instalado.StartName -ne $conta) { throw "O servico ficou com a conta '$($instalado.StartName)' e nao '$conta'. Remova com: & '$raiz\$servico.exe' uninstall" }
 if (-not (Get-ScheduledTask -TaskName $tarefa -ErrorAction SilentlyContinue)) { throw 'A tarefa do atualizador nao foi criada.' }
-Write-Host 'Pronto. Falta: primeira versao em versoes, atual.json, loja.env (na raiz) e ligar o serviço.'
+if ((Test-Path -LiteralPath "$raiz\\loja.env") -and -not (Select-String -LiteralPath "$raiz\\loja.env" -Pattern '^\\s*FISCAL_CHAVE_MESTRA=.+' -Quiet)) {
+  Write-Warning 'Já existe um loja.env sem a chave fiscal: como a loja agora é de produção, ela não sobe sem ela. Rode chave-fiscal.ps1 antes de ligar o serviço.'
+}
+Write-Host 'Pronto. Falta: primeira versao em versoes, atual.json, loja.env (na raiz), rodar chave-fiscal.ps1 e ligar o serviço.'
 `;
 }
