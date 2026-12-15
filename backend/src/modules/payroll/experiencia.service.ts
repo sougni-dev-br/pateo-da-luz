@@ -6,8 +6,7 @@ import { hojeEmSaoPaulo } from "./extras-comum.js";
 import { apelidoDe, nomeCompleto } from "./nomes.js";
 import { apurarMes } from "./ponto.service.js";
 import {
-  PADRAO, decidirAte, diasEntre, indenizacaoAntecipada, marcoDoAviso, situacaoDoContrato, somarDias, type Decisao, type Etapa,
-} from "./experiencia.js";
+  PADRAO, decidirAte, diasEntre, indenizacaoAntecipada, marcoDoAviso, situacaoDoContrato, somarDias, type Decisao, type Etapa, proximoPrazo, } from "./experiencia.js";
 
 // Quem entra sozinho na lista: registrado há no máximo tantos dias (90 de experiência + 30 para ver o desfecho).
 const JANELA_DIAS = 120;
@@ -97,6 +96,7 @@ export function linhaDa(p: Pessoa, hoje: string, comSalario = false) {
     setor: p.sector,
     ...contrato,
     ...situacao,
+    proximo: proximoPrazo(situacao, hoje),
     // Trabalhou antes do registro: a contabilidade precisa saber, porque a experiência pode ser contestada.
     diasAntesDoRegistro: inicioReal && inicioReal < contrato.inicio ? diasEntre(inicioReal, contrato.inicio) : 0,
     indenizacaoSeDesligarHoje: indenizacaoAntecipada(salario, situacao.diasRestantes),

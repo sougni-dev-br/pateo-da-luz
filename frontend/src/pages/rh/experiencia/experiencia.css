@@ -14,31 +14,35 @@
 .ex-grupo > :is(h3, summary) span { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 4px; }
 .ex-grupo ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 
-.ex-cartao { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); min-width: 0; --ex-cor: var(--gold-dark); }
-.ex-cartao--decidir { --ex-cor: var(--warning); box-shadow: inset 3px 0 0 var(--warning); }
-.ex-cartao--vencido { --ex-cor: var(--danger); box-shadow: inset 3px 0 0 var(--danger); }
+.ex-data { display: grid; gap: 6px; min-width: 0; }
+.ex-data + .ex-data { margin-top: 10px; }
+.ex-data h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
+.ex-data h4 strong { font-size: var(--fs-h2); font-variant-numeric: tabular-nums; }
+.ex-data h4 span { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-normal, 400); }
+.ex-falta { font-style: normal; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ex-falta--urgente { color: var(--danger); }
+.ex-falta--perto { color: var(--warning); }
+.ex-falta--longe { color: var(--muted); }
+
+.ex-cartao { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); min-width: 0; }
+.ex-cartao--urgente { box-shadow: inset 3px 0 0 var(--danger); }
+.ex-cartao--perto { box-shadow: inset 3px 0 0 var(--warning); }
 .ex-resumo {
-  width: 100%; display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 2fr) auto auto; align-items: center; gap: 8px 16px;
+  width: 100%; display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) auto; align-items: center; gap: 4px 16px;
   padding: 12px 14px; border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
   scroll-margin-top: 72px; transition: background var(--dur) var(--ease);
 }
 .ex-resumo:hover { background: var(--paper-soft); }
-.ex-quem, .ex-prazo { display: grid; gap: 3px; min-width: 0; }
+.ex-quem, .ex-fazer { display: grid; gap: 3px; min-width: 0; }
 .ex-quem strong { font-size: var(--fs-base); overflow-wrap: anywhere; }
+.ex-fazer { font-size: var(--fs-sm); }
 .ex-resumo small { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.ex-prazo-texto { font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-/* Linha do contrato: o trecho preenchido já passou; o traço é o fim do primeiro período. */
-.ex-barra { position: relative; display: block; height: 6px; border-radius: 3px; background: var(--line); }
-.ex-barra-andado { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--ex-cor); }
-.ex-barra-divisa { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
 .ex-seta { color: var(--muted); transition: transform var(--dur) var(--ease); }
 .ex-resumo[aria-expanded="true"] .ex-seta { transform: rotate(180deg); }
 @container (max-width: 640px) {
-  /* No celular o selo vai para a própria linha: ao lado, ele espremia o nome. */
   .ex-resumo { grid-template-columns: minmax(0, 1fr) auto; }
-  .ex-resumo > :nth-child(3) { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+  .ex-fazer { grid-column: 1 / -1; grid-row: 2; }
   .ex-seta { grid-column: 2; grid-row: 1; }
-  .ex-prazo { grid-column: 1 / -1; grid-row: 3; }
 }
 
 .ex-cartao > [role="alert"], .ex-cartao > [role="status"] { margin: 0 14px 10px; }

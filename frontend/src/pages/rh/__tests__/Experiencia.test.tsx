@@ -12,7 +12,6 @@ vi.mock("../../../lib/permissions", () => ({ hasPermission: () => true }));
 import { getExperiencias, getIndicadoresExperiencia, salvarAvaliacaoExperiencia } from "../../../api/experiencia";
 import { HideValuesProvider } from "../../../design-system/context/HideValuesContext";
 import { Experiencia } from "../Experiencia";
-import { marcasDaBarra } from "../experiencia/experienciaTela";
 
 // Pessoa fictícia na prorrogação, a 10 dias do fim.
 const linha: LinhaExperiencia = {
@@ -20,6 +19,7 @@ const linha: LinhaExperiencia = {
   inicio: "2026-09-17", dias1: 45, dias2: 45, dispensado: false, observacao: null, ajustado: false,
   situacao: "DECIDIR", etapa: 2, decisao: null, fim: "2026-12-15", fim1: "2026-10-31", fim2: "2026-12-15", decidirAte: "2026-12-15",
   saidaAnterior: null, diasRestantes: 10, diasAntesDoRegistro: 30, indenizacaoSeDesligarHoje: 433.33, desligamento: null, avaliacoes: [],
+  proximo: { data: "2026-12-15", etapa: 2, decidirAte: "2026-12-15", faltam: 10, prorrogacaoSemRegistro: false, depois: null },
 };
 
 beforeEach(() => {
@@ -38,7 +38,8 @@ afterEach(cleanup);
 describe("Experiência", () => {
   it("mostra o prazo, o trabalho anterior ao registro e que não há ponto para afirmar zero atrasos", async () => {
     await abrir();
-    expect(screen.getByText("10 dias · termina em 15/12/2026")).toBeTruthy();
+    expect(screen.getByText("faltam 10 dias")).toBeTruthy();
+    expect(screen.getByText("Efetivar ou encerrar")).toBeTruthy();
     expect(screen.getByText(/30 dias de trabalho antes de 17\/09\/2026/)).toBeTruthy();
     expect(await screen.findByText("sem ponto")).toBeTruthy();
   });
@@ -77,7 +78,17 @@ describe("Experiência", () => {
     expect(salvarAvaliacaoExperiencia).toHaveBeenCalledWith("p1", 2, expect.objectContaining({ decisao: null }));
   });
 
-  it("a barra mostra o que já passou dos 90 dias e a divisa dos 45", () => {
-    expect(marcasDaBarra(linha)).toEqual({ andado: (80 / 90) * 100, divisa: 50 });
+  it("junta os prazos por data, do mais próximo ao mais distante, e deixa o que passou para consulta", async () => {
+    const amanha = { ...linha, employeeId: "p2", nome: "Joao Exemplo", proximo: { data: "2026-12-06", etapa: 1 as const, decidirAte: "2026-12-06", faltam: 1, prorrogacaoSemRegistro: false, depois: "2027-01-20" } };
+    const passada = { ...linha, employeeId: "p3", nome: "Ana Exemplo", situacao: "VENCIDO" as const, diasRestantes: -3, fim: "2026-12-02", proximo: null };
+    vi.mocked(getExperiencias).mockResolvedValue({ hoje: "2026-12-05", linhas: [passada, linha, amanha], fora: [] });
+    render(<HideValuesProvider><MemoryRouter><Experiencia /></MemoryRouter></HideValuesProvider>);
+    await screen.findByText("Prazos que não podemos perder");
+    expect(screen.getAllByRole("region", { name: /Prazo de/ }).map((r) => r.getAttribute("aria-label")))
+      .toEqual(["Prazo de 06/12/2026", "Prazo de 15/12/2026"]);
+    expect(screen.getByText("é amanhã")).toBeTruthy();
+    expect(screen.getByText("Prorrogar ou encerrar")).toBeTruthy();
+    expect(screen.getByText(/Depois: 20\/01\/2027/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Ana Exemplo/ }).closest("details")?.textContent).toContain("Consulta");
   });
 });

@@ -1,5 +1,4 @@
-// Pessoas → Experiência: quem está em contrato de experiência (ou teste sem registro), quanto falta para
-// cada prazo e a avaliação para decidir se fica. O desligamento em si é feito em Rescisões.
+// Pessoas → Experiência: os prazos que ainda dá para cumprir, por data, e a avaliação para decidir se fica. O desligamento em si é feito em Rescisões.
 import { ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -7,25 +6,15 @@ import {
   getExperiencias, salvarAvaliacaoExperiencia, salvarPrazosExperiencia,
 } from "../../api/experiencia";
 import { useSession } from "../../context/SessionContext";
-import { Alert, EmptyState, StatusBadge } from "../../design-system";
+import { Alert, EmptyState } from "../../design-system";
 import { hasPermission } from "../../lib/permissions";
 import { Ficha } from "./experiencia/Ficha";
 import { FormPrazos } from "./experiencia/FormPrazos";
-import { agrupar, diaBr, marcasDaBarra, prazoEmTexto, situacaoDe } from "./experiencia/experienciaTela";
+import { type ComPrazo, diaBr, diaDaSemana, oQueFazer, quantoFalta, separar, situacaoDe, terminouEm, urgencia } from "./experiencia/experienciaTela";
 import "./experiencia/experiencia.css";
 
 const MODULO = "employee-probation";
 const mensagem = (e: unknown, padrao: string) => (e instanceof Error ? e.message : padrao);
-
-function Barra({ linha }: { linha: LinhaExperiencia }) {
-  const { andado, divisa } = marcasDaBarra(linha);
-  return (
-    <span className="ex-barra" aria-hidden="true">
-      <span className="ex-barra-andado" style={{ width: `${andado}%` }} />
-      {divisa !== null && <span className="ex-barra-divisa" style={{ left: `${divisa}%` }} />}
-    </span>
-  );
-}
 
 export function Experiencia() {
   const { user } = useSession();
@@ -89,26 +78,35 @@ export function Experiencia() {
     );
   }
 
-  const grupos = agrupar(dados.linhas);
+  const { prazos, consulta } = separar(dados.linhas);
   const escolhido = dados.fora.find((p) => p.employeeId === incluindo);
 
   const cartao = (l: LinhaExperiencia) => {
-    const s = situacaoDe(l);
+    const prazo = l.proximo ? (l as ComPrazo) : null;
     const estaAberta = aberta === l.employeeId;
     const contrato = `${l.dias1}${l.dias2 ? ` + ${l.dias2}` : ""} dias`;
     return (
-      <li key={l.employeeId} className={`ex-cartao ex-cartao--${l.situacao.toLowerCase()}`}>
+      <li key={l.employeeId} className={`ex-cartao${prazo ? ` ex-cartao--${urgencia(prazo.proximo.faltam)}` : ""}`}>
         <button type="button" className="ex-resumo" aria-expanded={estaAberta} onClick={(e) => abrir(l.employeeId, e.currentTarget)}>
           <span className="ex-quem">
             <strong>{l.apelido ?? l.nome}</strong>
             <small>{[l.cargo, contrato].filter(Boolean).join(" · ")}</small>
           </span>
-          <span className="ex-prazo">
-            <span className="ex-prazo-texto">{prazoEmTexto(l)}</span>
-            <Barra linha={l} />
-            <small>Início {diaBr(l.inicio)}{l.decidirAte !== l.fim ? ` · decidir até ${diaBr(l.decidirAte)}` : ""}</small>
-          </span>
-          <StatusBadge tone={s.tom}>{s.texto}</StatusBadge>
+          {prazo ? (
+            <span className="ex-fazer">
+              <strong>{oQueFazer(prazo)}</strong>
+              <small>
+                {prazo.proximo.decidirAte !== prazo.proximo.data && `Contrato termina em ${diaBr(prazo.proximo.data)}. `}
+                {prazo.proximo.depois && `Depois: ${diaBr(prazo.proximo.depois)}.`}
+                {prazo.proximo.prorrogacaoSemRegistro && `Prorrogação de ${diaBr(l.fim1)} sem registro aqui.`}
+              </small>
+            </span>
+          ) : (
+            <span className="ex-fazer">
+              <span>{terminouEm(l)}</span>
+              <small>{situacaoDe(l).texto}</small>
+            </span>
+          )}
           <ChevronDown size={16} aria-hidden="true" className="ex-seta" />
         </button>
         {estaAberta && retornoDe(l.employeeId)}
@@ -137,22 +135,26 @@ export function Experiencia() {
       {dados.linhas.length === 0 && <EmptyState title="Ninguém em experiência" description="Aparece aqui quem tem a data de registro em carteira no cadastro." />}
 
       {dados.linhas.length > 0 && (
-        <>
-          <div className="ex-grupo">
-            <h3>Decidir agora <span>{grupos.decidir.length}</span></h3>
-            {grupos.decidir.length === 0 ? <p className="ex-sub">Nenhum prazo nos próximos 30 dias.</p> : <ul>{grupos.decidir.map(cartao)}</ul>}
-          </div>
-          <div className="ex-grupo">
-            <h3>Em experiência <span>{grupos.andamento.length}</span></h3>
-            {grupos.andamento.length > 0 && <ul>{grupos.andamento.map(cartao)}</ul>}
-          </div>
-        </>
+        <div className="ex-grupo">
+          <h3>Prazos que não podemos perder</h3>
+          {prazos.length === 0 && <p className="ex-sub">Nenhum prazo pela frente.</p>}
+          {prazos.map((p) => (
+            <section key={p.data} className="ex-data" aria-label={`Prazo de ${diaBr(p.data)}`}>
+              <h4>
+                <strong>{diaBr(p.data)}</strong>
+                <span>{diaDaSemana(p.data)}</span>
+                <em className={`ex-falta ex-falta--${urgencia(p.linhas[0].proximo.faltam)}`}>{quantoFalta(p.linhas[0].proximo.faltam)}</em>
+              </h4>
+              <ul>{p.linhas.map(cartao)}</ul>
+            </section>
+          ))}
+        </div>
       )}
 
-      {grupos.resolvidos.length > 0 && (
-        <details className="ex-grupo" open={grupos.resolvidos.some((l) => l.employeeId === aberta) || undefined}>
-          <summary>Já resolvidos <span>{grupos.resolvidos.length}</span></summary>
-          <ul>{grupos.resolvidos.map(cartao)}</ul>
+      {consulta.length > 0 && (
+        <details className="ex-grupo" open={consulta.some((l) => l.employeeId === aberta) || undefined}>
+          <summary>Consulta: já passou ou resolvido <span>{consulta.length}</span></summary>
+          <ul>{consulta.map(cartao)}</ul>
         </details>
       )}
 

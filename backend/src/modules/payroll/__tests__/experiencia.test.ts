@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  avaliacaoSchema, contratoSchema, decidirAte, indenizacaoAntecipada, marcoDoAviso, situacaoDoContrato, somarDias,
+  avaliacaoSchema, contratoSchema, decidirAte, indenizacaoAntecipada, marcoDoAviso, proximoPrazo, situacaoDoContrato, somarDias,
 } from "../experiencia.js";
 
 // Datas fictícias: 45 + 45 a partir de 17/09/2026.
@@ -151,5 +151,29 @@ describe("avaliacaoSchema", () => {
   it("notas vão de 1 a 5", () => {
     expect(avaliacaoSchema.safeParse({ pontualidade: 6 }).success).toBe(false);
     expect(avaliacaoSchema.safeParse({ pontualidade: 5 }).success).toBe(true);
+  });
+});
+
+describe("proximoPrazo", () => {
+  const em = (hoje: string, extra: Partial<Parameters<typeof situacaoDoContrato>[0]> = {}) =>
+    proximoPrazo(situacaoDoContrato({ ...base, decisoes: {}, hoje, ...extra }), hoje);
+
+  it("no primeiro período é o fim dele, e informa o que vem depois", () => {
+    expect(em("2026-10-27")).toMatchObject({ data: "2026-10-31", etapa: 1, decidirAte: "2026-10-30", faltam: 3, depois: "2026-12-15", prorrogacaoSemRegistro: false });
+  });
+  it("passado o primeiro período sem registro da prorrogação, é o prazo final", () => {
+    expect(em("2026-11-30")).toMatchObject({ data: "2026-12-15", etapa: 2, faltam: 15, depois: null, prorrogacaoSemRegistro: true });
+  });
+  it("com o último prazo passado não há o que cumprir", () => {
+    expect(em("2026-12-16")).toBeNull();
+    expect(em("2026-11-02", { dias2: 0 })).toBeNull();
+  });
+  it("efetivado, desligado ou dispensado não têm prazo", () => {
+    expect(em("2026-11-30", { decisoes: { 2: "EFETIVAR" } })).toBeNull();
+    expect(em("2026-10-27", { desligamento: "2026-10-18" })).toBeNull();
+    expect(em("2026-10-27", { dispensado: true })).toBeNull();
+  });
+  it("decidido não continuar não anuncia prazo seguinte", () => {
+    expect(em("2026-10-27", { decisoes: { 1: "ENCERRAR" } })).toMatchObject({ data: "2026-10-31", depois: null });
   });
 });
