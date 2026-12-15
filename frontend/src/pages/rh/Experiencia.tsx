@@ -99,6 +99,7 @@ export function Experiencia() {
                 {prazo.proximo.ultimo && <b className="ex-ultimo">Último prazo</b>}
                 {prazo.proximo.decidirAte !== prazo.proximo.data && ` Contrato termina em ${diaBr(prazo.proximo.data)}.`}
                 {prazo.proximo.depois && ` Depois: ${diaBr(prazo.proximo.depois)} (último prazo).`}
+                {prazo.proximo.assinarAte && ` Prorrogação decidida: o documento precisa estar assinado até ${diaBr(prazo.proximo.assinarAte)}.`}
               </small>
             </span>
           ) : (
