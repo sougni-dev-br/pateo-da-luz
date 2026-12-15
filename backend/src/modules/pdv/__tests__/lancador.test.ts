@@ -25,6 +25,11 @@ describe("arquivo de configuração da loja", () => {
     expect(ambienteDoPrograma({ PDV_TELAS_DIR: "/outra" }, {}, "/loja/versoes/1.0.0").PDV_TELAS_DIR).toBe("/outra");
   });
 
+  it("as raízes da SEFAZ são as que vêm na versão em uso, a menos que a loja diga outra coisa", () => {
+    expect(ambienteDoPrograma({}, {}, join("/loja", "versoes", "1.0.0")).FISCAL_SEFAZ_CA_ARQUIVO).toBe(join("/loja", "versoes", "1.0.0", "certificados", "icp-brasil.pem"));
+    expect(ambienteDoPrograma({ FISCAL_SEFAZ_CA_ARQUIVO: "/outro.pem" }, {}, "/loja/versoes/1.0.0").FISCAL_SEFAZ_CA_ARQUIVO).toBe("/outro.pem");
+  });
+
   it("o que o instalador escreveu vale mais que tudo: nem o arquivo da loja nem o ambiente desviam", () => {
     const r = ambienteDoPrograma({ PDV_BACKUP_DIR: "/desviado" }, { PDV_BACKUP_DIR: "/outro" }, undefined, { PDV_BACKUP_DIR: "/backups" });
     expect(r.PDV_BACKUP_DIR).toBe("/backups");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { gerarEnvDaInstalacao, gerarRoteiro, gerarXmlDaTarefa, gerarXmlDoServico, padrao, validarInstalacao, WINSW_SHA256 } from "../../../instalacao/gerar.js";
+import { gerarRoteiroDaChaveFiscal, gerarEnvDaInstalacao, gerarRoteiro, gerarXmlDaTarefa, gerarXmlDoServico, padrao, validarInstalacao, WINSW_SHA256 } from "../../../instalacao/gerar.js";
 
 describe("configuração do serviço (WinSW)", () => {
   const xml = gerarXmlDoServico(padrao());
@@ -76,6 +76,44 @@ describe("instalacao.env", () => {
     for (const n of ["PDV_INSTALACAO_DIR=C:\\ShinePDV", "PDV_ATUALIZACAO_DIR=C:\\ShinePDV\\atualizacao", "PDV_SERVICO_NOME=ShinePDV", "PDV_ATUALIZADOR_TAREFA=ShinePDV-Atualizador", "PDV_BACKUP_DIR=C:\\ShinePDV\\backups"]) expect(env).toContain(n);
     expect(env).not.toMatch(/SENHA|PASSWORD|DATABASE_URL/i);
     expect(gerarRoteiro(padrao())).toContain("instalacao.env");
+  });
+});
+
+describe("modo de produção e chave fiscal da loja", () => {
+  it("a instalação marca o programa como produção, no instalacao.env e no serviço, para as conferências de ambiente rodarem", () => {
+    expect(gerarEnvDaInstalacao(padrao())).toContain("NODE_ENV=production");
+    expect(gerarXmlDoServico(padrao())).toContain('<env name="NODE_ENV" value="production" />');
+  });
+
+  const chave = gerarRoteiroDaChaveFiscal(padrao());
+  it("a chave fiscal é gerada uma vez, com 32 bytes aleatórios, e nunca aparece na tela", () => {
+    expect(chave).toContain("RandomNumberGenerator");
+    expect(chave).toContain("New-Object byte[] 32");
+    expect(chave).toContain("FISCAL_CHAVE_MESTRA=");
+    expect(chave).not.toMatch(/Write-Host[^\n]*\$chave|Write-Output[^\n]*\$chave/);
+  });
+  it("não troca uma chave que já existe (as cópias das notas só abrem com a chave de antes) e exige o loja.env", () => {
+    expect(chave).toContain("Select-String");
+    expect(chave).toMatch(/já tem|ja tem/i);
+    expect(chave).toContain("Test-Path");
+    expect(chave).toContain("loja.env");
+  });
+  it("uma linha da chave vazia ou inválida não conta como chave: o script para e explica, sem sobrescrever", () => {
+    expect(chave).toContain("32");
+    expect(chave).toMatch(/vazia|inválida/);
+  });
+  it("recusa um loja.env em UTF-16 (o programa não o leria) e avisa se a leitura for aberta a todos os usuários", () => {
+    expect(chave).toContain("255");
+    expect(chave).toMatch(/UTF-16/);
+    expect(chave).toMatch(/Users|Everyone/);
+  });
+  it("o roteiro de instalação manda rodar a chave fiscal e avisa quando já há um loja.env sem ela", () => {
+    const ps = gerarRoteiro(padrao());
+    expect(ps).toContain("chave-fiscal.ps1");
+    expect(ps).toContain("FISCAL_CHAVE_MESTRA");
+  });
+  it("avisa para guardar uma cópia da chave fora do computador", () => {
+    expect(chave).toMatch(/c[óo]pia/i);
   });
 });
 

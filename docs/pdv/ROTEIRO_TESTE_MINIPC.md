@@ -30,7 +30,7 @@ Objetivo: provar que o serviço instala, liga, reinicia sozinho e que as permiss
    PDV_VERSAO_INICIAL=0.1.0
    PDV_ATUALIZACAO_CANAL=piloto
    ```
-5. **[Você]** Ligue o serviço: `Start-Service ShinePDV`. Abra `http://127.0.0.1:3401/api/health` no navegador da máquina de teste.
+5. **[Você]** Rode `C:\Teste\instalacao\chave-fiscal.ps1` como administrador (gera a chave fiscal desta máquina no `loja.env`; não mostra a chave). Como a instalação passou a ser de produção, a loja só sobe com ela. Depois ligue o serviço: `Start-Service ShinePDV`. Abra `http://127.0.0.1:3401/api/health` no navegador da máquina de teste.
 
 Confira e anote **sim/não** em cada linha:
 
