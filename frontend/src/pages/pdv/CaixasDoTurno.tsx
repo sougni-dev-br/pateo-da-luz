@@ -1,10 +1,12 @@
 import { CheckCircle2, EyeOff, Printer, Wallet } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CaixaDoTurno, type CaixasDoTurno as Lista, type Forma } from "../../api/pdv";
 import { Alert, Button, TextField } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { useImpressaoDoFechamento } from "./ImpressaoDoFechamento";
+import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
+import "./entrada.css";
 import { useAcao } from "./useAcao";
 
 /** Diferença ao vivo da contagem: contado − esperado, em centavos. Campo vazio ou inválido → null. */
@@ -68,7 +70,7 @@ function AcaoDoCaixa({ caixa, turno, turnoVendendo, euId, podeConferir, podeEntr
     if (caixa.modo === "FIXO" && turnoVendendo) return podeEntregar ? <p className="pdv-muted">A contagem deste caixa é feita depois de encerrar as vendas do turno.</p> : null;
     // Por pessoa: só o responsável entrega (ou quem confere, se ele não puder). Fixo: quem tem a permissão.
     const pode = podeEntregar && (caixa.modo === "FIXO" || caixa.meu || podeConferir);
-    return pode ? <EntregaAsCegas caixa={caixa} aoEntregar={aoMudar} /> : null;
+    return pode ? <EntregaAsCegas caixa={caixa} aoEntregar={aoMudar} comTeclado={pedeSenha} /> : null;
   }
   if (!caixa.conferencia) {
     return <p className="pdv-muted"><EyeOff size={14} aria-hidden /> O esperado e a diferença aparecem só para quem confere.</p>;
@@ -102,8 +104,11 @@ function AbrirMeuCaixa({ turnoId, aoAbrir }: { turnoId: string; aoAbrir: () => v
 }
 
 /** Contagem às cegas: quem entrega nunca vê o esperado. Forma em branco vale zero. */
-function EntregaAsCegas({ caixa, aoEntregar }: { caixa: CaixaDoTurno; aoEntregar: () => void }) {
+function EntregaAsCegas({ caixa, aoEntregar, comTeclado = false }: { caixa: CaixaDoTurno; aoEntregar: () => void; comTeclado?: boolean }) {
   const [aberta, setAberta] = useState(false);
+  // O teclado da tela preenche a forma em foco; "próxima forma" passa para a seguinte e a última revisa a contagem.
+  const [foco, setFoco] = useState<Forma>("DINHEIRO");
+  const formulario = useRef<HTMLFormElement>(null);
   const [contado, setContado] = useState<Partial<Record<Forma, string>>>({});
   const [observacao, setObservacao] = useState("");
   const [confirmando, setConfirmando] = useState(false);
@@ -122,14 +127,30 @@ function EntregaAsCegas({ caixa, aoEntregar }: { caixa: CaixaDoTurno; aoEntregar
     if (ok) aoEntregar();
   }
 
+  const teclar = (mudar: (atual: string) => string) => setContado((atual) => ({ ...atual, [foco]: mudar(atual[foco] ?? "") }));
+  const ultima = FORMAS.indexOf(foco) === FORMAS.length - 1;
+  const seguir = () => {
+    if (ultima) return formulario.current?.requestSubmit();
+    formulario.current?.querySelectorAll<HTMLInputElement>(".pdv-contagem input")[FORMAS.indexOf(foco) + 1]?.focus();
+  };
+
   return (
-    <form className="pdv-form" onSubmit={entregar} aria-label={`Entregar ${caixa.nome}`}>
+    <form ref={formulario} className="pdv-form" onSubmit={entregar} aria-label={`Entregar ${caixa.nome}`}>
       <p className="pdv-muted">Conte a gaveta e os comprovantes de cada forma. O esperado não aparece aqui: quem confere compara depois.</p>
-      <div className="pdv-contagem">
-        {FORMAS.map((f) => (
-          <TextField key={f} label={`${ROTULO_FORMA[f]} (R$)`} inputMode="decimal" value={contado[f] ?? ""} placeholder={f === "DINHEIRO" ? "obrigatório" : "em branco = 0"}
-            onChange={(e) => setContado((atual) => ({ ...atual, [f]: e.target.value }))} />
-        ))}
+      <div className={comTeclado && !confirmando ? "pdv-contagem-com-teclado" : undefined}>
+        <div className="pdv-contagem">
+          {FORMAS.map((f) => (
+            <TextField key={f} label={`${ROTULO_FORMA[f]} (R$)`} inputMode={comTeclado ? "none" : "decimal"} value={contado[f] ?? ""} placeholder={f === "DINHEIRO" ? "obrigatório" : "em branco = 0"}
+              autoFocus={comTeclado && f === "DINHEIRO"} onFocus={() => setFoco(f)}
+              onChange={(e) => setContado((atual) => ({ ...atual, [f]: e.target.value }))} />
+          ))}
+        </div>
+        {comTeclado && !confirmando && (
+          <TecladoNumerico rotulo={`valor de ${ROTULO_FORMA[foco]}`} comVirgula desabilitado={ocupado}
+            aoTeclar={(t) => teclar((atual) => teclarNoTexto(atual, t, { decimal: true }))}
+            aoApagar={() => teclar((atual) => atual.slice(0, -1))} aoLimpar={() => teclar(() => "")}
+            aoConfirmar={seguir} textoDoOk={ultima ? "Concluir contagem" : "Próxima forma"} />
+        )}
       </div>
       <TextField label="Observação (opcional)" value={observacao} maxLength={300} onChange={(e) => setObservacao(e.target.value)} />
       {erro && <Alert tone="error">{erro}</Alert>}

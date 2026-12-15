@@ -193,3 +193,22 @@
   .sh-abertura .pdv-teclado-digitos, .sh-abertura .pdv-teclado-acoes { gap: 6px; }
   .sh-abertura .pdv-teclado button { min-height: 44px; font-size: 20px; }
 }
+
+/* Contagem do caixa no aparelho: o teclado grande fica ao lado dos valores e preenche a forma em foco. */
+.pdv-contagem-com-teclado { display: grid; gap: var(--sh-esp-3, 12px); }
+.pdv-contagem-com-teclado .pdv-teclado { display: grid; }
+.pdv-contagem-com-teclado .pdv-teclado button { min-height: 56px; font-size: 24px; }
+.pdv-contagem-com-teclado .pdv-teclado-acoes button { font-size: 15px; }
+@media (min-width: 560px) { .pdv-contagem-com-teclado { grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); align-items: start; } }
+@media (max-height: 520px) {
+  .pdv-contagem-com-teclado .pdv-teclado { gap: 6px; }
+  .pdv-contagem-com-teclado .pdv-teclado-digitos, .pdv-contagem-com-teclado .pdv-teclado-acoes { gap: 6px; }
+  .pdv-contagem-com-teclado .pdv-teclado button { min-height: 44px; font-size: 20px; }
+}
+.pdv-contagem-com-teclado .pdv-teclado .pdv-teclado-ok { font-size: 14px; line-height: 1.15; }
+/* O teclado acompanha a rolagem: o foco desce pelas formas e o teclado continua à mão. */
+@media (min-width: 560px) { .pdv-contagem-com-teclado .pdv-teclado { position: sticky; top: var(--sh-esp-2, 8px); } }
+@media (max-width: 559px) {
+  .pdv-contagem-com-teclado .pdv-teclado { order: 2; position: sticky; bottom: 0; z-index: 1; padding: var(--sh-esp-2, 8px) 0; background: var(--sh-papel, #fff); box-shadow: 0 -8px 12px -8px rgba(0, 0, 0, 0.18); }
+  .pdv-contagem-com-teclado .pdv-teclado button { min-height: 48px; }
+}
