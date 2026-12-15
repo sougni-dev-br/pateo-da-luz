@@ -9,7 +9,7 @@ vi.mock("../../../config/database.js", () => {
     experienciaContrato: { create: vi.fn(), update: vi.fn() },
     experienciaAvaliacao: { upsert: vi.fn() },
     user: { findMany: vi.fn() },
-    notification: { findUnique: vi.fn() },
+    notification: { findFirst: vi.fn() },
     notificationRecipient: { createMany: vi.fn() },
     $transaction: vi.fn(),
   };
@@ -24,7 +24,7 @@ import { getSessionUser } from "../../security/security-utils.js";
 import { userHasPermission } from "../../security/menu-permissions.js";
 import { notifyUsers } from "../../avisos/notifications.service.js";
 import { experienciaRouter } from "../experiencia.routes.js";
-import { avisarPrazosDeExperiencia, listarExperiencias } from "../experiencia.service.js";
+import { avisarPrazosDeExperiencia, listarExperiencias, semDetalhes } from "../experiencia.service.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = prisma as any;
@@ -47,7 +47,7 @@ beforeEach(() => {
   db.employee.findMany.mockResolvedValue([pessoa()]);
   db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
   db.experienciaContrato.create.mockResolvedValue({ id: "c1" });
-  db.notification.findUnique.mockResolvedValue(null);
+  db.notification.findFirst.mockResolvedValue(null);
   db.experienciaAvaliacao.upsert.mockResolvedValue({ id: "a1" });
   db.user.findMany.mockResolvedValue([{ id: "u1", role: "ADMIN" }, { id: "u2", role: "ESTOQUISTA" }]);
   vi.mocked(userHasPermission).mockImplementation(async (u) => u.id === "u1");
@@ -98,7 +98,7 @@ describe("avisarPrazosDeExperiencia", () => {
 
   test("rotina liberada depois do aviso: a pessoa também passa a recebê-lo, sem repetir o aviso", async () => {
     db.employee.findMany.mockResolvedValue([pessoa({ admissionDate: d("2026-11-01"), admissaoCarteira: d("2026-11-01") })]);
-    db.notification.findUnique.mockResolvedValue({ id: "n0" });
+    db.notification.findFirst.mockResolvedValue({ id: "n0" });
     vi.mocked(userHasPermission).mockResolvedValue(true);
     expect(await avisarPrazosDeExperiencia("2026-12-07")).toBe(0);
     expect(notifyUsers).not.toHaveBeenCalled();
@@ -202,5 +202,71 @@ describe("auditoria: quem entra na lista e o que pode ser gravado", () => {
     db.employee.findMany.mockResolvedValue([pessoa({ admissionDate: d("2024-01-01"), admissaoCarteira: d("2024-01-01") })]);
     vi.mocked(userHasPermission).mockResolvedValue(false);
     expect((await request(app).get("/payroll/experiencia")).body.fora).toEqual([]);
+  });
+});
+
+describe("auditoria: privacidade, avisos e gravações", () => {
+  const gravado = (over: Record<string, unknown> = {}) => ({
+    id: "c1", tipo: "REGISTRADO", inicio: d("2026-09-17"), inicioManual: false, dias1: 45, dias2: 45, dispensado: false, observacao: null, avaliacoes: [], ...over,
+  });
+
+  test("o motivo do desligamento só vai para quem pode ver funcionários", async () => {
+    const saiu = pessoa({ isActive: false, terminationDate: d("2026-11-20"), terminationReason: "Pedido de demissão" });
+    db.employee.findMany.mockResolvedValue([saiu]);
+    expect((await listarExperiencias("2026-12-05", false, false)).linhas[0].desfecho?.texto).not.toContain("Pedido de demissão");
+    expect((await listarExperiencias("2026-12-05", false, true)).linhas[0].desfecho?.texto).toContain("Motivo: Pedido de demissão.");
+  });
+
+  test("sem a permissão de Ocorrências ficam só faltas e atrasos", () => {
+    const completo = { de: "2026-10-01", ate: "2026-12-01", faltas: ["2026-10-20"], atestados: ["2026-11-03"], atrasos: { dias: 2, minutos: 30 }, ocorrencias: [{ data: "2026-11-10", tipo: "Advertência", descricao: "Texto" }] };
+    expect(semDetalhes(completo)).toEqual({ ...completo, atestados: null, ocorrencias: null });
+  });
+
+  test("aviso já enviado com a chave antiga não é repetido nem recriado", async () => {
+    db.employee.findMany.mockResolvedValue([pessoa({ admissionDate: d("2026-11-01"), admissaoCarteira: d("2026-11-01") })]);
+    db.notification.findFirst.mockResolvedValue({ id: "n0" });
+    await avisarPrazosDeExperiencia("2026-12-07");
+    expect(db.notification.findFirst).toHaveBeenCalledWith({
+      where: { dedupeKey: { in: ["experiencia:p1:2026-12-15:15", "experiencia:p1:2026-12-15:15:confirmar"] } }, select: { id: true },
+    });
+    expect(notifyUsers).not.toHaveBeenCalled();
+  });
+
+  test("a nota de 'sem decisão' não aparece com avaliação da prorrogação gravada antes do fim do primeiro período", async () => {
+    const adiantada = gravado({ avaliacoes: [{ etapa: 2, decisao: null, updatedAt: d("2026-10-10") }] });
+    db.employee.findMany.mockResolvedValue([pessoa({ contratosExperiencia: [adiantada] })]);
+    expect((await listarExperiencias("2026-10-20")).linhas[0].seguiuSemDecisao).toBe(false);
+  });
+
+  test("quem tem contrato gravado também sai da lista 30 dias depois do último prazo", async () => {
+    db.employee.findMany.mockResolvedValue([pessoa({ admissaoCarteira: d("2025-01-01"), contratosExperiencia: [gravado({ inicio: d("2025-01-01") })] })]);
+    expect((await listarExperiencias("2026-12-19")).linhas).toEqual([]);
+  });
+
+  test("gravar prazos sem informar 'dispensado' mantém o que já estava", async () => {
+    db.employee.findMany.mockResolvedValue([pessoa({ contratosExperiencia: [gravado({ dispensado: true })] })]);
+    db.experienciaContrato.update.mockResolvedValue({ id: "c1" });
+    const r = await request(app).put("/payroll/experiencia/p1").send({ inicio: "2026-09-17", dias1: 45, dias2: 45 });
+    expect(r.status).toBe(200);
+    expect(db.experienciaContrato.update.mock.calls[0][0].data.dispensado).toBe(true);
+  });
+
+  test("duas gravações ao mesmo tempo viram conflito claro, não erro 500", async () => {
+    db.$transaction.mockRejectedValue(Object.assign(new Error("unique"), { code: "P2002" }));
+    const r = await request(app).put("/payroll/experiencia/p1").send({ inicio: "2026-09-17", dias1: 45, dias2: 45 });
+    expect(r.status).toBe(409);
+  });
+
+  test("avaliação da prorrogação antes do fim do primeiro período e sem prorrogação decidida é recusada", async () => {
+    // Registrado em 10/12 (hoje, no teste, é 19/12): o primeiro período vai até 23/01.
+    db.employee.findMany.mockResolvedValue([pessoa({ admissionDate: d("2026-12-10"), admissaoCarteira: d("2026-12-10") })]);
+    const r = await request(app).put("/payroll/experiencia/p1/avaliacao/2").send({ pontualidade: 4 });
+    expect(r.status).toBe(400);
+    expect(db.experienciaAvaliacao.upsert).not.toHaveBeenCalled();
+  });
+
+  test("pessoa dispensada da experiência não recebe avaliação", async () => {
+    db.employee.findMany.mockResolvedValue([pessoa({ contratosExperiencia: [gravado({ dispensado: true })] })]);
+    expect((await request(app).put("/payroll/experiencia/p1/avaliacao/1").send({ pontualidade: 4 })).status).toBe(400);
   });
 });

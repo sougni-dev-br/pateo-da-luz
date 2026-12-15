@@ -57,9 +57,10 @@ export type IndicadoresExperiencia = {
   de: string;
   ate: string;
   faltas: string[];
-  atestados: string[];
+  /** `null` quando a pessoa não tem acesso ao módulo de Ocorrências. */
+  atestados: string[] | null;
   atrasos: { dias: number; minutos: number } | null;
-  ocorrencias: Array<{ data: string; tipo: string; descricao: string }>;
+  ocorrencias: Array<{ data: string; tipo: string; descricao: string }> | null;
 };
 
 export type PrazosExperiencia = { inicio: string; dias1: number; dias2: number; dispensado: boolean; observacao: string | null };

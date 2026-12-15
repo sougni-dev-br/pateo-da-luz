@@ -201,6 +201,11 @@ describe("desfechoDo", () => {
     expect(saiu("2026-12-15")?.texto).toContain("no fim do contrato");
     expect(saiu("2026-12-30")?.texto).toContain("depois do fim do contrato, já por prazo indeterminado");
   });
+  it("saída no último dia do primeiro período é o fim dele, não saída antecipada", () => {
+    expect(saiu("2026-10-31")?.texto).toBe("Saiu em 31/10/2026, no fim do primeiro período.");
+    expect(saiu("2026-10-30")?.texto).toBe("Saiu em 30/10/2026, no fim do primeiro período.");
+    expect(saiu("2026-10-29")?.texto).toContain("durante o primeiro período, antes do fim");
+  });
   it("sem prorrogação, o contrato inteiro é o primeiro período", () => {
     expect(saiu("2026-10-20", { fim2: null })?.texto).toContain("durante o contrato, antes do fim");
   });

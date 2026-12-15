@@ -7,7 +7,8 @@ vi.mock("../../../api/experiencia", () => ({
   getExperiencias: vi.fn(), getIndicadoresExperiencia: vi.fn(), salvarAvaliacaoExperiencia: vi.fn(), salvarPrazosExperiencia: vi.fn(),
 }));
 vi.mock("../../../context/SessionContext", () => ({ useSession: () => ({ user: { id: "u1", role: "ADMIN" } }) }));
-vi.mock("../../../lib/permissions", () => ({ hasPermission: () => true }));
+const permissoes = vi.hoisted(() => ({ editar: true }));
+vi.mock("../../../lib/permissions", () => ({ hasPermission: (_u: unknown, _m: string, acao: string) => acao !== "edit" || permissoes.editar }));
 
 import { getExperiencias, getIndicadoresExperiencia, salvarAvaliacaoExperiencia } from "../../../api/experiencia";
 import { HideValuesProvider } from "../../../design-system/context/HideValuesContext";
@@ -24,6 +25,7 @@ const linha: LinhaExperiencia = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  permissoes.editar = true;
   vi.mocked(getExperiencias).mockResolvedValue({ hoje: "2026-12-05", linhas: [linha], fora: [] });
   vi.mocked(getIndicadoresExperiencia).mockResolvedValue({ de: "2026-09-17", ate: "2026-12-05", faltas: ["2026-10-20"], atestados: [], atrasos: null, ocorrencias: [] });
   vi.mocked(salvarAvaliacaoExperiencia).mockResolvedValue(linha);
@@ -104,5 +106,22 @@ describe("Experiência", () => {
     expect(await screen.findByText("29/01/2027")).toBeTruthy();
     expect(screen.getByText("Efetivar ou encerrar")).toBeTruthy();
     expect(screen.getByText(/documento precisa estar assinado até 15\/12\/2026/)).toBeTruthy();
+  });
+
+  it("quem só pode ver não tem botões de gravar e vê 'sem acesso' no que é de outro módulo", async () => {
+    permissoes.editar = false;
+    vi.mocked(getIndicadoresExperiencia).mockResolvedValue({ de: "2026-09-17", ate: "2026-12-05", faltas: [], atestados: null, atrasos: null, ocorrencias: null });
+    await abrir();
+    expect(await screen.findAllByText("sem acesso")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Salvar avaliação" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ajustar prazos" })).toBeNull();
+  });
+
+  it("falha ao abrir mostra o erro e deixa tentar de novo", async () => {
+    vi.mocked(getExperiencias).mockRejectedValueOnce(new Error("Sem conexão"));
+    render(<HideValuesProvider><MemoryRouter><Experiencia /></MemoryRouter></HideValuesProvider>);
+    expect(await screen.findByText("Sem conexão")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByText("Prazos que não podemos perder")).toBeTruthy();
   });
 });

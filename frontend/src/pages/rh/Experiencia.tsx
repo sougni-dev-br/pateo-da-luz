@@ -6,7 +6,7 @@ import {
   getExperiencias, salvarAvaliacaoExperiencia, salvarPrazosExperiencia,
 } from "../../api/experiencia";
 import { useSession } from "../../context/SessionContext";
-import { Alert, EmptyState } from "../../design-system";
+import { Alert, Button, EmptyState } from "../../design-system";
 import { hasPermission } from "../../lib/permissions";
 import { Ficha } from "./experiencia/Ficha";
 import { FormPrazos } from "./experiencia/FormPrazos";
@@ -66,14 +66,19 @@ export function Experiencia() {
     setAberta(fechar ? null : id);
     setRetorno(null);
     // O detalhe abre abaixo do cartão: leva o cartão para o topo para não ficar escondido.
-    if (!fechar) requestAnimationFrame(() => alvo.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+    if (!fechar) requestAnimationFrame(() => alvo.scrollIntoView?.({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }));
   };
 
   if (!dados) {
     return (
       <section className="panel ex-tela" aria-busy={!erro}>
         <h2 className="ex-sr">Experiência</h2>
-        {erro ? <Alert tone="error">{erro}</Alert> : <p className="ex-sub">Carregando…</p>}
+        {erro ? (
+          <>
+            <Alert tone="error">{erro}</Alert>
+            <Button variant="secondary" onClick={() => { void carregar(); }}>Tentar de novo</Button>
+          </>
+        ) : <p className="ex-sub">Carregando…</p>}
       </section>
     );
   }
