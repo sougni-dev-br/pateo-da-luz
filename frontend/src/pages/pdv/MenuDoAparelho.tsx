@@ -2,7 +2,7 @@
 import { Armchair, ChartColumn, ClipboardList, Clock, FileText, History, Receipt, RefreshCw, ShoppingBag, Wallet, type LucideIcon } from "lucide-react";
 
 import { MODOS_PADRAO, type EuDoAparelho, type EuNoPdv, type ModosDeVenda } from "../../api/pdv";
-import { Aviso, Botao, Logotipo } from "../../ui";
+import { Aviso, Botao } from "../../ui";
 import { PrimeiroAcesso } from "./GradeDeIdentificacao";
 import { podeNoPdv } from "./useEuNoPdv";
 import "./entrada.css";
@@ -25,11 +25,14 @@ export const ROTINAS: Record<Rotina, Definicao> = {
   relatorios: { rotulo: "Relatórios", icone: ChartColumn },
 };
 
+/** A venda fica em destaque no bloco "agora"; os outros grupos ficam ao lado. */
 const GRUPOS: { titulo: string; rotinas: Rotina[] }[] = [
-  { titulo: "Venda", rotinas: ["mesa", "balcao"] },
   { titulo: "Caixa e turno", rotinas: ["caixa", "cupons", "turno"] },
   { titulo: "Gestão", rotinas: ["cadastros", "fiscal", "rastreabilidade", "relatorios"] },
 ];
+const VENDA: Rotina[] = ["mesa", "balcao"];
+/** Só existem com o turno aberto: com o caixa fechado somem, e o bloco "agora" diz o porquê. */
+const DEPENDEM_DO_TURNO: Rotina[] = ["caixa", "cupons", "rastreabilidade"];
 
 const DE_VENDA: Rotina[] = ["mesa", "balcao", "caixa", "cupons"];
 export const eDeVenda = (rotina: Rotina): rotina is RotinaDeVenda => DE_VENDA.includes(rotina);
@@ -60,43 +63,86 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
   // Sem turno não há venda, cupons nem rastreabilidade (a tela dela é a do turno); sem gestor com senha, ninguém entra na gestão.
   const disponivel = (rotina: Rotina) =>
     eDeVenda(rotina) ? vendendo : gestoresDaRotina(eu.gestores, rotina).length > 0 && (rotina !== "rastreabilidade" || eu.turnoAberto);
+  /** Por que o botão está apagado; nunca fica apagado sem dizer. */
+  const motivo = (rotina: Rotina) => {
+    if (disponivel(rotina)) return null;
+    if (eDeVenda(rotina)) return eu.ocupado ? "Terminal ocupado" : "Abra o turno";
+    return rotina === "rastreabilidade" && !eu.turnoAberto ? "Abra o turno" : "Nenhum gestor com acesso";
+  };
 
   const primeiroAcesso = <PrimeiroAcesso pessoas={eu.pessoas.filter((p) => p.cadastrarSenha)} aoCadastrar={aoAtualizar} />;
+  const venda = VENDA.filter((rotina) => naCasa(rotina, modos));
+  const titulo = eu.ocupado ? "Terminal ocupado" : eu.turnoAberto ? "Caixa aberto" : "Caixa fechado";
 
   return (
     <div className="sh-menu">
-      <div className="sh-menu__marca"><Logotipo tamanho={72} /></div>
-      <div className="sh-menu__rotinas">
-        {aviso && <Aviso tom="erro" titulo={aviso} />}
-        {!vendendo && (
-          <section className="sh-menu__fechado">
-            <h1 className="sh-disp sh-titulo">{eu.ocupado ? "Terminal ocupado" : "Caixa fechado"}</h1>
-            {eu.ocupado
-              ? <Aviso tom="aviso" titulo={eu.ocupado} />
-              : <p>{temGestor ? "Toque em Turno para abrir o caixa. O gerente confirma com a senha dele." : "O caixa ainda não foi aberto. Peça ao gestor para abrir o turno."}</p>}
-            <Botao variante="secundario" icone={<RefreshCw size={20} aria-hidden />} onClick={aoAtualizar}>Atualizar</Botao>
-          </section>
+      {aviso && <div className="sh-menu__aviso"><Aviso tom="erro" titulo={aviso} /></div>}
+      <div className="sh-menu__esquerda">
+      <section className={`sh-menu__agora${vendendo ? " sh-menu__agora--aberto" : ""}`} aria-labelledby="sh-menu-agora">
+        <div className="sh-menu__agora-topo">
+          <h1 id="sh-menu-agora" className="sh-disp sh-menu__titulo">{titulo}</h1>
+          <Botao variante="fantasma" icone={<RefreshCw size={18} aria-hidden />} onClick={aoAtualizar}>Atualizar</Botao>
+        </div>
+        {eu.ocupado && <Aviso tom="aviso" titulo={eu.ocupado} />}
+        {!eu.turnoAberto && !eu.ocupado && (
+          <>
+            <button type="button" className="sh-menu__principal" disabled={!temGestor} onClick={() => aoEscolher("turno")}>
+              <Clock size={32} aria-hidden />
+              <span>Abrir turno</span>
+            </button>
+            <p className="sh-menu__explica">
+              {temGestor
+                ? "O gerente confirma com a senha dele. Venda, Caixa, Cupons e Rastreabilidade liberam quando o turno abrir."
+                : "Ninguém com senha de gestão está cadastrado. Peça ao gestor para abrir o turno."}
+            </p>
+          </>
         )}
-        {!vendendo && primeiroAcesso}
-        {GRUPOS.map((grupo) => (
-          <section key={grupo.titulo} aria-label={grupo.titulo}>
-            <h2 className="sh-menu__grupo">{grupo.titulo}</h2>
-            <div className="sh-menu__grade">
-              {grupo.rotinas.filter((rotina) => naCasa(rotina, modos)).map((rotina) => {
-                const { icone: IconeDaRotina } = ROTINAS[rotina];
-                const rotulo = rotina === "mesa" ? rotuloDaMesa(modos) : ROTINAS[rotina].rotulo;
-                return (
-                  <button key={rotina} type="button" className="sh-menu__rotina" disabled={!disponivel(rotina)} onClick={() => aoEscolher(rotina)}>
-                    <IconeDaRotina size={28} aria-hidden />
-                    <span>{rotulo}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        ))}
-        {vendendo && primeiroAcesso}
+        {vendendo && (
+          <div role="region" aria-label="Venda" className={`sh-menu__venda sh-menu__venda--${venda.length}`}>
+            {venda.map((rotina) => {
+              const { icone: IconeDaRotina } = ROTINAS[rotina];
+              return (
+                <button key={rotina} type="button" className="sh-menu__venda-botao" onClick={() => aoEscolher(rotina)}>
+                  <IconeDaRotina size={36} aria-hidden />
+                  <span>{rotina === "mesa" ? rotuloDaMesa(modos) : ROTINAS[rotina].rotulo}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+      {/* Loja parada: o primeiro acesso vem logo abaixo do aviso de caixa fechado. */}
+      {!vendendo && <div className="sh-menu__primeiro">{primeiroAcesso}</div>}
       </div>
+      <div className="sh-menu__resto">
+        {GRUPOS.map((grupo) => {
+          // Com o caixa fechado, o turno é o botão grande ao lado: não se repete na lista.
+          const rotinas = grupo.rotinas.filter((rotina) => naCasa(rotina, modos) && (eu.turnoAberto || (!DEPENDEM_DO_TURNO.includes(rotina) && rotina !== "turno")));
+          if (rotinas.length === 0) return null;
+          return (
+            <section key={grupo.titulo} aria-label={grupo.titulo}>
+              <h2 className="sh-menu__grupo">{grupo.titulo}</h2>
+              <div className="sh-menu__grade">
+                {rotinas.map((rotina) => {
+                  const { icone: IconeDaRotina, rotulo } = ROTINAS[rotina];
+                  const porque = motivo(rotina);
+                  return (
+                    <button key={rotina} type="button" className="sh-menu__rotina" disabled={Boolean(porque)} aria-label={rotulo}
+                      aria-describedby={porque ? `sh-motivo-${rotina}` : undefined} onClick={() => aoEscolher(rotina)}>
+                      <span className="sh-menu__rotina-icone"><IconeDaRotina size={24} aria-hidden /></span>
+                      <span className="sh-menu__rotina-texto">
+                        <span>{rotulo}</span>
+                        {porque && <small id={`sh-motivo-${rotina}`}>{porque}</small>}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      {vendendo && <div className="sh-menu__primeiro sh-menu__primeiro--base">{primeiroAcesso}</div>}
     </div>
   );
 }

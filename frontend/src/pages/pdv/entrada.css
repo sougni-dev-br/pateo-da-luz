@@ -59,32 +59,99 @@
   .sh-fechado__acoes { margin-top: var(--sh-esp-2); }
 }
 
-/* ── Menu inicial: a marca de um lado, as rotinas do outro ── */
-.sh-menu { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); }
-.sh-menu__marca { display: none; }
-.sh-menu__rotinas { width: min(720px, 100%); justify-self: center; align-self: center; display: flex; flex-direction: column; gap: var(--sh-esp-4); padding: var(--sh-esp-4) var(--sh-esp-4) calc(var(--sh-esp-5) + env(safe-area-inset-bottom)); }
-.sh-menu__rotinas > .sh-quem { padding-inline: 0; }
-.sh-menu__fechado { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sh-esp-2); }
-.sh-menu__fechado p { margin: 0; color: var(--sh-tinta-2); font-weight: 500; }
-.sh .sh-menu__grupo, .sh-menu__grupo { margin: 0 0 var(--sh-esp-2); font-size: var(--sh-texto-p); font-weight: 700; color: var(--sh-tinta-3); }
-.sh-menu__grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sh-esp-3); }
-.sh-menu__rotina {
-  min-height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sh-esp-2); padding: var(--sh-esp-2);
-  border: 1px solid var(--sh-linha); border-radius: var(--sh-canto-g); background: var(--sh-superficie); box-shadow: var(--sh-sombra-1);
-  color: var(--sh-tinta); font: inherit; font-weight: 700; overflow-wrap: anywhere; cursor: pointer;
+/* ── Menu inicial: o que fazer agora em destaque e, ao lado, as outras rotinas ── */
+.sh-menu {
+  flex: 1; width: min(1120px, 100%); margin-inline: auto; align-content: start;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sh-esp-4);
+  padding: var(--sh-esp-4) calc(var(--sh-esp-4) + env(safe-area-inset-right)) calc(var(--sh-esp-4) + env(safe-area-inset-bottom)) calc(var(--sh-esp-4) + env(safe-area-inset-left));
 }
-.sh-menu__rotina:active { background: var(--sh-superficie-2); }
-.sh-menu__rotina:focus-visible { outline: 3px solid var(--sh-tinta); outline-offset: 2px; }
-.sh-menu__rotina:disabled { opacity: .45; cursor: default; box-shadow: none; }
+.sh-menu__aviso, .sh-menu__primeiro--base { grid-column: 1 / -1; }
+.sh-menu__esquerda { display: flex; flex-direction: column; gap: var(--sh-esp-4); min-width: 0; }
+.sh-menu__primeiro:empty { display: none; }
+.sh-menu__primeiro > .sh-quem { padding-inline: 0; }
 
-@media (min-width: 768px) {
-  .sh-menu { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-  .sh-menu__marca { display: flex; align-items: center; justify-content: center; background: var(--sh-acafrao); color: var(--sh-tinta); }
-  /* No açafrão, o ladrilho do símbolo vira tinta para não sumir no fundo. */
-  .sh-menu__marca .sh-simbolo rect { fill: var(--sh-tinta); }
-  .sh-menu__marca .sh-simbolo path { fill: var(--sh-acafrao); }
-  .sh-menu__grade { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* O bloco "agora": no açafrão da marca, com a ação do momento maior que tudo. */
+.sh-menu__agora {
+  display: flex; flex-direction: column; gap: var(--sh-esp-4); padding: var(--sh-esp-5);
+  border-radius: var(--sh-canto-xg); background: var(--sh-acafrao); color: var(--sh-tinta);
+  animation: sh-menu-entra 240ms ease-out both;
 }
+.sh-menu__agora-topo { display: flex; align-items: center; justify-content: space-between; gap: var(--sh-esp-3); }
+.sh .sh-menu__titulo, .sh-menu__titulo { margin: 0; font-size: var(--sh-texto-titulo); line-height: var(--sh-altura-titulo); }
+.sh-menu__agora .sh-botao { flex: none; }
+.sh-menu__agora .sh-botao svg { flex: none; }
+.sh-menu__agora .sh-botao--fantasma { min-height: 40px; padding: 0 var(--sh-esp-3); border-color: var(--sh-tinta); font-size: var(--sh-texto-p); }
+.sh-menu__agora .sh-botao--fantasma:active:not(:disabled) { background: var(--sh-acafrao-forte); }
+.sh-menu__explica { margin: 0; font-weight: 600; color: var(--sh-tinta); }
+
+.sh-menu__principal {
+  min-height: 88px; display: flex; align-items: center; justify-content: center; gap: var(--sh-esp-3);
+  border: 0; border-radius: var(--sh-canto-g); background: var(--sh-tinta); color: var(--sh-papel);
+  font: 800 var(--sh-texto-titulo) / var(--sh-altura-titulo) var(--sh-fonte-display); letter-spacing: -0.01em; cursor: pointer;
+  box-shadow: var(--sh-sombra-2); transition: transform var(--sh-duracao), background-color var(--sh-duracao);
+}
+.sh-menu__principal:active:not(:disabled) { transform: translateY(1px) scale(.995); }
+.sh-menu__principal:focus-visible { outline: 3px solid var(--sh-papel); outline-offset: 3px; box-shadow: 0 0 0 6px var(--sh-tinta); }
+.sh-menu__principal:disabled { background: var(--sh-desabilitado); color: var(--sh-tinta-3); box-shadow: none; cursor: not-allowed; }
+
+.sh-menu__venda { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sh-esp-3); }
+.sh-menu__venda--1 { grid-template-columns: minmax(0, 1fr); }
+.sh-menu__venda-botao {
+  min-height: 112px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sh-esp-2); padding: var(--sh-esp-3);
+  border: 0; border-radius: var(--sh-canto-g); background: var(--sh-superficie); box-shadow: var(--sh-sombra-1);
+  color: var(--sh-tinta); font: 800 var(--sh-texto-titulo-p) / var(--sh-altura-titulo-p) var(--sh-fonte-display); text-align: center; overflow-wrap: anywhere; cursor: pointer;
+  transition: transform var(--sh-duracao), background-color var(--sh-duracao);
+}
+.sh-menu__venda-botao:active { transform: translateY(1px); background: var(--sh-acafrao-suave); }
+.sh-menu__venda-botao:focus-visible { outline: 3px solid var(--sh-tinta); outline-offset: 3px; }
+
+.sh-menu__resto { display: flex; flex-direction: column; gap: var(--sh-esp-4); }
+.sh .sh-menu__grupo, .sh-menu__grupo { margin: 0 0 var(--sh-esp-2); font-size: var(--sh-texto-p); line-height: var(--sh-altura-p); font-weight: 700; color: var(--sh-tinta-2); }
+.sh-menu__grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sh-esp-2); }
+.sh-menu__rotina {
+  min-height: 64px; display: flex; align-items: center; gap: var(--sh-esp-3); padding: var(--sh-esp-2) var(--sh-esp-3);
+  border: 1px solid var(--sh-linha); border-radius: var(--sh-canto-m); background: var(--sh-superficie); box-shadow: var(--sh-sombra-1);
+  color: var(--sh-tinta); font: inherit; font-weight: 700; text-align: left; overflow-wrap: anywhere; cursor: pointer;
+  transition: transform var(--sh-duracao), background-color var(--sh-duracao), border-color var(--sh-duracao);
+}
+.sh-menu__rotina-icone { flex: none; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: var(--sh-canto-p); background: var(--sh-acafrao-suave); }
+.sh-menu__rotina-texto { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.sh-menu__rotina-texto small { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--sh-tinta-3); }
+.sh-menu__rotina:active:not(:disabled) { transform: translateY(1px); background: var(--sh-superficie-2); }
+.sh-menu__rotina:focus-visible { outline: 3px solid var(--sh-tinta); outline-offset: 2px; }
+.sh-menu__rotina:disabled { background: var(--sh-desabilitado); border-color: transparent; box-shadow: none; cursor: not-allowed; }
+.sh-menu__rotina:disabled .sh-menu__rotina-icone { background: transparent; }
+.sh-menu__rotina:disabled .sh-menu__rotina-texto > span { color: var(--sh-tinta-2); }
+@media (hover: hover) {
+  .sh-menu__rotina:hover:not(:disabled) { border-color: var(--sh-tinta); }
+  .sh-menu__venda-botao:hover { background: var(--sh-acafrao-suave); }
+  .sh-menu__principal:hover:not(:disabled) { background: #2d2a25; }
+}
+
+/* Celular: o nome comprido (Rastreabilidade) precisa caber inteiro. */
+@media (max-width: 479px), (min-width: 768px) and (max-width: 899px) {
+  .sh-menu__rotina { gap: var(--sh-esp-2); padding-inline: var(--sh-esp-2); font-size: 15px; overflow-wrap: break-word; }
+  .sh-menu__rotina-icone { width: 32px; height: 32px; }
+}
+@media (min-width: 768px) {
+  .sh .sh-menu__titulo, .sh-menu__titulo { font-size: var(--sh-texto-display); line-height: var(--sh-altura-display); }
+  .sh-menu { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--sh-esp-5); padding-block: var(--sh-esp-5); }
+  .sh-menu__agora { justify-content: center; padding: var(--sh-esp-6); }
+  .sh-menu__principal { min-height: 112px; }
+  .sh-menu__venda-botao { min-height: 144px; }
+}
+/* Telas baixas (janela pequena, celular deitado): tudo cabe sem rolar. */
+@media (max-height: 520px) {
+  .sh-menu { gap: var(--sh-esp-3); padding-block: var(--sh-esp-3); }
+  .sh-menu__agora { gap: var(--sh-esp-3); padding: var(--sh-esp-4); }
+  .sh .sh-menu__titulo, .sh-menu__titulo { font-size: var(--sh-texto-titulo); line-height: var(--sh-altura-titulo); }
+  .sh-menu__principal { min-height: 72px; }
+  .sh-menu__venda-botao { min-height: 88px; }
+  .sh-menu__rotina { min-height: 56px; padding-block: 4px; }
+  .sh-menu__resto { gap: var(--sh-esp-2); }
+}
+@keyframes sh-menu-entra { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sh-menu__agora { animation: none; } .sh .sh-menu__principal, .sh-menu__rotina, .sh-menu__venda-botao { transition: none; } }
 
 /* ── Quem vai atender ── */
 .sh-quem { width: min(1080px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: var(--sh-esp-4); padding: var(--sh-esp-5) var(--sh-esp-4) calc(var(--sh-esp-5) + env(safe-area-inset-bottom)); }
@@ -107,7 +174,12 @@
 .sh-abertura { min-height: 60vh; display: flex; justify-content: center; align-items: flex-start; padding: var(--sh-esp-4); }
 .sh-abertura form { width: min(560px, 100%); display: flex; flex-direction: column; gap: 20px; padding: var(--sh-esp-5); border: 1px solid var(--sh-linha); border-radius: var(--sh-canto-g); background: var(--sh-superficie); box-shadow: var(--sh-sombra-1); }
 .sh-abertura p { margin: 0; color: var(--sh-tinta-2); font-weight: 500; }
-.sh-inicio > .sh-aviso { margin: var(--sh-esp-3) var(--sh-esp-3) 0; }
+.sh-inicio > .sh-aviso, .sh-inicio > #sh-aviso-atualizacao { margin: var(--sh-esp-3) var(--sh-esp-3) 0; }
 
 /* Número da versão no rodapé das telas de entrada do aparelho. */
-.sh-versao { margin: auto 0 0; padding: var(--sh-esp-3); text-align: center; font-size: var(--sh-texto-p); color: var(--sh-tinta-3); }
+.sh-versao { margin: auto 0 0; padding: var(--sh-esp-2) var(--sh-esp-3) calc(var(--sh-esp-2) + env(safe-area-inset-bottom)); text-align: center; font-size: 13px; font-weight: 600; color: var(--sh-tinta-2); }
+
+/* Chip que abre um detalhe (aviso de atualização na barra do topo). */
+.sh-chip--botao { border: 0; cursor: pointer; min-height: 32px; font-family: inherit; }
+.sh-chip--botao:active { filter: brightness(.95); }
+.sh .sh-chip--botao:focus-visible { outline: 3px solid var(--sh-acafrao); outline-offset: 2px; }
