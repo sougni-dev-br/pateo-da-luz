@@ -165,7 +165,7 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
 
   test("sem sessão: 401; sem permissão: 403", async () => {
     await como(null).get("/pdv/estado").expect(401);
-    await como("gerente").get("/pdv/estado").expect(403);
+    await como("estoque").get("/pdv/estado").expect(403);
     await como("leitor").get("/pdv/estado").expect(200);
     await como("leitor").post("/pdv/turno/abrir", { numero: 1, fundoTroco: "100" }).expect(403);
     await como("leitor").post("/pdv/cadastros/mesas", { numero: 1 }).expect(403);
@@ -1204,6 +1204,18 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     expect(sozinho.body).toMatchObject({ regraDeAbertura: "ATENDENTE", abertoPorId: USUARIOS.estoque.id, confirmadoEm: null });
     expect((await como("gerente").get("/pdv/estado").expect(200)).body.turno.aguardaConfirmacao).toBe(false);
     await como("gerente").post(`/pdv/turno/${sozinho.body.id}/confirmar`, {}).expect(409);
+    // Quem abriu também fecha, sem conferir caixa: só o turno que ele mesmo abriu, e quem não abriu continua recusado.
+    await como("leitor").post(`/pdv/turno/${sozinho.body.id}/encerrar`, {}).expect(403);
+    await como("estoque").post(`/pdv/turno/${sozinho.body.id}/encerrar`, {}).expect(200);
+    expect((await prisma.turnoCaixa.findUniqueOrThrow({ where: { id: sozinho.body.id } })).status).not.toBe("ABERTO");
+    const fechamento = await prisma.pdvAuditoria.findFirstOrThrow({ where: { acao: "PDV_VENDAS_ENCERRADAS", entidadeId: sozinho.body.id } });
+    expect(fechamento.pessoaId).toBe(USUARIOS.estoque.id);
+    expect(fechamento.depois).toMatchObject({ abertoPorId: USUARIOS.estoque.id, fechadoPorId: USUARIOS.estoque.id, mesmaPessoaQueAbriu: true });
+    await fecharTudo();
+    const doGestorAberto = await como("gerente").post("/pdv/turno/abrir-pelo-atendente", { numero: 1, fundoTroco: "100.00" }).expect(201);
+    await como("estoque").post(`/pdv/turno/${doGestorAberto.body.id}/encerrar`, {}).expect(403);
+    await como("gerente").post(`/pdv/turno/${doGestorAberto.body.id}/encerrar`, {}).expect(200);
+    expect((await prisma.pdvAuditoria.findFirstOrThrow({ where: { acao: "PDV_VENDAS_ENCERRADAS", entidadeId: doGestorAberto.body.id } })).depois).toMatchObject({ mesmaPessoaQueAbriu: true, abertoPorId: USUARIOS.gerente.id });
     await fecharTudo();
 
     // Atendente abre e o turno fica provisório até o gestor confirmar.
@@ -1228,6 +1240,16 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await como("gerente").post(`/pdv/turno/${provisorio.body.id}/confirmar`, {}).expect(409);
     const aberturaTrilha = await prisma.pdvAuditoria.findFirstOrThrow({ where: { acao: "PDV_TURNO_ABERTO", entidadeId: provisorio.body.id } });
     expect(aberturaTrilha.depois).toMatchObject({ regraDeAbertura: "ATENDENTE_CONFIRMA" });
+    await fecharTudo();
+
+    // Controle, não barreira: o turno provisório fecha normalmente e a confirmação pode vir depois do fechamento.
+    const aberto2 = await como("estoque").post("/pdv/turno/abrir-pelo-atendente", { numero: 1, fundoTroco: "100.00" }).expect(201);
+    await como("gerente").post(`/pdv/turno/${aberto2.body.id}/encerrar`, {}).expect(200);
+    const fechado2 = await prisma.turnoCaixa.findUniqueOrThrow({ where: { id: aberto2.body.id } });
+    expect(fechado2.confirmadoEm).toBeNull();
+    expect((await dadosDoTurno(aberto2.body.id)).alertas.join(" ")).toContain("ainda não confirmado");
+    await como("gerente").post(`/pdv/turno/${aberto2.body.id}/confirmar`, {}).expect(200);
+    expect((await prisma.turnoCaixa.findUniqueOrThrow({ where: { id: aberto2.body.id } })).confirmadoPorId).toBe(USUARIOS.gerente.id);
     await fecharTudo();
 
     // Gestor que abre pelo atendimento não precisa de confirmação: a abertura já é a dele.

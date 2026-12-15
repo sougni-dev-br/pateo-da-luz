@@ -35,7 +35,7 @@ describe("decidirAbertura", () => {
 });
 
 describe("decidirConfirmacao", () => {
-  const provisorio = { regra: "ATENDENTE_CONFIRMA" as const, confirmadoEm: null, abertoPorId: "p1", status: "ABERTO" as const };
+  const provisorio = { regra: "ATENDENTE_CONFIRMA" as const, confirmadoEm: null, abertoPorId: "p1" };
 
   test("outro gestor com permissão de conferir confirma o turno provisório", () => {
     expect(decidirConfirmacao(provisorio, { id: "g1", podeConferir: true })).toEqual({ ok: true });
@@ -54,7 +54,7 @@ describe("decidirConfirmacao", () => {
     expect(decidirConfirmacao({ ...provisorio, confirmadoEm: new Date() }, { id: "g1", podeConferir: true })).toMatchObject({ ok: false, status: 409 });
   });
 
-  test("turno já fechado não se confirma", () => {
-    expect(decidirConfirmacao({ ...provisorio, status: "FECHADO" }, { id: "g1", podeConferir: true })).toMatchObject({ ok: false, status: 409 });
+  test("a confirmação não depende do turno estar aberto: pode ser feita depois do fechamento", () => {
+    expect(decidirConfirmacao(provisorio, { id: "g1", podeConferir: true })).toEqual({ ok: true });
   });
 });

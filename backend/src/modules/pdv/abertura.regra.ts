@@ -20,14 +20,15 @@ export function decidirAbertura(regraDaLoja: QuemAbreOTurno, quem: { podeAbrir: 
   return { ok: true, regra: regraDaLoja, precisaConfirmar: regraDaLoja === "ATENDENTE_CONFIRMA" };
 }
 
+// Controle, não barreira: a confirmação nunca trava a operação (vender, encerrar, fechar) e pode ser feita depois,
+// inclusive com o turno já fechado. Só não vale quem abriu confirmar o próprio turno.
 export type DecisaoDeConfirmacao = { ok: true } | { ok: false; status: 403 | 409; motivo: string };
 
 export function decidirConfirmacao(
-  turno: { regra: QuemAbreOTurno; confirmadoEm: Date | null; abertoPorId: string; status: "ABERTO" | "EM_CONFERENCIA" | "FECHADO" },
+  turno: { regra: QuemAbreOTurno; confirmadoEm: Date | null; abertoPorId: string },
   quem: { id: string; podeConferir: boolean },
 ): DecisaoDeConfirmacao {
   if (turno.regra !== "ATENDENTE_CONFIRMA" || turno.confirmadoEm) return { ok: false, status: 409, motivo: "Este turno não tem confirmação pendente." };
-  if (turno.status === "FECHADO") return { ok: false, status: 409, motivo: "O turno já foi fechado." };
   if (!quem.podeConferir) return { ok: false, status: 403, motivo: "Esta pessoa não pode confirmar: precisa conferir caixa no PDV." };
   if (quem.id === turno.abertoPorId) return { ok: false, status: 403, motivo: "Quem abriu o turno não o confirma: chame outra pessoa que confere caixa." };
   return { ok: true };

@@ -5,7 +5,7 @@ import { fluxoDeMudancas } from "./aovivo.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
 
 import { configuracao, modosDeVenda } from "./turno.service.js";
-import { eu, liberaRota, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES } from "./pessoas.service.js";
+import { abriuOTurnoEPodeFechar, eu, liberaRota, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES } from "./pessoas.service.js";
 import { autenticarAparelho, parear, type AparelhoAutenticado } from "./aparelho.service.js";
 import { abridoresDoAparelho, autorDoAparelho, gestoresDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
 import { usarCodigoDeSenha } from "./codigo-senha.service.js";
@@ -198,7 +198,7 @@ pdvAparelhoRouter.use(async (request: Request, response: Response, next: NextFun
     return;
   }
   // A mesma regra de rota do /pdv, aplicada à pessoa identificada.
-  if (!(await liberaRota(identificacao.operadorId, `/pdv${request.path}`, request.method))) {
+  if (!(await liberaRota(identificacao.operadorId, `/pdv${request.path}`, request.method)) && !(await abriuOTurnoEPodeFechar(identificacao.operadorId, `/pdv${request.path}`, request.method))) {
     response.status(403).json({ message: `${identificacao.nome} não tem permissão para esta ação no PDV.` });
     return;
   }

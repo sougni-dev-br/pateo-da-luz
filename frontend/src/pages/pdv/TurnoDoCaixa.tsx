@@ -103,11 +103,11 @@ export function TurnoDoCaixa({ noAparelho = false, aoMudar }: { noAparelho?: boo
       {!quem.carregando && resumo && caixas && (
         <div className="pdv-turno-grade">
           <ResumoDoCaixa resumo={resumo} />
-          {aberto && resumo.turno.abertura?.aguardaConfirmacao && <ConfirmarAbertura resumo={resumo} podeConfirmar={pode.conferir} aoConfirmar={mudou} />}
+          {resumo.turno.abertura?.aguardaConfirmacao && <ConfirmarAbertura resumo={resumo} podeConfirmar={pode.conferir} aoConfirmar={mudou} />}
           <CaixasDoTurno lista={caixas} euId={euId} podeEntregar={pode.movimentar} pedeSenha={noAparelho} aoMudar={mudou} />
           {aberto && pode.movimentar && <Movimento turnoId={resumo.turno.id} caixas={caixas} aoSalvar={carregar} />}
           {aberto && pode.conferir && !noAparelho && <SessoesAbertas euId={euId} />}
-          {aberto && pode.conferir && <EncerrarVendas resumo={resumo} aoEncerrar={carregar} />}
+          {aberto && (pode.conferir || (pode.movimentar && euId !== null && resumo.turno.abertura?.abertoPorId === euId)) && <EncerrarVendas resumo={resumo} aoEncerrar={carregar} />}
         </div>
       )}
       {!noAparelho && <MinhaSenhaDoPdv />}
@@ -128,7 +128,7 @@ function ConfirmarAbertura({ resumo, podeConfirmar, aoConfirmar }: { resumo: Res
   return (
     <section className="pdv-cartao" aria-labelledby="pdv-confirmar-titulo">
       <h2 id="pdv-confirmar-titulo">Turno aguardando confirmação</h2>
-      <Alert tone="warning">Aberto por {quemAbriu} sem o gestor. Confira o fundo de troco na gaveta e confirme para tirar o aviso. Quem abriu não confirma o próprio turno.</Alert>
+      <Alert tone="warning">Aberto por {quemAbriu} sem o gestor. Isso não trava a operação: confira o fundo de troco na gaveta e confirme para tirar o aviso, agora ou depois do fechamento. Quem abriu não confirma o próprio turno.</Alert>
       {erro && <Alert tone="error" role="alert">{erro}</Alert>}
       {podeConfirmar
         ? <Button onClick={() => void confirmar()} disabled={ocupado}>{ocupado ? "Confirmando…" : "Confirmar o turno"}</Button>

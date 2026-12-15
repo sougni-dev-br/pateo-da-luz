@@ -35,7 +35,7 @@ import { gerarCodigoDeSenha } from "./codigo-senha.service.js";
 import { definirSenha, gerirSenha, minhaSenha } from "./senha.service.js";
 import { regraDaRota } from "./permissoes.js";
 import { alterarPessoa, contasParaVincular, criarPessoa, desligarOuReligar, listarPessoas, papeis } from "./pessoas.gestao.service.js";
-import { ativoEfetivo, CONTA_SEM_PESSOA, eu, pessoaDaConta, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES, temPermissao } from "./pessoas.service.js";
+import { abriuOTurnoEPodeFechar, ativoEfetivo, CONTA_SEM_PESSOA, eu, pessoaDaConta, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES, temPermissao } from "./pessoas.service.js";
 import { listarSupervisores } from "./supervisao.service.js";
 import { minhasPreferencias, salvarPreferencias } from "./preferencias.service.js";
 import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
@@ -90,7 +90,7 @@ pdvRouter.use(async (request: Request, response: Response, next: NextFunction) =
     const regra = regraDaRota(`/pdv${request.path}`, request.method);
     // O aviso ao vivo não traz dado: quem só vê os relatórios também precisa dele para o painel se atualizar.
     const avisoDoPainel = () => (request.path === "/ao-vivo" ? temPermissao(quem.id, "pdv-relatorios", "view") : Promise.resolve(false));
-    if (!regra || (!(await temPermissao(quem.id, regra.chave, regra.acao)) && !(await avisoDoPainel()))) {
+    if (!regra || (!(await temPermissao(quem.id, regra.chave, regra.acao)) && !(await avisoDoPainel()) && !(await abriuOTurnoEPodeFechar(quem.id, `/pdv${request.path}`, request.method)))) {
       // As mesmas mensagens da guarda do ERP, que fazia esta conferência antes da A1.
       response.status(403).json({ message: regra?.acao === "view" ? "Usuario sem permissao para acessar este modulo." : "Usuario sem permissao para executar esta acao." });
       return;

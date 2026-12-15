@@ -193,7 +193,7 @@ export async function confirmarTurno(turnoId: string, dados: { observacao?: stri
   const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId } });
   if (!turno) throw naoEncontrado("Turno");
   const decisao = decidirConfirmacao(
-    { regra: turno.regraDeAbertura, confirmadoEm: turno.confirmadoEm, abertoPorId: turno.abertoPorId, status: turno.status },
+    { regra: turno.regraDeAbertura, confirmadoEm: turno.confirmadoEm, abertoPorId: turno.abertoPorId },
     { id: autor.userId, podeConferir: await temPermissao(autor.userId, "pdv-turno", "approve") },
   );
   if (!decisao.ok) throw new ErroDoPdv(decisao.status, decisao.motivo);
@@ -227,7 +227,7 @@ export async function encerrarVendas(turnoId: string, dados: { observacao?: stri
     await tx.pdvIdentificacao.updateMany({ where: { sessao: { turnoId }, revogadaEm: null }, data: { revogadaEm: agora, motivoFim: "TURNO_FECHADO" } });
     const atualizado = await tx.turnoCaixa.update({ where: { id: turnoId }, data: { status: "EM_CONFERENCIA", observacao: dados.observacao || turno.observacao } });
     await registrarEvento(tx, autor, { chave: `turno:${turnoId}:encerrado`, tipo: "VENDAS_ENCERRADAS", turnoId, motivo: dados.observacao || null });
-    await registrarNaTrilha(tx, autor, { acao: "PDV_VENDAS_ENCERRADAS", entidade: "TurnoCaixa", entidadeId: turnoId, depois: { observacao: dados.observacao || null } });
+    await registrarNaTrilha(tx, autor, { acao: "PDV_VENDAS_ENCERRADAS", entidade: "TurnoCaixa", entidadeId: turnoId, depois: { observacao: dados.observacao || null, abertoPorId: turno.abertoPorId, fechadoPorId: autor.userId, mesmaPessoaQueAbriu: turno.abertoPorId === autor.userId } });
     await fecharTurnoSeConferido(tx, atualizado, autor);
   }));
   aposFecharTurno(turnoId, autor);
@@ -258,7 +258,7 @@ export async function resumoDoTurno(turnoId: string, autor: Autor) {
       id: turno.id, numero: turno.numero, status: turno.status, modoCaixa: turno.modoCaixa, dataOperacional: diaDaColuna(turno.dataOperacional),
       abertoEm: turno.abertoEm, fechadoEm: turno.fechadoEm, liberadoComDiaAberto: turno.liberadoComDiaAbertoPorId !== null, motivoLiberacao: turno.motivoLiberacao,
       abertura: {
-        regra: turno.regraDeAbertura, abertoPor: nomes.get(turno.abertoPorId) ?? null, confirmadoPor: turno.confirmadoPorId ? nomes.get(turno.confirmadoPorId) ?? null : null,
+        regra: turno.regraDeAbertura, abertoPorId: turno.abertoPorId, abertoPor: nomes.get(turno.abertoPorId) ?? null, confirmadoPor: turno.confirmadoPorId ? nomes.get(turno.confirmadoPorId) ?? null : null,
         confirmadoEm: turno.confirmadoEm, aguardaConfirmacao: turno.regraDeAbertura === "ATENDENTE_CONFIRMA" && !turno.confirmadoEm,
       },
     },

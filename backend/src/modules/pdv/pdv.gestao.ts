@@ -12,7 +12,7 @@ import { configuracao, estado } from "./turno.service.js";
 import { ErroDoPdv, type Autor } from "./pdv.erros.js";
 import { leitura, registrarCaixas, registrarGestao, validarId } from "./pdv.routes.js";
 import { idValido } from "./pdv.schema.js";
-import { CODIGO_SEM_PERMISSOES, eu, liberaRota, permissoesConfiguradas, SEM_PERMISSOES, temPermissao } from "./pessoas.service.js";
+import { abriuOTurnoEPodeFechar, CODIGO_SEM_PERMISSOES, eu, liberaRota, permissoesConfiguradas, SEM_PERMISSOES, temPermissao } from "./pessoas.service.js";
 import { conferirSenha } from "./senha.service.js";
 
 export const CABECALHO_GESTOR = "x-pdv-gestor";
@@ -56,12 +56,14 @@ async function autenticar(request: Request, response: Response, autorDe: (gestor
   const soRelatorios = /^\/(eu$|relatorios\/)/.test(request.path);
   // Só quando a loja deixou o atendente abrir; com a regra de sempre (só o gestor), nada muda.
   const abreTurno = ROTAS_DE_QUEM_ABRE.has(request.path) && (await configuracao()).quemAbreOTurno !== "GESTOR" && (await temPermissao(gestorId, "pdv-turno", "create"));
-  if (!(await temPermissao(gestorId, "pdv-cadastros", "admin")) && !abreTurno && !(soRelatorios && (await temPermissao(gestorId, "pdv-relatorios", "view")))) {
+  // Quem abriu o turno também o encerra, sem administrar os cadastros nem conferir caixa.
+  const fechaOProprio = await abriuOTurnoEPodeFechar(gestorId, `/pdv${request.path}`, request.method);
+  if (!(await temPermissao(gestorId, "pdv-cadastros", "admin")) && !abreTurno && !fechaOProprio && !(soRelatorios && (await temPermissao(gestorId, "pdv-relatorios", "view")))) {
     response.status(403).json({ message: SO_GESTOR });
     return null;
   }
   // Rota fora do /pdv (a atualização da loja) não tem regra no mapa do ERP: vale o `pdv-cadastros` administrar acima.
-  if (conferirRota && request.path !== "/eu" && !(await liberaRota(gestorId, `/pdv${request.path}`, request.method))) {
+  if (conferirRota && request.path !== "/eu" && !fechaOProprio && !(await liberaRota(gestorId, `/pdv${request.path}`, request.method))) {
     response.status(403).json({ message: "Usuario sem permissao para executar esta acao." });
     return null;
   }

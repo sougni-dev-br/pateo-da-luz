@@ -185,7 +185,7 @@ export type ResumoDoTurno = {
     id: string; numero: number; status: StatusDoTurno; modoCaixa: ModoCaixa; dataOperacional: string; abertoEm: string; fechadoEm: string | null;
     liberadoComDiaAberto: boolean; motivoLiberacao: string | null;
     /** Quem abriu, com que regra e se o gestor já confirmou (turno aberto pelo atendente fica provisório). */
-    abertura?: { regra: QuemAbreOTurno; abertoPor: string | null; confirmadoPor: string | null; confirmadoEm: string | null; aguardaConfirmacao: boolean };
+    abertura?: { regra: QuemAbreOTurno; abertoPorId?: string; abertoPor: string | null; confirmadoPor: string | null; confirmadoEm: string | null; aguardaConfirmacao: boolean };
   };
   /** Com caixa aberto, quem não confere não recebe total vendido nem sangrias (dariam para estimar o esperado). */
   valoresOcultos: boolean;

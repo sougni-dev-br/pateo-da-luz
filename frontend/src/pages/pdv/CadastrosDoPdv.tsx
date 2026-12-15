@@ -719,7 +719,7 @@ const OPCOES_DE_FICHA: Array<{ valor: FichaNaMesa; texto: string }> = [
 const OPCOES_QUEM_ABRE: Array<{ valor: QuemAbreOTurno; titulo: string; texto: string }> = [
   { valor: "GESTOR", titulo: "Só o gestor", texto: "O turno só abre com a senha de quem administra o PDV. É como funciona hoje." },
   { valor: "ATENDENTE", titulo: "O atendente abre sozinho", texto: "Quem tem a permissão de abrir o caixa abre o turno e informa o fundo de troco, sem chamar o gestor." },
-  { valor: "ATENDENTE_CONFIRMA", titulo: "O atendente abre e o gestor confirma depois", texto: "O turno abre provisório e fica sinalizado até outra pessoa que confere caixa confirmar o fundo de troco." },
+  { valor: "ATENDENTE_CONFIRMA", titulo: "O atendente abre e o gestor confirma depois", texto: "O turno abre provisório e fica sinalizado (aviso e registro) até outra pessoa que confere caixa confirmar o fundo de troco. Nada trava: quem abriu pode vender e fechar, e a confirmação pode vir depois, até com o turno fechado." },
 ];
 
 function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
