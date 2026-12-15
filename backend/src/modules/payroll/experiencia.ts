@@ -78,13 +78,18 @@ export type SituacaoCalculada = ReturnType<typeof situacaoDoContrato>;
 export function proximoPrazo(s: SituacaoCalculada, hoje: string) {
   if (s.situacao === "DISPENSADO" || s.situacao === "DESLIGADO" || s.situacao === "EFETIVADO" || s.situacao === "INDETERMINADO") return null;
   if (s.fim < hoje) return null;
-  const limite = decidirAte(s.fim);
+  // Prorrogação já decidida: o prazo do primeiro período está cumprido, só falta o documento estar assinado até o fim dele.
+  const prorrogada = s.etapa === 1 && s.decisao === "PRORROGAR" && s.fim2 !== null;
+  const data = prorrogada ? s.fim2! : s.fim;
+  const etapa: Etapa = prorrogada ? 2 : s.etapa;
+  const limite = decidirAte(data);
   return {
-    data: s.fim, etapa: s.etapa, decidirAte: limite, faltam: diasEntre(hoje, limite),
+    data, etapa, decidirAte: limite, faltam: diasEntre(hoje, limite),
     // Depois deste não há outro.
-    ultimo: s.etapa === 2 || s.fim2 === null,
+    ultimo: etapa === 2 || s.fim2 === null,
     // O prazo seguinte, se a pessoa continuar.
-    depois: s.etapa === 1 && s.decisao !== "ENCERRAR" ? s.fim2 : null,
+    depois: etapa === 1 && s.decisao !== "ENCERRAR" ? s.fim2 : null,
+    assinarAte: prorrogada ? s.fim1 : null,
   };
 }
 

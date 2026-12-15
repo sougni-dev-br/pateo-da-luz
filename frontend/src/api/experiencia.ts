@@ -38,7 +38,7 @@ export type LinhaExperiencia = {
   saidaAnterior: string | null; diasAntesDoRegistro: number;
   indenizacaoSeDesligarHoje: number | null;
   /** O próximo prazo que ainda dá para cumprir; `null` quando só resta consultar. */
-  proximo: { data: string; etapa: 1 | 2; decidirAte: string; faltam: number; ultimo: boolean; depois: string | null } | null;
+  proximo: { data: string; etapa: 1 | 2; decidirAte: string; faltam: number; ultimo: boolean; depois: string | null; assinarAte: string | null } | null;
   /** O que aconteceu com quem não tem mais prazo: saiu (com a rescisão lançada ou não) ou ficou. */
   desfecho: { texto: string; rescisao: "LANCADA" | "PENDENTE" | null } | null;
   /** Passou do primeiro período sem ninguém dizer nada e seguiu para o último prazo. */

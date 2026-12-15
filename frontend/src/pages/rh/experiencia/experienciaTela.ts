@@ -35,7 +35,6 @@ export type ComPrazo = LinhaExperiencia & { proximo: NonNullable<LinhaExperienci
 /** O que precisa ser feito até a data. */
 export function oQueFazer(l: ComPrazo): string {
   if (l.decisao === "ENCERRAR") return "Lançar a rescisão";
-  if (l.decisao === "PRORROGAR") return "Assinar a prorrogação";
   return l.proximo.etapa === 2 || !l.fim2 ? "Efetivar ou encerrar" : "Prorrogar ou encerrar";
 }
 

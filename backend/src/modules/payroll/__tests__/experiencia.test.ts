@@ -181,6 +181,10 @@ describe("proximoPrazo", () => {
     expect(em("2026-10-27", { desligamento: "2026-10-18" })).toBeNull();
     expect(em("2026-10-27", { dispensado: true })).toBeNull();
   });
+  it("prorrogação já decidida leva o prazo para o último, lembrando a assinatura até o fim do primeiro período", () => {
+    expect(em("2026-10-27", { decisoes: { 1: "PRORROGAR" } }))
+      .toMatchObject({ data: "2026-12-15", etapa: 2, ultimo: true, depois: null, assinarAte: "2026-10-31", decidirAte: "2026-12-15" });
+  });
   it("decidido não continuar não anuncia prazo seguinte", () => {
     expect(em("2026-10-27", { decisoes: { 1: "ENCERRAR" } })).toMatchObject({ data: "2026-10-31", depois: null });
   });
