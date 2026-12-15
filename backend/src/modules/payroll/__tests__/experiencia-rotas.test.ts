@@ -36,7 +36,7 @@ const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const pessoa = (over: Record<string, unknown> = {}) => ({
   id: "p1", firstName: "Maria", lastName: "Exemplo", displayName: null, position: "Cozinheira", sector: "Cozinha", modality: "CLT",
   admissionDate: d("2026-08-18"), admissaoCarteira: d("2026-09-17"), inicioGorjeta: null, terminationDate: null, baseSalary: 3000,
-  isActive: true, contratosExperiencia: [], ...over,
+  isActive: true, contratosExperiencia: [], payrollItems: [], ...over,
 });
 
 beforeEach(() => {
@@ -58,7 +58,7 @@ afterEach(() => vi.useRealTimers());
 describe("listarExperiencias", () => {
   test("conta pelo registro em carteira e marca quem trabalhou antes dele", async () => {
     const { linhas } = await listarExperiencias("2026-12-05", true);
-    expect(linhas[0]).toMatchObject({ inicio: "2026-09-17", etapa: 1, fim2: "2026-12-15", situacao: "VENCIDO", diasAntesDoRegistro: 30, indenizacaoSeDesligarHoje: null });
+    expect(linhas[0]).toMatchObject({ inicio: "2026-09-17", etapa: 2, fim2: "2026-12-15", situacao: "DECIDIR", seguiuSemDecisao: true, diasAntesDoRegistro: 30, indenizacaoSeDesligarHoje: 500 });
   });
 
   test("linha gravada do teste não vale para o contrato registrado depois", async () => {
@@ -133,7 +133,8 @@ describe("avisarPrazosDeExperiencia", () => {
     // 90 dias a partir de 06/10 terminam no domingo 03/01/2027.
     db.employee.findMany.mockResolvedValue([registrada("2026-10-06")]);
     await avisarPrazosDeExperiencia("2026-12-14");
-    expect(corpo()).toContain("antes de 31/12/2026");
+    expect(vi.mocked(notifyUsers).mock.calls[0][1].title).toBe("Maria Exemplo: último prazo, decidir até 31/12/2026");
+    expect(corpo()).toContain("Este é o último prazo.");
   });
 
   test("longe do prazo não avisa", async () => {

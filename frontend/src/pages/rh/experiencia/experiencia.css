@@ -19,6 +19,7 @@
 .ex-data h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
 .ex-data h4 strong { font-size: var(--fs-h2); font-variant-numeric: tabular-nums; }
 .ex-data h4 span { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-normal, 400); }
+.ex-ultimo { margin-right: 4px; padding: 1px 8px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: var(--fs-xs); }
 .ex-falta { font-style: normal; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .ex-falta--urgente { color: var(--danger); }
 .ex-falta--perto { color: var(--warning); }

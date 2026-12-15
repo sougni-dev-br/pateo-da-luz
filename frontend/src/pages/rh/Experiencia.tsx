@@ -96,15 +96,16 @@ export function Experiencia() {
             <span className="ex-fazer">
               <strong>{oQueFazer(prazo)}</strong>
               <small>
-                {prazo.proximo.decidirAte !== prazo.proximo.data && `Contrato termina em ${diaBr(prazo.proximo.data)}. `}
-                {prazo.proximo.depois && `Depois: ${diaBr(prazo.proximo.depois)}.`}
-                {prazo.proximo.prorrogacaoSemRegistro && `Prorrogação de ${diaBr(l.fim1)} sem registro aqui.`}
+                {prazo.proximo.ultimo && <b className="ex-ultimo">Último prazo</b>}
+                {prazo.proximo.decidirAte !== prazo.proximo.data && ` Contrato termina em ${diaBr(prazo.proximo.data)}.`}
+                {prazo.proximo.depois && ` Depois: ${diaBr(prazo.proximo.depois)} (último prazo).`}
               </small>
             </span>
           ) : (
             <span className="ex-fazer">
-              <span>{terminouEm(l)}</span>
-              <small>{situacaoDe(l).texto}</small>
+              <span>{l.desfecho?.texto ?? `${terminouEm(l)}. ${situacaoDe(l).texto}.`}</span>
+              {l.desfecho?.rescisao === "LANCADA" && <small>Rescisão lançada.</small>}
+              {l.desfecho?.rescisao === "PENDENTE" && <small className="ex-falta ex-falta--perto">Rescisão ainda não lançada.</small>}
             </span>
           )}
           <ChevronDown size={16} aria-hidden="true" className="ex-seta" />

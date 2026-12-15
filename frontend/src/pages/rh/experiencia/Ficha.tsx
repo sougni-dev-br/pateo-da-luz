@@ -88,6 +88,12 @@ export function Ficha({ linha, podeEditar, ocupado, onAvaliar, onPrazos, rascunh
           Há {linha.diasAntesDoRegistro} dias de trabalho antes de {diaBr(linha.inicio)}. Isso permite contestar a experiência: confirme com a contabilidade.
         </Alert>
       )}
+      {linha.seguiuSemDecisao && (
+        <p className="ex-sub">
+          O primeiro período terminou em {diaBr(linha.fim1)} sem decisão registrada e o sistema seguiu para o último prazo. Se a prorrogação foi assinada,
+          está tudo certo; se não, fale com a contabilidade.
+        </p>
+      )}
       {linha.saidaAnterior && (
         <Alert tone="warning">
           Já trabalhou aqui antes (saiu em {diaBr(linha.saidaAnterior)}). Nova experiência para quem volta pode ser contestada (CLT art. 452): confirme com a contabilidade.

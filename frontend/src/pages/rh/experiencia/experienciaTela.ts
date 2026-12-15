@@ -15,17 +15,17 @@ export const ROTULO_DECISAO = { PRORROGAR: "Prorrogar", EFETIVAR: "Efetivar", EN
 const SITUACAO: Record<SituacaoExperiencia, { tom: StatusTone; texto: string }> = {
   EM_ANDAMENTO: { tom: "info", texto: "Em andamento" },
   DECIDIR: { tom: "warning", texto: "Decidir" },
-  VENCIDO: { tom: "danger", texto: "Prazo venceu sem decisão" },
+  VENCIDO: { tom: "danger", texto: "Venceu sem rescisão" },
   EFETIVADO: { tom: "success", texto: "Fica na equipe" },
   ENCERRAR: { tom: "neutral", texto: "Não continuar" },
   DESLIGADO: { tom: "neutral", texto: "Desligado" },
   DISPENSADO: { tom: "neutral", texto: "Sem experiência" },
+  INDETERMINADO: { tom: "neutral", texto: "Prazo indeterminado" },
 };
 
 export function situacaoDe(l: LinhaExperiencia): { tom: StatusTone; texto: string } {
   if (l.situacao === "ENCERRAR") return { tom: "warning", texto: "Falta a rescisão" };
   if (l.situacao === "VENCIDO" && l.decisao === "ENCERRAR") return { tom: "danger", texto: "Venceu sem rescisão" };
-  if (l.situacao === "VENCIDO" && l.etapa === 1 && l.fim2) return { tom: "danger", texto: "Confirmar prorrogação" };
   if (l.situacao === "EM_ANDAMENTO" && l.decisao === "PRORROGAR") return { tom: "info", texto: "Vai prorrogar" };
   return SITUACAO[l.situacao];
 }
