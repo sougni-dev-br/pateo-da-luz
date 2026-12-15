@@ -40,7 +40,7 @@ describe("lugar do primeiro acesso no menu", () => {
     pessoas: [{ id: "p9", nome: "Gestora Fictícia", bloqueada: false, cadastrarSenha: true }],
   };
   const antesDasRotinas = () => Boolean(
-    screen.getByRole("heading", { name: "Primeiro acesso" }).compareDocumentPosition(screen.getByRole("heading", { name: "Venda" })) & Node.DOCUMENT_POSITION_FOLLOWING);
+    screen.getByRole("heading", { name: "Primeiro acesso" }).compareDocumentPosition(screen.getByRole("heading", { name: "Gestão" })) & Node.DOCUMENT_POSITION_FOLLOWING);
 
   test("loja parada: aparece antes das rotinas, sem precisar rolar", () => {
     render(<MenuDoAparelho eu={eu} aoEscolher={vi.fn()} aoAtualizar={vi.fn()} />);

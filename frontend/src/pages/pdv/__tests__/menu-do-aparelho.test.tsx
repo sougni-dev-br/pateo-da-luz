@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { aparelhoPdv, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, type EuDoAparelho, type EuNoPdv } from "../../../api/pdv";
+import { aparelhoPdv, atualizacaoDoPdv, EVENTO_IDENTIFICACAO_NECESSARIA, pdv, type EuDoAparelho, type EuNoPdv } from "../../../api/pdv";
 import PdvTerminal from "../PdvTerminal";
 
 vi.mock("../../../api/pdv", async (original) => {
@@ -13,6 +13,7 @@ vi.mock("../../../api/pdv", async (original) => {
     tokenDoAparelho: () => "token-ficticio",
     aparelhoPdv: { eu: vi.fn(), situacao: vi.fn(), identificar: vi.fn(), pessoa: vi.fn(), sair: vi.fn() },
     pdv: { estado: vi.fn() },
+    atualizacaoDoPdv: { aviso: vi.fn() },
   };
 });
 vi.mock("../MapaDeMesas", () => ({ MapaDeMesas: ({ abrirBalcao }: { abrirBalcao?: boolean }) => <p>mapa de mesas{abrirBalcao ? " (balcão)" : ""}</p> }));
@@ -41,17 +42,20 @@ beforeEach(() => {
   vi.mocked(aparelhoPdv.identificar).mockResolvedValue({ operadorId: "p1", nome: "Atendente A", expiraEm: null });
   vi.mocked(aparelhoPdv.pessoa).mockResolvedValue(comPermissoes(false));
   vi.mocked(aparelhoPdv.sair).mockResolvedValue({});
+  vi.mocked(atualizacaoDoPdv.aviso).mockRejectedValue(new Error("sem aviso"));
   vi.mocked(pdv.estado).mockResolvedValue({ turno: { id: "tu1", numero: 1, dataOperacional: "2026-01-05" }, sessao: { id: "s1" }, configuracao: {} } as never);
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("menu inicial do aparelho", () => {
-  test("mostra a marca e as rotinas; os nomes só aparecem depois de escolher uma", async () => {
+  test("mostra a venda em destaque e as outras rotinas; os nomes só aparecem depois de escolher uma", async () => {
     render(<PdvTerminal />);
     for (const nome of ["Mesa", "Balcão", "Caixa", "Cupons", "Turno", "Cadastros", "Fiscal", "Rastreabilidade"]) {
       expect(await rotina(nome)).toBeTruthy();
     }
-    expect(screen.getByRole("img", { name: "Shine PDV", hidden: true })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Caixa aberto" })).toBeTruthy();
+    // Sem painel de marca: a marca fica no topo e o espaço é das rotinas.
+    expect(screen.queryByRole("img", { name: "Shine PDV", hidden: true })).toBeNull();
     expect(screen.queryByRole("button", { name: /Atendente A/ })).toBeNull();
   });
 
@@ -140,21 +144,57 @@ describe("menu inicial do aparelho", () => {
     expect(await screen.findByText("caixa: cupons")).toBeTruthy();
   });
 
-  test("caixa fechado: a venda fica desligada e a gestão continua", async () => {
+  test("caixa fechado: o turno é o destaque, o que depende dele some e a gestão continua", async () => {
     vi.mocked(aparelhoPdv.eu).mockResolvedValue(eu({ turnoAberto: false, pessoas: [] }));
     render(<PdvTerminal />);
-    expect(((await rotina("Mesa")) as HTMLButtonElement).disabled).toBe(true);
+    expect(await rotina("Abrir turno")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Caixa fechado" })).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Rastreabilidade" }) as HTMLButtonElement).disabled).toBe(true);
+    // Nada de botão apagado sem explicação: venda, caixa, cupons e rastreabilidade não aparecem, e o texto diz quando liberam.
+    for (const nome of ["Mesa", "Balcão", "Caixa", "Cupons", "Rastreabilidade"]) expect(screen.queryByRole("button", { name: nome })).toBeNull();
+    expect(screen.getByText(/liberam quando o turno abrir/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cadastros" }));
     expect(await screen.findByText("gestão: cadastros")).toBeTruthy();
   });
 
-  test("caixa fechado: Turno vai direto abrir o caixa", async () => {
+  test("caixa fechado: Abrir turno vai direto abrir o caixa", async () => {
     vi.mocked(aparelhoPdv.eu).mockResolvedValue(eu({ turnoAberto: false, pessoas: [] }));
     render(<PdvTerminal />);
-    fireEvent.click(await rotina("Turno"));
+    fireEvent.click(await rotina("Abrir turno"));
     expect(await screen.findByText("gestão: abrir caixa")).toBeTruthy();
+  });
+
+  test("caixa fechado e sem gestor com senha: Abrir turno fica apagado e diz o que fazer", async () => {
+    vi.mocked(aparelhoPdv.eu).mockResolvedValue(eu({ turnoAberto: false, pessoas: [], gestores: [] }));
+    render(<PdvTerminal />);
+    expect(((await rotina("Abrir turno")) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Peça ao gestor para abrir o turno/)).toBeTruthy();
+    // A gestão sem ninguém com acesso continua à vista, com o motivo.
+    const fiscal = screen.getByRole("button", { name: "Fiscal" }) as HTMLButtonElement;
+    expect(fiscal.disabled).toBe(true);
+    expect(fiscal.getAttribute("aria-describedby")).toBeTruthy();
+    expect(screen.getAllByText("Nenhum gestor com acesso").length).toBeGreaterThan(0);
+  });
+
+  test("atualização disponível: vira um selo no topo e o detalhe abre ao toque, sem empurrar o menu", async () => {
+    vi.mocked(atualizacaoDoPdv.aviso).mockResolvedValue({ disponivel: true, versao: "9.9.9", obrigatoriaAte: null });
+    render(<PdvTerminal />);
+    const selo = await screen.findByRole("button", { name: /Atualização 9\.9\.9/ });
+    expect(selo.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/Peça ao gestor: ele vê o que mudou/)).toBeNull();
+    fireEvent.click(selo);
+    expect(screen.getByText(/Peça ao gestor: ele vê o que mudou/)).toBeTruthy();
+    fireEvent.click(selo);
+    expect(screen.queryByText(/Peça ao gestor: ele vê o que mudou/)).toBeNull();
+  });
+
+  test("terminal ocupado: a venda some e o aviso diz por quê", async () => {
+    vi.mocked(aparelhoPdv.eu).mockResolvedValue(eu({ ocupado: "Em uso por Atendente A", pessoas: [] }));
+    render(<PdvTerminal />);
+    expect(await screen.findByRole("heading", { name: "Terminal ocupado" })).toBeTruthy();
+    expect(screen.getByText("Em uso por Atendente A")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Mesa" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Caixa" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getAllByText("Terminal ocupado", { selector: "small" }).length).toBe(2);
   });
 
   test("aparelho pessoal já identificado entra sem pedir a senha de novo", async () => {
