@@ -2,7 +2,7 @@
 // loja para loja vem do ambiente (variáveis), no mesmo estilo do programa da loja.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { appendFile, mkdir } from "node:fs/promises";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
 
 import { prisma } from "../../../../config/database.js";
@@ -17,6 +17,7 @@ import { CHAVE_PUBLICA_DO_PDV } from "../chave-publica.js";
 import { lerCondicoesDaLoja } from "../condicoes-da-loja.js";
 import type { Manifesto } from "../manifesto.js";
 import { descrever } from "./descrever.js";
+import { liberarMigrationsFalhas, tabelaDeMigrationsAusente } from "./migrations-falhas.js";
 import { conferirSaude } from "./saude.js";
 import { criarControleDoServico } from "./servico-windows.js";
 import { extrairPacote } from "./tar.js";
@@ -56,6 +57,13 @@ export function criarAmbienteReal(env: Variaveis = process.env): Ambiente {
   const backup = dependenciasDoBackup(env as NodeJS.ProcessEnv).dependencias!;
   const senhaDoBanco = conexaoDe(env.DATABASE_URL!).senha;
   const porta = Number(env.PORT ?? 3334);
+  const registrar = (linha: string) => {
+    const texto = `${new Date().toISOString()} ${linha}`;
+    console.log(texto);
+    // Fora das pastas do programa: o SYSTEM não escreve onde a conta do serviço pode plantar um atalho.
+    const logs = join(raiz, "protegido", "logs");
+    mkdir(logs, { recursive: true }).then(() => appendFile(join(logs, "atualizador.log"), `${texto}\n`)).catch(() => undefined);
+  };
 
   return {
     raiz,
@@ -78,15 +86,33 @@ export function criarAmbienteReal(env: Variaveis = process.env): Ambiente {
     migrar: async (pastaDaVersao) => {
       // O Node e o Prisma são os do pacote novo: é a versão nova que sabe aplicar as migrations dela.
       const node = join(pastaDaVersao, "node", process.platform === "win32" ? "node.exe" : "node");
+      const prismaDaVersao = (args: string[]) => executarProgramaDoPg(
+        existsSync(node) ? node : process.execPath,
+        [join("node_modules", "prisma", "build", "index.js"), ...args, "--schema", join("prisma", "schema.prisma")],
+        // PGPASSWORD só serve para a mensagem de erro sair sem a senha.
+        // O programa do pacote recebe só o que precisa, não tudo o que a tarefa tem no ambiente.
+        { DATABASE_URL: env.DATABASE_URL, SystemRoot: env.SystemRoot, PATH: env.PATH, TEMP: env.TEMP, TZ: "UTC", PGPASSWORD: senhaDoBanco },
+        pastaDaVersao,
+      );
+      // Uma falha de uma atualização anterior, sem restauração do banco, travaria esta: o Prisma recusa (P3009).
+      await liberarMigrationsFalhas({
+        listarFalhas: async () => {
+          try {
+            return (await prisma.$queryRaw<{ migration_name: string }[]>`select migration_name from _prisma_migrations where finished_at is null and rolled_back_at is null order by started_at`).map((linha) => linha.migration_name);
+          } catch (erro) {
+            if (tabelaDeMigrationsAusente(erro)) return []; // banco virgem: nada a liberar
+            throw erro;
+          }
+        },
+        lerSql: (nome) => readFile(join(pastaDaVersao, "prisma", "migrations", nome, "migration.sql"), "utf8").catch((erro: NodeJS.ErrnoException) => {
+          if (erro.code === "ENOENT") return null;
+          throw erro;
+        }),
+        marcarComoRevertida: async (nome) => { await prismaDaVersao(["migrate", "resolve", "--rolled-back", nome]); },
+        registrar,
+      });
       try {
-        await executarProgramaDoPg(
-          existsSync(node) ? node : process.execPath,
-          [join("node_modules", "prisma", "build", "index.js"), "migrate", "deploy", "--schema", join("prisma", "schema.prisma")],
-          // PGPASSWORD só serve para a mensagem de erro sair sem a senha.
-          // O programa do pacote recebe só o que precisa, não tudo o que a tarefa tem no ambiente.
-          { DATABASE_URL: env.DATABASE_URL, SystemRoot: env.SystemRoot, PATH: env.PATH, TEMP: env.TEMP, TZ: "UTC", PGPASSWORD: senhaDoBanco },
-          pastaDaVersao,
-        );
+        await prismaDaVersao(["migrate", "deploy"]);
       } catch (erro) {
         throw new ErroDeBackup(`As migrations do banco falharam: ${limpar(descrever(erro), senhaDoBanco)}`);
       }
@@ -96,12 +122,6 @@ export function criarAmbienteReal(env: Variaveis = process.env): Ambiente {
       esperar,
       bancoResponde: () => prisma.$queryRaw`select 1`.then(() => true, () => false),
     }),
-    registrar: (linha) => {
-      const texto = `${new Date().toISOString()} ${linha}`;
-      console.log(texto);
-      // Fora das pastas do programa: o SYSTEM não escreve onde a conta do serviço pode plantar um atalho.
-      const logs = join(raiz, "protegido", "logs");
-      mkdir(logs, { recursive: true }).then(() => appendFile(join(logs, "atualizador.log"), `${texto}\n`)).catch(() => undefined);
-    },
+    registrar,
   };
 }
