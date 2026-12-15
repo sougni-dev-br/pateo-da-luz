@@ -17,7 +17,7 @@ export const DECISOES = ["PRORROGAR", "EFETIVAR", "ENCERRAR"] as const;
 export type Decisao = (typeof DECISOES)[number];
 export type Etapa = 1 | 2;
 
-export type Situacao = "EM_ANDAMENTO" | "DECIDIR" | "VENCIDO" | "EFETIVADO" | "ENCERRAR" | "DESLIGADO" | "DISPENSADO";
+export type Situacao = "EM_ANDAMENTO" | "DECIDIR" | "VENCIDO" | "EFETIVADO" | "ENCERRAR" | "DESLIGADO" | "DISPENSADO" | "INDETERMINADO";
 
 const data = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -48,10 +48,9 @@ export type EntradaDaSituacao = {
 export function situacaoDoContrato(e: EntradaDaSituacao) {
   const fim1 = somarDias(e.inicio, e.dias1);
   const fim2 = e.dias2 > 0 ? somarDias(e.inicio, e.dias1 + e.dias2) : null;
-  // Passou o primeiro período sem ninguém registrar a prorrogação: a etapa 1 fica vencida até alguém confirmar,
-  // porque sem prorrogação assinada o contrato já virou indeterminado. Decidida antes do fim, ainda dá para voltar atrás.
-  const prorrogado = e.decisoes[1] === "PRORROGAR" && e.hoje > fim1;
-  const naSegunda = fim2 !== null && e.decisoes[1] !== "ENCERRAR" && (prorrogado || Boolean(e.decisoes[2]) || e.hoje > fim2);
+  // Passou o primeiro período e ninguém disse nada (a pessoa segue trabalhando): vale a prorrogação e o prazo
+  // que resta é o último. Só a decisão de não continuar segura a etapa 1; decidida antes do fim, ainda dá para voltar atrás.
+  const naSegunda = fim2 !== null && e.decisoes[1] !== "ENCERRAR" && (e.hoje > fim1 || Boolean(e.decisoes[2]));
   const etapa: Etapa = naSegunda ? 2 : 1;
   const fim = naSegunda ? fim2 : fim1;
   const limite = decidirAte(fim);
@@ -62,8 +61,9 @@ export function situacaoDoContrato(e: EntradaDaSituacao) {
   const situacao: Situacao = e.dispensado ? "DISPENSADO"
     : e.desligamento ? "DESLIGADO"
     : decisao === "EFETIVAR" ? "EFETIVADO"
-    // Vale também para "não continuar" sem rescisão lançada até o fim: o contrato venceu com a pessoa na casa.
-    : e.hoje > fim ? "VENCIDO"
+    // "Não continuar" sem rescisão lançada até o fim é falha a corrigir; sem decisão nenhuma, o contrato virou
+    // por prazo indeterminado (CLT art. 451).
+    : e.hoje > fim ? (decisao === "ENCERRAR" ? "VENCIDO" : "INDETERMINADO")
     : decisao === "ENCERRAR" ? "ENCERRAR"
     : decisao === "PRORROGAR" ? "EM_ANDAMENTO"
     : diasEntre(e.hoje, limite) <= ANTECEDENCIA_DIAS ? "DECIDIR"
@@ -74,27 +74,41 @@ export function situacaoDoContrato(e: EntradaDaSituacao) {
 
 export type SituacaoCalculada = ReturnType<typeof situacaoDoContrato>;
 
-/** Primeiro período passado sem ninguém registrar a prorrogação, com o prazo final ainda à frente. */
-export function prorrogacaoNaoConfirmada(s: SituacaoCalculada, hoje: string): boolean {
-  return s.situacao === "VENCIDO" && s.etapa === 1 && !s.decisao && s.fim2 !== null && hoje <= s.fim2;
+/** O próximo prazo que ainda dá para cumprir; `null` quando só resta consultar. */
+export function proximoPrazo(s: SituacaoCalculada, hoje: string) {
+  if (s.situacao === "DISPENSADO" || s.situacao === "DESLIGADO" || s.situacao === "EFETIVADO" || s.situacao === "INDETERMINADO") return null;
+  if (s.fim < hoje) return null;
+  const limite = decidirAte(s.fim);
+  return {
+    data: s.fim, etapa: s.etapa, decidirAte: limite, faltam: diasEntre(hoje, limite),
+    // Depois deste não há outro.
+    ultimo: s.etapa === 2 || s.fim2 === null,
+    // O prazo seguinte, se a pessoa continuar.
+    depois: s.etapa === 1 && s.decisao !== "ENCERRAR" ? s.fim2 : null,
+  };
 }
 
-/**
- * O próximo prazo que ainda dá para cumprir; `null` quando só resta consultar. Sem a prorrogação registrada, o que
- * ainda está à frente é o prazo final.
- */
-export function proximoPrazo(s: SituacaoCalculada, hoje: string) {
-  if (s.situacao === "DISPENSADO" || s.situacao === "DESLIGADO" || s.situacao === "EFETIVADO") return null;
-  const prorrogacaoSemRegistro = prorrogacaoNaoConfirmada(s, hoje);
-  const data = prorrogacaoSemRegistro ? s.fim2! : s.fim;
-  if (data < hoje) return null;
-  const etapa: Etapa = prorrogacaoSemRegistro ? 2 : s.etapa;
-  const limite = decidirAte(data);
-  return {
-    data, etapa, decidirAte: limite, faltam: diasEntre(hoje, limite), prorrogacaoSemRegistro,
-    // O prazo seguinte, se a pessoa continuar.
-    depois: etapa === 1 && s.decisao !== "ENCERRAR" ? s.fim2 : null,
-  };
+export type Desfecho = { texto: string; rescisao: "LANCADA" | "PENDENTE" | null };
+
+const dm = (d: string) => d.split("-").reverse().join("/");
+
+/** O que aconteceu com quem não tem mais prazo: saiu (e se a rescisão foi lançada) ou ficou. */
+export function desfechoDo(i: {
+  situacao: Situacao; desligamento: string | null; fim1: string; fim2: string | null; motivo: string | null; rescisaoLancada: boolean;
+}): Desfecho | null {
+  const fimFinal = i.fim2 ?? i.fim1;
+  if (i.situacao === "INDETERMINADO") return { texto: `Passou do último prazo (${dm(fimFinal)}) sem rescisão: o contrato virou por prazo indeterminado.`, rescisao: null };
+  if (i.situacao === "EFETIVADO") return { texto: "Decidido que fica na equipe.", rescisao: null };
+  if (i.situacao === "DISPENSADO") return { texto: "Sem contrato de experiência.", rescisao: null };
+  if (i.situacao !== "DESLIGADO" || !i.desligamento) return null;
+  const saiu = i.desligamento;
+  const quando = saiu >= decidirAte(fimFinal) && saiu <= fimFinal ? "no fim do contrato"
+    : saiu > fimFinal ? "depois do fim do contrato, já por prazo indeterminado"
+    : i.fim2 && saiu <= i.fim1 ? "durante o primeiro período, antes do fim"
+    : i.fim2 ? "durante a prorrogação, antes do fim"
+    : "durante o contrato, antes do fim";
+  const motivo = i.motivo?.trim() ? ` Motivo: ${i.motivo.trim()}.` : "";
+  return { texto: `Saiu em ${dm(saiu)}, ${quando}.${motivo}`, rescisao: i.rescisaoLancada ? "LANCADA" : "PENDENTE" };
 }
 
 export type Marco = "30" | "15" | "7" | "0" | "vencido";
@@ -104,12 +118,7 @@ const marcoDe = (faltam: number): Marco =>
 
 /** Qual aviso cabe hoje. Cada marco é enviado uma vez só (chave no aviso). */
 export function marcoDoAviso(s: SituacaoCalculada, hoje: string): Marco | null {
-  if (prorrogacaoNaoConfirmada(s, hoje)) {
-    // Se a prorrogação foi assinada e ninguém registrou, o prazo final ainda está por vir: continua avisando.
-    const resta = diasEntre(hoje, decidirAte(s.fim2!));
-    return resta > ANTECEDENCIA_DIAS ? "vencido" : marcoDe(resta);
-  }
-  if (s.situacao === "VENCIDO") return diasEntre(s.fim, hoje) <= AVISAR_VENCIDO_ATE_DIAS ? "vencido" : null;
+  if (s.situacao === "VENCIDO" || s.situacao === "INDETERMINADO") return diasEntre(s.fim, hoje) <= AVISAR_VENCIDO_ATE_DIAS ? "vencido" : null;
   const faltam = diasEntre(hoje, s.decidirAte);
   // Decidido não continuar: lembra da rescisão perto do fim.
   if (s.situacao === "ENCERRAR") return faltam > ULTIMO_LEMBRETE_DIAS ? null : marcoDe(faltam);

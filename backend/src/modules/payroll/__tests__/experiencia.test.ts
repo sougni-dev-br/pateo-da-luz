@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  avaliacaoSchema, contratoSchema, decidirAte, indenizacaoAntecipada, marcoDoAviso, proximoPrazo, situacaoDoContrato, somarDias,
+  avaliacaoSchema, contratoSchema, decidirAte, desfechoDo, indenizacaoAntecipada, marcoDoAviso, proximoPrazo, situacaoDoContrato, somarDias,
 } from "../experiencia.js";
 
 // Datas fictícias: 45 + 45 a partir de 17/09/2026.
@@ -35,13 +35,14 @@ describe("situacaoDoContrato", () => {
 
   it("a partir de 30 dias do prazo de decisão pede decisão", () => {
     expect(situacaoDoContrato({ ...base, hoje: "2026-11-15" }).situacao).toBe("DECIDIR");
-    expect(situacaoDoContrato({ ...base, hoje: "2026-11-14", decisoes: {} }).situacao).toBe("VENCIDO");
+    expect(situacaoDoContrato({ ...base, hoje: "2026-11-14", decisoes: {} }).situacao).toBe("EM_ANDAMENTO");
     expect(situacaoDoContrato({ ...base, dias1: 90, dias2: 0, decisoes: {}, hoje: "2026-11-14" }).situacao).toBe("EM_ANDAMENTO");
     expect(situacaoDoContrato({ ...base, dias1: 90, dias2: 0, decisoes: {}, hoje: "2026-11-15" }).situacao).toBe("DECIDIR");
   });
 
-  it("prazo final passado sem decisão é vencido (contrato vira indeterminado)", () => {
-    expect(situacaoDoContrato({ ...base, hoje: "2026-12-16" })).toMatchObject({ situacao: "VENCIDO", etapa: 2 });
+  it("prazo final passado sem rescisão, com a pessoa trabalhando, vira prazo indeterminado", () => {
+    expect(situacaoDoContrato({ ...base, hoje: "2026-12-16" })).toMatchObject({ situacao: "INDETERMINADO", etapa: 2 });
+    expect(situacaoDoContrato({ ...base, hoje: "2026-12-16", decisoes: {} }).situacao).toBe("INDETERMINADO");
   });
 
   it("decisão registrada na última etapa encerra o alerta", () => {
@@ -58,15 +59,21 @@ describe("situacaoDoContrato", () => {
     expect(situacaoDoContrato({ ...base, hoje: "2026-12-27", decisoes: { 2: "EFETIVAR" } }).situacao).toBe("EFETIVADO");
   });
 
-  it("passado o primeiro período sem prorrogação registrada, fica vencido na etapa 1", () => {
+  it("passado o primeiro período sem ninguém dizer nada, segue para o último prazo", () => {
     const s = situacaoDoContrato({ ...base, hoje: "2026-11-02", decisoes: {} });
+    expect(s).toMatchObject({ situacao: "EM_ANDAMENTO", etapa: 2, fim: "2026-12-15" });
+    expect(marcoDoAviso(s, "2026-11-02")).toBeNull();
+  });
+
+  it("decidido não continuar no primeiro período e sem rescisão, vence na etapa 1", () => {
+    const s = situacaoDoContrato({ ...base, hoje: "2026-11-02", decisoes: { 1: "ENCERRAR" } });
     expect(s).toMatchObject({ situacao: "VENCIDO", etapa: 1, fim: "2026-10-31" });
     expect(marcoDoAviso(s, "2026-11-02")).toBe("vencido");
   });
 
   it("sem prorrogação registrada, segue avisando até o prazo final", () => {
     const em = (hoje: string) => marcoDoAviso(situacaoDoContrato({ ...base, hoje, decisoes: {} }), hoje);
-    expect(em("2026-11-14")).toBe("vencido");
+    expect(em("2026-11-14")).toBeNull();
     expect(em("2026-11-15")).toBe("30");
     expect(em("2026-11-30")).toBe("15");
     expect(em("2026-12-08")).toBe("7");
@@ -159,10 +166,11 @@ describe("proximoPrazo", () => {
     proximoPrazo(situacaoDoContrato({ ...base, decisoes: {}, hoje, ...extra }), hoje);
 
   it("no primeiro período é o fim dele, e informa o que vem depois", () => {
-    expect(em("2026-10-27")).toMatchObject({ data: "2026-10-31", etapa: 1, decidirAte: "2026-10-30", faltam: 3, depois: "2026-12-15", prorrogacaoSemRegistro: false });
+    expect(em("2026-10-27")).toMatchObject({ data: "2026-10-31", etapa: 1, decidirAte: "2026-10-30", faltam: 3, depois: "2026-12-15", ultimo: false });
   });
-  it("passado o primeiro período sem registro da prorrogação, é o prazo final", () => {
-    expect(em("2026-11-30")).toMatchObject({ data: "2026-12-15", etapa: 2, faltam: 15, depois: null, prorrogacaoSemRegistro: true });
+  it("passado o primeiro período sem decisão, é o último prazo", () => {
+    expect(em("2026-11-30")).toMatchObject({ data: "2026-12-15", etapa: 2, faltam: 15, depois: null, ultimo: true });
+    expect(em("2026-10-27", { dias2: 0 })).toMatchObject({ etapa: 1, ultimo: true, depois: null });
   });
   it("com o último prazo passado não há o que cumprir", () => {
     expect(em("2026-12-16")).toBeNull();
@@ -175,5 +183,31 @@ describe("proximoPrazo", () => {
   });
   it("decidido não continuar não anuncia prazo seguinte", () => {
     expect(em("2026-10-27", { decisoes: { 1: "ENCERRAR" } })).toMatchObject({ data: "2026-10-31", depois: null });
+  });
+});
+
+describe("desfechoDo", () => {
+  const base = { fim1: "2026-10-31", fim2: "2026-12-15", motivo: null as string | null, rescisaoLancada: false };
+  const saiu = (desligamento: string, extra: Partial<Parameters<typeof desfechoDo>[0]> = {}) =>
+    desfechoDo({ ...base, situacao: "DESLIGADO", desligamento, ...extra });
+
+  it("diz quando saiu em relação ao contrato e se a rescisão foi lançada", () => {
+    expect(saiu("2026-10-20")).toEqual({ texto: "Saiu em 20/10/2026, durante o primeiro período, antes do fim.", rescisao: "PENDENTE" });
+    expect(saiu("2026-11-20", { rescisaoLancada: true })).toEqual({ texto: "Saiu em 20/11/2026, durante a prorrogação, antes do fim.", rescisao: "LANCADA" });
+    expect(saiu("2026-12-15")?.texto).toContain("no fim do contrato");
+    expect(saiu("2026-12-30")?.texto).toContain("depois do fim do contrato, já por prazo indeterminado");
+  });
+  it("sem prorrogação, o contrato inteiro é o primeiro período", () => {
+    expect(saiu("2026-10-20", { fim2: null })?.texto).toContain("durante o contrato, antes do fim");
+  });
+  it("mostra o motivo quando há", () => {
+    expect(saiu("2026-10-20", { motivo: " Pedido de demissão " })?.texto).toContain("Motivo: Pedido de demissão.");
+  });
+  it("quem passou do último prazo sem rescisão virou prazo indeterminado", () => {
+    expect(desfechoDo({ ...base, situacao: "INDETERMINADO", desligamento: null }))
+      .toEqual({ texto: "Passou do último prazo (15/12/2026) sem rescisão: o contrato virou por prazo indeterminado.", rescisao: null });
+  });
+  it("quem ainda tem prazo não tem desfecho", () => {
+    expect(desfechoDo({ ...base, situacao: "DECIDIR", desligamento: null })).toBeNull();
   });
 });

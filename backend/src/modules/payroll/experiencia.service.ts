@@ -6,7 +6,7 @@ import { hojeEmSaoPaulo } from "./extras-comum.js";
 import { apelidoDe, nomeCompleto } from "./nomes.js";
 import { apurarMes } from "./ponto.service.js";
 import {
-  PADRAO, decidirAte, diasEntre, indenizacaoAntecipada, marcoDoAviso, situacaoDoContrato, somarDias, type Decisao, type Etapa, proximoPrazo, } from "./experiencia.js";
+  PADRAO, decidirAte, diasEntre, desfechoDo, indenizacaoAntecipada, marcoDoAviso, situacaoDoContrato, somarDias, type Decisao, type Etapa, proximoPrazo, } from "./experiencia.js";
 
 // Quem entra sozinho na lista: registrado há no máximo tantos dias (90 de experiência + 30 para ver o desfecho).
 const JANELA_DIAS = 120;
@@ -16,7 +16,9 @@ const paraData = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
 const selecao = {
   id: true, firstName: true, lastName: true, displayName: true, position: true, sector: true, modality: true,
-  admissionDate: true, admissaoCarteira: true, terminationDate: true, baseSalary: true, isActive: true,
+  admissionDate: true, admissaoCarteira: true, terminationDate: true, terminationReason: true, baseSalary: true, isActive: true,
+  // Rescisão lançada do vínculo atual (as de vínculo anterior ficam de fora).
+  payrollItems: { where: { type: "RESCISAO" as const, vinculoId: null, deletedAt: null, status: { not: "CANCELED" as const } }, select: { id: true }, take: 1 },
   vinculos: { where: { deletedAt: null, saida: { not: null } }, select: { saida: true } },
   contratosExperiencia: { orderBy: { inicio: "desc" as const }, include: { avaliacoes: { orderBy: { etapa: "asc" as const } } } },
 };
@@ -97,6 +99,12 @@ export function linhaDa(p: Pessoa, hoje: string, comSalario = false) {
     ...contrato,
     ...situacao,
     proximo: proximoPrazo(situacao, hoje),
+    desfecho: desfechoDo({
+      situacao: situacao.situacao, desligamento: p.terminationDate ? isoDia(p.terminationDate) : null, fim1: situacao.fim1, fim2: situacao.fim2,
+      motivo: p.terminationReason, rescisaoLancada: p.payrollItems.length > 0,
+    }),
+    // Seguiu para o último prazo sem ninguém registrar a prorrogação.
+    seguiuSemDecisao: situacao.etapa === 2 && !decisoes[1],
     // Trabalhou antes do registro: a contabilidade precisa saber, porque a experiência pode ser contestada.
     diasAntesDoRegistro: inicioReal && inicioReal < contrato.inicio ? diasEntre(inicioReal, contrato.inicio) : 0,
     indenizacaoSeDesligarHoje: indenizacaoAntecipada(salario, situacao.diasRestantes),
@@ -185,8 +193,8 @@ function textoDoAviso(l: LinhaExperiencia, marco: string, hoje: string) {
   if (l.decisao === "ENCERRAR") {
     return { title: `${nome}: falta lançar a rescisão`, body: `A decisão foi não continuar e ${oQue} termina em ${dataBr(l.fim)}. Lance a rescisão até ${dataBr(l.decidirAte)}.` };
   }
-  if (l.situacao === "VENCIDO" && l.etapa === 1 && l.fim2 && !l.decisao) {
-    return { title: `${nome}: confirme a prorrogação`, body: `O primeiro período terminou em ${dataBr(l.fim)} sem prorrogação registrada. Se ela foi assinada, registre e decida antes de ${dataBr(decidirAte(l.fim2))}; se não, fale com a contabilidade.` };
+  if (l.situacao === "INDETERMINADO") {
+    return { title: `${nome}: passou do último prazo`, body: `${OQue} terminou em ${dataBr(l.fim)} sem rescisão lançada: o contrato virou por prazo indeterminado. Se a ideia era não continuar, fale com a contabilidade.` };
   }
   if (marco === "vencido") {
     return { title: `${nome}: prazo venceu sem decisão`, body: `${OQue} terminou em ${dataBr(l.fim)} e não há decisão registrada. Confira a situação com a contabilidade.` };
@@ -198,7 +206,8 @@ function textoDoAviso(l: LinhaExperiencia, marco: string, hoje: string) {
   const quando = marco === "0" ? "é hoje o último dia para decidir" : `decidir até ${dataBr(l.decidirAte)}`;
   // Sem o número do lembrete os três avisos ficariam idênticos no sino.
   const lembrete = marco === "0" ? "" : ` Lembrete de ${marco} dias.`;
-  return { title: `${nome}: ${quando}`, body: `${OQue} termina em ${dataBr(l.fim)}. Avalie se vale a pena ficar com a pessoa.${lembrete}` };
+  const ultimo = l.proximo?.ultimo ? "Este é o último prazo. " : "";
+  return { title: `${nome}: ${l.proximo?.ultimo ? "último prazo, " : ""}${quando}`, body: `${ultimo}${OQue} termina em ${dataBr(l.fim)}. Avalie se vale a pena ficar com a pessoa.${lembrete}` };
 }
 
 async function quemRecebe(): Promise<string[]> {
@@ -221,7 +230,7 @@ export async function avisarPrazosDeExperiencia(hoje = hojeEmSaoPaulo()): Promis
   let criados = 0;
   for (const { l, marco } of pendentes) {
     const atrasado = marco === "0" && hoje > l.decidirAte ? ":passou" : "";
-    const dedupeKey = `experiencia:${l.employeeId}:${l.fim}:${marco}${atrasado}${l.decisao === "ENCERRAR" ? ":rescisao" : l.situacao === "VENCIDO" && l.etapa === 1 && l.fim2 ? ":confirmar" : ""}`;
+    const dedupeKey = `experiencia:${l.employeeId}:${l.fim}:${marco}${atrasado}${l.decisao === "ENCERRAR" ? ":rescisao" : l.seguiuSemDecisao ? ":confirmar" : ""}`;
     // Outra rodada pode gravar o mesmo aviso ao mesmo tempo: a chave recusa e os demais seguem.
     const criado = await prisma.$transaction(async (tx) => {
       const existente = await tx.notification.findUnique({ where: { dedupeKey }, select: { id: true } });
