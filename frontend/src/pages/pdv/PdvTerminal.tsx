@@ -99,7 +99,7 @@ function AparelhoPareado() {
     setEscolha({ rotina, quem });
   }
 
-  if (naGestao === "abrir-caixa") return <GestaoNoAparelho gestores={eu.gestores} aoSair={aoMenu} abrirCaixa={menu} />;
+  if (naGestao === "abrir-caixa") return <GestaoNoAparelho gestores={eu.gestores} abridores={eu.abridores} pelaAtendente={(eu.quemAbreOTurno ?? "GESTOR") !== "GESTOR"} aoSair={aoMenu} abrirCaixa={menu} />;
   if (naGestao) return <GestaoNoAparelho gestores={eu.gestores} aoSair={aoMenu} rotina={naGestao} />;
   if (!escolha || eu.ocupado || !eu.turnoAberto) return menu;
   const { rotina, quem } = escolha;

@@ -92,6 +92,20 @@ export async function liberaRota(pessoaId: string, caminho: string, metodo: stri
   return Boolean(regra && (await temPermissao(pessoaId, regra.chave, regra.acao)));
 }
 
+const ENCERRAR_TURNO = /^\/pdv\/turno\/([^/]+)\/encerrar$/i;
+
+/**
+ * "Quem abriu o turno também fecha": encerrar as vendas pede conferir caixa, mas quem abriu este turno e pode abrir
+ * (pdv-turno, criar) encerra o próprio sem conferir. Só vale para esta rota e para o turno que a pessoa abriu;
+ * a decisão é por permissão e por ter aberto, nunca por cargo.
+ */
+export async function abriuOTurnoEPodeFechar(pessoaId: string, caminho: string, metodo: string) {
+  const achou = metodo.toUpperCase() === "POST" ? ENCERRAR_TURNO.exec(caminho.replace(/\/+$/, "")) : null;
+  if (!achou || !(await temPermissao(pessoaId, "pdv-turno", "create"))) return false;
+  const turno = await prisma.turnoCaixa.findUnique({ where: { id: achou[1] }, select: { abertoPorId: true } });
+  return turno?.abertoPorId === pessoaId;
+}
+
 /** Enquanto não houver papel nenhum (o script de papéis não rodou), o PDV recusa as rotas com um aviso claro (R-A1-7). */
 export async function permissoesConfiguradas() {
   return (await prisma.pdvPapel.count({ where: { ativo: true } })) > 0;

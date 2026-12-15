@@ -35,7 +35,7 @@ import { gerarCodigoDeSenha } from "./codigo-senha.service.js";
 import { definirSenha, gerirSenha, minhaSenha } from "./senha.service.js";
 import { regraDaRota } from "./permissoes.js";
 import { alterarPessoa, contasParaVincular, criarPessoa, desligarOuReligar, listarPessoas, papeis } from "./pessoas.gestao.service.js";
-import { ativoEfetivo, CONTA_SEM_PESSOA, eu, pessoaDaConta, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES, temPermissao } from "./pessoas.service.js";
+import { abriuOTurnoEPodeFechar, ativoEfetivo, CONTA_SEM_PESSOA, eu, pessoaDaConta, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES, temPermissao } from "./pessoas.service.js";
 import { listarSupervisores } from "./supervisao.service.js";
 import { minhasPreferencias, salvarPreferencias } from "./preferencias.service.js";
 import { abrirMeuCaixa, conferirCaixa, entregarCaixa, listarCaixas, registrarMovimento } from "./caixa.service.js";
@@ -48,7 +48,7 @@ import {
 import { painel, relatorioDeVendas, relatorioDeProdutos } from "./relatorios/painel.service.js";
 import { pagamentosEmCsv, relatorioDeCancelamentos, relatorioDePagamentos } from "./relatorios/conferencia.service.js";
 import { relatorioDeAtendentes } from "./relatorios/atendentes.service.js";
-import { abrirSessao, abrirTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
+import { abrirSessao, abrirTurno, abrirTurnoPeloAtendente, confirmarTurno, encerrarSessao, encerrarVendas, estado, resumoDoTurno, sessaoParaAtender, sessoesAbertas } from "./turno.service.js";
 import { copiarTrilhaAoTerminar } from "./trilha.service.js";
 import { avisarAoTerminar, fluxoDeMudancas } from "./aovivo.js";
 
@@ -90,7 +90,7 @@ pdvRouter.use(async (request: Request, response: Response, next: NextFunction) =
     const regra = regraDaRota(`/pdv${request.path}`, request.method);
     // O aviso ao vivo não traz dado: quem só vê os relatórios também precisa dele para o painel se atualizar.
     const avisoDoPainel = () => (request.path === "/ao-vivo" ? temPermissao(quem.id, "pdv-relatorios", "view") : Promise.resolve(false));
-    if (!regra || (!(await temPermissao(quem.id, regra.chave, regra.acao)) && !(await avisoDoPainel()))) {
+    if (!regra || (!(await temPermissao(quem.id, regra.chave, regra.acao)) && !(await avisoDoPainel()) && !(await abriuOTurnoEPodeFechar(quem.id, `/pdv${request.path}`, request.method)))) {
       // As mesmas mensagens da guarda do ERP, que fazia esta conferência antes da A1.
       response.status(403).json({ message: regra?.acao === "view" ? "Usuario sem permissao para acessar este modulo." : "Usuario sem permissao para executar esta acao." });
       return;
@@ -313,6 +313,9 @@ registrarCaixas(pdvRouter);
 export function registrarGestao(router: Router) {
   // ── Turno e sessão ──────────────────────────────────────────────────────────
   router.post("/turno/abrir", escrita(s.abrirTurnoSchema, (d, a) => abrirTurno(d, a), 201));
+  // Sem a senha do gestor: vale só se a loja deixou o atendente abrir (configuração "quem abre o turno").
+  router.post("/turno/abrir-pelo-atendente", escrita(s.abrirTurnoSchema, (d, a) => abrirTurnoPeloAtendente(d, a), 201));
+  router.post("/turno/:id/confirmar", escrita(s.confirmarTurnoSchema, (d, a, r) => confirmarTurno(p(r), d, a)));
   router.get("/turno/:id/resumo", leitura((a, r) => resumoDoTurno(p(r), a)));
   router.get("/turno/:id/resumo/envios", leitura((_a, r) => enviosDoTurno(p(r))));
   router.post("/turno/:id/resumo/reenviar", escrita(s.vazioSchema, (_d, a, r) => reenviarResumoDoTurno(p(r), a)));
