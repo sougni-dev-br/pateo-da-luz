@@ -204,3 +204,24 @@ main.sh-atendimento.pdv { min-height: 100dvh; padding: 0 0 env(safe-area-inset-b
 @media (max-width: 639px) {
   .sh-venda .pdv-resumo-pagamento > .sh-total + .pdv-destaque { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
 }
+
+/* ── Lançamento em 800x405 (a tela da loja): produtos e conta lado a lado, cada um com a sua rolagem ── */
+@media (min-width: 640px) and (max-height: 520px) {
+  .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--sh-esp-3); align-items: start; }
+  .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) .pdv-coluna-conta,
+  .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) .pdv-coluna-produtos { position: sticky; top: var(--sh-esp-2); max-height: calc(100dvh - 92px); overflow-y: auto; overscroll-behavior: contain; }
+  .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) .pdv-coluna-conta { padding: var(--sh-esp-3); }
+  .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) .pdv-produtos { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: none; }
+  .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) .pdv-produto { min-height: 64px; }
+  .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) .pdv-grupos-blocos { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) .pdv-grupo { min-height: 44px; padding: 4px 6px 4px 8px; font-size: 12px; overflow-wrap: anywhere; }
+  .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) .pdv-busca { min-height: 48px; }
+  /* Pagando, o pagamento ocupa a largura toda: os produtos não têm o que fazer ali. */
+  .sh-venda .pdv-lancamento-corpo.sh-pagando { grid-template-columns: minmax(0, 1fr); }
+  .sh-venda .pdv-lancamento-corpo.sh-pagando .pdv-coluna-produtos { display: none; }
+}
+
+/* Tablet em pé: a conta vira um painel fixo no alto, com rolagem própria, e os produtos ficam logo abaixo, à vista. */
+@media (min-width: 640px) and (max-width: 900px) and (min-height: 521px) {
+  .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) .pdv-coluna-conta { position: sticky; top: var(--sh-esp-2); z-index: 3; max-height: 46dvh; overflow-y: auto; overscroll-behavior: contain; }
+}
