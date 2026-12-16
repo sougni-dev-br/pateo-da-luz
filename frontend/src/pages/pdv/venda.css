@@ -186,3 +186,21 @@ main.sh-atendimento.pdv { min-height: 100dvh; padding: 0 0 env(safe-area-inset-b
   .sh-venda .pdv-troco-previa { padding: 4px var(--sh-esp-2); }
 }
 @media (prefers-reduced-motion: reduce) { .pdv-atalhos button:active { transform: none; } }
+
+/* ── Conta dividida: lote 6 ── */
+/* As pessoas viram uma faixa que rola de lado (sem empilhar 20 cartões), com a parte escolhida em destaque. */
+.sh-venda .pdv-partes { display: flex; gap: var(--sh-esp-2); overflow-x: auto; padding-bottom: var(--sh-esp-2); scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.sh-venda .pdv-partes > li { flex: 0 0 auto; min-width: 128px; scroll-snap-align: start; }
+.sh-venda .pdv-partes .pdv-parte { width: 100%; height: 100%; }
+.sh-venda .pdv-parte.ativa { border-width: 2.5px; }
+.sh-venda .pdv-parte:active { transform: scale(0.98); }
+.sh-venda .pdv-cartao-parte .pdv-pagar { margin-top: var(--sh-esp-2); }
+.pdv-cpf-da-parte { border: 1px solid var(--sh-linha-campo); border-radius: var(--sh-canto-g); padding: 0 var(--sh-esp-3); }
+.pdv-cpf-da-parte[open] { padding-bottom: var(--sh-esp-3); }
+.pdv-acoes-divisao { padding-top: var(--sh-esp-2); }
+@media (prefers-reduced-motion: reduce) { .sh-venda .pdv-parte:active { transform: none; } }
+.sh-venda .pdv-cartao-parte .pdv-resumo-pagamento { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sh-venda .pdv-cartao-parte .pdv-resumo-pagamento dd { font-size: clamp(15px, 4.4vw, 22px); }
+@media (max-width: 639px) {
+  .sh-venda .pdv-resumo-pagamento > .sh-total + .pdv-destaque { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
+}

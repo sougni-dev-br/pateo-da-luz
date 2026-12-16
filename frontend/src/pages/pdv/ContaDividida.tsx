@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ROTULO_FORMA, novoClientId, pdv, type CredenciadoraDoCatalogo, type MaquininhaDoCatalogo, type Forma, type ParteDaConta, type Pedido } from "../../api/pdv";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import { Aviso, Botao, Campo } from "../../ui";
-import { CamposDaForma, PARTES_MAX, SemCupom, detalhesDoPagamento, previaDoPagamento, situacaoDaNotaFiscal, temCupom, textoDaNota, tomDaNota } from "./Fechamento";
+import { CEDULAS_RAPIDAS, CamposDaForma, FATOR_VALOR_ALTO, PARTES_MAX, SemCupom, valorAlto, detalhesDoPagamento, previaDoPagamento, situacaoDaNotaFiscal, temCupom, textoDaNota, tomDaNota } from "./Fechamento";
 import { CamposDaMaquininha, useMaquininha } from "./Maquininha";
 import { useImpressaoDoDanfe } from "./ImpressaoDanfe";
 import type { PedidoDeAutorizacao } from "./PinDeSupervisor";
@@ -154,6 +154,7 @@ function CartaoDaParte({ pedido, parte, credenciadoras, maquininhas, aoAtualizar
   const valor = valorTexto.trim() ? centavos(valorTexto) : restante;
   const previa = Number.isNaN(valor) ? null : previaDoPagamento(restante, forma, valor);
   const aberta = parte.status === "ABERTA";
+  const avisoDeValorAlto = forma === "DINHEIRO" && valorAlto(valor, restante);
 
   async function salvarCpf(texto: string | null) {
     const atualizado = await rodar(() => pdv.consumidorDaParte(pedido.id, parte.id, texto));
@@ -222,8 +223,8 @@ function CartaoDaParte({ pedido, parte, credenciadoras, maquininhas, aoAtualizar
               <span>{ROTULO_FORMA[p.forma]}</span>
               <strong>{reais(p.valor)}</strong>
               {aberta && (
-                <button type="button" className="pdv-icone" aria-label={`Estornar ${ROTULO_FORMA[p.forma]} de ${reais(p.valor)}`} onClick={() => estornar(p.id, `${ROTULO_FORMA[p.forma]} de ${reais(p.valor)}`)}>
-                  <Undo2 size={15} aria-hidden />
+                <button type="button" className="pdv-desfazer" aria-label={`Estornar ${ROTULO_FORMA[p.forma]} de ${reais(p.valor)}`} onClick={() => estornar(p.id, `${ROTULO_FORMA[p.forma]} de ${reais(p.valor)}`)}>
+                  <Undo2 size={16} aria-hidden /> Desfazer
                 </button>
               )}
             </li>
@@ -232,6 +233,8 @@ function CartaoDaParte({ pedido, parte, credenciadoras, maquininhas, aoAtualizar
       )}
 
       {aberta && (
+        <details className="pdv-detalhes pdv-cpf-da-parte" open={Boolean(parte.consumidorFinal) || undefined}>
+          <summary>CPF/CNPJ na nota <small className="pdv-muted">{parte.consumidorFinal ? `${parte.consumidorTipo ?? "CPF"} final ${parte.consumidorFinal}` : "(opcional)"}</small></summary>
         <div className="pdv-linha-campos">
           <Campo rotulo="CPF ou CNPJ na nota (opcional)" inputMode="numeric" value={documento} maxLength={20}
             placeholder={parte.consumidorFinal ? `${parte.consumidorTipo ?? "CPF"} final ${parte.consumidorFinal}` : "Só números"}
@@ -240,27 +243,47 @@ function CartaoDaParte({ pedido, parte, credenciadoras, maquininhas, aoAtualizar
           <Botao variante="secundario" onClick={() => void salvarCpf(documento)} disabled={ocupado || !documento.trim()}>Informar</Botao>
           {parte.consumidorFinal && <Botao variante="secundario" onClick={() => void salvarCpf(null)} disabled={ocupado}>Tirar</Botao>}
         </div>
+        </details>
       )}
 
       {aberta && restante > 0 && (
-        <>
+        <div className="pdv-pagar">
+          <div className="pdv-pagar__formas">
           <CamposDaForma forma={forma} aoForma={setForma} credenciadoras={maquininhas.length ? [] : credenciadoras}
             bandeira={bandeira} aoBandeira={setBandeira} credenciadoraId={credenciadoraId} aoCredenciadora={setCredenciadoraId}
             descricaoOutro={descricaoOutro} aoDescricao={setDescricaoOutro} />
           <CamposDaMaquininha forma={forma} maquina={maquina} />
+          </div>
+          <div className="pdv-pagar__valor">
           <Campo rotulo="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(restante).replace(".", ",")}
             onChange={(e) => setValorTexto(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void pagar(); } }}
             ajuda={forma === "DINHEIRO" ? "Em dinheiro, digite o que a pessoa entregou: o troco aparece abaixo." : `A parte: ${reais(restante)}`} />
+          {forma === "DINHEIRO" && (
+            <div className="pdv-atalhos" role="group" aria-label="Valores rápidos">
+              <button type="button" aria-pressed={!valorTexto.trim()} onClick={() => setValorTexto("")}>Exato</button>
+              {CEDULAS_RAPIDAS.map((nota) => (
+                <button key={nota} type="button" aria-pressed={valorTexto.trim() === String(nota)} onClick={() => setValorTexto(String(nota))}>R$ {nota}</button>
+              ))}
+            </div>
+          )}
           <TecladoNumerico rotulo="valor do pagamento" comVirgula desabilitado={ocupado}
             aoTeclar={(t) => setValorTexto((atual) => teclarNoTexto(atual, t, { decimal: true }))}
             aoApagar={() => setValorTexto((atual) => atual.slice(0, -1))} aoLimpar={() => setValorTexto("")} />
-          {previa && !previa.erro && previa.troco > 0 && <p className="pdv-troco-previa" role="status">Troco: <strong>{reais(previa.troco)}</strong></p>}
-          {previa?.erro && <Aviso tom="aviso" titulo={previa.erro} />}
-          <Botao tamanho="g" cheio onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>
-            {ocupado ? "Registrando…" : `Registrar ${ROTULO_FORMA[forma]} de ${reais(Number.isNaN(valor) ? 0 : valor)}`}
-          </Botao>
-        </>
+          <div className="pdv-pagar__rodape">
+            {previa && !previa.erro && previa.troco > 0 && <p className="pdv-troco-previa" role="status">Troco: <strong>{reais(previa.troco)}</strong></p>}
+            {avisoDeValorAlto && (
+              <Aviso tom="aviso" titulo="Valor alto: confira se não sobrou um zero.">
+                {`Foram digitados ${reais(valor)}, mais de ${FATOR_VALOR_ALTO} vezes o valor desta parte (${reais(restante)}). Se estiver certo, é só registrar.`}
+              </Aviso>
+            )}
+            {previa?.erro && <Aviso tom="aviso" titulo={previa.erro} />}
+            <Botao tamanho="g" cheio onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>
+              {ocupado ? "Registrando…" : `Registrar ${ROTULO_FORMA[forma]} de ${reais(Number.isNaN(valor) ? 0 : valor)}`}
+            </Botao>
+          </div>
+          </div>
+        </div>
       )}
 
       {aberta && restante === 0 && (
@@ -286,7 +309,10 @@ function CartaoDaParte({ pedido, parte, credenciadoras, maquininhas, aoAtualizar
       {notaAutorizada && (
         <>
           <Aviso tom={tomDaNota(notaAutorizada) === "warning" ? "aviso" : "sucesso"} titulo="Parte fechada">{textoDaNota(notaAutorizada)}</Aviso>
-          <Botao variante="secundario" onClick={() => void imprimirCupom(parte.id)} disabled={ocupado} icone={<Printer size={16} aria-hidden />}>Imprimir cupom fiscal</Botao>
+          {centavos(parte.trocoValor) > 0 && (
+            <p className="pdv-troco-sucesso" role="status"><span>Troco a devolver</span><strong>{reais(parte.trocoValor)}</strong></p>
+          )}
+          <Botao tamanho="g" cheio onClick={() => void imprimirCupom(parte.id)} disabled={ocupado} icone={<Printer size={16} aria-hidden />}>Imprimir cupom fiscal</Botao>
         </>
       )}
       {erro && <Aviso tom="erro" titulo={erro} />}
