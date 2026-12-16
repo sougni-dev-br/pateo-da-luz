@@ -245,3 +245,40 @@
   .pdv-valor-com-teclado > .pdv-teclado { grid-column: 2; grid-row: 1 / span 2; }
   .pdv-valor-com-teclado > .pdv-valores-rapidos { grid-column: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ── Cupons do dia no aparelho (lote 9): filtros numa linha baixa e, em tela estreita, um cartão por cupom ── */
+.pdvt-caixa .pdv-cupons .pdv-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sh-esp-2, 8px); }
+.pdvt-caixa .pdv-cupons .pdv-filtros > div { flex: 0 1 220px; }
+.pdvt-caixa .pdv-cupons .pdv-filtros > button { flex: 0 0 auto; min-height: 48px; }
+.pdvt-caixa .pdv-cupom-acoes button { min-height: 48px; }
+@media (max-width: 899px) {
+  .pdvt-caixa .pdv-tabela-cupons thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pdvt-caixa .pdv-tabela-cupons, .pdvt-caixa .pdv-tabela-cupons tbody { display: block; width: 100%; min-width: 0; }
+  .pdvt-caixa .pdv-tabela-cupons tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "onde valor" "numero hora" "consumidor consumidor" "situacao situacao" "acoes acoes"; gap: 4px var(--sh-esp-3, 12px); padding: 12px; margin-bottom: 8px; border: 1px solid var(--sh-linha-campo, #c9c2b5); border-radius: var(--sh-canto-g, 12px); background: var(--sh-superficie, #fff); }
+  .pdvt-caixa .pdv-tabela-cupons tr.pdv-cupom-problema { border-color: var(--danger, #b42318); background: var(--tint-danger, #fdecec); }
+  .pdvt-caixa .pdv-tabela-cupons tbody td { display: block; min-width: 0; padding: 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+  .pdvt-caixa .pdv-tabela-cupons td:nth-child(1) { grid-area: numero; color: var(--sh-tinta-3, #6b655c); font-size: 13px; }
+  .pdvt-caixa .pdv-tabela-cupons td:nth-child(1)::before { content: "Cupom "; }
+  .pdvt-caixa .pdv-tabela-cupons td:nth-child(2) { grid-area: hora; text-align: right; color: var(--sh-tinta-3, #6b655c); font-size: 13px; }
+  .pdvt-caixa .pdv-tabela-cupons td:nth-child(3) { grid-area: onde; font-size: 18px; font-weight: 700; }
+  .pdvt-caixa .pdv-tabela-cupons td:nth-child(4) { grid-area: consumidor; font-size: 13px; }
+  .pdvt-caixa .pdv-tabela-cupons td:nth-child(4):has(> .pdv-muted) { display: none; }
+  .pdvt-caixa .pdv-tabela-cupons td:nth-child(5) { grid-area: valor; text-align: right; font-size: 20px; font-weight: 700; }
+  .pdvt-caixa .pdv-tabela-cupons td:nth-child(6) { grid-area: situacao; font-weight: 600; }
+  .pdvt-caixa .pdv-tabela-cupons td.pdv-cupom-acoes { grid-area: acoes; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .pdvt-caixa .pdv-tabela-cupons td.pdv-cupom-acoes:empty { display: none; }
+  .pdvt-caixa .pdv-cupom-acoes button { flex: 1 1 140px; }
+}
+.pdvt-caixa .pdv-tabela-cupons td small { display: inline; }
+@media (min-width: 640px) and (max-width: 899px) {
+  .pdvt-caixa .pdv-tabela-cupons tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
+  .pdvt-caixa .pdv-tabela-cupons tr { margin-bottom: 0; }
+}
+/* 800x405: o "Corrigir um pagamento" sobe para a linha do dia, e os cupons aparecem sem rolar. */
+@media (min-width: 640px) and (max-height: 520px) {
+  .pdvt-caixa .pdv-cupons { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: var(--sh-esp-2, 8px); }
+  .pdvt-caixa .pdv-cupons > * { flex: 1 0 100%; }
+  .pdvt-caixa .pdv-cupons > .pdv-filtros, .pdvt-caixa .pdv-cupons > .pdv-pagamentos-fechados:not(:has(> :nth-child(2))) { flex: 0 1 auto; margin: 0; }
+  .pdvt-caixa .pdv-cupons .pdv-filtros { flex-wrap: nowrap; }
+  .pdvt-caixa .pdv-cupons .pdv-filtros > div { flex-basis: 200px; }
+}
