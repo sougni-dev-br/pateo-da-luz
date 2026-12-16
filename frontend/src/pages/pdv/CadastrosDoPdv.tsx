@@ -2,7 +2,7 @@ import { ArrowLeft, ListPlus, Pencil, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { MODOS_PADRAO, pdv, type CadastrosDoPdv as Dados, type QuemAbreOTurno, type SetorDoPdv, type FichaNaMesa } from "../../api/pdv";
+import { MODOS_PADRAO, pdv, type CadastrosDoPdv as Dados, type QuemAbreOTurno, type QuemFechaOCaixa, type SenhaNaSangria, type SetorDoPdv, type FichaNaMesa } from "../../api/pdv";
 import { Alert, Button, EmptyState, Switch, Tabs, TextField, abaDoPainel, idDoPainel } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import "./pdv.css";
@@ -722,12 +722,25 @@ const OPCOES_QUEM_ABRE: Array<{ valor: QuemAbreOTurno; titulo: string; texto: st
   { valor: "ATENDENTE_CONFIRMA", titulo: "O atendente abre e o gestor confirma depois", texto: "O turno abre provisório e fica sinalizado (aviso e registro) até outra pessoa que confere caixa confirmar o fundo de troco. Nada trava: quem abriu pode vender e fechar, e a confirmação pode vir depois, até com o turno fechado." },
 ];
 
+const OPCOES_QUEM_FECHA: Array<{ valor: QuemFechaOCaixa; titulo: string; texto: string }> = [
+  { valor: "SEPARADO", titulo: "Separado", texto: "Só quem confere caixa encerra as vendas, e outra pessoa confere." },
+  { valor: "ABRIU_FECHA", titulo: "Quem abriu fecha", texto: "Quem abriu o turno também encerra as vendas; outra pessoa confere o caixa." },
+  { valor: "ABRIU_FECHA_E_CONFERE", titulo: "Quem abriu fecha e confere", texto: "A mesma pessoa encerra, entrega e confere o próprio caixa. A contagem continua às cegas e o fechamento fica marcado." },
+];
+const OPCOES_SENHA_NA_SANGRIA: Array<{ valor: SenhaNaSangria; texto: string }> = [
+  { valor: "NUNCA", texto: "Sem senha de responsável" },
+  { valor: "ACIMA_DO_VALOR", texto: "Pede a senha acima de um valor" },
+  { valor: "SEMPRE", texto: "Sempre pede a senha de um responsável" },
+];
+
 function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
   const atual = dados.configuracao ?? { taxaServicoPercentual: "10.00", descontoMaximoSemSupervisor: "0.00", vendaPorPesoAtiva: false, modoCaixa: "FIXO" as const };
   const m = { ...MODOS_PADRAO, ...dados.configuracao };
   const [f, setF] = useState({
     taxa: atual.taxaServicoPercentual.replace(".", ","), desconto: atual.descontoMaximoSemSupervisor.replace(".", ","), peso: atual.vendaPorPesoAtiva, modoCaixa: atual.modoCaixa,
     quemAbre: dados.configuracao?.quemAbreOTurno ?? ("GESTOR" as QuemAbreOTurno), mesas: m.usaMesas, comandas: m.usaComandas, balcao: m.usaBalcao, de: String(m.comandaDe), ate: String(m.comandaAte), ficha: m.fichaNaMesa ?? "NAO",
+    quemFecha: dados.configuracao?.quemFechaOCaixa ?? ("ABRIU_FECHA" as QuemFechaOCaixa), sangria: dados.configuracao?.sangriaAtiva ?? true,
+    senhaSangria: dados.configuracao?.senhaNaSangria ?? ("NUNCA" as SenhaNaSangria), semSenhaAte: (dados.configuracao?.sangriaSemSenhaAte ?? "0.00").replace(".", ","),
   });
   const [salvo, setSalvo] = useState(false);
   const { ocupado, erro, setErro, rodar } = useAcao();
@@ -743,7 +756,10 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
     if (f.ficha === "IDENTIFICA" && !f.mesas) return setErro("A ficha na mesa precisa de Mesas ligado.");
     if (f.ficha === "CONTA_PROPRIA" && !(f.mesas && f.comandas)) return setErro("Cada ficha pagar a sua conta na mesa precisa de Mesas e Comandas ligadas.");
     if ((f.comandas || f.ficha === "IDENTIFICA") && !(de >= 1 && ate >= de)) return setErro("Informe a numeração das comandas: da primeira até a última.");
+    const semSenhaAte = valorParaEnvio(f.semSenhaAte);
+    if (f.sangria && f.senhaSangria === "ACIMA_DO_VALOR" && !semSenhaAte) return setErro("Informe o valor até o qual a sangria sai sem senha.");
     const ok = await rodar(() => pdv.salvarConfiguracao({
+      quemFechaOCaixa: f.quemFecha, sangriaAtiva: f.sangria, senhaNaSangria: f.senhaSangria, ...(semSenhaAte ? { sangriaSemSenhaAte: semSenhaAte } : {}),
       taxaServicoPercentual: taxa, descontoMaximoSemSupervisor: desconto, vendaPorPesoAtiva: f.peso, modoCaixa: f.modoCaixa, quemAbreOTurno: f.quemAbre,
       usaMesas: f.mesas, usaComandas: f.comandas, usaBalcao: f.balcao, ...(f.comandas || f.ficha === "IDENTIFICA" ? { comandaDe: de, comandaAte: ate } : {}), fichaNaMesa: f.ficha,
     }));
@@ -793,6 +809,27 @@ function Configuracao({ dados, podeEditar, aoSalvar }: Props<never>) {
           </label>
         ))}
         <p className="pdv-muted">Vale para a permissão, não para o cargo: quem não tem a permissão de abrir o caixa nunca abre. Quem abriu não confirma o próprio turno, e cada abertura fica registrada com quem abriu, a regra da loja e quem confirmou.</p>
+      </fieldset>
+      <fieldset className="pdv-modos" disabled={!podeEditar}>
+        <legend>Quem fecha e confere o caixa</legend>
+        {OPCOES_QUEM_FECHA.map((o) => (
+          <label key={o.valor} className="pdv-campo pdv-campo-linha">
+            <input type="radio" name="pdv-quem-fecha" checked={f.quemFecha === o.valor} onChange={() => setF({ ...f, quemFecha: o.valor })} /> <span><strong>{o.titulo}.</strong> {o.texto}</span>
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="pdv-modos" disabled={!podeEditar}>
+        <legend>Sangria</legend>
+        <label className="pdv-campo pdv-campo-linha"><Switch checked={f.sangria} onChange={(sangria) => setF({ ...f, sangria })} disabled={!podeEditar} label="Sangria" /> <span>Sangria ligada</span></label>
+        {f.sangria && OPCOES_SENHA_NA_SANGRIA.map((o) => (
+          <label key={o.valor} className="pdv-campo pdv-campo-linha">
+            <input type="radio" name="pdv-senha-sangria" checked={f.senhaSangria === o.valor} onChange={() => setF({ ...f, senhaSangria: o.valor })} /> <span>{o.texto}</span>
+          </label>
+        ))}
+        {f.sangria && f.senhaSangria === "ACIMA_DO_VALOR" && (
+          <TextField label="Sem senha até (R$)" inputMode="decimal" value={f.semSenhaAte} onChange={(e) => setF({ ...f, semSenhaAte: e.target.value })} disabled={!podeEditar} hint="Vale para cada sangria, não para a soma do turno" />
+        )}
+        <p className="pdv-muted">O motivo é sempre obrigatório, e toda sangria fica registrada.</p>
       </fieldset>
       <p className="pdv-muted">
         {f.modoCaixa === "FIXO"

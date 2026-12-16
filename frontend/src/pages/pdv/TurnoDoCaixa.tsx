@@ -107,7 +107,7 @@ export function TurnoDoCaixa({ noAparelho = false, aoMudar }: { noAparelho?: boo
           <CaixasDoTurno lista={caixas} euId={euId} podeEntregar={pode.movimentar} pedeSenha={noAparelho} aoMudar={mudou} />
           {aberto && pode.movimentar && <Movimento turnoId={resumo.turno.id} caixas={caixas} aoSalvar={carregar} />}
           {aberto && pode.conferir && !noAparelho && <SessoesAbertas euId={euId} />}
-          {aberto && (pode.conferir || (pode.movimentar && euId !== null && resumo.turno.abertura?.abertoPorId === euId)) && <EncerrarVendas resumo={resumo} aoEncerrar={carregar} />}
+          {aberto && (pode.conferir || (pode.movimentar && euId !== null && resumo.turno.abertura?.abertoPorId === euId && caixas?.quemFechaOCaixa !== "SEPARADO")) && <EncerrarVendas resumo={resumo} aoEncerrar={carregar} />}
         </div>
       )}
       {!noAparelho && <MinhaSenhaDoPdv />}
