@@ -111,6 +111,6 @@ A senha do caixa fica por último porque é a maior. As migrations rodam só no 
 - A trilha grava o que foi feito e sob qual regra.
 - A identidade do caixa nunca autoriza uma ação.
 
-## O que ainda falta na etapa 1
+## Fechar o caixa pelo aparelho
 
-No aparelho, depois que as vendas são encerradas, quem abriu e não administra o PDV não tem tela para entregar nem conferir o caixa (a entrega já era assim antes). Pelo ERP, ou com quem administra, o fluxo funciona. Falta criar essa entrada no aparelho.
+Quem abre ou confere caixa, sem administrar o PDV, encerra as vendas, conta e confere pela opção "Fechar caixa" do menu do aparelho, com nome e senha. Vale a mesma permissão por rota do ERP.

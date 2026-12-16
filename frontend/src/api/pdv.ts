@@ -212,6 +212,7 @@ export type CaixasDoTurno = {
   turno: { id: string; modoCaixa: ModoCaixa; status: StatusDoTurno; numero?: number; dataOperacional?: string };
   podeConferir: boolean; caixas: CaixaDoTurno[];
   quemFechaOCaixa?: QuemFechaOCaixa;
+  possoEncerrar?: boolean;
   sangria?: { ativa: boolean; senha: SenhaNaSangria; semSenhaAte: string };
 };
 export type Contagem = { forma: Forma; contado: string };
@@ -428,6 +429,8 @@ export const pdv = {
   abrirTurnoPeloAtendente: (dados: AbrirTurno) => post<{ id: string }>("/pdv/turno/abrir-pelo-atendente", dados),
   confirmarTurno: (turnoId: string, observacao?: string) => post<ResumoDoTurno>(`/pdv/turno/${turnoId}/confirmar`, observacao ? { observacao } : {}),
   resumoDoTurno: (turnoId: string) => chamar<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/resumo`),
+  /** Só na gestão do aparelho: turnos vendendo ou esperando conferência. */
+  turnosAFechar: () => chamar<{ turnos: string[] }>("/pdv/fechamento"),
   encerrarVendas: (turnoId: string, observacao?: string) => post<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/encerrar`, { observacao }),
   caixas: (turnoId: string) => chamar<CaixasDoTurno>(`/pdv/turno/${id(turnoId)}/caixas`),
   abrirMeuCaixa: (turnoId: string, fundoTroco: string) => post<CaixaDoTurno>(`/pdv/turno/${id(turnoId)}/caixas`, { fundoTroco }),
@@ -624,6 +627,9 @@ export type EuDoAparelho = {
   /** Regra da loja e quem pode abrir o turno sem ser gestor (vazio quando só o gestor abre). */
   quemAbreOTurno?: QuemAbreOTurno;
   abridores?: Array<{ id: string; nome: string }>;
+  /** Quem encerra, conta ou confere caixa pelo aparelho. */
+  fechadores?: Array<{ id: string; nome: string }>;
+  turnoEmConferencia?: boolean;
 };
 
 const SEM_GESTAO = { gestao: false };

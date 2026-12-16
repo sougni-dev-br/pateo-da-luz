@@ -1264,5 +1264,5 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await prisma.pdvPessoaPermissao.deleteMany({ where: { pessoaId: USUARIOS.estoque.id, chave: "pdv-turno" } });
   }, 60_000);
 
-  casosDaOperacaoConfiguravel(como, USUARIOS.gerente.id, USUARIOS.estoque.id, PIN);
+  casosDaOperacaoConfiguravel(como, USUARIOS.gerente.id, USUARIOS.estoque.id, PIN, { ap, gerarCodigo });
 });

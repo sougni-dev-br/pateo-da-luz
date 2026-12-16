@@ -61,12 +61,14 @@ type Props = {
   /** No aparelho: a conferência pede a senha do PDV de quem confere. */
   pedeSenha?: boolean;
   aoMudar: () => void;
+  /** A tela de fechamento não abre caixa novo. */
+  semAbrirCaixa?: boolean;
 };
 
 /** Os caixas do turno: cada um com a ação que cabe a quem está vendo (entregar às cegas ou conferir). */
-export function CaixasDoTurno({ lista, euId, podeEntregar, pedeSenha = false, aoMudar }: Props) {
+export function CaixasDoTurno({ lista, euId, podeEntregar, pedeSenha = false, aoMudar, semAbrirCaixa = false }: Props) {
   const { turno, caixas, podeConferir } = lista;
-  const semMeuCaixa = turno.modoCaixa === "POR_PESSOA" && turno.status === "ABERTO" && podeEntregar && !caixas.some((c) => c.meu);
+  const semMeuCaixa = !semAbrirCaixa && turno.modoCaixa === "POR_PESSOA" && turno.status === "ABERTO" && podeEntregar && !caixas.some((c) => c.meu);
   return (
     <section className="pdv-cartao" aria-labelledby="pdv-caixas-titulo">
       <h2 id="pdv-caixas-titulo"><Wallet size={16} aria-hidden /> Caixas</h2>

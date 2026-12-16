@@ -1,5 +1,5 @@
 // Tela inicial do aparelho: a marca de um lado e, do outro, as rotinas. Escolher uma pede o nome e a senha.
-import { Armchair, ChartColumn, ClipboardList, Clock, FileText, History, Receipt, RefreshCw, ShoppingBag, Wallet, type LucideIcon } from "lucide-react";
+import { Armchair, ChartColumn, ClipboardList, Clock, FileText, History, Lock, Receipt, RefreshCw, ShoppingBag, Wallet, type LucideIcon } from "lucide-react";
 
 import { MODOS_PADRAO, type EuDoAparelho, type EuNoPdv, type ModosDeVenda } from "../../api/pdv";
 import { Aviso, Botao } from "../../ui";
@@ -8,7 +8,7 @@ import { podeNoPdv } from "./useEuNoPdv";
 import "./entrada.css";
 
 export type RotinaDeVenda = "mesa" | "balcao" | "caixa" | "cupons";
-export type RotinaDeGestao = "turno" | "cadastros" | "fiscal" | "rastreabilidade" | "relatorios";
+export type RotinaDeGestao = "fechar" | "turno" | "cadastros" | "fiscal" | "rastreabilidade" | "relatorios";
 export type Rotina = RotinaDeVenda | RotinaDeGestao;
 
 type Definicao = { rotulo: string; icone: LucideIcon };
@@ -19,6 +19,7 @@ export const ROTINAS: Record<Rotina, Definicao> = {
   caixa: { rotulo: "Caixa", icone: Wallet },
   cupons: { rotulo: "Cupons", icone: Receipt },
   turno: { rotulo: "Turno", icone: Clock },
+  fechar: { rotulo: "Fechar caixa", icone: Lock },
   cadastros: { rotulo: "Cadastros", icone: ClipboardList },
   fiscal: { rotulo: "Fiscal", icone: FileText },
   rastreabilidade: { rotulo: "Rastreabilidade", icone: History },
@@ -27,7 +28,7 @@ export const ROTINAS: Record<Rotina, Definicao> = {
 
 /** A venda fica em destaque no bloco "agora"; os outros grupos ficam ao lado. */
 const GRUPOS: { titulo: string; rotinas: Rotina[] }[] = [
-  { titulo: "Caixa e turno", rotinas: ["caixa", "cupons", "turno"] },
+  { titulo: "Caixa e turno", rotinas: ["caixa", "cupons", "fechar", "turno"] },
   { titulo: "Gestão", rotinas: ["cadastros", "fiscal", "rastreabilidade", "relatorios"] },
 ];
 const VENDA: Rotina[] = ["mesa", "balcao"];
@@ -43,7 +44,7 @@ export const podeEntrar = (rotina: RotinaDeVenda, eu: EuNoPdv) =>
 
 /** Quem entra com a senha nesta rotina. */
 export const gestoresDaRotina = (gestores: EuDoAparelho["gestores"], rotina: RotinaDeGestao) =>
-  gestores.filter((g) => (rotina === "relatorios" ? g.relatorios : g.cadastros !== false));
+  gestores.filter((g) => (rotina === "fechar" ? true : rotina === "relatorios" ? g.relatorios : g.cadastros !== false));
 
 /** "Mesa", "Comanda" ou as duas no mesmo teclado. */
 const rotuloDaMesa = (m: ModosDeVenda) => (m.usaMesas && m.usaComandas ? "Mesa e comanda" : m.usaComandas ? "Comanda" : "Mesa");
@@ -69,7 +70,7 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
   const modos = eu.modos ?? MODOS_PADRAO;
   // Sem turno não há venda, cupons nem rastreabilidade (a tela dela é a do turno); sem gestor com senha, ninguém entra na gestão.
   const disponivel = (rotina: Rotina) =>
-    eDeVenda(rotina) ? vendendo : gestoresDaRotina(eu.gestores, rotina).length > 0 && (rotina !== "rastreabilidade" || eu.turnoAberto);
+    eDeVenda(rotina) ? vendendo : rotina === "fechar" ? true : gestoresDaRotina(eu.gestores, rotina).length > 0 && (rotina !== "rastreabilidade" || eu.turnoAberto);
   /** Por que o botão está apagado; nunca fica apagado sem dizer. */
   const motivo = (rotina: Rotina) => {
     if (disponivel(rotina)) return null;
@@ -122,7 +123,9 @@ export function MenuDoAparelho({ eu, aviso, aoEscolher, aoAtualizar }: {
       <div className="sh-menu__resto">
         {GRUPOS.map((grupo) => {
           // Com o caixa fechado, o turno é o botão grande ao lado: não se repete na lista.
-          const rotinas = grupo.rotinas.filter((rotina) => naCasa(rotina, modos) && (eu.turnoAberto || (!DEPENDEM_DO_TURNO.includes(rotina) && rotina !== "turno")));
+          // Fechar caixa existe enquanto houver turno vendendo ou esperando conferência.
+          const haOQueFechar = (eu.turnoAberto || Boolean(eu.turnoEmConferencia)) && (eu.fechadores?.length ?? 0) > 0;
+          const rotinas = grupo.rotinas.filter((rotina) => naCasa(rotina, modos) && (rotina === "fechar" ? haOQueFechar : eu.turnoAberto || (!DEPENDEM_DO_TURNO.includes(rotina) && rotina !== "turno")));
           if (rotinas.length === 0) return null;
           return (
             <section key={grupo.titulo} aria-label={grupo.titulo}>

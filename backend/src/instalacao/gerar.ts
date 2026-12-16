@@ -168,6 +168,45 @@ Write-Host 'Chave fiscal gravada no loja.env. Guarde uma cópia desse arquivo fo
 }
 
 /**
+ * O atalho "Shine PDV": abre a tela da loja em janela própria (sem abas nem barra de endereço) e maximizada, pelo Edge
+ * ou pelo Chrome já instalado. Pode ser rodado de novo, e sozinho, numa loja já instalada.
+ */
+export function gerarRoteiroDoAtalho(i: Instalacao): string {
+  validarInstalacao(i);
+  const q = (t: string) => `'${t.replace(/'/g, "''")}'`;
+  return `# Atalho do Shine PDV (gerado). Sem parâmetros vale para todos os usuários (PowerShell COMO ADMINISTRADOR);
+# com -SoParaMim cria só na área de trabalho de quem está rodando.
+param([int]$Porta = 3401, [switch]$SoParaMim)
+$ErrorActionPreference = 'Stop'
+$icone = ${q(`${i.raiz}\\shine-pdv.ico`)}
+$iconeAqui = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'shine-pdv.ico'
+if (-not (Test-Path -LiteralPath $icone)) { $icone = $iconeAqui }
+$navegador = foreach ($nome in 'msedge.exe', 'chrome.exe') {
+  foreach ($base in 'HKLM:', 'HKCU:') {
+    $chave = "$base\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$nome"
+    if (Test-Path -LiteralPath $chave) { (Get-ItemProperty -LiteralPath $chave).'(default)' }
+  }
+}
+$navegador = @($navegador | Where-Object { $_ -and (Test-Path -LiteralPath $_) })[0]
+if (-not $navegador) { Write-Warning 'Nem Edge nem Chrome encontrados: o atalho não foi criado.'; return }
+$endereco = "http://127.0.0.1:$Porta/"
+$pastas = if ($SoParaMim) { @([Environment]::GetFolderPath('Desktop')) } else {
+  @([Environment]::GetFolderPath('CommonDesktopDirectory'), [Environment]::GetFolderPath('CommonPrograms'))
+}
+$shell = New-Object -ComObject WScript.Shell
+foreach ($pasta in $pastas) {
+  $atalho = $shell.CreateShortcut((Join-Path $pasta 'Shine PDV.lnk'))
+  $atalho.TargetPath = $navegador
+  $atalho.Arguments = "--app=$endereco --start-maximized"
+  if (Test-Path -LiteralPath $icone) { $atalho.IconLocation = "$icone,0" }
+  $atalho.Description = 'Shine PDV'
+  $atalho.Save()
+}
+Write-Host "Atalho 'Shine PDV' criado."
+`;
+}
+
+/**
  * O roteiro do administrador. Ordem: confere o WinSW → cria as pastas → fecha as permissões → grava as configurações →
  * instala o serviço e a tarefa. Não liga o serviço: antes é preciso colocar a primeira versão em `versoes\` e escrever
  * `loja.env` na raiz (com a senha do banco), e isso é feito de propósito à mão; depois `chave-fiscal.ps1` gera a chave fiscal.
@@ -214,6 +253,8 @@ Fechar "$raiz\\protegido" @()  # backups da atualização e registro do atualiza
 
 # 4. Arquivos de instalação.
 Copy-Item -LiteralPath (Join-Path $aqui 'lancador.mjs') -Destination "$raiz\\lancador.mjs" -Force
+Copy-Item -LiteralPath (Join-Path $aqui 'shine-pdv.ico') -Destination "$raiz\\shine-pdv.ico" -Force
+& icacls "$raiz\\shine-pdv.ico" /grant '*S-1-5-32-545:R' | Out-Null  # o atalho de quem não é administrador lê o ícone
 Copy-Item -LiteralPath $winsw -Destination "$raiz\\$servico.exe" -Force
 Copy-Item -LiteralPath (Join-Path $aqui 'instalacao.env') -Destination "$raiz\\instalacao.env" -Force
 Copy-Item -LiteralPath (Join-Path $aqui 'servico.xml') -Destination "$raiz\\$servico.xml" -Force
@@ -237,6 +278,8 @@ if (-not (Get-ScheduledTask -TaskName $tarefa -ErrorAction SilentlyContinue)) { 
 if ((Test-Path -LiteralPath "$raiz\\loja.env") -and -not (Select-String -LiteralPath "$raiz\\loja.env" -Pattern '^\\s*FISCAL_CHAVE_MESTRA=.+' -Quiet)) {
   Write-Warning 'Já existe um loja.env sem a chave fiscal: como a loja agora é de produção, ela não sobe sem ela. Rode chave-fiscal.ps1 antes de ligar o serviço.'
 }
+# 8. Atalho na área de trabalho e no menu Iniciar.
+& (Join-Path $aqui 'atalho.ps1')
 Write-Host 'Pronto. Falta: primeira versao em versoes, atual.json, loja.env (na raiz), rodar chave-fiscal.ps1 e ligar o serviço.'
 `;
 }

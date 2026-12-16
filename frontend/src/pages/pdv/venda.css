@@ -261,3 +261,10 @@ main.sh-atendimento.pdv { min-height: 100dvh; padding: 0 0 env(safe-area-inset-b
 @media (min-width: 640px) and (max-width: 900px) and (min-height: 521px) {
   .sh-venda .pdv-lancamento-corpo:not(.sh-pagando) .pdv-coluna-conta { position: sticky; top: var(--sh-esp-2); z-index: 3; max-height: 46dvh; overflow-y: auto; overscroll-behavior: contain; }
 }
+
+/* Monitor de caixa (1366 × 768 em janela própria): o teclado encolhe para o que vem abaixo dele caber sem rolar. */
+@media (min-width: 900px) and (min-height: 521px) and (max-height: 760px) {
+  .sh-atendimento .pdv-teclado button, .sh-atendimento .pdv-digitador .pdv-teclado button { min-height: 56px; font-size: 24px; }
+  .sh-atendimento .pdv-digitador-campo input, .sh-venda.pdv-digitador .pdv-digitador-campo input { min-height: 56px; font-size: 30px; }
+  .sh-atendimento .pdv-teclado .pdv-teclado-acoes button { font-size: 17px; }
+}

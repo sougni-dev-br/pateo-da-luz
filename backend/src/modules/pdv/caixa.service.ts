@@ -6,7 +6,7 @@ import { Prisma, type PdvFormaPagamento } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { diaDaColuna } from "../../shared/fuso-sp.js";
 import { arredondar, comoTexto, somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
-import { pessoas as pessoasPorId } from "./pessoas.service.js";
+import { abriuOTurnoEPodeFechar, pessoas as pessoasPorId } from "./pessoas.service.js";
 import { registrarAjuste } from "./auditoria.service.js";
 import { esperadoDoTurno, PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
@@ -418,10 +418,12 @@ export async function listarCaixas(turnoId: string, autor: Autor) {
   const ids = [...new Set(caixas.flatMap((c) => [c.responsavelId, c.entreguePorId, c.conferidoPorId]).filter((id): id is string => Boolean(id)))];
   const pessoas = new Map((await pessoasPorId(ids)).map((p) => [p.id, p.nome]));
   const nome = (id: string | null) => (id ? pessoas.get(id) ?? "Pessoa removida" : null);
+  const possoEncerrar = turno.status === "ABERTO" && (pode || (await abriuOTurnoEPodeFechar(autor.userId, `/pdv/turno/${turnoId}/encerrar`, "POST")));
   return {
     turno: { ...turno, dataOperacional: diaDaColuna(turno.dataOperacional) },
     podeConferir: pode,
     quemFechaOCaixa: config.quemFechaOCaixa,
+    possoEncerrar,
     sangria: { ativa: config.sangriaAtiva, senha: config.senhaNaSangria, semSenhaAte: comoTexto(config.sangriaSemSenhaAte) },
     caixas: await Promise.all(caixas.map(async (c) => ({
       ...(await caixaSerializado(c, autor, pode, config.quemFechaOCaixa)),

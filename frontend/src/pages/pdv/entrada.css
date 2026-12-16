@@ -245,3 +245,9 @@
   .pdv-valor-com-teclado > .pdv-teclado { grid-column: 2; grid-row: 1 / span 2; }
   .pdv-valor-com-teclado > .pdv-valores-rapidos { grid-column: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Aviso de senha definida por código: uma faixa fina, para não tirar espaço da venda. */
+.sh-aviso-senha { padding: 4px 12px; background: #fff6e2; border-bottom: 1px solid #ecd29a; color: #6b4a00; font-size: 0.82rem; }
+.sh-aviso-senha__linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sh-aviso-senha__linha p { flex: 1 1 320px; margin: 0; }
+.sh-aviso-senha form { max-width: 360px; padding: 8px 0; }
