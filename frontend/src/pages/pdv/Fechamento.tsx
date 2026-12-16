@@ -47,6 +47,14 @@ export function previaDoPagamento(restante: number, forma: Forma, valor: number)
 }
 
 export const COM_CARTAO = new Set<Forma>(["CREDITO", "DEBITO"]);
+
+/** Cédulas que o atendente toca para preencher o valor entregue em dinheiro (só preenchem o campo). */
+export const CEDULAS_RAPIDAS = [50, 100, 200] as const;
+/** Em dinheiro, acima deste múltiplo do que falta, o PDV avisa (sem travar) que pode ter sobrado um zero. */
+export const FATOR_VALOR_ALTO = 3;
+/** `entregue` e `referencia` em centavos. Só avisa: o registro nunca fica bloqueado por isso. */
+export const valorAlto = (entregue: number, referencia: number): boolean =>
+  !Number.isNaN(entregue) && referencia > 0 && entregue > referencia * FATOR_VALOR_ALTO;
 /** A conta dividida tem de 2 a 20 partes (uma NFC-e por parte). */
 export const PARTES_MIN = 2;
 export const PARTES_MAX = 20;
@@ -129,14 +137,17 @@ export function CamposDaForma({ forma, aoForma, credenciadoras, bandeira, aoBand
         ))}
       </fieldset>
       {COM_CARTAO.has(forma) && (
-        <div className="pdv-linha-campos">
-          <Select label="Bandeira" value={bandeira} onChange={(e) => aoBandeira(e.target.value)}
-            options={[{ value: "", label: "Não informar" }, ...BANDEIRAS.map(([codigo, rotulo]) => ({ value: codigo, label: rotulo }))]} />
-          {credenciadoras.length > 0 && (
-            <Select label="Maquininha (credenciadora)" value={credenciadoraId} onChange={(e) => aoCredenciadora(e.target.value)}
-              options={[{ value: "", label: `Padrão${padrao ? ` (${padrao.nome})` : ""}` }, ...credenciadoras.map((c) => ({ value: c.id, label: c.nome }))]} />
-          )}
-        </div>
+        <details className="pdv-detalhes">
+          <summary>Bandeira e maquininha <small className="pdv-muted">(opcional: vale a padrão)</small></summary>
+          <div className="pdv-linha-campos">
+            <Select label="Bandeira" value={bandeira} onChange={(e) => aoBandeira(e.target.value)}
+              options={[{ value: "", label: "Não informar" }, ...BANDEIRAS.map(([codigo, rotulo]) => ({ value: codigo, label: rotulo }))]} />
+            {credenciadoras.length > 0 && (
+              <Select label="Maquininha (credenciadora)" value={credenciadoraId} onChange={(e) => aoCredenciadora(e.target.value)}
+                options={[{ value: "", label: `Padrão${padrao ? ` (${padrao.nome})` : ""}` }, ...credenciadoras.map((c) => ({ value: c.id, label: c.nome }))]} />
+            )}
+          </div>
+        </details>
       )}
       {forma === "OUTRO" && (
         <TextField label="Qual forma de pagamento?" value={descricaoOutro} maxLength={60} placeholder="Ex.: transferência bancária"
@@ -205,6 +216,8 @@ function FechamentoDaConta({ pedido, credenciadoras = [], maquininhas = [], aoAt
   const { registrar: valor, trocoDaParte } = Number.isNaN(entregue) ? { registrar: entregue, trocoDaParte: 0 } : pagamentoDaParte(modo, forma, entregue, sugerido);
   const previa = Number.isNaN(valor) ? null : previaDoPagamento(restante, forma, valor);
   const trocoAgora = trocoDaParte + (previa && !previa.erro ? previa.troco : 0);
+  const avisoDeValorAlto = forma === "DINHEIRO" && valorAlto(entregue, sugerido);
+  const descontoDaConta = centavos(pedido.totais.desconto);
 
   async function pagar() {
     if (Number.isNaN(valor) || valor <= 0) return setErro("Informe um valor maior que zero, por exemplo 50,00.");
@@ -270,6 +283,10 @@ function FechamentoDaConta({ pedido, credenciadoras = [], maquininhas = [], aoAt
         <div className="pdv-destaque"><dt>Falta</dt><dd>{reais(restante)}</dd></div>
         {centavos(pedido.situacao.troco) > 0 && <div className="pdv-troco"><dt>Troco</dt><dd>{reais(pedido.situacao.troco)}</dd></div>}
       </dl>
+      <p className="pdv-composicao">
+        Consumo {reais(pedido.totais.subtotal)} · serviço {reais(pedido.totais.taxaServico)}
+        {descontoDaConta > 0 && <> · desconto −{reais(descontoDaConta)}</>}
+      </p>
 
       {aprovados.length > 0 && (
         <ul className="pdv-pagamentos">
@@ -278,8 +295,8 @@ function FechamentoDaConta({ pedido, credenciadoras = [], maquininhas = [], aoAt
               <span>{ROTULO_FORMA[p.forma]}{p.pagadorRotulo ? ` · ${p.pagadorRotulo}` : ""}</span>
               <strong>{reais(p.valor)}</strong>
               {pedido.status === "ABERTO" && (
-                <button type="button" className="pdv-icone" aria-label={`Estornar ${ROTULO_FORMA[p.forma]} de ${reais(p.valor)}`} onClick={() => estornar(p.id, `${ROTULO_FORMA[p.forma]} de ${reais(p.valor)}`)}>
-                  <Undo2 size={15} aria-hidden />
+                <button type="button" className="pdv-desfazer" aria-label={`Estornar ${ROTULO_FORMA[p.forma]} de ${reais(p.valor)}`} onClick={() => estornar(p.id, `${ROTULO_FORMA[p.forma]} de ${reais(p.valor)}`)}>
+                  <Undo2 size={16} aria-hidden /> Desfazer
                 </button>
               )}
             </li>
@@ -288,7 +305,8 @@ function FechamentoDaConta({ pedido, credenciadoras = [], maquininhas = [], aoAt
       )}
 
       {pedido.status === "ABERTO" && aprovados.length === 0 && ativos.length > 0 && (
-        <div className="pdv-form pdv-dividir-conta">
+        <details className="pdv-form pdv-dividir-conta">
+          <summary><Split size={16} aria-hidden /> Dividir a conta <small className="pdv-muted">(uma nota fiscal por pessoa)</small></summary>
           <div className="pdv-campo">
             <span id="pdv-dividir-conta">Dividir a conta: uma nota fiscal por pessoa</span>
             <div className="pdv-linha-campos">
@@ -306,11 +324,12 @@ function FechamentoDaConta({ pedido, credenciadoras = [], maquininhas = [], aoAt
               mais itens nem desconto; para mudar, desfaça a divisão (antes de qualquer pagamento).
             </small>
           </div>
-        </div>
+        </details>
       )}
 
       {restante > 0 && pedido.status === "ABERTO" && (
-        <div className="pdv-form">
+        <div className="pdv-form pdv-pagar">
+          <div className="pdv-pagar__formas">
           <fieldset className="pdv-segmentos">
             <legend>Dividir</legend>
             {([["valor", "Valor livre"], ["pessoas", "Por pessoa"], ["itens", "Por item"]] as const).map(([m, rotulo]) => (
@@ -351,28 +370,44 @@ function FechamentoDaConta({ pedido, credenciadoras = [], maquininhas = [], aoAt
             bandeira={bandeira} aoBandeira={setBandeira} credenciadoraId={credenciadoraId} aoCredenciadora={setCredenciadoraId}
             descricaoOutro={descricaoOutro} aoDescricao={setDescricaoOutro} />
           <CamposDaMaquininha forma={forma} maquina={maquina} />
+          <Campo rotulo="Quem paga (opcional)" value={pagador} maxLength={60} placeholder="Ex.: cliente 1" onChange={(e) => setPagador(e.target.value)} />
+          </div>
 
-          <div className="pdv-linha-campos">
+          <div className="pdv-pagar__valor">
             <Campo rotulo="Valor (R$)" inputMode="decimal" value={valorTexto} placeholder={emTexto(sugerido).replace(".", ",")} onChange={(e) => setValorTexto(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void pagar(); } }}
               ajuda={forma === "DINHEIRO" ? "Em dinheiro, digite o que o cliente entregou: o troco aparece abaixo." : `Sugerido: ${reais(sugerido)}`} />
-            <Campo rotulo="Quem paga (opcional)" value={pagador} maxLength={60} placeholder="Ex.: cliente 1" onChange={(e) => setPagador(e.target.value)} />
-          </div>
+            {forma === "DINHEIRO" && (
+              <div className="pdv-atalhos" role="group" aria-label="Valores rápidos">
+                <button type="button" aria-pressed={!valorTexto.trim()} onClick={() => setValorTexto("")}>Exato</button>
+                {CEDULAS_RAPIDAS.map((nota) => (
+                  <button key={nota} type="button" aria-pressed={valorTexto.trim() === String(nota)} onClick={() => setValorTexto(String(nota))}>R$ {nota}</button>
+                ))}
+              </div>
+            )}
           <TecladoNumerico rotulo="valor do pagamento" comVirgula desabilitado={ocupado}
             aoTeclar={(t) => setValorTexto((atual) => teclarNoTexto(atual, t, { decimal: true }))}
             aoApagar={() => setValorTexto((atual) => atual.slice(0, -1))} aoLimpar={() => setValorTexto("")} />
 
-          {trocoAgora > 0 && (
-            <p className="pdv-troco-previa" role="status">
-              Troco: <strong>{reais(trocoAgora)}</strong>
-              {trocoDaParte > 0 && <> · entregou {reais(entregue)}, a parte é {reais(valor)}</>}
-            </p>
-          )}
-          {previa?.erro && <Aviso tom="aviso" titulo={previa.erro} />}
-          {erro && <Aviso tom="erro" titulo={erro} />}
-          <Botao tamanho="g" cheio onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>
-            {ocupado ? "Registrando…" : `Registrar ${ROTULO_FORMA[forma]} de ${reais(Number.isNaN(valor) ? 0 : valor)}`}
-          </Botao>
+          <div className="pdv-pagar__rodape">
+            {trocoAgora > 0 && (
+              <p className="pdv-troco-previa" role="status">
+                Troco: <strong>{reais(trocoAgora)}</strong>
+                {trocoDaParte > 0 && <> · entregou {reais(entregue)}, a parte é {reais(valor)}</>}
+              </p>
+            )}
+            {avisoDeValorAlto && (
+              <Aviso tom="aviso" titulo="Valor alto: confira se não sobrou um zero.">
+                {`Foram digitados ${reais(entregue)}, mais de ${FATOR_VALOR_ALTO} vezes o valor desta parte (${reais(sugerido)}). Se estiver certo, é só registrar.`}
+              </Aviso>
+            )}
+            {previa?.erro && <Aviso tom="aviso" titulo={previa.erro} />}
+            {erro && <Aviso tom="erro" titulo={erro} />}
+            <Botao tamanho="g" cheio onClick={() => void pagar()} disabled={ocupado || !previa || Boolean(previa.erro)}>
+              {ocupado ? "Registrando…" : `Registrar ${ROTULO_FORMA[forma]} de ${reais(Number.isNaN(valor) ? 0 : valor)}`}
+            </Botao>
+          </div>
+          </div>
         </div>
       )}
 
@@ -398,8 +433,11 @@ function FechamentoDaConta({ pedido, credenciadoras = [], maquininhas = [], aoAt
       )}
       {pedido.status === "FECHADO" && !notaAutorizada && <Aviso tom="sucesso" titulo="Conta fechada." />}
       {notaAutorizada && (
-        <div className="pdv-form pdv-nota-pendente">
+        <div className="pdv-form pdv-nota-pendente pdv-sucesso">
           <Aviso tom={tomDaNota(notaAutorizada) === "warning" ? "aviso" : "sucesso"} titulo="Conta fechada">{textoDaNota(notaAutorizada)}</Aviso>
+          {centavos(pedido.trocoValor) > 0 && (
+            <p className="pdv-troco-sucesso" role="status"><span>Troco a devolver</span><strong>{reais(pedido.trocoValor)}</strong></p>
+          )}
           {erro && <Aviso tom="erro" titulo={erro} />}
           <div className="pdv-linha-campos">
             <Botao tamanho="g" cheio onClick={() => void imprimirCupom()} disabled={ocupado} icone={<Printer size={16} aria-hidden />}>Imprimir cupom fiscal</Botao>

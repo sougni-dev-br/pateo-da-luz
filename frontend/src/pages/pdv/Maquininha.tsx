@@ -47,10 +47,13 @@ export function CamposDaMaquininha({ forma, maquina }: { forma: Forma; maquina: 
           ))}
         </fieldset>
       )}
-      <div className="pdv-linha-campos">
-        <Campo rotulo="NSU (opcional)" value={maquina.nsu} maxLength={30} autoComplete="off" onChange={(e) => maquina.setNsu(e.target.value)} />
-        <Campo rotulo="Autorização (opcional)" value={maquina.autorizacao} maxLength={30} autoComplete="off" onChange={(e) => maquina.setAutorizacao(e.target.value)} />
-      </div>
+      <details className="pdv-detalhes">
+        <summary>NSU e autorização <small className="pdv-muted">(opcional)</small></summary>
+        <div className="pdv-linha-campos">
+          <Campo rotulo="NSU (opcional)" value={maquina.nsu} maxLength={30} autoComplete="off" onChange={(e) => maquina.setNsu(e.target.value)} />
+          <Campo rotulo="Autorização (opcional)" value={maquina.autorizacao} maxLength={30} autoComplete="off" onChange={(e) => maquina.setAutorizacao(e.target.value)} />
+        </div>
+      </details>
     </>
   );
 }
