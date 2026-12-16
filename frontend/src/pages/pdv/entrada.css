@@ -212,3 +212,36 @@
   .pdv-contagem-com-teclado .pdv-teclado { order: 2; position: sticky; bottom: 0; z-index: 1; padding: var(--sh-esp-2, 8px) 0; background: var(--sh-papel, #fff); box-shadow: 0 -8px 12px -8px rgba(0, 0, 0, 0.18); }
   .pdv-contagem-com-teclado .pdv-teclado button { min-height: 48px; }
 }
+
+/* ── Caixa no aparelho (lote 8): valores de um toque, teclado grande e conferência legível ── */
+.pdv-valor-com-teclado { display: grid; gap: var(--sh-esp-2, 8px); }
+.pdv-valor-com-teclado .pdv-teclado { display: grid; }
+.pdv-valor-com-teclado .pdv-teclado button { min-height: 56px; font-size: 24px; }
+.pdv-valor-com-teclado .pdv-teclado-acoes button { font-size: 14px; }
+.pdv-valores-rapidos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sh-esp-2, 8px); }
+.pdv-valores-rapidos button { min-height: 52px; border: 1.5px solid var(--sh-linha-campo, #c9c2b5); border-radius: var(--sh-canto-g, 12px); background: var(--sh-superficie, #fff); color: var(--sh-tinta, #1d1b18); font: 700 var(--sh-texto-corpo, 16px) / 1.15 var(--sh-fonte-ui, inherit); cursor: pointer; }
+.pdv-motivos-rapidos { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.pdv-motivos-rapidos button { font-size: 14px; font-weight: 600; }
+.pdv-valores-rapidos button[aria-pressed="true"] { border: 2.5px solid var(--sh-tinta, #1d1b18); background: var(--sh-acafrao-suave, #fdefd0); }
+.pdv-valores-rapidos button:active:not(:disabled) { transform: scale(0.97); }
+.pdvt-caixa .pdv-segmentos label { min-height: 48px; display: inline-flex; align-items: center; }
+.pdvt-caixa .pdv-diferenca-total { display: block; margin: 0; padding: 12px 16px; border: 2px solid currentColor; border-radius: var(--sh-canto-g, 12px); font-size: 20px; font-weight: 700; text-align: center; }
+.pdvt-caixa .pdv-diferenca-total strong { display: inline-block; font-size: 1.4em; white-space: nowrap; }
+.pdvt-caixa .pdv-recontagem { min-height: 48px; font-size: 18px; }
+@media (max-height: 520px) { .pdv-valor-com-teclado .pdv-teclado button { min-height: 44px; font-size: 20px; } .pdv-valores-rapidos button { min-height: 44px; } }
+/* Tela estreita: cada forma da conferência vira um cartão, sem rolar a tabela de lado. */
+@media (max-width: 559px) {
+  .pdvt-caixa .pdv-tabela-conferencia thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pdvt-caixa .pdv-tabela-conferencia, .pdvt-caixa .pdv-tabela-conferencia tbody, .pdvt-caixa .pdv-tabela-conferencia tr, .pdvt-caixa .pdv-tabela-conferencia th, .pdvt-caixa .pdv-tabela-conferencia td { display: block; width: 100%; min-width: 0; }
+  .pdvt-caixa .pdv-tabela-conferencia tr { border: 1px solid var(--sh-linha-campo, #c9c2b5); border-radius: var(--sh-canto-g, 12px); padding: 8px 12px; margin-bottom: 8px; }
+  .pdvt-caixa .pdv-tabela-conferencia th { text-align: left; }
+  .pdvt-caixa .pdv-tabela-conferencia td { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: right; border: 0; padding: 4px 0; }
+  .pdvt-caixa .pdv-tabela-conferencia td::before { content: attr(data-rotulo); color: var(--sh-tinta-3, #6b655c); font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) { .pdv-valores-rapidos button:active:not(:disabled) { transform: none; } }
+/* Tela larga (inclusive 800x405): o teclado fica ao lado do campo, para o botão de confirmar não sair da tela. */
+@media (min-width: 640px) {
+  .pdv-valor-com-teclado { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; gap: var(--sh-esp-3, 12px); }
+  .pdv-valor-com-teclado > .pdv-teclado { grid-column: 2; grid-row: 1 / span 2; }
+  .pdv-valor-com-teclado > .pdv-valores-rapidos { grid-column: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
