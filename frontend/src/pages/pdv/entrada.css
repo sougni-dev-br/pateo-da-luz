@@ -295,3 +295,28 @@
 /* Sem lista rolando dentro da página: no toque, uma rolagem só. */
 @media (max-width: 900px), (max-height: 520px) { .pdvt-tela .pdv-cad-lista { max-height: none; } }
 .pdvt-tela .pdv-cad-lista:empty { display: none; }
+
+/* ── Atualização do PDV (lote 11): a versão nova, as condições e o botão sem rolagem ── */
+.pdv-atualizacao { display: grid; gap: 12px; width: 100%; max-width: 920px; margin: 0 auto; padding: 12px; box-sizing: border-box; }
+.pdv-atualizacao h2, .pdv-atualizacao h3, .pdv-atualizacao h4, .pdv-atualizacao p { margin: 0; }
+.pdv-atualizacao p > svg { vertical-align: -3px; }
+.pdv-atualizacao__nova { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line-strong, #c9c2b5); border-radius: 12px; background: var(--surface, #fff); }
+.pdv-atualizacao__nova ul { margin: 6px 0 0; padding-left: 20px; }
+.pdv-atualizacao__troca { display: grid; gap: 10px; align-content: start; }
+.pdv-atualizacao__nova ul.pdv-atualizacao__condicoes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pdv-atualizacao__condicoes li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--tint-success, #e8f4ea); }
+.pdv-atualizacao__condicoes li > svg { flex: 0 0 auto; }
+.pdv-atualizacao__condicoes li[data-ok="false"] { background: var(--tint-danger, #fdecec); font-weight: 700; }
+.pdv-atualizacao__troca button { min-height: 52px; }
+.pdv-atualizacao__troca > button { width: 100%; font-size: 18px; }
+@media (min-width: 640px) {
+  .pdv-atualizacao__nova { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+  .pdv-atualizacao__nova > * { grid-column: 1 / -1; }
+  .pdv-atualizacao__nova > .pdv-atualizacao__mudancas, .pdv-atualizacao__nova > .pdv-atualizacao__troca { grid-column: auto; }
+}
+@media (max-height: 520px) {
+  .pdv-atualizacao { gap: 6px; padding: 6px 12px; }
+  .pdv-atualizacao h2 { display: none; }
+  .pdv-atualizacao__nova { gap: 6px; padding: 10px 12px; }
+  .pdv-atualizacao__condicoes li { padding: 4px 8px; font-size: 14px; }
+}

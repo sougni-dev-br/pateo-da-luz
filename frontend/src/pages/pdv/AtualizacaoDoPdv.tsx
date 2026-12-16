@@ -8,6 +8,7 @@ import { atualizacaoDoPdv, type PainelDeAtualizacao, type ResultadoDaAtualizacao
 import { Alert, Button } from "../../design-system";
 import { Aviso } from "../../ui";
 import { dataDeHoje, dataEmPortugues, situacaoDoPrazo } from "./avisoDeAtualizacao";
+import "./entrada.css";
 import { mensagemDe } from "./useAcao";
 import { conferirVersaoDoPdv } from "./versaoDoPdv";
 
@@ -115,8 +116,11 @@ export function AtualizacaoDoPdv() {
           <h3>Atualização disponível: {disponivel.versao}</h3>
           <p>Publicada em {new Date(disponivel.publicadaEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}. Já baixada e conferida.</p>
           <AvisoDoPrazo limite={disponivel.obrigatoriaAte} />
+          <div className="pdv-atualizacao__mudancas">
           <h4>O que mudou</h4>
           <ul>{disponivel.mudancas.map((m) => <li key={m}>{m}</li>)}</ul>
+          </div>
+          <div className="pdv-atualizacao__troca">
           {condicoes && (
             <>
               <h4>Para atualizar, a loja precisa estar assim</h4>
@@ -143,6 +147,7 @@ export function AtualizacaoDoPdv() {
               <Button size="sm" variant="secondary" disabled={pedindo} onClick={() => setConfirmando(false)}>Agora não</Button>
             </Aviso>
           )}
+          </div>
         </article>
       )}
 
