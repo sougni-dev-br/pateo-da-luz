@@ -19,3 +19,14 @@
 .sh-mesa__numero { font: 800 22px / 24px var(--sh-fonte-display); letter-spacing: -0.02em; }
 .sh-mesa__detalhe { display: flex; flex-direction: column; min-width: 0; max-width: 100%; font: 600 var(--sh-texto-legenda) / var(--sh-altura-legenda) var(--sh-fonte-ui); overflow-wrap: anywhere; }
 .sh-mesa__detalhe svg { vertical-align: -2px; }
+
+/* Livre é discreta (mais mesas por tela); em uso, o valor é o que se lê de relance. */
+.sh-mesa--livre { min-height: 64px; }
+.sh-mesa__valor { font: 800 var(--sh-texto-g, 17px) / 1.1 var(--sh-fonte-display); letter-spacing: -0.01em; }
+.sh-mesa__meta { font-weight: 600; max-width: 100%; opacity: 0.85; }
+.sh-mesa__marca { align-self: flex-start; padding: 1px 6px; margin-bottom: 2px; border-radius: 999px; background: var(--sh-tinta); color: var(--sh-papel); font-weight: 700; }
+.sh-mesa--conta .sh-mesa__marca { background: var(--sh-papel); color: var(--sh-tinta); }
+/* Resposta ao toque: só transform e opacity. */
+.sh-mesa { transition: transform 90ms ease-out, opacity 90ms ease-out; }
+.sh-mesa:not(:disabled):active { transform: scale(0.96); }
+@media (prefers-reduced-motion: reduce) { .sh-mesa { transition: none; } .sh-mesa:not(:disabled):active { transform: none; } }

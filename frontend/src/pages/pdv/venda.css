@@ -134,6 +134,42 @@ main.sh-atendimento.pdv { min-height: 100dvh; padding: 0 0 env(safe-area-inset-b
 .sh-pessoas__outro { display: flex; align-items: flex-end; gap: var(--sh-esp-2); }
 .sh-pessoas__outro .sh-campo { flex: 1; min-width: 0; }
 
+/* ── Lote 3: mapa de mesas e Balcão ── */
+/* Prévia do que o OK faz com o número digitado: altura fixa, a tela não pula enquanto se digita. */
+.sh-previa { margin: 0; min-height: 22px; font: 600 var(--sh-texto-p) / var(--sh-altura-p) var(--sh-fonte-ui); color: var(--sh-tinta-3); text-align: center; }
+.sh-previa--ok { color: var(--sh-tinta); }
+.sh-previa--atencao { color: var(--sh-erro-texto); }
+/* Balcão é a venda mais rápida da casa: o botão ocupa a largura toda e fica no alto das ações. */
+.pdv-digitador-atalhos > .pdv-atalho-balcao { flex: 1 1 100%; min-height: 64px; font-size: var(--sh-texto-g); }
+.sh-nova-venda { width: 100%; min-height: 92px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sh-esp-1); border: 2px dashed var(--sh-tinta); border-radius: var(--sh-canto-m); background: var(--sh-superficie); color: var(--sh-tinta); font: 700 var(--sh-texto-p) / var(--sh-altura-p) var(--sh-fonte-ui); cursor: pointer; transition: transform 90ms ease-out, opacity 90ms ease-out; }
+.sh-nova-venda:not(:disabled):active { transform: scale(0.96); }
+.sh-nova-venda:disabled { opacity: 0.6; cursor: not-allowed; }
+/* Carregando: blocos no lugar das mesas, pulsando só em opacity. */
+.sh-carregando__texto { margin: 0 0 var(--sh-esp-3); }
+.sh-esqueleto { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--sh-esp-2); }
+.sh-esqueleto > span { min-height: 92px; border-radius: var(--sh-canto-m); background: var(--sh-linha); animation: sh-pulsa 1.2s ease-in-out infinite; }
+@keyframes sh-pulsa { 0%, 100% { opacity: 0.45; } 50% { opacity: 0.9; } }
+@media (prefers-reduced-motion: reduce) { .sh-esqueleto > span { animation: none; opacity: 0.6; } .sh-nova-venda { transition: none; } }
+
+/* Altura curta (tablet de salão de lado, 800 × 405): teclado de um lado, ações do outro, sem rolar. */
+@media (max-height: 520px) and (min-width: 600px) {
+  .sh-venda.pdv-digitador .pdv-digitador-painel { width: min(780px, 100%); display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(220px, 0.85fr); column-gap: var(--sh-esp-4); row-gap: var(--sh-esp-2); align-content: center; }
+  .pdv-digitador-painel > .pdv-digitador-form { grid-column: 1; grid-row: 1 / span 4; width: 100%; gap: var(--sh-esp-2); }
+  .pdv-digitador-painel > :not(.pdv-digitador-form) { grid-column: 2; }
+  .pdv-digitador-painel .pdv-digitador-atalhos { flex-direction: column; flex-wrap: nowrap; width: 100%; }
+  .pdv-digitador-painel .pdv-digitador-atalhos > * { flex: none; width: 100%; min-height: 52px; }
+  .pdv-digitador-painel .pdv-digitador-atalhos > .pdv-atalho-balcao { min-height: 60px; }
+  .sh-venda.pdv-digitador .pdv-digitador-campo input { min-height: 46px; font-size: 28px; }
+  .sh-venda.pdv-digitador .pdv-teclado button { min-height: 46px; font-size: 22px; }
+  .sh-atendimento > .pdv-digitador { padding-bottom: var(--sh-esp-2); }
+  /* Grade de mesas: o topo ocupa pouco e cabem mais mesas à vista. */
+  .pdv-mapa { gap: var(--sh-esp-2); }
+  .pdv-mapa-topo > div > p { display: none; }
+  .pdv-mapa-topo h1 { font-size: 22px; line-height: 26px; margin: 0; }
+  .pdv-mapa-topo { align-items: center; }
+  .sh-mapa__filtros { align-items: center; gap: var(--sh-esp-2); }
+}
+
 /* ── Fechamento: lote 5 (pagar rápido, sem rolagem para achar o botão) ── */
 .sh-venda .pdv-resumo-pagamento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sh-venda .pdv-resumo-pagamento .sh-total, .sh-venda .pdv-resumo-pagamento .pdv-troco { grid-column: 1 / -1; }
