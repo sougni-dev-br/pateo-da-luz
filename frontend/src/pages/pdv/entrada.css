@@ -282,3 +282,15 @@
   .pdvt-caixa .pdv-cupons .pdv-filtros { flex-wrap: nowrap; }
   .pdvt-caixa .pdv-cupons .pdv-filtros > div { flex-basis: 200px; }
 }
+
+/* ── Cadastros na gestão do aparelho (lote 10): a lista à vista, abas numa linha e toques grandes ── */
+.pdvt-tela .pdv-cadastros > .pdv-barra { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pdvt-tela .pdv-cadastros [role="tablist"] { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding-bottom: 6px; }
+.pdvt-tela .pdv-cadastros [role="tab"] { flex: 0 0 auto; min-height: 48px; white-space: nowrap; }
+.pdvt-tela .pdv-cad-botoes button { min-height: 48px; }
+.pdvt-tela .pdv-cad-lista .pdv-icone { min-width: 52px; min-height: 52px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+/* Salvar e Cancelar ficam ao alcance sem rolar o formulário inteiro. */
+.pdvt-tela .pdv-cadastros form.pdv-form > .pdv-acoes { position: sticky; bottom: 0; z-index: 2; padding: 8px 0; background: var(--surface, #fff); }
+.pdvt-tela .pdv-cadastros form.pdv-form > .pdv-acoes button { min-height: 48px; }
+/* Sem lista rolando dentro da página: no toque, uma rolagem só. */
+@media (max-width: 900px), (max-height: 520px) { .pdvt-tela .pdv-cad-lista { max-height: none; } }
