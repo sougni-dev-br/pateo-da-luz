@@ -160,7 +160,8 @@
 @media (min-width: 768px) {
   .sh-quem { padding: var(--sh-esp-6); }
   .sh .sh-quem .sh-titulo { font-size: var(--sh-texto-display); line-height: var(--sh-altura-display); }
-  .sh-quem__grade { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* Pela largura da própria grade, não da tela: no menu ela fica numa coluna estreita e o nome quebrava letra a letra. */
+  .sh-quem__grade { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
   .sh-quem__grade .sh-atendente { min-height: 96px; font-size: var(--sh-texto-titulo-p); }
 }
 /* Por cima da conta: a conta continua montada embaixo (o rascunho não se perde). */
