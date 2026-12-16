@@ -23,7 +23,7 @@ function useTelaEstreita() {
   );
 }
 
-const semAcento = (texto: string) => texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+export const semAcento = (texto: string) => texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** Só dígitos: o operador digitou um código. O Enter então só lança o código exato, nunca um "parecido". */
 export const ehCodigo = (termo: string) => /^\d+$/.test(termo.trim());

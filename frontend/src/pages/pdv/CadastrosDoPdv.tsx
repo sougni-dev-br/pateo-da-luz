@@ -8,6 +8,7 @@ import { centavos, emTexto, reais } from "../../lib/dinheiro";
 import "./pdv.css";
 import { Aparelhos } from "./AparelhosEPessoas";
 import { AvisoDoEu } from "./AvisoDoEu";
+import { semAcento } from "./Catalogo";
 import { CORES_DOS_GRUPOS } from "./grupos";
 import { PessoasEPapeis } from "./PessoasEPapeis";
 import { ResumoDoPdv } from "./ResumoDoPdv";
@@ -74,7 +75,7 @@ export function CadastrosDoPdv({ noAparelho = false }: { noAparelho?: boolean } 
         {erro && <Alert tone="error">{erro}</Alert>}
         {(quem.carregando || (!dados && !erro)) && <p className="pdv-muted">Carregando…</p>}
         {!quem.carregando && <>
-        {comum && aba === "produtos" && <Produtos {...comum} />}
+        {comum && aba === "produtos" && <Produtos {...comum} comBusca={noAparelho} />}
         {comum && aba === "ambientes" && <Ambientes {...comum} />}
         {comum && aba === "categorias" && <Categorias {...comum} />}
         {comum && aba === "mesas" && <Mesas {...comum} />}
@@ -175,12 +176,25 @@ function FormMotivo({ registro, aoFechar, aoSalvar }: { registro: Motivo | null;
 }
 
 type Produto = Dados["produtos"][number];
-function Produtos({ dados, podeEditar, aoSalvar }: Props<Produto>) {
+/** Nome, atalho ou grupo contendo o termo; código só exato, senão "1" traria o 10, o 11 e o 12. */
+function achaProduto(produtos: Produto[], termo: string): Produto[] {
+  const t = semAcento(termo.trim());
+  if (!t) return produtos;
+  return produtos.filter((p) => semAcento(p.codigo) === t || [p.nome, p.atalho ?? "", p.categoria].some((campo) => semAcento(campo).includes(t)));
+}
+
+function Produtos({ dados, podeEditar, aoSalvar, comBusca = false }: Props<Produto> & { comBusca?: boolean }) {
   const { editando, novo, editar, fechar } = useEdicao<Produto>();
+  const [termo, setTermo] = useState("");
+  const achados = comBusca ? achaProduto(dados.produtos, termo) : dados.produtos;
   return (
     <Lista titulo="Produtos" vazio={dados.produtos.length === 0} podeEditar={podeEditar} aoNovo={novo}
-      formulario={editando && <FormProduto key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} dados={dados} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}>
-      {dados.produtos.map((p) => (
+      formulario={<>
+        {editando && <FormProduto key={editando === "novo" ? "novo" : editando.id} registro={editando === "novo" ? null : editando} dados={dados} aoFechar={fechar} aoSalvar={() => { fechar(); aoSalvar(); }} />}
+        {comBusca && dados.produtos.length > 0 && <TextField label="Buscar produto" type="search" autoComplete="off" value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Nome, código, atalho ou grupo" />}
+        {achados.length === 0 && dados.produtos.length > 0 && <p className="pdv-muted" role="status">Nenhum produto encontrado.</p>}
+      </>}>
+      {achados.map((p) => (
         <Linha key={p.id} titulo={p.nome} ativo={p.ativo} podeEditar={podeEditar} aoEditar={() => editar(p)}
           detalhe={`código ${p.codigo}${p.atalho ? ` · atalho ${p.atalho}` : ""} · ${p.categoria} · ${TIPOS_PRODUTO[p.tipo as keyof typeof TIPOS_PRODUTO] ?? p.tipo} · ${reais(p.precoBase)}${p.esgotado ? " · ESGOTADO" : ""}${p.producaoAtiva ? ` · produção: ${dados.ambientes.find((a) => a.id === p.ambienteProducaoId)?.nome ?? "?"}` : ""}`} />
       ))}
