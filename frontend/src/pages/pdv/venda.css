@@ -133,3 +133,56 @@ main.sh-atendimento.pdv { min-height: 100dvh; padding: 0 0 env(safe-area-inset-b
 .sh-pessoas__grade { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sh-esp-2); }
 .sh-pessoas__outro { display: flex; align-items: flex-end; gap: var(--sh-esp-2); }
 .sh-pessoas__outro .sh-campo { flex: 1; min-width: 0; }
+
+/* ── Fechamento: lote 5 (pagar rápido, sem rolagem para achar o botão) ── */
+.sh-venda .pdv-resumo-pagamento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sh-venda .pdv-resumo-pagamento .sh-total, .sh-venda .pdv-resumo-pagamento .pdv-troco { grid-column: 1 / -1; }
+.sh-venda .pdv-resumo-pagamento dd { white-space: nowrap; font-size: clamp(16px, 4.6vw, 22px); }
+.sh-venda .pdv-resumo-pagamento .sh-total dd { font-size: clamp(30px, 8vw, 44px); }
+@media (min-width: 640px) {
+  .sh-venda .pdv-resumo-pagamento { grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr)); }
+  .sh-venda .pdv-resumo-pagamento .sh-total { grid-column: auto; }
+}
+/* Dividir a conta é o caso raro: vai para depois do pagamento. */
+.pdv-fechamento > .pdv-dividir-conta { order: 1; }
+.pdv-composicao { margin: calc(-1 * var(--sh-esp-2)) 0 0; font-size: var(--sh-texto-p); color: var(--sh-tinta-3); font-variant-numeric: tabular-nums; }
+.pdv-detalhes > summary, .pdv-dividir-conta > summary { cursor: pointer; min-height: var(--sh-alvo); display: flex; align-items: center; gap: 8px; font-weight: 600; list-style: none; }
+.pdv-detalhes > summary::-webkit-details-marker, .pdv-dividir-conta > summary::-webkit-details-marker { display: none; }
+.pdv-detalhes > summary { font-size: var(--sh-texto-p); color: var(--sh-tinta-2, inherit); }
+.pdv-dividir-conta { padding: 0 var(--sh-esp-3); }
+.pdv-dividir-conta[open] { padding-bottom: var(--sh-esp-3); }
+.pdv-pagar { display: flex; flex-direction: column; gap: var(--sh-esp-3); }
+.pdv-pagar__formas, .pdv-pagar__valor { display: flex; flex-direction: column; gap: var(--sh-esp-3); min-width: 0; }
+.sh-venda .pdv-pagar__formas > .sh-campo, .sh-venda .pdv-pagar__valor > .sh-campo { flex: none; }
+.sh-venda .pdv-pagar .pdv-formas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sh-venda .pdv-pagar .sh-forma { padding: 0 10px; gap: 8px; font-size: var(--sh-texto-p); }
+.pdv-atalhos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sh-esp-2); }
+.pdv-atalhos button { min-height: var(--sh-alvo); border: 1.5px solid var(--sh-linha-campo); border-radius: var(--sh-canto-g); background: var(--sh-superficie); color: var(--sh-tinta); font: 700 var(--sh-texto-corpo) / 1 var(--sh-fonte-ui); cursor: pointer; }
+.pdv-atalhos button[aria-pressed="true"] { border: 2.5px solid var(--sh-tinta); background: var(--sh-acafrao-suave); }
+.pdv-atalhos button:active { transform: scale(0.97); }
+/* Troco e botão de registrar ficam sempre à vista, grudados no pé da tela. */
+.pdv-pagar__rodape { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: var(--sh-esp-2); padding: var(--sh-esp-2) 0 var(--sh-esp-2); background: var(--sh-superficie, #fff); box-shadow: 0 -10px 12px -10px rgba(0, 0, 0, 0.2); }
+.sh-venda .pdv-troco-previa { padding: var(--sh-esp-2) var(--sh-esp-3); font-size: var(--sh-texto-titulo-p, 20px); text-align: center; }
+.sh-venda .pdv-troco-previa strong { font-family: var(--sh-fonte-display); font-size: 1.5em; font-weight: 800; }
+.pdv-desfazer { min-height: var(--sh-alvo); display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 1.5px solid var(--sh-linha-campo); border-radius: var(--sh-canto-g); background: var(--sh-superficie); color: var(--sh-tinta); font: 600 var(--sh-texto-p) / 1 var(--sh-fonte-ui); cursor: pointer; }
+.sh-venda .pdv-pagamentos li { grid-template-columns: minmax(0, 1fr) auto auto; }
+.sh-venda .pdv-sem-cupom { align-items: center; padding: 0 var(--sh-esp-3); border: 1.5px solid var(--sh-linha-campo); border-radius: var(--sh-canto-g); }
+.sh-venda .pdv-sem-cupom input { width: 22px; height: 22px; margin-top: 0; }
+.pdv-troco-sucesso { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--sh-esp-3); border-radius: var(--sh-canto-g); background: var(--tint-success, #e8f3ec); color: var(--success, #1f6b3a); }
+.pdv-troco-sucesso span { font-size: var(--sh-texto-corpo); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.pdv-troco-sucesso strong { font-family: var(--sh-fonte-display); font-size: clamp(32px, 9vw, 48px); font-weight: 800; line-height: 1.05; }
+/* Largura de tablet e de loja (800x405): formas à esquerda; valor, teclado e botão à direita. */
+@media (min-width: 640px) {
+  .pdv-pagar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--sh-esp-4); }
+  .sh-venda .pdv-pagar .pdv-formas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Terminal de toque: o teclado grande do valor aparece também em 800 de largura (no celular vale o do aparelho). */
+  .sh-venda .pdv-pagar .pdv-teclado { display: grid; }
+}
+@media (max-height: 520px) and (min-width: 640px) {
+  .sh-venda .pdv-pagar { gap: var(--sh-esp-3); }
+  .sh-venda .pdv-pagar .pdv-teclado button { min-height: 40px; font-size: 20px; }
+  .sh-venda .pdv-pagar .pdv-teclado-digitos, .sh-venda .pdv-pagar .pdv-teclado { gap: 4px; }
+  .pdv-atalhos button { min-height: 40px; }
+  .sh-venda .pdv-troco-previa { padding: 4px var(--sh-esp-2); }
+}
+@media (prefers-reduced-motion: reduce) { .pdv-atalhos button:active { transform: none; } }
