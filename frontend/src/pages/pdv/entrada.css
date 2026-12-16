@@ -294,3 +294,4 @@
 .pdvt-tela .pdv-cadastros form.pdv-form > .pdv-acoes button { min-height: 48px; }
 /* Sem lista rolando dentro da página: no toque, uma rolagem só. */
 @media (max-width: 900px), (max-height: 520px) { .pdvt-tela .pdv-cad-lista { max-height: none; } }
+.pdvt-tela .pdv-cad-lista:empty { display: none; }
