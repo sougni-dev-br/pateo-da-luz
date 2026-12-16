@@ -27,6 +27,12 @@ export async function configuracao(db: Tx | typeof prisma = prisma) {
   return config;
 }
 
+/** O turno vendendo e os que esperam conferência: o que a tela "Fechar caixa" do aparelho percorre. */
+export async function turnosAFechar() {
+  const turnos = await prisma.turnoCaixa.findMany({ where: { status: { in: ["ABERTO", "EM_CONFERENCIA"] } }, select: { id: true }, orderBy: { dataOperacional: "asc" } });
+  return { turnos: turnos.map((t) => t.id) };
+}
+
 export const turnoAberto = (db: Tx | typeof prisma = prisma) => db.turnoCaixa.findFirst({ where: { status: "ABERTO" } });
 
 /** De quem é a sessão pedida: da pessoa logada no ERP ou do aparelho pareado. */

@@ -7,6 +7,7 @@ import { Alert, Button } from "../../design-system";
 import { Aviso, BarraTopo, Botao, BotaoAtendente, Painel, TAMANHO_DO_PIN, TecladoPIN } from "../../ui";
 import { AtualizacaoDoPdv } from "./AtualizacaoDoPdv";
 import { CadastrosDoPdv } from "./CadastrosDoPdv";
+import { FecharCaixaNoAparelho } from "./FecharCaixaNoAparelho";
 import { FiscalDoPdv } from "./fiscal/FiscalDoPdv";
 import { gestoresDaRotina, ROTINAS, type RotinaDeGestao } from "./MenuDoAparelho";
 import { AberturaDoTurno } from "./Pdv";
@@ -81,6 +82,7 @@ export function GestaoNoAparelho({ gestores: todos, abridores = [], pelaAtendent
   if (!dentro) return <EntradaDoGestor rotina={rotina} gestores={gestores} aoEntrar={setDentro} aoVoltar={sair} />;
   // Quem entra pelo painel pode não administrar nada: não vê as abas da gestão.
   if (rotina === "relatorios") return <Relatorios aoVoltar={sair} />;
+  if (rotina === "fechar") return <FecharCaixaNoAparelho pessoa={dentro} aoSair={sair} />;
   if (abrirCaixa) {
     // Veio de "Abrir caixa": só o turno e o fundo de troco, sem as abas da gestão.
     return (
@@ -153,13 +155,13 @@ function EntradaDoGestor({ rotina, gestores, aoEntrar, aoVoltar }: { rotina: Rot
       <BarraTopo titulo={ROTINAS[rotina].rotulo} aoVoltar={aoVoltar} />
       <section className="sh-quem">
         <p>
-          Só entra quem {painel ? "tem permissão para ver os relatórios" : "administra os cadastros do PDV"}. A senha é conferida a cada ação no servidor e esquecida ao sair, ao apagar a tela ou
+          Só entra quem {rotina === "fechar" ? "abre ou confere caixa" : painel ? "tem permissão para ver os relatórios" : "administra os cadastros do PDV"}. A senha é conferida a cada ação no servidor e esquecida ao sair, ao apagar a tela ou
           depois de 90 segundos parado.
         </p>
         <NomesDosGestores gestores={gestores} aoEscolher={senha.escolher} />
       </section>
       <Painel aberta={Boolean(senha.escolhido)} aoFechar={() => senha.escolher(null)} titulo={senha.escolhido?.nome ?? ""} descricao="Digite a sua senha do PDV.">
-        <PainelDaSenha senha={senha} rotulo={painel ? "Ver o painel" : "Entrar na gestão"} />
+        <PainelDaSenha senha={senha} rotulo={rotina === "fechar" ? "Fechar o caixa" : painel ? "Ver o painel" : "Entrar na gestão"} />
       </Painel>
     </main>
   );
@@ -178,7 +180,7 @@ function SenhaParaAbrir({ gestores, aoEntrar, aoCancelar }: { gestores: Gestor[]
   );
 }
 
-function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: Exclude<RotinaDeGestao, "relatorios">; aoSair: () => void }) {
+function PainelDaGestao({ gestor, rotina, aoSair }: { gestor: Gestor; rotina: Exclude<RotinaDeGestao, "relatorios" | "fechar">; aoSair: () => void }) {
   const [aba, setAba] = useState<Aba>(rotina === "rastreabilidade" ? "turno" : rotina);
   const [, setParametros] = useSearchParams();
   // Cada aba tem as próprias sub-abas no endereço: ao trocar, a anterior não fica para trás.

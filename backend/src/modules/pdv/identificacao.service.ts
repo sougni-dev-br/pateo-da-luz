@@ -83,6 +83,14 @@ export async function gestoresDoAparelho() {
   return lista.filter((p) => p !== null);
 }
 
+/** Quem encerra, conta ou confere caixa pelo aparelho (abrir ou conferir o caixa, com senha do PDV ativa). */
+export async function fechadoresDoAparelho() {
+  const senhas = await prisma.pdvSenha.findMany({ where: { ativo: true }, select: { pessoaId: true } });
+  const ativas = await pessoas(senhas.map((s) => s.pessoaId), { soAtivas: true });
+  const lista = await Promise.all(ativas.map(async (u) => ((await temPermissao(u.id, "pdv-turno", "create")) || (await temPermissao(u.id, "pdv-turno", "approve")) ? { id: u.id, nome: u.nome } : null)));
+  return lista.filter((p) => p !== null);
+}
+
 /**
  * Quem pode abrir o turno sem ser gestor (permissão de abrir o caixa, com senha do PDV ativa). A tela só oferece esta
  * entrada quando a loja deixou o atendente abrir; quem decide é a rota.

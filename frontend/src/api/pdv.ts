@@ -200,11 +200,21 @@ export type CaixaDoTurno = {
   id: string; turnoId: string; modo: ModoCaixa; nome: string; pontoCaixaId: string | null; responsavelId: string; responsavel: string | null;
   fundoTroco: string; status: "ABERTO" | "ENTREGUE" | "CONFERIDO"; abertoEm: string; entregueEm: string | null; entreguePorId: string | null;
   entreguePor: string | null; conferidoEm: string | null; conferidoPorId: string | null; conferidoPor: string | null;
-  justificativaDiferenca: string | null; observacao: string | null; legado: boolean; meu: boolean;
+  justificativaDiferenca: string | null; observacao: string | null; legado: boolean; confiroOProprio?: boolean; conferenciaPropria?: boolean; meu: boolean;
   /** Só de caixa entregue ou conferido e para quem confere. */
   conferencia: { recebido?: Partial<Record<Forma, string>>; contagens: ContagemConferida[]; movimentos: Array<Movimento & { acimaDoEsperado: boolean }> } | null;
 };
-export type CaixasDoTurno = { turno: { id: string; modoCaixa: ModoCaixa; status: StatusDoTurno; numero?: number; dataOperacional?: string }; podeConferir: boolean; caixas: CaixaDoTurno[] };
+export type QuemFechaOCaixa = "SEPARADO" | "ABRIU_FECHA" | "ABRIU_FECHA_E_CONFERE";
+export type SenhaNaSangria = "NUNCA" | "ACIMA_DO_VALOR" | "SEMPRE";
+/** Regras de operação da loja; ausentes em servidor antigo, e então valem os padrões. */
+export type RegrasDoCaixa = { quemFechaOCaixa?: QuemFechaOCaixa; sangriaAtiva?: boolean; senhaNaSangria?: SenhaNaSangria; sangriaSemSenhaAte?: string };
+export type CaixasDoTurno = {
+  turno: { id: string; modoCaixa: ModoCaixa; status: StatusDoTurno; numero?: number; dataOperacional?: string };
+  podeConferir: boolean; caixas: CaixaDoTurno[];
+  quemFechaOCaixa?: QuemFechaOCaixa;
+  possoEncerrar?: boolean;
+  sangria?: { ativa: boolean; senha: SenhaNaSangria; semSenhaAte: string };
+};
 export type Contagem = { forma: Forma; contado: string };
 export type AbrirTurno = {
   numero: 1 | 2; fundos?: Array<{ pontoCaixaId: string; fundoTroco: string }>; observacao?: string;
@@ -240,7 +250,7 @@ export type CadastrosDoPdv = {
     setor: SetorDoPdv | null; ativa: boolean; veioDoErp: boolean; produtos: number;
   }>;
   pontosCaixa: Array<{ id: string; nome: string; ativo: boolean }>;
-  configuracao: (ConfiguracaoDoPdv & { modoCaixa: ModoCaixa; quemAbreOTurno?: QuemAbreOTurno } & Partial<ModosDeVenda>) | null;
+  configuracao: (ConfiguracaoDoPdv & { modoCaixa: ModoCaixa; quemAbreOTurno?: QuemAbreOTurno } & RegrasDoCaixa & Partial<ModosDeVenda>) | null;
 };
 
 /**
@@ -419,11 +429,13 @@ export const pdv = {
   abrirTurnoPeloAtendente: (dados: AbrirTurno) => post<{ id: string }>("/pdv/turno/abrir-pelo-atendente", dados),
   confirmarTurno: (turnoId: string, observacao?: string) => post<ResumoDoTurno>(`/pdv/turno/${turnoId}/confirmar`, observacao ? { observacao } : {}),
   resumoDoTurno: (turnoId: string) => chamar<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/resumo`),
+  /** Só na gestão do aparelho: turnos vendendo ou esperando conferência. */
+  turnosAFechar: () => chamar<{ turnos: string[] }>("/pdv/fechamento"),
   encerrarVendas: (turnoId: string, observacao?: string) => post<ResumoDoTurno>(`/pdv/turno/${id(turnoId)}/encerrar`, { observacao }),
   caixas: (turnoId: string) => chamar<CaixasDoTurno>(`/pdv/turno/${id(turnoId)}/caixas`),
   abrirMeuCaixa: (turnoId: string, fundoTroco: string) => post<CaixaDoTurno>(`/pdv/turno/${id(turnoId)}/caixas`, { fundoTroco }),
-  movimento: (clientId: string, turnoId: string, tipo: "SANGRIA" | "SUPRIMENTO", valor: string, motivo: string, caixaId?: string) =>
-    post(`/pdv/turno/${id(turnoId)}/movimentos`, { clientId, tipo, valor, motivo, caixaId }),
+  movimento: (clientId: string, turnoId: string, tipo: "SANGRIA" | "SUPRIMENTO", valor: string, motivo: string, caixaId?: string, autorizacao?: Autorizacao) =>
+    post(`/pdv/turno/${id(turnoId)}/movimentos`, { clientId, tipo, valor, motivo, caixaId, autorizacao }),
   /** Às cegas: a resposta não traz o esperado. */
   entregarCaixa: (caixaId: string, contagens: Contagem[], observacao?: string) => post<CaixaDoTurno>(`/pdv/turno/caixas/${id(caixaId)}/entregar`, { contagens, observacao }),
   conferirCaixa: (caixaId: string, recontagens: Contagem[], justificativa?: string, senha?: string) => post<CaixaDoTurno>(`/pdv/turno/caixas/${id(caixaId)}/conferir`, { recontagens, justificativa, senha }),
@@ -519,7 +531,7 @@ export const pdv = {
   salvar: (tipo: "produtos" | "categorias" | "mesas" | "modificadores" | "tabelas" | "terminais" | "pontos-caixa" | "ambientes" | "motivos", registroId: string | null, dados: unknown) =>
     chamar(`/pdv/cadastros/${tipo}${registroId ? `/${id(registroId)}` : ""}`, json(registroId ? "PUT" : "POST", dados)),
   mesasEmLote: (dados: { de: number; ate: number; capacidade: number | null }) => post<{ criadas: number; jaExistiam: number }>("/pdv/cadastros/mesas/lote", dados),
-  salvarConfiguracao: (dados: ConfiguracaoDoPdv & { modoCaixa?: ModoCaixa; quemAbreOTurno?: QuemAbreOTurno } & Partial<ModosDeVenda>) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),
+  salvarConfiguracao: (dados: ConfiguracaoDoPdv & { modoCaixa?: ModoCaixa; quemAbreOTurno?: QuemAbreOTurno } & RegrasDoCaixa & Partial<ModosDeVenda>) => chamar("/pdv/cadastros/configuracao", json("PUT", dados)),
 
   /** Quem sou eu no PDV: a pessoa ligada à conta do ERP, o papel e o que ela pode fazer dentro do PDV. */
   eu: () => chamar<EuNoPdv>("/pdv/eu"),
@@ -615,6 +627,9 @@ export type EuDoAparelho = {
   /** Regra da loja e quem pode abrir o turno sem ser gestor (vazio quando só o gestor abre). */
   quemAbreOTurno?: QuemAbreOTurno;
   abridores?: Array<{ id: string; nome: string }>;
+  /** Quem encerra, conta ou confere caixa pelo aparelho. */
+  fechadores?: Array<{ id: string; nome: string }>;
+  turnoEmConferencia?: boolean;
 };
 
 const SEM_GESTAO = { gestao: false };

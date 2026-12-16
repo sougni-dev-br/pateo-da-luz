@@ -19,6 +19,7 @@ type Total = { qtd: number; valor: Dinheiro };
 export type CaixaDoResumo = {
   nome: string; entreguePor: string | null; conferidoPor: string | null;
   esperado: Dinheiro; contado: Dinheiro; diferenca: Dinheiro; justificativa: string | null;
+  conferenciaPropria?: boolean;
 };
 
 export type DadosDoTurno = {
@@ -69,6 +70,7 @@ export async function caixasOnde(where: Prisma.PdvCaixaWhereInput) {
     // Falta numa forma e sobra em outra se anulam na soma: quem mostra a diferença mostra cada uma.
     diferencas: c.contagens.filter((x) => !x.diferenca.isZero()).map((x) => ({ forma: x.forma, diferenca: x.diferenca })),
     justificativa: c.justificativaDiferenca,
+    conferenciaPropria: c.conferenciaPropria,
   }));
 }
 
@@ -84,6 +86,9 @@ async function alertasDoTurno(turno: { id: string; abertoEm: Date; fechadoEm: Da
   const alertas: string[] = [];
   for (const c of caixas) {
     if (c.diferenca.abs().greaterThan(limite)) alertas.push(`Diferença de ${reais(c.diferenca, true)} no ${c.nome} (limite ${reais(limite)}).`);
+  }
+  for (const c of caixas) {
+    if (c.conferenciaPropria) alertas.push(`${c.nome} conferido pelo próprio responsável (${c.conferidoPor}).`);
   }
   if (turno.liberadoComDiaAbertoPorId) {
     const nome = await nomes([turno.liberadoComDiaAbertoPorId]);

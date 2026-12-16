@@ -160,7 +160,8 @@
 @media (min-width: 768px) {
   .sh-quem { padding: var(--sh-esp-6); }
   .sh .sh-quem .sh-titulo { font-size: var(--sh-texto-display); line-height: var(--sh-altura-display); }
-  .sh-quem__grade { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* Pela largura da própria grade, não da tela: no menu ela fica numa coluna estreita e o nome quebrava letra a letra. */
+  .sh-quem__grade { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
   .sh-quem__grade .sh-atendente { min-height: 96px; font-size: var(--sh-texto-titulo-p); }
 }
 /* Por cima da conta: a conta continua montada embaixo (o rascunho não se perde). */
@@ -245,3 +246,9 @@
   .pdv-valor-com-teclado > .pdv-teclado { grid-column: 2; grid-row: 1 / span 2; }
   .pdv-valor-com-teclado > .pdv-valores-rapidos { grid-column: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Aviso de senha definida por código: uma faixa fina, para não tirar espaço da venda. */
+.sh-aviso-senha { padding: 4px 12px; background: #fff6e2; border-bottom: 1px solid #ecd29a; color: #6b4a00; font-size: 0.82rem; }
+.sh-aviso-senha__linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sh-aviso-senha__linha p { flex: 1 1 320px; margin: 0; }
+.sh-aviso-senha form { max-width: 360px; padding: 8px 0; }

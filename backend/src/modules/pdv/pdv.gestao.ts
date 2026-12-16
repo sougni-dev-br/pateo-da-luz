@@ -8,7 +8,7 @@
 import { Router, type Request, type Response } from "express";
 
 import { listarSupervisores } from "./supervisao.service.js";
-import { configuracao, estado } from "./turno.service.js";
+import { configuracao, estado, turnosAFechar } from "./turno.service.js";
 import { ErroDoPdv, type Autor } from "./pdv.erros.js";
 import { leitura, registrarCaixas, registrarGestao, validarId } from "./pdv.routes.js";
 import { idValido } from "./pdv.schema.js";
@@ -20,6 +20,11 @@ export const CABECALHO_SENHA_GESTOR = "x-pdv-gestor-senha";
 const GESTOR_NECESSARIO = { code: "GESTOR_NECESSARIO", message: "Escolha o seu nome e digite a sua senha do PDV para entrar na gestão." };
 /** Rotas que quem só abre o turno (permissão de criar no turno) alcança com nome e senha, sem administrar os cadastros. */
 const ROTAS_DE_QUEM_ABRE = new Set(["/eu", "/estado", "/turno/abrir-pelo-atendente"]);
+/** Encerrar, contar e conferir: quem abre ou confere caixa faz pelo aparelho sem administrar os cadastros. */
+const ROTAS_DE_FECHAMENTO = [
+  /^GET \/(eu|fechamento|turno\/[^/]+\/caixas)$/,
+  /^POST \/turno\/(caixas\/[^/]+\/(entregar|conferir)|[^/]+\/encerrar)$/,
+];
 const SO_GESTOR = "Só quem administra os cadastros do PDV entra na gestão do aparelho.";
 
 const cabecalho = (request: Request, nome: string) => {
@@ -58,12 +63,14 @@ async function autenticar(request: Request, response: Response, autorDe: (gestor
   const abreTurno = ROTAS_DE_QUEM_ABRE.has(request.path) && (await configuracao()).quemAbreOTurno !== "GESTOR" && (await temPermissao(gestorId, "pdv-turno", "create"));
   // Quem abriu o turno também o encerra, sem administrar os cadastros nem conferir caixa.
   const fechaOProprio = await abriuOTurnoEPodeFechar(gestorId, `/pdv${request.path}`, request.method);
-  if (!(await temPermissao(gestorId, "pdv-cadastros", "admin")) && !abreTurno && !fechaOProprio && !(soRelatorios && (await temPermissao(gestorId, "pdv-relatorios", "view")))) {
+  const rotaDeFechamento = ROTAS_DE_FECHAMENTO.some((r) => r.test(`${request.method} ${request.path}`))
+    && ((await temPermissao(gestorId, "pdv-turno", "create")) || (await temPermissao(gestorId, "pdv-turno", "approve")));
+  if (!(await temPermissao(gestorId, "pdv-cadastros", "admin")) && !abreTurno && !fechaOProprio && !rotaDeFechamento && !(soRelatorios && (await temPermissao(gestorId, "pdv-relatorios", "view")))) {
     response.status(403).json({ message: SO_GESTOR });
     return null;
   }
   // Rota fora do /pdv (a atualização da loja) não tem regra no mapa do ERP: vale o `pdv-cadastros` administrar acima.
-  if (conferirRota && request.path !== "/eu" && !fechaOProprio && !(await liberaRota(gestorId, `/pdv${request.path}`, request.method))) {
+  if (conferirRota && request.path !== "/eu" && !(rotaDeFechamento && request.path === "/fechamento") && !fechaOProprio && !(await liberaRota(gestorId, `/pdv${request.path}`, request.method))) {
     response.status(403).json({ message: "Usuario sem permissao para executar esta acao." });
     return null;
   }
@@ -77,6 +84,8 @@ router.get("/eu", leitura((autor) => eu(autor.userId, null)));
 router.get("/estado", leitura((autor) => estado({ aparelhoId: autor.aparelhoId! }, autor.sessao?.id ?? null)));
 // Para abrir o turno com liberação do dia anterior: quem autoriza é outra pessoa, com a própria senha.
 router.get("/supervisores", leitura((autor) => listarSupervisores(autor.userId)));
+// Quais turnos ainda têm caixa a fechar; nada além dos identificadores.
+router.get("/fechamento", leitura(() => turnosAFechar()));
 registrarGestao(router);
 registrarCaixas(router);
 

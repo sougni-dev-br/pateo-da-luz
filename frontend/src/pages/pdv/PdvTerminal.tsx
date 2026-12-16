@@ -1,4 +1,4 @@
-import { LayoutGrid, LogOut, Repeat } from "lucide-react";
+import { LayoutGrid, LogOut, Repeat, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MutableRefObject } from "react";
 
 import {
@@ -100,7 +100,7 @@ function AparelhoPareado() {
   }
 
   if (naGestao === "abrir-caixa") return <GestaoNoAparelho gestores={eu.gestores} abridores={eu.abridores} pelaAtendente={(eu.quemAbreOTurno ?? "GESTOR") !== "GESTOR"} aoSair={aoMenu} abrirCaixa={menu} />;
-  if (naGestao) return <GestaoNoAparelho gestores={eu.gestores} aoSair={aoMenu} rotina={naGestao} />;
+  if (naGestao) return <GestaoNoAparelho gestores={naGestao === "fechar" ? eu.fechadores ?? [] : eu.gestores} aoSair={aoMenu} rotina={naGestao} />;
   if (!escolha || eu.ocupado || !eu.turnoAberto) return menu;
   const { rotina, quem } = escolha;
   if (!quem) {
@@ -236,7 +236,7 @@ function Atendimento({ eu, identificado, rotina, aoMenu, balcao }: {
         />
       )}
       {erro && <Alert tone="error" role="alert">{erro}</Alert>}
-      {quem.senhaPorCodigo && !jaCiente(quem) && <AvisoDeSenhaPorCodigo key={quem.operadorId} aviso={quem.senhaPorCodigo} aoFechar={() => { marcarCiente(quem); setQuem({ ...quem, senhaPorCodigo: null }); }} />}
+      {quem.senhaPorCodigo && !jaCiente(quem) && <AvisoDeSenhaPorCodigo key={`aviso-${quem.operadorId}`} aviso={quem.senhaPorCodigo} aoFechar={() => { marcarCiente(quem); setQuem({ ...quem, senhaPorCodigo: null }); }} />}
       {noCaixa && estado.turno
         ? <CaixaNoAparelho key={quem.operadorId} turnoId={estado.turno.id} euId={quem.operadorId} diaDoTurno={estado.turno.dataOperacional} identificando={Boolean(pedeIdentificacao)} abaInicial={rotina === "cupons" ? "cupons" : undefined}
             aoAbrirConta={(pedidoId) => { setContaAberta(pedidoId); setSaiuDoCaixa(quem.operadorId); }} />
@@ -280,14 +280,20 @@ function AvisoDeSenhaPorCodigo({ aviso, aoFechar }: { aviso: SenhaPorCodigo; aoF
   }
 
   return (
-    <Alert tone="warning" title="Sua senha foi definida por código">
-      Em {quandoFoi(aviso.definidaEm)}{aviso.aparelho ? `, no aparelho ${aviso.aparelho}` : ""}. Se não foi você, avise o gestor e troque a senha agora.
-      {!trocando ? (
-        <div className="pdv-acoes pdv-acoes-esquerda">
-          <Button size="sm" onClick={() => setTrocando(true)}>Trocar minha senha</Button>
-          <Button size="sm" variant="secondary" onClick={aoFechar}>Fui eu</Button>
-        </div>
-      ) : (
+    <div className="sh-aviso-senha" role="status">
+      <div className="sh-aviso-senha__linha">
+        <ShieldAlert size={16} aria-hidden />
+        <p>
+          <strong>Sua senha foi definida por código</strong> em {quandoFoi(aviso.definidaEm)}{aviso.aparelho ? `, no aparelho ${aviso.aparelho}` : ""}. Não foi você? Troque agora e avise o gestor.
+        </p>
+        {!trocando && (
+          <>
+            <Button size="sm" variant="secondary" onClick={() => setTrocando(true)}>Trocar minha senha</Button>
+            <Button size="sm" variant="secondary" onClick={aoFechar}>Fui eu</Button>
+          </>
+        )}
+      </div>
+      {trocando && (
         <form className="pdv-form" onSubmit={trocar} autoComplete="off">
           <TextField label="Senha atual" type="password" autoComplete="new-password" inputMode="numeric" value={atual} onChange={(ev) => setAtual(digitos(ev.target.value))} autoFocus />
           <TextField label="Nova senha" type="password" autoComplete="new-password" inputMode="numeric" value={nova} onChange={(ev) => setNova(digitos(ev.target.value))} />
@@ -298,6 +304,6 @@ function AvisoDeSenhaPorCodigo({ aviso, aoFechar }: { aviso: SenhaPorCodigo; aoF
           </div>
         </form>
       )}
-    </Alert>
+    </div>
   );
 }

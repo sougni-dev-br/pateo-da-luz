@@ -57,6 +57,7 @@ export const movimentoSchema = z.object({
   valor: valorPositivo,
   motivo,
   caixaId: id.optional(),
+  ...comAutorizacao,
 });
 
 const contagens = z.array(z.object({ forma: z.enum(FORMAS), contado: valor })).max(FORMAS.length)
@@ -311,6 +312,10 @@ export const configuracaoSchema = z.object({
   fichaNaMesa: z.enum(["NAO", "IDENTIFICA", "CONTA_PROPRIA"]).optional(),
   // Quem pode abrir o turno. Quem não manda mantém o que está gravado (o padrão é só o gestor).
   quemAbreOTurno: z.enum(["GESTOR", "ATENDENTE", "ATENDENTE_CONFIRMA"]).optional(),
+  quemFechaOCaixa: z.enum(["SEPARADO", "ABRIU_FECHA", "ABRIU_FECHA_E_CONFERE"]).optional(),
+  sangriaAtiva: z.boolean().optional(),
+  senhaNaSangria: z.enum(["NUNCA", "ACIMA_DO_VALOR", "SEMPRE"]).optional(),
+  sangriaSemSenhaAte: valor.optional(),
 });
 
 /** Preferências da pessoa: manda só o que mudou. */

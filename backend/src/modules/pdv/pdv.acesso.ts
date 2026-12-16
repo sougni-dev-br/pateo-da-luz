@@ -7,7 +7,8 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { configuracao, modosDeVenda } from "./turno.service.js";
 import { abriuOTurnoEPodeFechar, eu, liberaRota, permissoesConfiguradas, SEM_PERMISSOES, CODIGO_SEM_PERMISSOES } from "./pessoas.service.js";
 import { autenticarAparelho, parear, type AparelhoAutenticado } from "./aparelho.service.js";
-import { abridoresDoAparelho, autorDoAparelho, gestoresDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
+import { prisma } from "../../config/database.js";
+import { abridoresDoAparelho, autorDoAparelho, fechadoresDoAparelho, gestoresDoAparelho, identificacaoAtiva, identificar, pessoasDaGrade, sairDoAparelho, sessaoDoAparelho } from "./identificacao.service.js";
 import { usarCodigoDeSenha } from "./codigo-senha.service.js";
 import { gestaoDoAparelho } from "./pdv.gestao.js";
 import { ErroDoPdv, type SessaoDoAutor } from "./pdv.erros.js";
@@ -108,6 +109,9 @@ pdvAparelhoRouter.get("/eu", async (request, response) => {
     pessoas: sessao ? await pessoasDaGrade() : (await pessoasDaGrade()).filter((p) => p.cadastrarSenha),
     // Para a gestão no aparelho (nome e senha a cada ação), que vale também sem turno aberto.
     gestores: await gestoresDoAparelho(),
+    // "Fechar caixa": vendas encerradas ainda pedem contagem e conferência.
+    fechadores: await fechadoresDoAparelho(),
+    turnoEmConferencia: (await prisma.turnoCaixa.count({ where: { status: "EM_CONFERENCIA" } })) > 0,
   });
 });
 

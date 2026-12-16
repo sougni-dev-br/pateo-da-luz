@@ -5751,6 +5751,8 @@ model PdvCaixa {
   conferidoEm            DateTime?
   conferidoPorId         String?
   justificativaDiferenca String?
+  /// A mesma pessoa entregou e conferiu, pela regra da loja.
+  conferenciaPropria     Boolean               @default(false)
   pagamentos             PdvPagamento[]
   movimentos             TurnoCaixaMovimento[]
   contagens              TurnoCaixaContagem[]
@@ -6328,6 +6330,18 @@ enum PdvFichaNaMesa {
   CONTA_PROPRIA
 }
 
+enum PdvFechamentoDoTurno {
+  SEPARADO
+  ABRIU_FECHA
+  ABRIU_FECHA_E_CONFERE
+}
+
+enum PdvSenhaNaSangria {
+  NUNCA
+  ACIMA_DO_VALOR
+  SEMPRE
+}
+
 enum PdvQuemAbreTurno {
   GESTOR
   ATENDENTE
@@ -6354,6 +6368,12 @@ model PdvConfiguracao {
   quemAbreOTurno              PdvQuemAbreTurno @default(GESTOR)
   comandaDe                   Int          @default(1)
   comandaAte                  Int          @default(300)
+  /// Quem abriu o turno encerra as vendas e confere o próprio caixa? O padrão é encerrar, com outra pessoa conferindo.
+  quemFechaOCaixa             PdvFechamentoDoTurno @default(ABRIU_FECHA)
+  sangriaAtiva                Boolean              @default(true)
+  senhaNaSangria              PdvSenhaNaSangria    @default(NUNCA)
+  /// Só vale com ACIMA_DO_VALOR: até aqui a sangria sai sem senha.
+  sangriaSemSenhaAte          Decimal              @default(0) @db.Decimal(14, 2)
   atualizadoEm                DateTime     @updatedAt
   atualizadoPorId             String?
 }

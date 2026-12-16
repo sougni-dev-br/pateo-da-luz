@@ -2,6 +2,7 @@
 // pode. A permissão é a do papel e dos ajustes da pessoa, nas tabelas do PDV; o ERP só diz se a conta ligada a ela foi
 // desligada. O código nunca supõe que o id da pessoa seja o id do usuário do ERP: o vínculo é `usuarioErpId`.
 import { prisma } from "../../config/database.js";
+import { confereOProprio } from "./caixa.regra.js";
 import { ponte } from "./erp/ponte.js";
 import {
   acoesDaLinha, CHAVES_PDV, pode, permissoesEfetivas, regraDaRota, type AcaoPdv, type ChavePdv, type MapaDePermissoes,
@@ -93,6 +94,7 @@ export async function liberaRota(pessoaId: string, caminho: string, metodo: stri
 }
 
 const ENCERRAR_TURNO = /^\/pdv\/turno\/([^/]+)\/encerrar$/i;
+const CONFERIR_CAIXA = /^\/pdv\/turno\/caixas\/([^/]+)\/conferir$/i;
 
 /**
  * "Quem abriu o turno também fecha": encerrar as vendas pede conferir caixa, mas quem abriu este turno e pode abrir
@@ -100,9 +102,19 @@ const ENCERRAR_TURNO = /^\/pdv\/turno\/([^/]+)\/encerrar$/i;
  * a decisão é por permissão e por ter aberto, nunca por cargo.
  */
 export async function abriuOTurnoEPodeFechar(pessoaId: string, caminho: string, metodo: string) {
-  const achou = metodo.toUpperCase() === "POST" ? ENCERRAR_TURNO.exec(caminho.replace(/\/+$/, "")) : null;
-  if (!achou || !(await temPermissao(pessoaId, "pdv-turno", "create"))) return false;
-  const turno = await prisma.turnoCaixa.findUnique({ where: { id: achou[1] }, select: { abertoPorId: true } });
+  if (metodo.toUpperCase() !== "POST") return false;
+  const rota = caminho.replace(/\/+$/, "");
+  const encerrar = ENCERRAR_TURNO.exec(rota);
+  const conferir = CONFERIR_CAIXA.exec(rota);
+  if (!(encerrar || conferir) || !(await temPermissao(pessoaId, "pdv-turno", "create"))) return false;
+  const config = await prisma.pdvConfiguracao.findUnique({ where: { id: "unica" }, select: { quemFechaOCaixa: true } });
+  const regra = config?.quemFechaOCaixa ?? "ABRIU_FECHA";
+  if (conferir) {
+    const caixa = await prisma.pdvCaixa.findUnique({ where: { id: conferir[1] }, select: { responsavelId: true } });
+    return caixa !== null && confereOProprio(regra, caixa, pessoaId);
+  }
+  if (regra === "SEPARADO") return false;
+  const turno = await prisma.turnoCaixa.findUnique({ where: { id: encerrar![1] }, select: { abertoPorId: true } });
   return turno?.abertoPorId === pessoaId;
 }
 

@@ -55,7 +55,7 @@ export function CaixaNoAparelho({ turnoId, euId, diaDoTurno, identificando = fal
       <>
         {erro && <Alert tone="error" role="alert">{erro}</Alert>}
         <CaixasDoTurno lista={lista} euId={euId} podeEntregar pedeSenha aoMudar={() => void carregar()} />
-        {lista.turno.status === "ABERTO" && <Movimento turnoId={turnoId} caixas={lista} aoSalvar={() => void carregar()} noAparelho />}
+        {lista.turno.status === "ABERTO" && <Movimento turnoId={turnoId} caixas={lista} aoSalvar={() => void carregar()} noAparelho identificando={identificando} />}
       </>
     );
 

@@ -6,18 +6,24 @@ import { Prisma, type PdvFormaPagamento } from "@prisma/client";
 import { prisma } from "../../config/database.js";
 import { diaDaColuna } from "../../shared/fuso-sp.js";
 import { arredondar, comoTexto, somar, ZERO, type Dinheiro } from "../../shared/dinheiro.js";
-import { pessoas as pessoasPorId } from "./pessoas.service.js";
+import { abriuOTurnoEPodeFechar, pessoas as pessoasPorId } from "./pessoas.service.js";
 import { registrarAjuste } from "./auditoria.service.js";
 import { esperadoDoTurno, PagamentoInvalido, situacaoDoPagamento } from "./calculo.js";
 import { gravarUmaVez, registrarEvento } from "./evento.service.js";
 import { aposFecharTurno } from "./resumo.service.js";
 import { conflito, ErroDoPdv, invalido, naoEncontrado, type Autor } from "./pdv.erros.js";
 import { conferirSenha, temPermissao } from "./senha.service.js";
+import { confereOProprio, recusaDaConferencia, sangriaPedeSenha, type FechamentoDoTurno } from "./caixa.regra.js";
+import { validarSupervisor, type Autorizacao } from "./supervisao.service.js";
 import { registrarNaTrilha } from "./trilha.service.js";
 
 const { Decimal } = Prisma;
 type Tx = Prisma.TransactionClient;
 type Db = Tx | typeof prisma;
+
+const regrasDaLoja = () => prisma.pdvConfiguracao.findUniqueOrThrow({
+  where: { id: "unica" }, select: { quemFechaOCaixa: true, sangriaAtiva: true, senhaNaSangria: true, sangriaSemSenhaAte: true },
+});
 
 export type Contagem = { forma: PdvFormaPagamento; contado: string };
 
@@ -194,7 +200,7 @@ async function caixaDoMovimento(tx: Tx, turno: { id: string; modoCaixa: string }
 
 export async function registrarMovimento(
   turnoId: string,
-  dados: { clientId: string; tipo: "SANGRIA" | "SUPRIMENTO"; valor: string; motivo: string; caixaId?: string },
+  dados: { clientId: string; tipo: "SANGRIA" | "SUPRIMENTO"; valor: string; motivo: string; caixaId?: string; autorizacao?: Autorizacao },
   autor: Autor,
 ) {
   const ja = await prisma.turnoCaixaMovimento.findUnique({ where: { clientId: dados.clientId } });
@@ -202,6 +208,12 @@ export async function registrarMovimento(
     // Repetição do mesmo envio: só devolve o movimento a quem o lançou, no mesmo turno.
     if (ja.turnoId !== turnoId || ja.usuarioId !== autor.userId) throw conflito("Este identificador de envio já foi usado em outro lançamento.");
     return movimentoSerializado(ja);
+  }
+  const config = await regrasDaLoja();
+  let supervisorId: string | null = null;
+  if (dados.tipo === "SANGRIA") {
+    if (!config.sangriaAtiva) throw new ErroDoPdv(403, "Nesta loja a sangria está desligada.");
+    if (sangriaPedeSenha(config, arredondar(dados.valor))) supervisorId = await validarSupervisor(dados.autorizacao, autor);
   }
   const gravado = await gravarUmaVez(`${dados.clientId}:evt:1`, () => prisma.$transaction(async (tx) => {
     const turno = await travarTurno(tx, turnoId, "FOR SHARE");
@@ -218,7 +230,7 @@ export async function registrarMovimento(
     const movimento = await tx.turnoCaixaMovimento.create({
       data: { clientId: dados.clientId, turnoId, caixaId: caixa.id, tipo: dados.tipo, valor, motivo: dados.motivo, usuarioId: autor.userId, operadorId: autor.userId, acimaDoEsperado },
     });
-    await registrarAjuste(tx, { clientId: dados.clientId, tipo: dados.tipo, turnoId, caixaId: caixa.id, motivo: dados.motivo, valorDepois: valor, detalhe: { caixaId: caixa.id, acimaDoEsperado } }, autor);
+    await registrarAjuste(tx, { clientId: dados.clientId, tipo: dados.tipo, turnoId, caixaId: caixa.id, motivo: dados.motivo, valorDepois: valor, supervisorId, detalhe: { caixaId: caixa.id, acimaDoEsperado, ...(dados.tipo === "SANGRIA" ? { senhaNaSangria: config.senhaNaSangria } : {}) } }, autor);
     return movimento;
   }));
   return movimentoSerializado(gravado ?? await prisma.turnoCaixaMovimento.findUniqueOrThrow({ where: { clientId: dados.clientId } }));
@@ -272,7 +284,7 @@ export async function entregarCaixa(caixaId: string, dados: { contagens: Contage
   return caixaSerializado(await prisma.pdvCaixa.findUniqueOrThrow({ where: { id: caixaId } }), autor, false);
 }
 
-// ── Conferência por outra pessoa ────────────────────────────────────────────
+// ── Conferência ────────────────────────────────────────────
 
 export async function conferirCaixa(caixaId: string, dados: { recontagens?: Contagem[]; justificativa?: string; senha?: string }, autor: Autor) {
   const atual = await prisma.pdvCaixa.findUnique({ where: { id: caixaId } });
@@ -284,8 +296,9 @@ export async function conferirCaixa(caixaId: string, dados: { recontagens?: Cont
   }
   if (atual.status === "CONFERIDO") return caixaSerializado(atual, autor, true);
   if (atual.status !== "ENTREGUE") throw conflito("O caixa ainda não foi entregue: quem é responsável conta e entrega primeiro.");
-  if (atual.entreguePorId === autor.userId) throw new ErroDoPdv(403, "Quem entregou o caixa não pode conferi-lo. Chame outra pessoa.");
-  if (atual.modo === "POR_PESSOA" && atual.responsavelId === autor.userId) throw new ErroDoPdv(403, "Quem responde pelo caixa não confere o próprio caixa. Chame outra pessoa.");
+  const { quemFechaOCaixa } = await regrasDaLoja();
+  const recusa = recusaDaConferencia(quemFechaOCaixa, atual, autor.userId);
+  if (recusa) throw new ErroDoPdv(403, recusa);
   await gravarUmaVez(`caixa:${caixaId}:conferido`, () => prisma.$transaction(async (tx) => {
     const turno = await travarTurno(tx, atual.turnoId, "FOR UPDATE");
     const caixa = await travarCaixa(tx, caixaId, "FOR UPDATE");
@@ -318,13 +331,18 @@ export async function conferirCaixa(caixaId: string, dados: { recontagens?: Cont
         : recontagemMudou ? "A recontagem mudou o que foi entregue: escreva a justificativa."
           : "Houve sangria acima do esperado: escreva a justificativa.");
     }
-    await tx.pdvCaixa.update({ where: { id: caixaId }, data: { status: "CONFERIDO", conferidoEm: new Date(), conferidoPorId: autor.userId, justificativaDiferenca: justificativa } });
+    await tx.pdvCaixa.update({ where: { id: caixaId }, data: {
+      status: "CONFERIDO", conferidoEm: new Date(), conferidoPorId: autor.userId, justificativaDiferenca: justificativa,
+      // Marca toda conferência do próprio responsável pela regra da loja, tenha ele entregado ou não.
+      conferenciaPropria: confereOProprio(quemFechaOCaixa, caixa, autor.userId),
+    } });
     const diferencaTotal = somar(...finais.map((f) => f.diferenca));
     await registrarEvento(tx, autor, {
       chave: `caixa:${caixaId}:conferido`, tipo: "CAIXA_CONFERIDO", turnoId: caixa.turnoId, caixaId, motivo: justificativa,
       depois: {
         contagens: finais.map((f) => ({ forma: f.forma, esperado: comoTexto(f.esperado), contado: comoTexto(f.contado), recontado: f.contadoConferencia ? comoTexto(f.contadoConferencia) : null, diferenca: comoTexto(f.diferenca) })),
         diferencaTotal: comoTexto(diferencaTotal), recontagemMudou, sangriaAcimaDoEsperado: sangriaAcima,
+        quemFechaOCaixa, porQuemEntregou: caixa.entreguePorId === autor.userId, conferenciaPropria: confereOProprio(quemFechaOCaixa, caixa, autor.userId),
       },
     });
     await fecharTurnoSeConferido(tx, turno, autor);
@@ -357,14 +375,19 @@ type CaixaLinha = Prisma.PdvCaixaGetPayload<object>;
  * O esperado, a contagem e a diferença só saem de caixa já entregue e para quem confere (pdv-turno aprovar).
  * Enquanto o caixa está aberto, ninguém vê o esperado: é a entrega às cegas.
  */
-async function caixaSerializado(caixa: CaixaLinha, autor: Autor, podeConferir: boolean | null) {
-  const pode = podeConferir ?? await temPermissao(autor.userId, "pdv-turno", "approve");
+async function caixaSerializado(caixa: CaixaLinha, autor: Autor, podeConferir: boolean | null, regra?: FechamentoDoTurno) {
+  const temAprovacao = podeConferir ?? await temPermissao(autor.userId, "pdv-turno", "approve");
+  // Onde a loja deixa, quem abriu o caixa vê o esperado do próprio para conferir, sempre depois de entregar.
+  const proprio = confereOProprio(regra ?? (await regrasDaLoja()).quemFechaOCaixa, caixa, autor.userId);
+  const pode = temAprovacao || proprio;
   const base = {
     id: caixa.id, turnoId: caixa.turnoId, modo: caixa.modo, pontoCaixaId: caixa.pontoCaixaId, responsavelId: caixa.responsavelId,
     fundoTroco: comoTexto(caixa.fundoTroco), status: caixa.status, abertoEm: caixa.abertoEm, entregueEm: caixa.entregueEm,
     entreguePorId: caixa.entreguePorId, conferidoEm: caixa.conferidoEm, conferidoPorId: caixa.conferidoPorId,
     justificativaDiferenca: caixa.justificativaDiferenca, observacao: caixa.observacao, legado: caixa.legado,
     meu: caixa.responsavelId === autor.userId,
+    confiroOProprio: proprio,
+    conferenciaPropria: caixa.conferenciaPropria,
   };
   if (caixa.status === "ABERTO" || !pode) return { ...base, conferencia: null };
   const [{ vendasPorForma, troco }, contagens, movimentos] = await Promise.all([
@@ -391,15 +414,19 @@ export async function listarCaixas(turnoId: string, autor: Autor) {
   const turno = await prisma.turnoCaixa.findUnique({ where: { id: turnoId }, select: { id: true, modoCaixa: true, status: true, numero: true, dataOperacional: true } });
   if (!turno) throw naoEncontrado("Turno");
   const caixas = await prisma.pdvCaixa.findMany({ where: { turnoId }, orderBy: { abertoEm: "asc" }, include: { pontoCaixa: { select: { nome: true } } } });
-  const pode = await temPermissao(autor.userId, "pdv-turno", "approve");
+  const [pode, config] = await Promise.all([temPermissao(autor.userId, "pdv-turno", "approve"), regrasDaLoja()]);
   const ids = [...new Set(caixas.flatMap((c) => [c.responsavelId, c.entreguePorId, c.conferidoPorId]).filter((id): id is string => Boolean(id)))];
   const pessoas = new Map((await pessoasPorId(ids)).map((p) => [p.id, p.nome]));
   const nome = (id: string | null) => (id ? pessoas.get(id) ?? "Pessoa removida" : null);
+  const possoEncerrar = turno.status === "ABERTO" && (pode || (await abriuOTurnoEPodeFechar(autor.userId, `/pdv/turno/${turnoId}/encerrar`, "POST")));
   return {
     turno: { ...turno, dataOperacional: diaDaColuna(turno.dataOperacional) },
     podeConferir: pode,
+    quemFechaOCaixa: config.quemFechaOCaixa,
+    possoEncerrar,
+    sangria: { ativa: config.sangriaAtiva, senha: config.senhaNaSangria, semSenhaAte: comoTexto(config.sangriaSemSenhaAte) },
     caixas: await Promise.all(caixas.map(async (c) => ({
-      ...(await caixaSerializado(c, autor, pode)),
+      ...(await caixaSerializado(c, autor, pode, config.quemFechaOCaixa)),
       nome: c.pontoCaixa?.nome ?? `Caixa de ${nome(c.responsavelId)}`,
       responsavel: nome(c.responsavelId), entreguePor: nome(c.entreguePorId), conferidoPor: nome(c.conferidoPorId),
     }))),

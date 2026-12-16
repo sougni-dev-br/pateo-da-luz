@@ -169,7 +169,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
 
   const ocupado = abertura.ocupado;
   // Espera também a primeira leitura das preferências: quem esconde as livres não vê a grade inteira piscar.
-  if (!mapa || !preferencias.lidas) return erro ? <div className="sh sh-venda"><Aviso tom="erro" titulo={erro} /></div> : <p className="sh sh-venda sh-carregando">Carregando mesas…</p>;
+  if (!mapa || !preferencias.lidas) return erro ? <div className="sh sh-venda"><Aviso tom="erro" titulo={erro} /></div> : <div className="sh sh-venda sh-carregando" aria-busy="true"><p className="sh-carregando__texto">Carregando mesas…</p><div className="sh-esqueleto" aria-hidden>{Array.from({ length: 8 }, (_, i) => <span key={i} />)}</div></div>;
 
   const livres = mapa.mesas.filter((m) => m.status === "LIVRE").length;
   // A comanda que está numa mesa já conta (e aparece) na mesa.
@@ -224,22 +224,22 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
         <MesaTile
           numero={mesa.numero} onClick={() => tocarMesa(mesa)}
           situacao={mesa.status === "LIVRE" ? "livre" : mesa.status === "CONTA_PEDIDA" ? "conta" : "ocupada"}
-          detalhes={mesa.status === "LIVRE" ? [] : [
-            ...(producaoParada ? ["Produção não saiu"] : []),
-            ...(dividida ? [rotuloDaDivisao(dividida)] : []),
-            `${desde ? `${minutosDesde(desde)} · ` : ""}${pessoas} pess.`,
-            reais(total)
-          ]}
+          marcas={mesa.status === "LIVRE" ? [] : [...(producaoParada ? ["Produção não saiu"] : []), ...(dividida ? [rotuloDaDivisao(dividida)] : [])]}
+          meta={mesa.status === "LIVRE" ? undefined : `${desde ? `${minutosDesde(desde)} · ` : ""}${pessoas} pess.`}
+          valor={mesa.status === "LIVRE" ? undefined : reais(total)}
           disabled={mesa.status === "LIVRE" && (!podeVender || ocupado)}
           aria-label={`Mesa ${mesa.numero}${mesa.nome ? ` (${mesa.nome})` : ""}: ${dividida ? rotuloDaDivisao(dividida) : STATUS[mesa.status]}${mesa.status !== "LIVRE" ? `, ${reais(total)}` : ""}${producaoParada ? ", produção não saiu" : ""}`}
         />
       </li>
     );
   };
-  const lista = (titulo: string, contas: ComandaNoMapa[]) => contas.length > 0 && (
+  const lista = (titulo: string, contas: ComandaNoMapa[], novaVenda = false) => contas.length > 0 && (
     <>
       <h2 className="pdv-subtitulo sh-disp">{titulo}</h2>
       <ul className="pdv-mesas">
+        {novaVenda && podeVender && (
+          <li><button type="button" className="sh-nova-venda" onClick={() => void abrir(null)} disabled={ocupado}><Plus size={22} aria-hidden /><span>Nova venda de balcão</span></button></li>
+        )}
         {contas.map((c) => <li key={c.id}><CartaoDaComanda comanda={c} aoAbrir={aoAbrirConta} /></li>)}
       </ul>
     </>
@@ -247,7 +247,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
   const comandasAbertas = (
     <>
       {lista("Comandas abertas", soltas)}
-      {lista("Contas de balcão", mapa.avulsas)}
+      {lista("Contas de balcão", mapa.avulsas, modos.usaBalcao)}
     </>
   );
 
@@ -260,6 +260,7 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
     const coisa = deCartao ? "comanda" : "mesa";
     const maximo = deCartao ? 4 : 3;
     const confirmar = deCartao ? irParaComanda : irParaMesa;
+    const previa = previaDoNumero({ numero, deCartao, mapa, modos, podeVender });
     return (
       <section className={`sh sh-venda pdv-digitador${temVisor ? " pdv-digitador--com-visor" : ""}`} aria-label="Abrir conta">
         <div className="pdv-digitador-painel">
@@ -276,18 +277,19 @@ export function MapaDeMesas({ sessaoId, podeVender, aoAbrirConta, abrirBalcao = 
               <TecladoNumerico rotulo={`número da ${coisa}`} okDesabilitado={ocupado}
                 aoTeclar={(t) => teclar((atual) => teclarNoTexto(atual, t, { maximo }))}
                 aoApagar={() => teclar((atual) => atual.slice(0, -1))} aoLimpar={() => teclar(() => "")} aoConfirmar={confirmar} />
+              <p className={`sh-previa${previa.tom ? ` sh-previa--${previa.tom}` : ""}`} aria-live="polite">{previa.texto}</p>
               {aviso && <Aviso tom="aviso" titulo={aviso} />}
             </form>
           )}
           {erros}
           <div className="pdv-digitador-atalhos">
-            {podeVender && <Botao variante="secundario" tamanho="g" icone={<SlidersHorizontal size={20} aria-hidden />} onClick={() => setVendoPreferencias(true)}>Configurações</Botao>}
-            {podeVender && modos.usaBalcao && <Botao variante="secundario" tamanho="g" icone={<Plus size={20} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Balcão</Botao>}
+            {podeVender && modos.usaBalcao && <Botao className="pdv-atalho-balcao" variante="escuro" tamanho="g" icone={<Plus size={22} aria-hidden />} onClick={() => void abrir(null)} disabled={ocupado}>Balcão</Botao>}
             {modos.usaMesas && (
               <Botao variante="secundario" tamanho="g" icone={<Grid3x3 size={20} aria-hidden />} onClick={() => setVendoMesas(true)}>
                 Ver mesas{abertas > 0 ? ` (${abertas} aberta${abertas === 1 ? "" : "s"})` : ""}
               </Botao>
             )}
+            {podeVender && <Botao variante="secundario" tamanho="g" icone={<SlidersHorizontal size={20} aria-hidden />} onClick={() => setVendoPreferencias(true)}>Configurações</Botao>}
           </div>
         </div>
         {temVisor && (
@@ -358,13 +360,37 @@ function CartaoDaComanda({ comanda, aoAbrir, naMesa = false }: { comanda: Comand
     <button type="button" className={`pdv-mesa pdv-mesa-${comanda.status === "CONTA_PEDIDA" ? "conta_pedida" : "ocupada"}`} disabled={!comanda.pedidoId} onClick={() => comanda.pedidoId && aoAbrir(comanda.pedidoId)}>
       <span className="pdv-mesa-numero">{nome}</span>
       <span className="pdv-mesa-status">
-        {comanda.producaoParada ? "Produção não saiu" : comanda.divisao ? rotuloDaDivisao(comanda.divisao) : comanda.aguardandoNota ? "Paga · esperando a nota" : `${comanda.itens} ${comanda.itens === 1 ? "item" : "itens"}`}
+        {comanda.producaoParada ? "Produção não saiu" : comanda.divisao ? rotuloDaDivisao(comanda.divisao) : comanda.aguardandoNota ? "Paga · esperando a nota" : comanda.itens === 0 ? "Vazia" : `${comanda.itens} ${comanda.itens === 1 ? "item" : "itens"}`}
       </span>
       <strong className="pdv-mesa-total">{reais(comanda.total)}</strong>
-      <span className="pdv-mesa-meta"><Users size={12} aria-hidden /> {comanda.pessoas} · {minutosDesde(comanda.abertaEm)}</span>
+      <span className="pdv-mesa-meta">{comanda.cartao != null || naMesa ? <><Users size={12} aria-hidden /> {comanda.pessoas} · </> : null}{minutosDesde(comanda.abertaEm)} · {horaDe(comanda.abertaEm)}</span>
     </button>
   );
 }
+
+type Previa = { texto: string; tom?: "ok" | "atencao" };
+
+/** O que o OK vai fazer com o número digitado, dito antes do toque: evita abrir a mesa errada. */
+export function previaDoNumero({ numero, deCartao, mapa, modos, podeVender }: { numero: string; deCartao: boolean; mapa: Mapa; modos: typeof MODOS_PADRAO; podeVender: boolean }): Previa {
+  const coisa = deCartao ? "comanda" : "mesa";
+  if (!numero) return { texto: `Digite o número da ${coisa}` };
+  const n = Number(numero);
+  if (!deCartao) {
+    const mesa = mapa.mesas.find((m) => m.numero === n);
+    if (!mesa) return { texto: `Mesa ${n}: não cadastrada`, tom: "atencao" };
+    const contas = mesa.comandas.filter((c) => c.pedidoId);
+    if (contas.length === 0) return podeVender ? { texto: `Mesa ${n}: livre. OK abre a mesa`, tom: "ok" } : { texto: `Mesa ${n}: livre. Você não tem permissão para abrir`, tom: "atencao" };
+    const total = reais(mesa.comandas.reduce((s, c) => s + centavos(c.total), 0));
+    return { texto: `Mesa ${n}: ${mesa.status === "CONTA_PEDIDA" ? "conta pedida" : "ocupada"} · ${total}. OK abre a conta`, tom: "ok" };
+  }
+  const aberta = (mapa.cartoes ?? []).find((c) => c.numero === n && c.pedidoId);
+  if (aberta) return { texto: `Comanda ${n}: aberta · ${reais(aberta.total)}. OK abre a conta`, tom: "ok" };
+  if (n < modos.comandaDe || n > modos.comandaAte) return { texto: `As comandas vão de ${modos.comandaDe} a ${modos.comandaAte}`, tom: "atencao" };
+  return podeVender ? { texto: `Comanda ${n}: livre. OK abre a comanda`, tom: "ok" } : { texto: `Comanda ${n}: sem conta aberta para você ver`, tom: "atencao" };
+}
+
+/** "14:32": a hora em que a conta abriu, para reconhecer a minha entre as de balcão. */
+const horaDe = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
 /** "Dividida · 1 de 3": quantas partes da conta já fecharam. */
 export function rotuloDaDivisao(divisao: { partes: number; concluidas: number }) {

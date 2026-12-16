@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { FORMAS, ROTULO_FORMA, novoClientId, pdv, type CaixaDoTurno, type CaixasDoTurno as Lista, type Forma } from "../../api/pdv";
 import { Alert, Button, TextField } from "../../design-system";
 import { centavos, emTexto, reais } from "../../lib/dinheiro";
+import { PinDeSupervisor, type PedidoDeAutorizacao } from "./PinDeSupervisor";
 import { useImpressaoDoFechamento } from "./ImpressaoDoFechamento";
 import { TecladoNumerico, teclarNoTexto } from "./TecladoNumerico";
 import "./entrada.css";
@@ -60,12 +61,14 @@ type Props = {
   /** No aparelho: a conferência pede a senha do PDV de quem confere. */
   pedeSenha?: boolean;
   aoMudar: () => void;
+  /** A tela de fechamento não abre caixa novo. */
+  semAbrirCaixa?: boolean;
 };
 
 /** Os caixas do turno: cada um com a ação que cabe a quem está vendo (entregar às cegas ou conferir). */
-export function CaixasDoTurno({ lista, euId, podeEntregar, pedeSenha = false, aoMudar }: Props) {
+export function CaixasDoTurno({ lista, euId, podeEntregar, pedeSenha = false, aoMudar, semAbrirCaixa = false }: Props) {
   const { turno, caixas, podeConferir } = lista;
-  const semMeuCaixa = turno.modoCaixa === "POR_PESSOA" && turno.status === "ABERTO" && podeEntregar && !caixas.some((c) => c.meu);
+  const semMeuCaixa = !semAbrirCaixa && turno.modoCaixa === "POR_PESSOA" && turno.status === "ABERTO" && podeEntregar && !caixas.some((c) => c.meu);
   return (
     <section className="pdv-cartao" aria-labelledby="pdv-caixas-titulo">
       <h2 id="pdv-caixas-titulo"><Wallet size={16} aria-hidden /> Caixas</h2>
@@ -83,6 +86,7 @@ export function CaixasDoTurno({ lista, euId, podeEntregar, pedeSenha = false, ao
                 {c.responsavel && c.modo === "FIXO" ? ` · aberto por ${c.responsavel}` : ""}
                 {c.entreguePor ? ` · entregue por ${c.entreguePor} às ${hora(c.entregueEm)}` : ""}
                 {c.conferidoPor ? ` · conferido por ${c.conferidoPor} às ${hora(c.conferidoEm)}` : ""}
+                {c.conferenciaPropria ? " (o próprio responsável)" : ""}
               </span>
             </div>
             <AcaoDoCaixa caixa={c} turno={turno} turnoVendendo={turno.status === "ABERTO"} euId={euId} podeConferir={podeConferir} podeEntregar={podeEntregar} pedeSenha={pedeSenha} aoMudar={aoMudar} />
@@ -106,6 +110,13 @@ function AcaoDoCaixa({ caixa, turno, turnoVendendo, euId, podeConferir, podeEntr
     return <p className="pdv-muted"><EyeOff size={14} aria-hidden /> O esperado e a diferença aparecem só para quem confere.</p>;
   }
   if (caixa.status === "ENTREGUE") {
+    // A loja deixa quem abriu conferir o próprio caixa; o servidor decide, a tela só segue.
+    if (caixa.confiroOProprio) return (
+      <>
+        <Alert tone="info">Você abriu este caixa e vai conferir o próprio. O fechamento fica marcado assim.</Alert>
+        <Conferencia caixa={caixa} pedeSenha={pedeSenha} aoConferir={aoMudar} />
+      </>
+    );
     if (caixa.entreguePorId === euId) return <Alert tone="info">Você entregou este caixa: outra pessoa confere.</Alert>;
     if (caixa.modo === "POR_PESSOA" && caixa.responsavelId === euId) return <Alert tone="info">Este caixa é seu: outra pessoa confere.</Alert>;
     return <Conferencia caixa={caixa} pedeSenha={pedeSenha} aoConferir={aoMudar} />;
@@ -281,13 +292,16 @@ function ResultadoDaConferencia({ caixa, turno }: { caixa: CaixaDoTurno; turno: 
 }
 
 /** Sangria ou suprimento num caixa aberto. Usado no ERP e no aparelho. */
-export function Movimento({ turnoId, caixas, aoSalvar, noAparelho = false }: { turnoId: string; caixas: Lista; aoSalvar: () => void; noAparelho?: boolean }) {
+export function Movimento({ turnoId, caixas, aoSalvar, noAparelho = false, identificando = false }: { turnoId: string; caixas: Lista; aoSalvar: () => void; noAparelho?: boolean; identificando?: boolean }) {
+  const regra = caixas.sangria ?? { ativa: true, senha: "NUNCA" as const, semSenhaAte: "0" };
+  const [autorizacao, setAutorizacao] = useState<PedidoDeAutorizacao | null>(null);
   // Por pessoa: o próprio caixa (quem confere pode lançar em qualquer um). Fixo: qualquer caixa aberto.
   const opcoes = caixas.caixas.filter((c) => c.status === "ABERTO" && (c.modo === "FIXO" || c.meu || caixas.podeConferir));
   const [escolhido, setEscolhido] = useState("");
   // A lista muda (caixa aberto ou entregue): vale o escolhido enquanto ele estiver entre as opções, senão o primeiro.
   const caixaId = opcoes.some((c) => c.id === escolhido) ? escolhido : opcoes[0]?.id ?? "";
-  const [tipo, setTipo] = useState<"SANGRIA" | "SUPRIMENTO">("SANGRIA");
+  const [escolhaDeTipo, setTipo] = useState<"SANGRIA" | "SUPRIMENTO">("SANGRIA");
+  const tipo = regra.ativa ? escolhaDeTipo : "SUPRIMENTO";
   const [valor, setValor] = useState("");
   const [motivo, setMotivo] = useState("");
   // Mesmo clientId até dar certo: tentar de novo depois de erro de rede não registra duas sangrias.
@@ -300,8 +314,26 @@ export function Movimento({ turnoId, caixas, aoSalvar, noAparelho = false }: { t
     if (Number.isNaN(c) || c <= 0) return setErro("Informe o valor em reais, por exemplo 100,00.");
     if (motivo.trim().length < 3) return setErro("Informe o motivo.");
     if (!caixaId) return setErro("Escolha o caixa.");
+    const limpar = () => { setValor(""); setMotivo(""); setClientId(novoClientId()); aoSalvar(); };
+    const pedeSenha = tipo === "SANGRIA" && (regra.senha === "SEMPRE" || (regra.senha === "ACIMA_DO_VALOR" && c > centavos(regra.semSenhaAte)));
+    if (pedeSenha) {
+      setErro(null);
+      return setAutorizacao({
+        titulo: "Autorizar sangria",
+        resumo: `Sangria de ${reais(c)}: ${motivo.trim()}`,
+        executar: async (quem) => {
+          try {
+            await pdv.movimento(clientId, turnoId, tipo, emTexto(c), motivo.trim(), caixaId, quem);
+          } catch (falha) {
+            return falha instanceof Error ? falha.message : "Não foi possível registrar a sangria.";
+          }
+          limpar();
+          return null;
+        },
+      });
+    }
     const ok = await rodar(() => pdv.movimento(clientId, turnoId, tipo, emTexto(c), motivo.trim(), caixaId));
-    if (ok !== null) { setValor(""); setMotivo(""); setClientId(novoClientId()); aoSalvar(); }
+    if (ok !== null) limpar();
   }
 
   if (opcoes.length === 0) return null;
@@ -310,8 +342,9 @@ export function Movimento({ turnoId, caixas, aoSalvar, noAparelho = false }: { t
   const textoDoBotao = !noAparelho ? "Registrar"
     : `Registrar ${acao}${Number.isNaN(centavosDoValor) || centavosDoValor <= 0 ? "" : ` de ${reais(centavosDoValor)}`}`;
   return (
+    <>
     <form className="pdv-cartao pdv-form" onSubmit={salvar} aria-labelledby="pdv-mov-titulo">
-      <h2 id="pdv-mov-titulo">Sangria ou suprimento</h2>
+      <h2 id="pdv-mov-titulo">{regra.ativa ? "Sangria ou suprimento" : "Suprimento"}</h2>
       {opcoes.length > 1 && (
         <label className="pdv-campo">
           <span>Caixa</span>
@@ -322,7 +355,7 @@ export function Movimento({ turnoId, caixas, aoSalvar, noAparelho = false }: { t
       )}
       <fieldset className="pdv-segmentos">
         <legend>Tipo</legend>
-        <label className={tipo === "SANGRIA" ? "ativo" : ""}><input type="radio" name="pdv-mov" checked={tipo === "SANGRIA"} onChange={() => setTipo("SANGRIA")} /> Sangria (tira)</label>
+        {regra.ativa && <label className={tipo === "SANGRIA" ? "ativo" : ""}><input type="radio" name="pdv-mov" checked={tipo === "SANGRIA"} onChange={() => setTipo("SANGRIA")} /> Sangria (tira)</label>}
         <label className={tipo === "SUPRIMENTO" ? "ativo" : ""}><input type="radio" name="pdv-mov" checked={tipo === "SUPRIMENTO"} onChange={() => setTipo("SUPRIMENTO")} /> Suprimento (põe)</label>
       </fieldset>
       <ValorComTeclado rotulo="Valor (R$)" valor={valor} aoMudar={setValor} comTeclado={noAparelho} rapidos={VALORES_RAPIDOS} desabilitado={ocupado} />
@@ -335,5 +368,7 @@ export function Movimento({ turnoId, caixas, aoSalvar, noAparelho = false }: { t
       {erro && <Alert tone="error">{erro}</Alert>}
       <Button type="submit" disabled={ocupado}>{textoDoBotao}</Button>
     </form>
+    <PinDeSupervisor pedido={autorizacao} aoFechar={() => setAutorizacao(null)} oculto={identificando} />
+    </>
   );
 }

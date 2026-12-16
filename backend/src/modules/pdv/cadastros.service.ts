@@ -1,5 +1,5 @@
 // Cadastros do PDV. Sem exclusão física: desativar. Toda alteração vai para a trilha do PDV (e a cópia no AuditLog).
-import type { PdvFichaNaMesa, PdvModoCaixa, PdvModoTerminal, PdvQuemAbreTurno, PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
+import type { PdvFichaNaMesa, PdvModoCaixa, PdvModoTerminal, PdvQuemAbreTurno, PdvFechamentoDoTurno, PdvSenhaNaSangria, PdvProdutoTipo, PdvTerminalTipo } from "@prisma/client";
 
 import { prisma } from "../../config/database.js";
 import { arredondar, comoTexto } from "../../shared/dinheiro.js";
@@ -65,6 +65,10 @@ export async function listarCadastros() {
       vendaPorPesoAtiva: config.vendaPorPesoAtiva,
       modoCaixa: config.modoCaixa,
       quemAbreOTurno: config.quemAbreOTurno,
+      quemFechaOCaixa: config.quemFechaOCaixa,
+      sangriaAtiva: config.sangriaAtiva,
+      senhaNaSangria: config.senhaNaSangria,
+      sangriaSemSenhaAte: comoTexto(config.sangriaSemSenhaAte),
       // Sem os modos a tela mostraria o padrão, e salvar desligaria o que a casa usa.
       ...modosDeVenda(config),
     },
@@ -224,6 +228,10 @@ type ConfiguracaoEntrada = {
   taxaServicoPercentual: string; descontoMaximoSemSupervisor: string; vendaPorPesoAtiva: boolean; modoCaixa?: PdvModoCaixa;
   usaMesas?: boolean; usaComandas?: boolean; usaBalcao?: boolean; comandaDe?: number; comandaAte?: number; fichaNaMesa?: PdvFichaNaMesa;
   quemAbreOTurno?: PdvQuemAbreTurno;
+  quemFechaOCaixa?: PdvFechamentoDoTurno;
+  sangriaAtiva?: boolean;
+  senhaNaSangria?: PdvSenhaNaSangria;
+  sangriaSemSenhaAte?: string;
 };
 
 export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Autor) {
@@ -251,13 +259,18 @@ export async function salvarConfiguracao(dados: ConfiguracaoEntrada, autor: Auto
       vendaPorPesoAtiva: dados.vendaPorPesoAtiva,
       ...(dados.modoCaixa ? { modoCaixa: dados.modoCaixa } : {}),
       ...(dados.quemAbreOTurno ? { quemAbreOTurno: dados.quemAbreOTurno } : {}),
+      // Quem não manda mantém o que está gravado.
+      quemFechaOCaixa: dados.quemFechaOCaixa,
+      sangriaAtiva: dados.sangriaAtiva,
+      senhaNaSangria: dados.senhaNaSangria,
+      sangriaSemSenhaAte: dados.sangriaSemSenhaAte === undefined ? undefined : arredondar(dados.sangriaSemSenhaAte),
       ...modos,
       atualizadoPorId: autor.userId,
     },
   });
   await auditar(autor, {
     acao: "PDV_CONFIGURACAO_ALTERADA", entidade: "PdvConfiguracao", entidadeId: "unica",
-    antes: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva, modoCaixa: antes.modoCaixa, quemAbreOTurno: antes.quemAbreOTurno, ...modosDeVenda(antes) },
+    antes: { taxaServicoPercentual: comoTexto(antes.taxaServicoPercentual), descontoMaximoSemSupervisor: comoTexto(antes.descontoMaximoSemSupervisor), vendaPorPesoAtiva: antes.vendaPorPesoAtiva, modoCaixa: antes.modoCaixa, quemAbreOTurno: antes.quemAbreOTurno, quemFechaOCaixa: antes.quemFechaOCaixa, sangriaAtiva: antes.sangriaAtiva, senhaNaSangria: antes.senhaNaSangria, sangriaSemSenhaAte: comoTexto(antes.sangriaSemSenhaAte), ...modosDeVenda(antes) },
     depois: dados
   });
   return depois;

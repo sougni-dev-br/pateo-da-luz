@@ -50,6 +50,7 @@ import { casosDoFechamento } from "./fechamento.casos.js";
 import { casosDosNumeros } from "./numeros.casos.js";
 import { casosDeMotivosECortesia } from "./motivos-cortesia.casos.js";
 import { casosDaCorrecaoDePagamento } from "./correcao-pagamento.casos.js";
+import { casosDaOperacaoConfiguravel } from "./operacao.casos.js";
 import { aguardarEnviosDoResumo, definirEsperaDaRetentativa, usarRemetente, type Remetente } from "../resumo.service.js";
 
 // O app de teste faz o papel do app.ts: quem monta o servidor registra a ponte (A3).
@@ -1262,4 +1263,6 @@ describe.skipIf(!URL_TESTE)("PDV: fluxo completo no banco local de teste", { tim
     await como("estoque").post("/pdv/turno/abrir-pelo-atendente", { numero: 1, fundoTroco: "100.00" }).expect(403);
     await prisma.pdvPessoaPermissao.deleteMany({ where: { pessoaId: USUARIOS.estoque.id, chave: "pdv-turno" } });
   }, 60_000);
+
+  casosDaOperacaoConfiguravel(como, USUARIOS.gerente.id, USUARIOS.estoque.id, PIN, { ap, gerarCodigo });
 });
