@@ -1,3 +1,4 @@
+-- pdv-atualizacao: remocao-liberada só cria travas contra apagar ou alterar sangria; a versão anterior só acrescenta nessa tabela
 -- Operação configurável por loja: quem fecha e confere o caixa, e as regras da sangria.
 -- Os padrões repetem o comportamento anterior.
 CREATE TYPE "PdvFechamentoDoTurno" AS ENUM ('SEPARADO', 'ABRIU_FECHA', 'ABRIU_FECHA_E_CONFERE');
