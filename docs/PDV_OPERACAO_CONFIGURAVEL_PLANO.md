@@ -1,6 +1,6 @@
 # Shine PDV: operação configurável por loja
 
-Desenho para aprovação. Nada aqui foi implementado.
+Desenho aprovado. Implementados a etapa 0, a etapa 1 e "Fechar o caixa pelo aparelho"; as etapas 2 e 3 ainda não.
 
 ## Ideia
 
