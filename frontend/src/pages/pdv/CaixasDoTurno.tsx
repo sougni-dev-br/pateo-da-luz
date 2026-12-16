@@ -21,6 +21,36 @@ export const tomDaDiferenca = (d: number | null) => (d === null ? "" : d === 0 ?
 const SITUACAO: Record<CaixaDoTurno["status"], string> = { ABERTO: "aberto", ENTREGUE: "entregue, aguardando conferência", CONFERIDO: "conferido" };
 const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : "");
 
+const FUNDOS_RAPIDOS = [0, 50, 100, 200];
+const VALORES_RAPIDOS = [50, 100, 200, 500];
+const MOTIVOS_RAPIDOS = { SANGRIA: ["Depósito no cofre", "Pagamento a fornecedor", "Excesso na gaveta"], SUPRIMENTO: ["Reforço de troco", "Moedas"] } as const;
+
+/**
+ * Campo de valor do caixa. No aparelho (`comTeclado`) ganha valores de um toque e o teclado grande; o que os atalhos
+ * fazem é só preencher o campo, e o valor continua passando pelas mesmas conferências de sempre.
+ */
+function ValorComTeclado({ rotulo, valor, aoMudar, comTeclado, rapidos, desabilitado }: {
+  rotulo: string; valor: string; aoMudar: (atualizar: (atual: string) => string) => void; comTeclado: boolean; rapidos: readonly number[]; desabilitado: boolean;
+}) {
+  return (
+    <div className={comTeclado ? "pdv-valor-com-teclado" : undefined}>
+      <TextField label={rotulo} inputMode={comTeclado ? "none" : "decimal"} value={valor} onChange={(e) => { const texto = e.target.value; aoMudar(() => texto); }} placeholder="0,00" />
+      {comTeclado && (
+        <>
+          <div className="pdv-valores-rapidos" role="group" aria-label={`Valores rápidos: ${rotulo}`}>
+            {rapidos.map((v) => (
+              <button key={v} type="button" aria-pressed={valor === String(v)} disabled={desabilitado} onClick={() => aoMudar(() => String(v))}>R$ {v}</button>
+            ))}
+          </div>
+          <TecladoNumerico rotulo={rotulo} comVirgula desabilitado={desabilitado}
+            aoTeclar={(t) => aoMudar((atual) => teclarNoTexto(atual, t, { decimal: true }))}
+            aoApagar={() => aoMudar((atual) => atual.slice(0, -1))} aoLimpar={() => aoMudar(() => "")} />
+        </>
+      )}
+    </div>
+  );
+}
+
 type Props = {
   lista: Lista;
   /** Quem está usando a tela (no aparelho, quem se identificou). */
@@ -39,7 +69,7 @@ export function CaixasDoTurno({ lista, euId, podeEntregar, pedeSenha = false, ao
   return (
     <section className="pdv-cartao" aria-labelledby="pdv-caixas-titulo">
       <h2 id="pdv-caixas-titulo"><Wallet size={16} aria-hidden /> Caixas</h2>
-      {semMeuCaixa && <AbrirMeuCaixa turnoId={turno.id} aoAbrir={aoMudar} />}
+      {semMeuCaixa && <AbrirMeuCaixa turnoId={turno.id} aoAbrir={aoMudar} comTeclado={pedeSenha} />}
       {caixas.length === 0 && !semMeuCaixa && (
         <p className="pdv-muted">{turno.modoCaixa === "POR_PESSOA" ? "Ninguém abriu caixa neste turno ainda." : "Nenhum caixa neste turno."}</p>
       )}
@@ -83,7 +113,7 @@ function AcaoDoCaixa({ caixa, turno, turnoVendendo, euId, podeConferir, podeEntr
   return <ResultadoDaConferencia caixa={caixa} turno={turno} />;
 }
 
-function AbrirMeuCaixa({ turnoId, aoAbrir }: { turnoId: string; aoAbrir: () => void }) {
+function AbrirMeuCaixa({ turnoId, aoAbrir, comTeclado = false }: { turnoId: string; aoAbrir: () => void; comTeclado?: boolean }) {
   const [fundo, setFundo] = useState("");
   const { ocupado, erro, setErro, rodar } = useAcao();
   async function abrir(e: FormEvent) {
@@ -96,7 +126,7 @@ function AbrirMeuCaixa({ turnoId, aoAbrir }: { turnoId: string; aoAbrir: () => v
   return (
     <form className="pdv-form pdv-caixa-novo" onSubmit={abrir} aria-label="Abrir o meu caixa">
       <p>Neste turno cada pessoa abre o próprio caixa. Só recebe pagamento quem tem caixa aberto.</p>
-      <TextField label="Fundo de troco do meu caixa (R$)" inputMode="decimal" value={fundo} onChange={(e) => setFundo(e.target.value)} placeholder="0,00" />
+      <ValorComTeclado rotulo="Fundo de troco do meu caixa (R$)" valor={fundo} aoMudar={setFundo} comTeclado={comTeclado} rapidos={FUNDOS_RAPIDOS} desabilitado={ocupado} />
       {erro && <Alert tone="error">{erro}</Alert>}
       <Button type="submit" disabled={ocupado}>{ocupado ? "Abrindo…" : "Abrir o meu caixa"}</Button>
     </form>
@@ -205,19 +235,19 @@ function Conferencia({ caixa, pedeSenha, aoConferir }: { caixa: CaixaDoTurno; pe
           {linhas.map((l) => (
             <tr key={l.forma}>
               <th scope="row">{ROTULO_FORMA[l.forma]}</th>
-              <td>{reais(l.esperado)}</td>
-              <td>{reais(l.contado)}</td>
-              <td>
+              <td data-rotulo="Esperado">{reais(l.esperado)}</td>
+              <td data-rotulo="Entregue">{reais(l.contado)}</td>
+              <td data-rotulo="Recontagem">
                 <input className="pdv-recontagem" aria-label={`Recontagem de ${ROTULO_FORMA[l.forma]}`} inputMode="decimal" placeholder="—"
                   value={recontado[l.forma] ?? ""} onChange={(e) => setRecontado((atual) => ({ ...atual, [l.forma]: e.target.value }))} />
               </td>
-              <td className={tomDaDiferenca(l.diferenca)}>{l.diferenca === null ? "—" : `${l.diferenca > 0 ? "+" : ""}${reais(l.diferenca)}`}</td>
+              <td data-rotulo="Diferença" className={tomDaDiferenca(l.diferenca)}>{l.diferenca === null ? "—" : `${l.diferenca > 0 ? "+" : ""}${reais(l.diferenca)}`}</td>
             </tr>
           ))}
         </tbody>
       </table>
       </div>
-      <p className="pdv-diferenca-total">Diferença total: <strong className={tomDaDiferenca(total)}>{reais(total)}</strong></p>
+      <p className={`pdv-diferenca-total ${tomDaDiferenca(total)}`}>Diferença total: <strong className={tomDaDiferenca(total)}>{reais(total)}</strong></p>
       {acima.length > 0 && <Alert tone="warning">Houve {acima.length === 1 ? "uma sangria" : `${acima.length} sangrias`} acima do dinheiro esperado na gaveta. Confira com quem fez.</Alert>}
       <TextField label={precisaJustificar ? "Justificativa (obrigatória)" : "Justificativa (opcional)"} value={justificativa} maxLength={500} onChange={(e) => setJustificativa(e.target.value)} />
       {pedeSenha && (
@@ -251,7 +281,7 @@ function ResultadoDaConferencia({ caixa, turno }: { caixa: CaixaDoTurno; turno: 
 }
 
 /** Sangria ou suprimento num caixa aberto. Usado no ERP e no aparelho. */
-export function Movimento({ turnoId, caixas, aoSalvar }: { turnoId: string; caixas: Lista; aoSalvar: () => void }) {
+export function Movimento({ turnoId, caixas, aoSalvar, noAparelho = false }: { turnoId: string; caixas: Lista; aoSalvar: () => void; noAparelho?: boolean }) {
   // Por pessoa: o próprio caixa (quem confere pode lançar em qualquer um). Fixo: qualquer caixa aberto.
   const opcoes = caixas.caixas.filter((c) => c.status === "ABERTO" && (c.modo === "FIXO" || c.meu || caixas.podeConferir));
   const [escolhido, setEscolhido] = useState("");
@@ -275,6 +305,10 @@ export function Movimento({ turnoId, caixas, aoSalvar }: { turnoId: string; caix
   }
 
   if (opcoes.length === 0) return null;
+  const centavosDoValor = centavos(valor);
+  const acao = tipo === "SANGRIA" ? "sangria" : "suprimento";
+  const textoDoBotao = !noAparelho ? "Registrar"
+    : `Registrar ${acao}${Number.isNaN(centavosDoValor) || centavosDoValor <= 0 ? "" : ` de ${reais(centavosDoValor)}`}`;
   return (
     <form className="pdv-cartao pdv-form" onSubmit={salvar} aria-labelledby="pdv-mov-titulo">
       <h2 id="pdv-mov-titulo">Sangria ou suprimento</h2>
@@ -291,10 +325,15 @@ export function Movimento({ turnoId, caixas, aoSalvar }: { turnoId: string; caix
         <label className={tipo === "SANGRIA" ? "ativo" : ""}><input type="radio" name="pdv-mov" checked={tipo === "SANGRIA"} onChange={() => setTipo("SANGRIA")} /> Sangria (tira)</label>
         <label className={tipo === "SUPRIMENTO" ? "ativo" : ""}><input type="radio" name="pdv-mov" checked={tipo === "SUPRIMENTO"} onChange={() => setTipo("SUPRIMENTO")} /> Suprimento (põe)</label>
       </fieldset>
-      <TextField label="Valor (R$)" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" />
+      <ValorComTeclado rotulo="Valor (R$)" valor={valor} aoMudar={setValor} comTeclado={noAparelho} rapidos={VALORES_RAPIDOS} desabilitado={ocupado} />
+      {noAparelho && (
+        <div className="pdv-valores-rapidos pdv-motivos-rapidos" role="group" aria-label="Motivos rápidos">
+          {MOTIVOS_RAPIDOS[tipo].map((m) => <button key={m} type="button" aria-pressed={motivo === m} onClick={() => setMotivo(m)}>{m}</button>)}
+        </div>
+      )}
       <TextField label="Motivo" value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: depósito no cofre" />
       {erro && <Alert tone="error">{erro}</Alert>}
-      <Button type="submit" disabled={ocupado}>Registrar</Button>
+      <Button type="submit" disabled={ocupado}>{textoDoBotao}</Button>
     </form>
   );
 }
