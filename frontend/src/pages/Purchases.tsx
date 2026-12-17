@@ -302,6 +302,8 @@ export function Purchases({ user }: { user: AppUser }) {
   const [installments, setInstallments] = useState<InstallmentForm[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Compra sendo cancelada/restaurada: evita clique duplo (o segundo clique chegaria depois e daria erro).
+  const [compraEmAndamento, setCompraEmAndamento] = useState<string | null>(null);
   const [detail, setDetail] = useState<PurchaseDetail | null>(null);
   const [showSmallExpenses, setShowSmallExpenses] = useState(false);
   const [smallExpenseReport, setSmallExpenseReport] = useState<SmallExpenseReport | null>(null);
@@ -1678,26 +1680,43 @@ export function Purchases({ user }: { user: AppUser }) {
   }
 
   async function handleCancel(purchase: Purchase) {
+    if (compraEmAndamento) return;
     const reason = window.prompt("Informe o motivo obrigatório para cancelar esta compra:");
     if (!reason?.trim()) return;
     const confirmMessage = purchase.cycleStatus != null
       ? "Esta compra pertence a um ciclo de fornecedor. Ao cancelar, os títulos gerados ainda em aberto também serão cancelados e o ciclo será encerrado. Confirmar?"
-      : "Cancelar esta compra vai estornar a entrada de estoque vinculada. Confirmar?";
-    const confirmed = window.confirm(confirmMessage);
-    if (!confirmed) return;
-    const resultado = await cancelPurchase(purchase.id, reason);
-    setNotice(resultado.warning
-      ? { tone: "warning", message: resultado.warning }
-      : { tone: "success", message: "Compra cancelada com sucesso." });
-    await loadPurchases();
+      : purchase.creditCardId
+        ? "Cancelar esta compra vai estornar a entrada de estoque vinculada. No cartão, as parcelas em fatura aberta saem da fatura; as que já estão em fatura fechada ou paga continuam lá e ganham um crédito de estorno na próxima fatura aberta. Confirmar?"
+        : "Cancelar esta compra vai estornar a entrada de estoque vinculada. Confirmar?";
+    if (!window.confirm(confirmMessage)) return;
+    setCompraEmAndamento(purchase.id);
+    try {
+      const resultado = await cancelPurchase(purchase.id, reason);
+      setNotice(resultado.warning
+        ? { tone: "warning", message: resultado.warning }
+        : { tone: "success", message: "Compra cancelada com sucesso." });
+      await loadPurchases();
+    } catch (cancelError) {
+      setNotice({ tone: "error", message: cancelError instanceof Error ? cancelError.message : "Não foi possível cancelar a compra." });
+    } finally {
+      setCompraEmAndamento(null);
+    }
   }
 
   async function handleRestore(purchase: Purchase) {
+    if (compraEmAndamento) return;
     const confirmed = window.confirm("Restaurar esta compra vai reativar a entrada de estoque vinculada. Confirmar?");
     if (!confirmed) return;
-    await restorePurchase(purchase.id);
-    setNotice({ tone: "success", message: "Compra restaurada com sucesso." });
-    await loadPurchases();
+    setCompraEmAndamento(purchase.id);
+    try {
+      await restorePurchase(purchase.id);
+      setNotice({ tone: "success", message: "Compra restaurada com sucesso." });
+      await loadPurchases();
+    } catch (restoreError) {
+      setNotice({ tone: "error", message: restoreError instanceof Error ? restoreError.message : "Não foi possível restaurar a compra." });
+    } finally {
+      setCompraEmAndamento(null);
+    }
   }
 
   async function handleSupplierPositionPdf() {
