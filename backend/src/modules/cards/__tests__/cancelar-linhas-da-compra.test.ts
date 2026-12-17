@@ -41,6 +41,7 @@ describe("cancelarLinhasDaCompra", () => {
     t.creditCardStatement.findFirst.mockResolvedValue(aberta);
     const r = await cancelarLinhasDaCompra(t, "p1", "u1");
     expect(r).toEqual({ removidas: 1, estornos: 1 });
+    expect(t.creditCardStatement.findFirst.mock.calls[0][0].where).toMatchObject({ competenceYear: 2026, competenceMonth: 10 });
     // a parcela da fatura paga NÃO é apagada
     expect(t.creditCardStatementItem.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["i2"] } } });
     const dados = t.creditCardStatementAdjustment.create.mock.calls[0][0].data;
@@ -49,13 +50,20 @@ describe("cancelarLinhasDaCompra", () => {
     expect(dados.description).toMatch(/Estorno.*Anuidade.*1\/3/);
   });
 
-  test("sem fatura aberta depois, cria a do mês seguinte à última", async () => {
+  test("fatura do mês seguinte ainda não existe: cria essa, sem pular para meses mais distantes", async () => {
     t.creditCardStatementItem.findMany.mockResolvedValue([linha("i1", 1, fatura("s12", 12, "CLOSED"))]);
-    t.creditCardStatement.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(fatura("s12", 12, "CLOSED"));
+    t.creditCardStatement.findFirst.mockResolvedValue(null);
     t.creditCardStatement.create.mockResolvedValue(fatura("novo", 1, "OPEN", 2027));
     await cancelarLinhasDaCompra(t, "p1", "u1");
     expect(t.creditCardStatement.create.mock.calls[0][0].data).toMatchObject({ competenceYear: 2027, competenceMonth: 1, status: "OPEN" });
     expect(t.creditCardStatementAdjustment.create.mock.calls[0][0].data.statementId).toBe("novo");
+  });
+
+  test("mês seguinte também fechado: avança para o próximo", async () => {
+    t.creditCardStatementItem.findMany.mockResolvedValue([linha("i1", 1, fatura("s9", 9, "PAID"))]);
+    t.creditCardStatement.findFirst.mockResolvedValueOnce(fatura("s10", 10, "CLOSED")).mockResolvedValueOnce(fatura("s11", 11, "OPEN"));
+    await cancelarLinhasDaCompra(t, "p1", "u1");
+    expect(t.creditCardStatementAdjustment.create.mock.calls[0][0].data.statementId).toBe("s11");
   });
 
   test("recalcula o total da fatura que recebeu o estorno", async () => {

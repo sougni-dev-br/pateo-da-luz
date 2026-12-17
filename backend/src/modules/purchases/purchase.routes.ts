@@ -2915,6 +2915,10 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
     response.status(404).json({ message: "Compra nao encontrada." });
     return;
   }
+  if (previous.status === "CANCELLED") {
+    response.status(409).json({ message: "Esta compra ja esta cancelada." });
+    return;
+  }
   const doParcelamento = await parcelamentoDaCompra(request.params.id);
   if (doParcelamento) {
     response.status(409).json({ message: mensagemCompraDeParcelamento(doParcelamento, "cancelar") });
@@ -3122,6 +3126,15 @@ purchaseRouter.patch("/:id/restore", async (request, response) => {
   const doParcelamento = await parcelamentoDaCompra(request.params.id);
   if (doParcelamento) {
     response.status(409).json({ message: mensagemCompraDeParcelamento(doParcelamento, "restaurar") });
+    return;
+  }
+  if (previous.status !== "CANCELLED") {
+    response.status(409).json({ message: "Esta compra nao esta cancelada." });
+    return;
+  }
+  // Linha que ficou em fatura fechada/paga nao pode ser apagada e recriada em outro mes ao restaurar.
+  if ((await faturasTravadasDaCompra(request.params.id)).length > 0) {
+    response.status(409).json({ message: "Esta compra tem parcela em fatura fechada ou paga. Reabra a fatura (com justificativa) antes de restaurar a compra." });
     return;
   }
   // Parcelas de fatura fechada/paga ficaram na fatura e ganharam credito de estorno ao cancelar:

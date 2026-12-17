@@ -674,39 +674,34 @@ export function marcaDeEstornoDeCancelamento(purchaseId: string): string {
 const FATURA_TRAVADA = ["CLOSED", "PAID"];
 const FATURA_EDITAVEL = ["OPEN", "CHECKED"] as const;
 
-// Primeira fatura ainda editável do cartão depois da que travou; se não houver, abre a do mês seguinte à última.
+// Fatura onde o banco mostra o estorno: a do mês seguinte à que travou; se ela também estiver
+// fechada/paga, a seguinte, e assim por diante. A que não existir ainda é criada.
 async function faturaParaEstorno(tx: Prisma.TransactionClient, travada: { creditCardId: string; competenceYear: number; competenceMonth: number }, cartao: CardRow) {
-  const depois = await tx.creditCardStatement.findFirst({
-    where: {
-      creditCardId: travada.creditCardId,
-      status: { in: [...FATURA_EDITAVEL] },
-      OR: [
-        { competenceYear: { gt: travada.competenceYear } },
-        { competenceYear: travada.competenceYear, competenceMonth: { gt: travada.competenceMonth } }
-      ]
-    },
-    orderBy: [{ competenceYear: "asc" }, { competenceMonth: "asc" }]
-  });
-  if (depois) return depois;
-  const ultima = await tx.creditCardStatement.findFirst({
-    where: { creditCardId: travada.creditCardId },
-    orderBy: [{ competenceYear: "desc" }, { competenceMonth: "desc" }]
-  });
-  const base = ultima ?? travada;
-  const { ano, mes } = competenciaDepois(base.competenceYear, base.competenceMonth, 1);
-  const periodo = periodoDaCompetencia(cartao, ano, mes);
-  return tx.creditCardStatement.create({
-    data: {
-      id: crypto.randomUUID(),
-      creditCardId: travada.creditCardId,
-      competenceYear: ano,
-      competenceMonth: mes,
-      closingDate: periodo.closingDate,
-      dueDate: periodo.dueDate,
-      status: "OPEN",
-      name: `Fatura ${cartao.name} ${String(mes).padStart(2, "0")}/${ano}`
+  for (let meses = 1; meses <= 12; meses += 1) {
+    const { ano, mes } = competenciaDepois(travada.competenceYear, travada.competenceMonth, meses);
+    const existente = await tx.creditCardStatement.findFirst({
+      where: { creditCardId: travada.creditCardId, competenceYear: ano, competenceMonth: mes },
+      orderBy: { createdAt: "asc" }
+    });
+    if (existente) {
+      if ((FATURA_EDITAVEL as readonly string[]).includes(existente.status)) return existente;
+      continue;
     }
-  });
+    const periodo = periodoDaCompetencia(cartao, ano, mes);
+    return tx.creditCardStatement.create({
+      data: {
+        id: crypto.randomUUID(),
+        creditCardId: travada.creditCardId,
+        competenceYear: ano,
+        competenceMonth: mes,
+        closingDate: periodo.closingDate,
+        dueDate: periodo.dueDate,
+        status: "OPEN",
+        name: `Fatura ${cartao.name} ${String(mes).padStart(2, "0")}/${ano}`
+      }
+    });
+  }
+  throw new Error("Nao ha fatura aberta nos proximos 12 meses para receber o estorno.");
 }
 
 /**

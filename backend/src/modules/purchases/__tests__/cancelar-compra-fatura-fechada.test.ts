@@ -79,3 +79,27 @@ test("restaurar recusa quando o cancelamento deixou estorno lançado na fatura",
   expect(r.body.message).toMatch(/estorno/i);
   expect(db.$transaction).not.toHaveBeenCalled();
 });
+
+test("cancelar compra já cancelada é recusado (não duplica estorno nem mexe no estoque)", async () => {
+  db.$queryRaw.mockImplementation(async (...c: unknown[]) => {
+    const s = sqlDe(c);
+    if (s.includes('FROM "Purchase" p')) return [{ id: "p1", purchaseDate: "2026-09-10", receivedAt: null, status: "CANCELLED", items: [] }];
+    return [];
+  });
+  const r = await request(app).patch("/purchases/p1/cancel").send({ reason: "de novo" });
+  expect(r.status).toBe(409);
+  expect(r.body.message).toMatch(/ja esta cancelada/i);
+  expect(db.$transaction).not.toHaveBeenCalled();
+});
+
+test("restaurar compra que não está cancelada é recusado (não duplica estoque nem linhas)", async () => {
+  db.$queryRaw.mockImplementation(async (...c: unknown[]) => {
+    const s = sqlDe(c);
+    if (s.includes('FROM "Purchase"')) return [{ id: "p1", purchaseDate: "2026-09-10", receivedAt: null, status: "ACTIVE" }];
+    return [];
+  });
+  const r = await request(app).patch("/purchases/p1/restore").send({});
+  expect(r.status).toBe(409);
+  expect(r.body.message).toMatch(/nao esta cancelada/i);
+  expect(db.$transaction).not.toHaveBeenCalled();
+});
