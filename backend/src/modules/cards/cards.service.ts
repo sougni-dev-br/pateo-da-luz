@@ -734,8 +734,25 @@ async function faturaParaEstorno(tx: Prisma.TransactionClient, travada: { credit
 }
 
 /**
- * Cancelar uma compra no cartão: as parcelas que estão em fatura aberta somem; as que já estão em
- * fatura fechada ou paga ficam (o banco cobrou) e ganham um crédito de estorno, no mesmo cartão
+ * A linha já foi cobrada pelo banco quando a fatura está fechada/paga/conferida, quando a própria
+ * linha foi conferida ou quando a data de fechamento já passou: o estorno vem na fatura seguinte,
+ * então a linha fica onde está e o crédito entra depois.
+ */
+export function jaCobradaNaFatura(
+  linha: { checked?: boolean | null; statement: { status: string; closingDate?: Date | string | null } },
+  hoje: Date = new Date()
+): boolean {
+  if (FATURA_TRAVADA.includes(linha.statement.status) || linha.statement.status === "CHECKED") return true;
+  if (linha.checked) return true;
+  const fechamento = linha.statement.closingDate ? new Date(linha.statement.closingDate) : null;
+  if (!fechamento || Number.isNaN(fechamento.getTime())) return false;
+  const inicioDeHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  return fechamento.getTime() < inicioDeHoje.getTime();
+}
+
+/**
+ * Cancelar uma compra no cartão: as parcelas que o banco ainda não cobrou somem; as que já foram
+ * cobradas (fatura fechada, paga ou conferida) ficam e ganham um crédito de estorno, no mesmo cartão
  * físico/virtual, na próxima fatura aberta — que é onde o banco vai mostrar o estorno.
  */
 export async function cancelarLinhasDaCompra(
@@ -748,8 +765,8 @@ export async function cancelarLinhasDaCompra(
     include: { statement: { include: { creditCard: true } } },
     orderBy: [{ installment: "asc" }, { createdAt: "asc" }]
   });
-  const travadas = linhas.filter((linha) => FATURA_TRAVADA.includes(linha.statement.status));
-  const livres = linhas.filter((linha) => !FATURA_TRAVADA.includes(linha.statement.status));
+  const travadas = linhas.filter((linha) => jaCobradaNaFatura(linha));
+  const livres = linhas.filter((linha) => !jaCobradaNaFatura(linha));
 
   if (livres.length > 0) {
     await tx.creditCardStatementItem.deleteMany({ where: { id: { in: livres.map((linha) => linha.id) } } });
