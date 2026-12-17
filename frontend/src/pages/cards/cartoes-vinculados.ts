@@ -15,6 +15,13 @@ export function rotuloDoFinal(final: FinalParaTela): string {
   return `${final.label} ·· ${final.last4Digits}`;
 }
 
+/** Texto da opção de um cartão num <select>: "Tipo — Nome ·· 1234", sem repetir o tipo quando o nome já o traz. */
+export function opcaoDoFinal(final: FinalParaTela): string {
+  const tipo = tipoDoFinal(final.kind);
+  const rotulo = rotuloDoFinal(final);
+  return rotulo.toLowerCase().startsWith(tipo.toLowerCase()) ? rotulo : `${tipo} — ${rotulo}`;
+}
+
 export function filtrarLinhas<T extends { cardFinalId: string | null }>(linhas: T[], filtro: FiltroDeCartao): T[] {
   if (filtro === "todos") return linhas;
   if (filtro === "sem") return linhas.filter((linha) => !linha.cardFinalId);
