@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../../config/database.js", () => ({ prisma: {} }));
 
-import { cancelarLinhasDaCompra, marcaDeEstornoDeCancelamento } from "../cards.service.js";
+import { cancelarLinhasDaCompra, jaCobradaNaFatura, marcaDeEstornoDeCancelamento } from "../cards.service.js";
 
 const cartao = { id: "c1", name: "Cartão", bankName: "Banco", last4Digits: "1111", closingDay: 5, dueDay: 18 };
 const fatura = (id: string, mes: number, status: string, ano = 2026) =>
@@ -26,8 +26,8 @@ const t = tx as any;
 beforeEach(() => vi.clearAllMocks());
 
 describe("cancelarLinhasDaCompra", () => {
-  test("parcelas em fatura aberta são removidas, sem estorno", async () => {
-    t.creditCardStatementItem.findMany.mockResolvedValue([linha("i1", 1, fatura("s9", 9, "OPEN")), linha("i2", 2, fatura("s10", 10, "CHECKED"))]);
+  test("parcelas em fatura aberta, não conferidas e antes do fechamento, são removidas, sem estorno", async () => {
+    t.creditCardStatementItem.findMany.mockResolvedValue([linha("i1", 1, fatura("s9", 9, "OPEN")), linha("i2", 2, fatura("s10", 10, "OPEN"))]);
     const r = await cancelarLinhasDaCompra(t, "p1", "u1");
     expect(r).toEqual({ removidas: 2, estornos: 0 });
     expect(t.creditCardStatementItem.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["i1", "i2"] } } });
@@ -72,5 +72,37 @@ describe("cancelarLinhasDaCompra", () => {
     t.creditCardStatement.findFirst.mockResolvedValue(aberta);
     await cancelarLinhasDaCompra(t, "p1", "u1");
     expect(t.creditCardStatement.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "s10" } }));
+  });
+});
+
+describe("jaCobradaNaFatura", () => {
+  const hoje = new Date(2026, 11, 17);
+  test("fatura conferida, fechada ou paga já foi cobrada", () => {
+    for (const status of ["CHECKED", "CLOSED", "PAID"]) expect(jaCobradaNaFatura({ statement: { status } }, hoje)).toBe(true);
+  });
+  test("linha conferida já foi cobrada, mesmo com a fatura aberta", () => {
+    expect(jaCobradaNaFatura({ checked: true, statement: { status: "OPEN" } }, hoje)).toBe(true);
+  });
+  test("fechamento já passou: o banco já cobrou", () => {
+    expect(jaCobradaNaFatura({ statement: { status: "OPEN", closingDate: new Date(2026, 11, 5) } }, hoje)).toBe(true);
+  });
+  test("fatura aberta com fechamento no futuro ou hoje: ainda não cobrou", () => {
+    expect(jaCobradaNaFatura({ statement: { status: "OPEN", closingDate: new Date(2027, 0, 5) } }, hoje)).toBe(false);
+    expect(jaCobradaNaFatura({ statement: { status: "OPEN", closingDate: new Date(2026, 11, 17) } }, hoje)).toBe(false);
+  });
+});
+
+describe("compra cancelada que estava na fatura de dezembro conferida", () => {
+  test("a linha de R$ 72 fica em dezembro e o estorno entra em janeiro", async () => {
+    const dezembro = { ...fatura("s12", 12, "CHECKED"), closingDate: new Date(2026, 11, 5) };
+    const janeiro = fatura("s1", 1, "OPEN", 2027);
+    t.creditCardStatementItem.findMany.mockResolvedValue([{ ...linha("i1", 1, dezembro, 72), totalInstallments: null, installment: null, checked: true }]);
+    t.creditCardStatement.findFirst.mockResolvedValue(janeiro);
+    const r = await cancelarLinhasDaCompra(t, "p1", "u1");
+    expect(r).toEqual({ removidas: 0, estornos: 1 });
+    expect(t.creditCardStatementItem.deleteMany).not.toHaveBeenCalled();
+    const dados = t.creditCardStatementAdjustment.create.mock.calls[0][0].data;
+    expect(dados.statementId).toBe("s1");
+    expect(Number(dados.amount)).toBe(-72);
   });
 });

@@ -1686,7 +1686,7 @@ export function Purchases({ user }: { user: AppUser }) {
     const confirmMessage = purchase.cycleStatus != null
       ? "Esta compra pertence a um ciclo de fornecedor. Ao cancelar, os títulos gerados ainda em aberto também serão cancelados e o ciclo será encerrado. Confirmar?"
       : purchase.creditCardId
-        ? "Cancelar esta compra vai estornar a entrada de estoque vinculada. No cartão, as parcelas em fatura aberta saem da fatura; as que já estão em fatura fechada ou paga continuam lá e ganham um crédito de estorno na próxima fatura aberta. Confirmar?"
+        ? "Cancelar esta compra vai estornar a entrada de estoque vinculada. No cartão, as parcelas que o banco ainda não cobrou saem da fatura; as já cobradas (fatura fechada, paga ou conferida) continuam lá e ganham um crédito de estorno na próxima fatura aberta. Confirmar?"
         : "Cancelar esta compra vai estornar a entrada de estoque vinculada. Confirmar?";
     if (!window.confirm(confirmMessage)) return;
     setCompraEmAndamento(purchase.id);

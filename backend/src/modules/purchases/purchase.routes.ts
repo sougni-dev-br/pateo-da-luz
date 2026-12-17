@@ -3103,7 +3103,7 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
   const paidAmountKept = Number(pagas?.total ?? 0);
 
   const avisoDeEstorno = linhasDaFatura.estornos > 0
-    ? `${linhasDaFatura.estornos} parcela(s) ja estavam em fatura fechada ou paga e continuam la; um credito de estorno foi lancado na proxima fatura aberta do cartao.`
+    ? `${linhasDaFatura.estornos} parcela(s) ja tinham sido cobradas na fatura (fechada, paga ou conferida) e continuam la; um credito de estorno foi lancado na proxima fatura aberta do cartao.`
     : undefined;
   const warning = installmentsPaidKept > 0
     ? `A compra foi cancelada, mas ${installmentsPaidKept} titulo(s) ja pago(s) somando R$ ${paidAmountKept.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} continuam lancados. O dinheiro saiu e a despesa nao esta mais no DRE — estorne a baixa em Contas a Pagar se for o caso.`
