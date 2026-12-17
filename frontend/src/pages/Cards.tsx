@@ -103,6 +103,8 @@ export function Cards({ user }: CardsProps) {
   const [reallocateReason, setReallocateReason] = useState("");
   // Compra parcelada que entrou no mês errado: o mais comum é mover todas as parcelas juntas.
   const [reallocateTodas, setReallocateTodas] = useState(false);
+  const [reallocateMeses, setReallocateMeses] = useState<1 | -1>(1);
+  const [reallocating, setReallocating] = useState(false);
   const [reallocateTargets, setReallocateTargets] = useState<CreditCardStatement[] | null>(null);
   const [openStatementMode, setOpenStatementMode] = useState<"review" | null>(null);
   const itemsSectionRef = useRef<HTMLDivElement | null>(null);
@@ -477,6 +479,7 @@ export function Cards({ user }: CardsProps) {
     setReallocateTargetId("");
     setReallocateReason("");
     setReallocateTodas(Boolean(item.purchaseId) && (item.totalInstallments ?? 1) > 1);
+    setReallocateMeses(1);
     setReallocateTargets(null);
     try {
       const all = await getCardStatements({ creditCardId: statementDetail.creditCardId });
@@ -495,11 +498,13 @@ export function Cards({ user }: CardsProps) {
   async function submitReallocation() {
     if (!reallocateItem || reallocateReason.trim().length < 5) return;
     if (!reallocateTodas && !reallocateTargetId) return;
+    if (reallocating) return;
+    setReallocating(true);
     try {
       let mensagem = "Item realocado com sucesso.";
       if (reallocateTodas && reallocateItem.purchaseId) {
-        const resultado = await shiftPurchaseInstallments(reallocateItem.purchaseId, { meses: 1, reason: reallocateReason.trim() });
-        mensagem = `${resultado.movidas} parcela(s) da compra movida(s) para o mês seguinte.`;
+        const resultado = await shiftPurchaseInstallments(reallocateItem.purchaseId, { meses: reallocateMeses, reason: reallocateReason.trim() });
+        mensagem = `${resultado.movidas} parcela(s) da compra movida(s) para o mês ${reallocateMeses > 0 ? "seguinte" : "anterior"}.`;
       } else {
         await reallocateCardStatementItem(reallocateItem.id, {
           targetStatementId: reallocateTargetId,
@@ -514,6 +519,8 @@ export function Cards({ user }: CardsProps) {
       await load();
     } catch (error) {
       setNotice({ tone: "error", message: error instanceof Error ? error.message : "Erro ao realocar item." });
+    } finally {
+      setReallocating(false);
     }
   }
 
@@ -764,7 +771,9 @@ export function Cards({ user }: CardsProps) {
                 </span>
                 <ArrowRightLeft size={16} className="realocar-flow-arrow" />
                 <span className="realocar-flow-dest">
-                  Para: {reallocateTargetId
+                  Para: {reallocateTodas
+                    ? (() => { const total = statementDetail.competenceYear * 12 + statementDetail.competenceMonth - 1 + reallocateMeses; return `${String((total % 12) + 1).padStart(2, "0")}/${Math.floor(total / 12)}`; })()
+                    : reallocateTargetId
                     ? (() => { const s = (reallocateTargets ?? []).find(t => t.id === reallocateTargetId); return s ? `${String(s.competenceMonth).padStart(2, "0")}/${s.competenceYear}` : "—"; })()
                     : "aguardando seleção"}
                 </span>
@@ -775,10 +784,17 @@ export function Cards({ user }: CardsProps) {
               <fieldset className="subsection realocar-modo">
                 <legend>O que mover?</legend>
                 <label>
-                  <input type="radio" name="realocar-modo" checked={reallocateTodas} onChange={() => setReallocateTodas(true)} />
+                  <input type="radio" name="realocar-modo" checked={reallocateTodas && reallocateMeses === 1} onChange={() => { setReallocateTodas(true); setReallocateMeses(1); }} />
                   <span>
                     <strong>Todas as {reallocateItem.totalInstallments} parcelas da compra, 1 mês para frente</strong>
                     <small>Cada parcela vai para a fatura do mês seguinte à que está hoje. A fatura que ainda não existir é criada.</small>
+                  </span>
+                </label>
+                <label>
+                  <input type="radio" name="realocar-modo" checked={reallocateTodas && reallocateMeses === -1} onChange={() => { setReallocateTodas(true); setReallocateMeses(-1); }} />
+                  <span>
+                    <strong>Todas as {reallocateItem.totalInstallments} parcelas da compra, 1 mês para trás</strong>
+                    <small>Cada parcela vai para a fatura do mês anterior à que está hoje. A fatura que ainda não existir é criada.</small>
                   </span>
                 </label>
                 <label>
@@ -834,10 +850,10 @@ export function Cards({ user }: CardsProps) {
               <button
                 className="primary-button"
                 type="button"
-                disabled={(!reallocateTodas && !reallocateTargetId) || reallocateReason.trim().length < 5}
+                disabled={reallocating || (!reallocateTodas && !reallocateTargetId) || reallocateReason.trim().length < 5}
                 onClick={() => void submitReallocation()}
               >
-                <ArrowRightLeft size={16} /> {reallocateTodas ? `Mover as ${reallocateItem.totalInstallments} parcelas` : "Confirmar realocação"}
+                <ArrowRightLeft size={16} /> {reallocating ? "Movendo…" : reallocateTodas ? `Mover as ${reallocateItem.totalInstallments} parcelas` : "Confirmar realocação"}
               </button>
             </div>
           </div>

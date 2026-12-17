@@ -1307,14 +1307,17 @@ cardsRouter.patch("/statements/:id/items/:itemId/check", async (request, respons
 
 // A compra entrou na fatura errada (o banco a lancou so no mes seguinte): todas as parcelas andam
 // juntas, cada uma para a fatura `meses` meses a frente da que esta. Cria a fatura que faltar.
+// Compra em 12x mexe em 12 linhas e ~13 faturas (lock + soma + total cada): passa dos 5 s padrão do Prisma.
+const PRAZO_TRANSACAO_MOVER_PARCELAS = { maxWait: 15000, timeout: 60000 };
+
 cardsRouter.post("/purchases/:purchaseId/shift-installments", async (request, response) => {
   const user = await requireRole(request, response, ["ADMIN", "GESTAO_COMPLETA"]);
   if (!user) return;
 
   const meses = Number(request.body.meses ?? 1);
   const reason = String(request.body.reason ?? "").trim();
-  if (!Number.isInteger(meses) || meses < 1 || meses > 3) {
-    response.status(400).json({ message: "Informe de 1 a 3 meses." });
+  if (!Number.isInteger(meses) || meses === 0 || Math.abs(meses) > 3) {
+    response.status(400).json({ message: "Informe de 1 a 3 meses, para frente ou para trás." });
     return;
   }
   if (reason.length < 5) {
@@ -1391,10 +1394,15 @@ cardsRouter.post("/purchases/:purchaseId/shift-installments", async (request, re
     }
     // Totais das faturas mexidas; conferida que deixou de bater com o extrato volta para Aberta.
     await recalcularEReabrir(tx, afetadas);
-  });
+  }, PRAZO_TRANSACAO_MOVER_PARCELAS);
   } catch (error) {
-    if ((error as { code?: string })?.code === "P2002") {
+    const codigo = (error as { code?: string })?.code;
+    if (codigo === "P2002") {
       response.status(409).json({ message: "Outra operacao criou a fatura de destino ao mesmo tempo. Tente de novo." });
+      return;
+    }
+    if (codigo === "P2028") {
+      response.status(503).json({ message: "A operação demorou mais que o esperado e foi desfeita; nada foi movido. Tente de novo." });
       return;
     }
     throw error;
