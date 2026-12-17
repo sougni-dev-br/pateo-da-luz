@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCardFinalSugerido, type CreditCard } from "../../api/client";
-import { rotuloDoFinal, tipoDoFinal } from "./cartoes-vinculados";
+import { opcaoDoFinal, rotuloDoFinal, tipoDoFinal } from "./cartoes-vinculados";
 
 type Props = {
   cartao: CreditCard | undefined;
@@ -43,7 +43,7 @@ export function CartaoDaCompra({ cartao, fornecedor, valor, onChange }: Props) {
       <select value={valor} onChange={(event) => onChange(event.target.value)}>
         <option value="">Não sei / definir depois na fatura</option>
         {finais.map((final) => (
-          <option key={final.id} value={final.id}>{tipoDoFinal(final.kind)} — {rotuloDoFinal(final)}</option>
+          <option key={final.id} value={final.id}>{opcaoDoFinal(final)}</option>
         ))}
       </select>
       {sugestao && !valor && (

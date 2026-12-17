@@ -4,7 +4,7 @@ import type { CreditCardFinal, CreditCardStatementDetail } from "../../api/clien
 import { Button, Money } from "../../design-system";
 import { Dialog } from "../../components/ui/Dialog";
 import { formatDate } from "../../utils/format";
-import { rotuloDoFinal, tipoDoFinal } from "./cartoes-vinculados";
+import { opcaoDoFinal, tipoDoFinal } from "./cartoes-vinculados";
 import "./creditos-da-fatura.css";
 
 type Ajuste = NonNullable<CreditCardStatementDetail["adjustments"]>[number];
@@ -105,7 +105,7 @@ export function CreditosDaFatura({ detalhe, editavel, finais, onAdicionar, onRem
                       onChange={(event) => void onTrocarCartao(ajuste, event.target.value || null)}
                     >
                       <option value="">Fatura toda (fora dos cartões)</option>
-                      {finais.map((final) => <option key={final.id} value={final.id}>{tipoDoFinal(final.kind)} — {rotuloDoFinal(final)}</option>)}
+                      {finais.map((final) => <option key={final.id} value={final.id}>{opcaoDoFinal(final)}</option>)}
                     </select>
                   </label>
                 ) : (
@@ -215,7 +215,7 @@ export function CreditosDaFatura({ detalhe, editavel, finais, onAdicionar, onRem
               Cartão
               <select value={form.cardFinalId ?? ""} onChange={(event) => setForm({ ...form, cardFinalId: event.target.value || null })}>
                 <option value="">Fatura toda (fora dos cartões)</option>
-                {finais.map((final) => <option key={final.id} value={final.id}>{tipoDoFinal(final.kind)} — {rotuloDoFinal(final)}</option>)}
+                {finais.map((final) => <option key={final.id} value={final.id}>{opcaoDoFinal(final)}</option>)}
               </select>
               <small>Escolha um cartão só se o extrato <strong>desse cartão</strong> já inclui o crédito. Se o crédito aparece só no total da fatura, deixe "Fatura toda".</small>
             </label>

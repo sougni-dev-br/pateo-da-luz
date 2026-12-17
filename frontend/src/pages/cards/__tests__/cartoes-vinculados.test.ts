@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buscarLinhas, filtrarLinhas, ordenarLinhas, rotuloDoFinal, tipoDoFinal, transicaoDeSelecao } from "../cartoes-vinculados";
+import { buscarLinhas, filtrarLinhas, ordenarLinhas, opcaoDoFinal, rotuloDoFinal, tipoDoFinal, transicaoDeSelecao } from "../cartoes-vinculados";
 
 const finais = [
   { id: "f1", label: "Físico", last4Digits: "1111", kind: "PHYSICAL" },
@@ -79,5 +79,15 @@ describe("ordenarLinhas", () => {
     const copia = [...base];
     ordenarLinhas(base, "data");
     expect(base).toEqual(copia);
+  });
+});
+
+describe("opcaoDoFinal (texto da opção nos seletores)", () => {
+  it("não repete o tipo quando o nome do cartão já começa por ele", () => {
+    expect(opcaoDoFinal({ id: "v", label: "Virtual", last4Digits: "2222", kind: "VIRTUAL" })).toBe("Virtual ·· 2222");
+    expect(opcaoDoFinal({ id: "f", label: "Físico", last4Digits: "1111", kind: "PHYSICAL" })).toBe("Físico ·· 1111");
+  });
+  it("acrescenta o tipo quando o nome é outro", () => {
+    expect(opcaoDoFinal({ id: "v", label: "Cartão da loja", last4Digits: "2222", kind: "VIRTUAL" })).toBe("Virtual — Cartão da loja ·· 2222");
   });
 });
