@@ -125,6 +125,32 @@ describe("mover todas as parcelas da compra para o mês seguinte", () => {
     expect((await request(app).post("/cards/purchases/p1/shift-installments").send({ meses: 1, reason: "x" })).status).toBe(400);
     expect((await request(app).post("/cards/purchases/p1/shift-installments").send({ meses: 0, reason: "motivo válido" })).status).toBe(400);
     expect((await request(app).post("/cards/purchases/p1/shift-installments").send({ meses: 9, reason: "motivo válido" })).status).toBe(400);
+    expect((await request(app).post("/cards/purchases/p1/shift-installments").send({ meses: -9, reason: "motivo válido" })).status).toBe(400);
+  });
+
+  test("volta as parcelas um mês (meses = -1): cada parcela vai para a fatura do mês anterior", async () => {
+    const junho = fatura("s6", 6);
+    db.creditCardStatement.findFirst.mockImplementation(async ({ where }: { where: { competenceMonth: number } }) =>
+      ({ 6: junho, 7: julho, 8: agosto } as Record<number, unknown>)[where.competenceMonth] ?? null);
+    const r = await request(app).post("/cards/purchases/p1/shift-installments").send({ meses: -1, reason: "compra de 06/12 entra na fatura de 12" });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ movidas: 3, meses: -1 });
+    const chamadas = tx.creditCardStatementItem.update.mock.calls.map((c) => [c[0].where.id, c[0].data.statementId]);
+    expect(chamadas).toEqual([["i1", "s6"], ["i2", "s7"], ["i3", "s8"]]);
+  });
+
+  test("a transação tem prazo folgado (compra com 12 parcelas passa dos 5 s padrão do Prisma)", async () => {
+    await request(app).post("/cards/purchases/p1/shift-installments").send({ meses: 1, reason: "banco lançou a compra só em agosto" });
+    const opcoes = db.$transaction.mock.calls[0][1];
+    expect(opcoes?.timeout).toBeGreaterThanOrEqual(30000);
+    expect(opcoes?.maxWait).toBeGreaterThanOrEqual(10000);
+  });
+
+  test("estouro de tempo da transação responde erro claro, sem ficar pendurado", async () => {
+    db.$transaction.mockRejectedValueOnce(Object.assign(new Error("Transaction already closed"), { code: "P2028" }));
+    const r = await request(app).post("/cards/purchases/p1/shift-installments").send({ meses: 1, reason: "banco lançou a compra só em agosto" });
+    expect(r.status).toBe(503);
+    expect(r.body.message).toMatch(/demorou/i);
   });
 
   test("compra sem linhas em fatura dá 404", async () => {
