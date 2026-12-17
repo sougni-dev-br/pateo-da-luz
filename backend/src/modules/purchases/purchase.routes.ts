@@ -24,7 +24,7 @@ import { gravarConversaoDoItemDeCompra, recordPurchaseInventoryEntry } from "../
 import { detectarEmbalagem, normalizarUnidade } from "../../shared/unidades/conversao.js";
 import { fatorSugeridoPeloPreco, linhasSuspeitas, pareceEmbalagem, precoDeReferencia, precoNaContagem, precoNormal, validarEmbalagem } from "./revisao-embalagem.js";
 import { faturasTravadasDaCompra, mensagemDeFaturaTravada } from "./fatura-travada.js";
-import { DeslocamentoDeFaturaError, guardarSnapshotDasLinhas, reconstruirLinhasDaCompra, removeCardStatementItemsForPurchase, syncCardStatementItemForPurchase, syncCardStatementItemsForPurchase } from "../cards/cards.service.js";
+import { DeslocamentoDeFaturaError, cancelarLinhasDaCompra, guardarSnapshotDasLinhas, marcaDeEstornoDeCancelamento, reconstruirLinhasDaCompra, removeCardStatementItemsForPurchase, syncCardStatementItemForPurchase, syncCardStatementItemsForPurchase } from "../cards/cards.service.js";
 import { addPurchaseToCycle, findOrCreateOpenCycle, updatePurchaseInCycle } from "../suppliers/supplier-billing-cycle.service.js";
 import { REIMBURSEMENT_PAYMENT_TYPE, REIMBURSEMENT_SOURCE, ReimbursementError } from "../reimbursements/reimbursement-rules.js";
 import { fornecedorDoFuncionario, reabrirReembolsoDoAgregador, retirarCompraCancelada, sincronizarCompraNoReembolso, validarQuemPagou } from "../reimbursements/reimbursement.service.js";
@@ -2915,6 +2915,10 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
     response.status(404).json({ message: "Compra nao encontrada." });
     return;
   }
+  if (previous.status === "CANCELLED") {
+    response.status(409).json({ message: "Esta compra ja esta cancelada." });
+    return;
+  }
   const doParcelamento = await parcelamentoDaCompra(request.params.id);
   if (doParcelamento) {
     response.status(409).json({ message: mensagemCompraDeParcelamento(doParcelamento, "cancelar") });
@@ -2925,15 +2929,6 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
     : parseDate(previous.purchaseDate);
   if (cancellationCompetenceDate) {
     await assertPeriodWritableForDate(cancellationCompetenceDate, "Cancelamento de compra");
-  }
-
-  // Cancelar apaga as linhas da compra nas faturas. Em fatura fechada ou paga o
-  // titulo nao acompanha, e como ele nao entra no DRE, o dinheiro sairia do caixa
-  // sem despesa nenhuma. Recusado: a fatura precisa ser reaberta antes.
-  const recusaDeFatura = mensagemDeFaturaTravada(await faturasTravadasDaCompra(request.params.id), "cancelar");
-  if (recusaDeFatura) {
-    response.status(409).json({ message: recusaDeFatura });
-    return;
   }
 
   class CycleBlockedError extends Error {
@@ -3073,9 +3068,10 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
 
   await adjustStockForPurchase(request.params.id, -1);
   // As linhas vao sumir da fatura: guarda antes quantas parcelas eram e em qual cartao, para a restauracao.
-  await prisma.$transaction(async (tx) => {
+  // Parcela em fatura aberta some; a que ja esta em fatura fechada/paga fica e vira credito de estorno.
+  const linhasDaFatura = await prisma.$transaction(async (tx) => {
     await guardarSnapshotDasLinhas(tx, request.params.id);
-    await removeCardStatementItemsForPurchase(request.params.id, tx);
+    return cancelarLinhasDaCompra(tx, request.params.id, admin.id);
   });
 
   // Parcela paga sobrevive ao cancelamento de proposito (ver comentario acima),
@@ -3092,16 +3088,20 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
   const installmentsPaidKept = Number(pagas?.n ?? 0);
   const paidAmountKept = Number(pagas?.total ?? 0);
 
+  const avisoDeEstorno = linhasDaFatura.estornos > 0
+    ? `${linhasDaFatura.estornos} parcela(s) ja estavam em fatura fechada ou paga e continuam la; um credito de estorno foi lancado na proxima fatura aberta do cartao.`
+    : undefined;
   const warning = installmentsPaidKept > 0
     ? `A compra foi cancelada, mas ${installmentsPaidKept} titulo(s) ja pago(s) somando R$ ${paidAmountKept.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} continuam lancados. O dinheiro saiu e a despesa nao esta mais no DRE — estorne a baixa em Contas a Pagar se for o caso.`
     : undefined;
+  const avisos = [warning, avisoDeEstorno].filter(Boolean).join(" ") || undefined;
   await auditLog({
     userId: admin.id,
     action: Boolean((previous as Record<string, unknown>).isSmallExpense) ? "CANCEL_SMALL_EXPENSE" : "CANCEL_PURCHASE",
     entity: "Purchase",
     entityId: request.params.id,
     previousValue: previous,
-    newValue: { status: "CANCELLED", reason, installmentsCancelled, installmentsPaidKept, paidAmountKept, cyclesReopened, reimbursementsReopened },
+    newValue: { status: "CANCELLED", reason, installmentsCancelled, installmentsPaidKept, paidAmountKept, cyclesReopened, reimbursementsReopened, estornosLancados: linhasDaFatura.estornos },
     ipAddress: requestIp(request),
     userAgent: String(request.headers["user-agent"] ?? "")
   });
@@ -3109,7 +3109,7 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
   await recalcularPedidosDaCompra(request.params.id).catch((error: unknown) => {
     console.error("[pedido-vinculo] recalculo apos %s falhou", "cancelar", error);
   });
-  response.json({ id: request.params.id, status: "CANCELLED", installmentsCancelled, installmentsPaidKept, paidAmountKept, cyclesReopened, reimbursementsReopened, warning });
+  response.json({ id: request.params.id, status: "CANCELLED", installmentsCancelled, installmentsPaidKept, paidAmountKept, cyclesReopened, reimbursementsReopened, estornosLancados: linhasDaFatura.estornos, warning: avisos });
 });
 
 purchaseRouter.patch("/:id/restore", async (request, response) => {
@@ -3126,6 +3126,24 @@ purchaseRouter.patch("/:id/restore", async (request, response) => {
   const doParcelamento = await parcelamentoDaCompra(request.params.id);
   if (doParcelamento) {
     response.status(409).json({ message: mensagemCompraDeParcelamento(doParcelamento, "restaurar") });
+    return;
+  }
+  if (previous.status !== "CANCELLED") {
+    response.status(409).json({ message: "Esta compra nao esta cancelada." });
+    return;
+  }
+  // Linha que ficou em fatura fechada/paga nao pode ser apagada e recriada em outro mes ao restaurar.
+  if ((await faturasTravadasDaCompra(request.params.id)).length > 0) {
+    response.status(409).json({ message: "Esta compra tem parcela em fatura fechada ou paga. Reabra a fatura (com justificativa) antes de restaurar a compra." });
+    return;
+  }
+  // Parcelas de fatura fechada/paga ficaram na fatura e ganharam credito de estorno ao cancelar:
+  // restaurar recriaria as linhas em duplicidade. Primeiro o estorno precisa sair da fatura.
+  const [comEstorno] = await prisma.$queryRaw<Array<{ n: number }>>`
+    SELECT COUNT(*)::int AS "n" FROM "CreditCardStatementAdjustment" WHERE "notes" = ${marcaDeEstornoDeCancelamento(request.params.id)}
+  `;
+  if (Number(comEstorno?.n ?? 0) > 0) {
+    response.status(409).json({ message: "Esta compra foi cancelada com parcelas em fatura fechada ou paga e o estorno ja foi lancado na fatura. Para restaurar, exclua o credito de estorno dela na fatura do cartao e tente de novo." });
     return;
   }
   // O titulo de um reembolso cancelado nao revive: o reembolso ja voltou a aberto

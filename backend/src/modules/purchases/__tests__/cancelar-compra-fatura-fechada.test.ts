@@ -47,27 +47,59 @@ function faturas(lista: Array<{ status: string }>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.$transaction.mockResolvedValue(undefined);
+  db.$transaction.mockResolvedValue({ removidas: 0, estornos: 0 });
 });
 
-test("recusa cancelar compra que esta numa fatura fechada", async () => {
-  faturas([{ status: "CLOSED" }]);
-  const r = await request(app).patch("/purchases/p1/cancel").send({ reason: "lançada errado" });
-  expect(r.status).toBe(409);
-  expect(r.body.message).toMatch(/[Rr]eabra a fatura/);
-  expect(db.$transaction).not.toHaveBeenCalled();
-});
-
-test("recusa cancelar compra que esta numa fatura paga", async () => {
-  faturas([{ status: "PAID" }]);
-  const r = await request(app).patch("/purchases/p1/cancel").send({ reason: "lançada errado" });
-  expect(r.status).toBe(409);
-  expect(r.body.message).toMatch(/paga/);
-  expect(db.$transaction).not.toHaveBeenCalled();
+test("compra em fatura fechada ou paga NAO é mais recusada: segue para o cancelamento (estorno na fatura aberta)", async () => {
+  for (const status of ["CLOSED", "PAID"]) {
+    vi.clearAllMocks();
+    db.$transaction.mockResolvedValue({ removidas: 0, estornos: 1 });
+    faturas([{ status }]);
+    const r = await request(app).patch("/purchases/p1/cancel").send({ reason: "lançada errado" });
+    expect(r.status).not.toBe(409);
+    expect(db.$transaction).toHaveBeenCalled();
+  }
 });
 
 test("compra em fatura aberta segue para o cancelamento", async () => {
   faturas([]);
   await request(app).patch("/purchases/p1/cancel").send({ reason: "lançada errado" });
   expect(db.$transaction).toHaveBeenCalled();
+});
+
+test("restaurar recusa quando o cancelamento deixou estorno lançado na fatura", async () => {
+  db.$queryRaw.mockImplementation(async (...c: unknown[]) => {
+    const s = sqlDe(c);
+    if (s.includes('"CreditCardStatementAdjustment"')) return [{ n: 1 }];
+    if (s.includes('FROM "Purchase"')) return [{ id: "p1", purchaseDate: "2026-09-10", receivedAt: null, status: "CANCELLED" }];
+    return [];
+  });
+  const r = await request(app).patch("/purchases/p1/restore").send({});
+  expect(r.status).toBe(409);
+  expect(r.body.message).toMatch(/estorno/i);
+  expect(db.$transaction).not.toHaveBeenCalled();
+});
+
+test("cancelar compra já cancelada é recusado (não duplica estorno nem mexe no estoque)", async () => {
+  db.$queryRaw.mockImplementation(async (...c: unknown[]) => {
+    const s = sqlDe(c);
+    if (s.includes('FROM "Purchase" p')) return [{ id: "p1", purchaseDate: "2026-09-10", receivedAt: null, status: "CANCELLED", items: [] }];
+    return [];
+  });
+  const r = await request(app).patch("/purchases/p1/cancel").send({ reason: "de novo" });
+  expect(r.status).toBe(409);
+  expect(r.body.message).toMatch(/ja esta cancelada/i);
+  expect(db.$transaction).not.toHaveBeenCalled();
+});
+
+test("restaurar compra que não está cancelada é recusado (não duplica estoque nem linhas)", async () => {
+  db.$queryRaw.mockImplementation(async (...c: unknown[]) => {
+    const s = sqlDe(c);
+    if (s.includes('FROM "Purchase"')) return [{ id: "p1", purchaseDate: "2026-09-10", receivedAt: null, status: "ACTIVE" }];
+    return [];
+  });
+  const r = await request(app).patch("/purchases/p1/restore").send({});
+  expect(r.status).toBe(409);
+  expect(r.body.message).toMatch(/nao esta cancelada/i);
+  expect(db.$transaction).not.toHaveBeenCalled();
 });
