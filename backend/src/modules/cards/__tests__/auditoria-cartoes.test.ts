@@ -9,7 +9,8 @@ const tx = {
   creditCard: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
   creditCardFinal: { create: vi.fn(), update: vi.fn() },
   creditCardStatementItem: { updateMany: vi.fn() },
-  creditCardStatement: { findUnique: vi.fn(), update: vi.fn() },
+  creditCardStatement: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
+  paymentInstallment: { updateMany: vi.fn(async () => ({ count: 1 })) },
   $queryRaw: vi.fn(async () => [{ total: 0 }]),
 };
 vi.mock("../../../config/database.js", () => ({
@@ -140,6 +141,31 @@ describe("o bloqueio por extrato vale também no pagamento e no cadastro de fatu
     const r = await request(app).patch("/cards/statements/s1/pay").send({});
     expect(r.status).toBe(422);
     expect(db.paymentInstallment.findMany).not.toHaveBeenCalled();
+  });
+
+  test("dois pagamentos ao mesmo tempo: o segundo não grava e recebe 409", async () => {
+    db.creditCardStatement.findUnique.mockResolvedValue(detalhe("CLOSED"));
+    db.paymentInstallment.findMany.mockResolvedValue([{ id: "pi1", paidDate: null, status: "OPEN", dueDate: new Date("2026-12-18") }]);
+    tx.paymentInstallment.updateMany.mockResolvedValueOnce({ count: 0 });
+    const r = await request(app).patch("/cards/statements/s1/pay").send({ paidAmount: "100,00" });
+    expect(r.status).toBe(409);
+    expect(tx.creditCardStatement.updateMany).not.toHaveBeenCalled();
+    expect(auditLog).not.toHaveBeenCalled();
+  });
+
+  test("pagamento normal baixa a parcela e marca a fatura como paga, de forma condicional", async () => {
+    db.creditCardStatement.findUnique.mockResolvedValue(detalhe("CLOSED"));
+    db.paymentInstallment.findMany.mockResolvedValue([{ id: "pi1", paidDate: null, status: "OPEN", dueDate: new Date("2026-12-18") }]);
+    const r = await request(app).patch("/cards/statements/s1/pay").send({ paidAmount: "100,00" });
+    expect(r.status).toBe(200);
+    expect(tx.paymentInstallment.updateMany.mock.calls[0][0].where).toMatchObject({ id: "pi1", paidDate: null });
+    expect(tx.creditCardStatement.updateMany.mock.calls[0][0].where).toMatchObject({ id: "s1", status: "CLOSED" });
+  });
+
+  test("forma de pagamento gigante é recusada", async () => {
+    db.creditCardStatement.findUnique.mockResolvedValue(detalhe("CLOSED"));
+    const r = await request(app).patch("/cards/statements/s1/pay").send({ paymentMethodName: "x".repeat(81) });
+    expect(r.status).toBe(400);
   });
 
   test("só fatura fechada pode ser paga", async () => {

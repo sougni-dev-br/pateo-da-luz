@@ -152,12 +152,13 @@ describe("conferir a fatura contra o extrato de cada final", () => {
     const r = await request(app).patch("/cards/statements/s1/status").send({ status: "CHECKED" });
     expect(r.status).toBe(422);
     expect(r.body.message).toContain("Físico");
-    expect(db.creditCardStatement.update).not.toHaveBeenCalled();
+    expect(tx.creditCardStatement.update).not.toHaveBeenCalled();
   });
 
   test("marca como conferida quando todos os totais informados batem", async () => {
     db.creditCardStatement.findUnique.mockResolvedValue(detalhe([{ cardFinalId: "f1", statedAmount: "100.00" }]));
     db.creditCardStatement.update.mockResolvedValue({ id: "s1", status: "CHECKED" });
+    tx.creditCardStatement.update.mockResolvedValue({ id: "s1", status: "CHECKED" });
     const r = await request(app).patch("/cards/statements/s1/status").send({ status: "CHECKED" });
     expect(r.status).toBe(200);
   });
@@ -165,6 +166,7 @@ describe("conferir a fatura contra o extrato de cada final", () => {
   test("sem total informado a conferência segue a regra de sempre", async () => {
     db.creditCardStatement.findUnique.mockResolvedValue(detalhe([]));
     db.creditCardStatement.update.mockResolvedValue({ id: "s1", status: "CHECKED" });
+    tx.creditCardStatement.update.mockResolvedValue({ id: "s1", status: "CHECKED" });
     const r = await request(app).patch("/cards/statements/s1/status").send({ status: "CHECKED" });
     expect(r.status).toBe(200);
   });
@@ -172,6 +174,7 @@ describe("conferir a fatura contra o extrato de cada final", () => {
   test("voltar para Aberta nunca é bloqueado pela conferência por final", async () => {
     db.creditCardStatement.findUnique.mockResolvedValue(detalhe([{ cardFinalId: "f1", statedAmount: "999.00" }]));
     db.creditCardStatement.update.mockResolvedValue({ id: "s1", status: "OPEN" });
+    tx.creditCardStatement.update.mockResolvedValue({ id: "s1", status: "OPEN" });
     const r = await request(app).patch("/cards/statements/s1/status").send({ status: "OPEN" });
     expect(r.status).toBe(200);
   });

@@ -25,7 +25,8 @@ import {
   setStatementFinalTotal,
   setStatementItemsChecked,
   setStatementItemsFinal,
-  updateStatementAdjustmentCard
+  updateStatementAdjustmentCard,
+  moveStatementAdjustment
 } from "../api/client";
 import { CartoesCadastrados } from "./cards/CartoesCadastrados";
 import { CadastroDoCartao } from "./cards/CadastroDoCartao";
@@ -381,6 +382,20 @@ export function Cards({ user }: CardsProps) {
     });
   }
 
+  function moverAjuste(ajuste: { id: string }): Promise<void> {
+    return enfileirar(async () => {
+      if (!statementDetail) return;
+      try {
+        await moveStatementAdjustment(statementDetail.id, ajuste.id);
+        setStatementDetail(await getCardStatement(statementDetail.id));
+        setNotice({ tone: "success", message: "Lançamento passado para a próxima fatura aberta. Os totais foram atualizados." });
+        await load();
+      } catch (error) {
+        setNotice({ tone: "error", message: error instanceof Error ? error.message : "Erro ao passar o lançamento para a próxima fatura." });
+      }
+    });
+  }
+
   function removerAjuste(ajuste: { id: string }): Promise<void> {
     return enfileirar(async () => {
       if (!statementDetail) return;
@@ -711,6 +726,7 @@ export function Cards({ user }: CardsProps) {
               finais={(statementDetail.creditCard.finais ?? []).filter((final) => final.isActive)}
               onAdicionar={adicionarAjuste}
               onRemover={removerAjuste}
+              onMover={moverAjuste}
               onTrocarCartao={trocarCartaoDoAjuste}
               onTotalDoBanco={gravarTotalDoBanco}
             />

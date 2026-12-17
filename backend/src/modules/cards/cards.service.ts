@@ -325,6 +325,17 @@ async function resolveOpenStatementShift(
 }
 
 /** A edicao da compra empurraria parcelas para outro mes porque uma fatura do caminho esta fechada. */
+/**
+ * Trava a fatura e confere o status na hora de gravar: se fechar a fatura rodou ao mesmo tempo,
+ * a linha nova nao entra numa fatura que ja gerou titulo sem ela.
+ */
+async function travarFaturaParaReceberLinha(tx: Prisma.TransactionClient, statementId: string): Promise<void> {
+  const [atual] = await tx.$queryRaw<Array<{ status: string }>>`
+    SELECT "status"::text AS "status" FROM "CreditCardStatement" WHERE "id" = ${statementId} FOR UPDATE
+  `;
+  if (atual && ["CLOSED", "PAID", "CANCELLED"].includes(atual.status)) throw new DeslocamentoDeFaturaError();
+}
+
 export class DeslocamentoDeFaturaError extends Error {
   constructor() {
     super("Uma das faturas dessa compra ja esta fechada, e a edicao deslocaria parcelas para outro mes. Reabra a fatura (com justificativa) antes de editar a compra.");
@@ -405,6 +416,8 @@ export async function syncCardStatementItemsForPurchase(tx: Prisma.TransactionCl
         name: `Fatura ${card.name} ${String(period.competenceMonth).padStart(2, "0")}/${period.competenceYear}`
       }
     });
+
+    await travarFaturaParaReceberLinha(tx, statement.id);
 
     const cents = baseCents + (i === 0 ? extraCents : 0);
     const value = cents / 100;
@@ -659,11 +672,27 @@ async function descartarSnapshot(tx: Prisma.TransactionClient, purchaseId: strin
 export async function removeCardStatementItemsForPurchase(
   purchaseId: string,
   client: Prisma.TransactionClient = prisma as Prisma.TransactionClient
-): Promise<{ cardFinalId: string | null }> {
+): Promise<{ cardFinalId: string | null; finaisPorParcela: Record<string, string> }> {
   const anteriores = await lerLinhasAnteriores(client, purchaseId);
   await client.creditCardStatementItem.deleteMany({ where: { purchaseId } });
   await recalcularEReabrir(client, anteriores.map((linha) => linha.statementId).filter(Boolean));
-  return { cardFinalId: primeiroFinal(anteriores) };
+  const finaisPorParcela: Record<string, string> = {};
+  for (const linha of anteriores) {
+    if (linha.cardFinalId) finaisPorParcela[String(linha.installment ?? 1)] = linha.cardFinalId;
+  }
+  return { cardFinalId: primeiroFinal(anteriores), finaisPorParcela };
+}
+
+/**
+ * Cartão (físico/virtual) de cada parcela ao recriar a compra editada: cada uma volta para o que tinha;
+ * parcela nova (a compra passou a ter mais parcelas) herda o cartão da primeira.
+ */
+export function finaisAoEditar(finaisPorParcela: Record<string, string>, cardFinalIdPadrao: string | null, parcelasAntes: number, parcelasDepois: number): Record<string, string> {
+  const resultado = { ...finaisPorParcela };
+  for (let n = Math.max(parcelasAntes, 0) + 1; n <= parcelasDepois; n += 1) {
+    if (cardFinalIdPadrao) resultado[String(n)] = cardFinalIdPadrao;
+  }
+  return resultado;
 }
 
 /** Marca no ajuste que ele nasceu do cancelamento da compra (a restauração usa para saber que há estorno). */

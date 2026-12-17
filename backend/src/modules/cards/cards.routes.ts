@@ -668,10 +668,20 @@ cardsRouter.patch("/statements/:id/status", async (request, response) => {
     return;
   }
   if (status === "CHECKED" && recusouExtratoDivergente(previous, response)) return;
+  // Cancelar uma fatura com linhas ou creditos esconderia compras e estornos que continuam valendo.
+  if (status === "CANCELLED" && previous.status !== "CANCELLED" && ((previous.items?.length ?? 0) > 0 || (previous.adjustments?.length ?? 0) > 0)) {
+    response.status(409).json({ message: "Esta fatura tem compras ou creditos lancados. Passe-os para outra fatura (ou remova) antes de cancelar." });
+    return;
+  }
 
-  const statement = await prisma.creditCardStatement.update({
-    where: { id: request.params.id },
-    data: { status: status as CreditCardStatementStatus }
+  const statement = await prisma.$transaction(async (tx) => {
+    const atualizada = await tx.creditCardStatement.update({
+      where: { id: request.params.id },
+      data: { status: status as CreditCardStatementStatus }
+    });
+    // Fatura reativada: o total precisa refletir o que ela tem agora.
+    if (previous.status === "CANCELLED" && status === "OPEN") await recalcularEReabrir(tx, [atualizada.id]);
+    return atualizada;
   });
   await auditLog({
     userId: user.id,
@@ -717,6 +727,26 @@ cardsRouter.post("/statements/:id/items", async (request, response) => {
     return;
   }
 
+  // A compra precisa existir, estar ativa e ser deste cartao: senao a fatura soma uma linha que
+  // o DRE nao reconhece ou que pertence a outro cartao.
+  const compra = await prisma.purchase.findUnique({ where: { id: purchaseId }, select: { status: true, creditCardId: true } });
+  if (!compra) {
+    response.status(404).json({ message: "Compra nao encontrada." });
+    return;
+  }
+  if (compra.status === "CANCELLED") {
+    response.status(409).json({ message: "Compra cancelada nao entra em fatura." });
+    return;
+  }
+  if (compra.creditCardId !== statement.creditCardId) {
+    response.status(400).json({ message: "Esta compra nao foi paga neste cartao." });
+    return;
+  }
+  if (value > LIMITE_DO_AJUSTE) {
+    response.status(400).json({ message: "Valor acima do limite aceito." });
+    return;
+  }
+
   // deleteMany + create + recalculo do total sao uma operacao so. Com o purchaseId
   // preenchido o deleteMany REMOVE o item anterior daquela compra: se o create
   // falhasse depois, a compra sumia da fatura e o total ficava menor que a soma real
@@ -747,17 +777,8 @@ cardsRouter.post("/statements/:id/items", async (request, response) => {
       }
     });
 
-    const [totalRow] = await tx.$queryRaw<Array<{ total: Prisma.Decimal | number | string | null }>>`
-      SELECT COALESCE(SUM("value"), 0) + COALESCE((SELECT SUM("amount") FROM "CreditCardStatementAdjustment" WHERE "statementId" = ${statement.id}), 0) AS "total"
-      FROM "CreditCardStatementItem"
-      WHERE "statementId" = ${statement.id}
-    `;
-    await tx.creditCardStatement.update({
-      where: { id: statement.id },
-      data: {
-        totalAmount: new Prisma.Decimal(Number(totalRow?.total ?? 0))
-      }
-    });
+    // Total pela soma real e, se a fatura estava conferida e deixou de bater com o extrato, volta para Aberta.
+    await recalcularEReabrir(tx, [statement.id]);
 
     return criado;
   });
@@ -1085,6 +1106,68 @@ cardsRouter.patch("/statements/:id/adjustments/:adjustmentId", async (request, r
     userAgent: String(request.headers["user-agent"] ?? "")
   });
   response.json({ ok: true, cardFinalId });
+});
+
+// Passa um credito/estorno para outra fatura aberta do mesmo cartao (por padrao, a proxima): sem isto
+// um credito maior que as compras trava o fechamento, e apagar o credito perde o estorno.
+cardsRouter.post("/statements/:id/adjustments/:adjustmentId/move", async (request, response) => {
+  const user = await requireRole(request, response, ["ADMIN", "GESTAO_COMPLETA"]);
+  if (!user) return;
+
+  const ajuste = await prisma.creditCardStatementAdjustment.findUnique({ where: { id: request.params.adjustmentId } });
+  if (!ajuste || ajuste.statementId !== request.params.id) {
+    response.status(404).json({ message: "Lancamento nao encontrado nesta fatura." });
+    return;
+  }
+  const origem = await prisma.creditCardStatement.findUnique({ where: { id: request.params.id } });
+  if (!origem || !STATUS_EDITAVEIS.includes(origem.status)) {
+    response.status(409).json({ message: "Fatura fechada, paga ou cancelada nao pode ser alterada. Reabra a fatura antes." });
+    return;
+  }
+
+  const alvoId = asText(request.body?.targetStatementId);
+  const destino = alvoId
+    ? await prisma.creditCardStatement.findUnique({ where: { id: alvoId } })
+    : await prisma.creditCardStatement.findFirst({
+        where: {
+          creditCardId: origem.creditCardId,
+          status: { in: STATUS_EDITAVEIS },
+          OR: [
+            { competenceYear: { gt: origem.competenceYear } },
+            { competenceYear: origem.competenceYear, competenceMonth: { gt: origem.competenceMonth } }
+          ]
+        },
+        orderBy: [{ competenceYear: "asc" }, { competenceMonth: "asc" }]
+      });
+  if (!destino) {
+    response.status(409).json({ message: "Nao ha fatura aberta seguinte neste cartao. Crie a fatura de destino e tente de novo." });
+    return;
+  }
+  if (destino.id === origem.id || destino.creditCardId !== origem.creditCardId) {
+    response.status(400).json({ message: "Escolha outra fatura aberta do mesmo cartao." });
+    return;
+  }
+  if (!STATUS_EDITAVEIS.includes(destino.status)) {
+    response.status(409).json({ message: "A fatura de destino esta fechada, paga ou cancelada." });
+    return;
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.creditCardStatementAdjustment.update({ where: { id: ajuste.id }, data: { statementId: destino.id } });
+    await recalcularEReabrir(tx, [origem.id, destino.id]);
+  });
+
+  await auditLog({
+    userId: user.id,
+    action: "MOVE_CREDIT_CARD_STATEMENT_ADJUSTMENT",
+    entity: "CreditCardStatement",
+    entityId: origem.id,
+    previousValue: { adjustmentId: ajuste.id, statementId: origem.id },
+    newValue: { adjustmentId: ajuste.id, statementId: destino.id },
+    ipAddress: requestIp(request),
+    userAgent: String(request.headers["user-agent"] ?? "")
+  });
+  response.json({ ok: true, statementId: destino.id });
 });
 
 cardsRouter.delete("/statements/:id/adjustments/:adjustmentId", async (request, response) => {
@@ -1797,6 +1880,10 @@ cardsRouter.patch("/statements/:id/pay", async (request, response) => {
 
   const paidDate = request.body.paidDate ? localDate(request.body.paidDate) : new Date();
   const paymentMethodName = asText(request.body.paymentMethodName) ?? "Cartao de credito/fatura";
+  if (paymentMethodName.length > 80) {
+    response.status(400).json({ message: "Forma de pagamento muito longa (maximo 80 caracteres)." });
+    return;
+  }
   // asNumber usa parseDecimalInput, que entende "1.234,56" — diferente de Number(),
   // que devolveria NaN. Esta rota nao tinha guarda nenhuma de valor: o NaN seguia
   // para a baixa da fatura. Mesma familia do F-33 e da baixa de parcela.
@@ -1844,9 +1931,12 @@ cardsRouter.patch("/statements/:id/pay", async (request, response) => {
   // guarda la em cima ("Fatura ja baixada") bloquearia a retentativa, exigindo
   // estorno manual para destravar. paidDate e o campo que posiciona a despesa no
   // mes do DRE: divergir aqui divergiria o mes.
-  await prisma.$transaction(async (tx) => {
-    await tx.paymentInstallment.update({
-      where: { id: installment.id },
+  // Condicional: dois pagamentos ao mesmo tempo passam pelas guardas acima, mas so um grava.
+  let jaBaixada = false;
+  try {
+  jaBaixada = await prisma.$transaction(async (tx) => {
+    const baixada = await tx.paymentInstallment.updateMany({
+      where: { id: installment.id, paidDate: null, status: { notIn: ["PAID", "PAID_LATE", "CANCELLED"] } },
       data: {
         paidDate,
         paidAmount: new Prisma.Decimal(paidAmount),
@@ -1854,11 +1944,22 @@ cardsRouter.patch("/statements/:id/pay", async (request, response) => {
         status
       }
     });
-    await tx.creditCardStatement.update({
-      where: { id: statement.id },
-      data: { status: "PAID" }
-    });
+    if (baixada.count === 0) return true;
+    const fatura = await tx.creditCardStatement.updateMany({ where: { id: statement.id, status: "CLOSED" }, data: { status: "PAID" } });
+    if (fatura.count === 0) throw new RecusaDeFechamento(409, "A fatura mudou de situacao agora ha pouco. Nada foi baixado; recarregue a tela.");
+    return false;
   });
+  } catch (error) {
+    if (error instanceof RecusaDeFechamento) {
+      response.status(error.status).json({ message: error.message });
+      return;
+    }
+    throw error;
+  }
+  if (jaBaixada) {
+    response.status(409).json({ message: "Esta fatura foi baixada por outra pessoa agora ha pouco. Recarregue a tela." });
+    return;
+  }
 
   await auditLog({
     userId: user.id,

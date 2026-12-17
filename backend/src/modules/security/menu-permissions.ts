@@ -532,7 +532,7 @@ function menuFromRequest(request: Request): MenuId | null {
   // Baixa (so a baixa) de folha, lote da folha e imposto acontece no Contas a Pagar, inclusive em
   // lote: vale a permissao de quem paga. Sem isto, quem baixava varios titulos misturados recebia
   // 403 nos de folha/imposto, mesmo com editar no Contas a Pagar. Estorno continua no menu de origem.
-  if (/^\/payroll\/(folha-lotes\/)?[^/]+\/pay$/.test(path) || /^\/tax-payments\/[^/]+\/pay$/.test(path)) return "payables";
+  if (/^\/payroll\/(folha-lotes\/)?[^/]+\/pay$/.test(path) || /^\/tax-payments\/[^/]+\/pay$/.test(path) || /^\/cards\/statements\/[^/]+\/pay$/.test(path)) return "payables";
   if (path.startsWith("/payroll/ocorrencias")) return "employee-occurrences";
   if (path.startsWith("/payroll/experiencia")) return "employee-probation";
   // Antes de /payroll: a gorjeta tem modulo proprio no controle de acesso.
