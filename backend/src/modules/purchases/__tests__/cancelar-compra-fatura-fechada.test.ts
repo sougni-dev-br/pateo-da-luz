@@ -103,3 +103,25 @@ test("restaurar compra que não está cancelada é recusado (não duplica estoqu
   expect(r.body.message).toMatch(/nao esta cancelada/i);
   expect(db.$transaction).not.toHaveBeenCalled();
 });
+
+test("cancelar roda numa transação com prazo folgado (não estoura os 5 s padrão)", async () => {
+  faturas([]);
+  await request(app).patch("/purchases/p1/cancel").send({ reason: "lançada errado" });
+  const opcoes = db.$transaction.mock.calls[0][1];
+  expect(opcoes?.timeout).toBeGreaterThanOrEqual(30000);
+});
+
+test("restaurar: duas restaurações ao mesmo tempo — a segunda não grava e recebe 409", async () => {
+  db.$queryRaw.mockImplementation(async (...c: unknown[]) => {
+    const s = sqlDe(c);
+    if (s.includes('"CreditCardStatementAdjustment"')) return [{ n: 0 }];
+    if (s.includes('FROM "Purchase"')) return [{ id: "p1", purchaseDate: "2026-09-10", receivedAt: null, status: "CANCELLED" }];
+    return [];
+  });
+  const tx = { $executeRaw: vi.fn(async () => 0), $queryRaw: vi.fn(async () => []) };
+  db.$transaction.mockImplementation(async (fn: (t: typeof tx) => unknown) => fn(tx));
+  const r = await request(app).patch("/purchases/p1/restore").send({});
+  expect(r.status).toBe(409);
+  expect(r.body.message).toMatch(/ja foi restaurada/i);
+  expect(tx.$queryRaw).not.toHaveBeenCalled();
+});

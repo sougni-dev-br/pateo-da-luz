@@ -2864,8 +2864,8 @@ purchaseRouter.put("/:id", async (request, response) => {
   }
 });
 
-async function adjustStockForPurchase(purchaseId: string, direction: -1 | 1) {
-  const movements = await prisma.$queryRaw<Array<{ id: string; productId: string; quantity: Prisma.Decimal }>>`
+async function adjustStockForPurchase(purchaseId: string, direction: -1 | 1, client: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient) {
+  const movements = await client.$queryRaw<Array<{ id: string; productId: string; quantity: Prisma.Decimal }>>`
     SELECT m."id", m."productId", m."quantity"
     FROM "InventoryMovement" m
     JOIN "PurchaseItem" i ON i."id" = m."sourcePurchaseItemId"
@@ -2875,7 +2875,7 @@ async function adjustStockForPurchase(purchaseId: string, direction: -1 | 1) {
 
   for (const movement of movements) {
     const quantity = Number(movement.quantity) * direction;
-    await prisma.$executeRaw`
+    await client.$executeRaw`
       UPDATE "InventoryStock"
       SET "currentQuantity" = "currentQuantity" + ${quantity},
           "updatedAt" = CURRENT_TIMESTAMP
@@ -2886,7 +2886,7 @@ async function adjustStockForPurchase(purchaseId: string, direction: -1 | 1) {
   if (!movements.length) return;
 
   if (direction === -1) {
-    await prisma.$executeRaw`
+    await client.$executeRaw`
       UPDATE "InventoryMovement"
       SET "isCancelled" = true,
           "cancelledAt" = CURRENT_TIMESTAMP,
@@ -2894,7 +2894,7 @@ async function adjustStockForPurchase(purchaseId: string, direction: -1 | 1) {
       WHERE "id" IN (${Prisma.join(movements.map((movement) => movement.id))})
     `;
   } else if (movements.length) {
-    await prisma.$executeRaw`
+    await client.$executeRaw`
       UPDATE "InventoryMovement"
       SET "isCancelled" = false,
           "restoredAt" = CURRENT_TIMESTAMP
@@ -2902,6 +2902,11 @@ async function adjustStockForPurchase(purchaseId: string, direction: -1 | 1) {
     `;
   }
 }
+
+// Cancelar mexe em titulos, estoque e ate 12 parcelas em varias faturas: passa dos 5 s padrao do Prisma.
+const PRAZO_TRANSACAO_CANCELAR_COMPRA = { maxWait: 15000, timeout: 60000 };
+
+class RestauracaoJaFeitaError extends Error {}
 
 purchaseRouter.patch("/:id/cancel", async (request, response) => {
   const admin = await requireAdmin(request, response);
@@ -2947,6 +2952,7 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
   let installmentsCancelled = 0;
   let cyclesReopened = 0;
   let reimbursementsReopened = 0;
+  let linhasDaFatura = { removidas: 0, estornos: 0 };
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -3059,7 +3065,14 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
 
       // O mesmo para o titulo de um reembolso: o reembolso volta a aberto.
       reimbursementsReopened = await reabrirReembolsoDoAgregador(tx, request.params.id);
-    });
+
+      // Estoque e linhas da fatura na MESMA transacao: se o estorno falhar, a compra nao fica cancelada pela metade.
+      await adjustStockForPurchase(request.params.id, -1, tx);
+      // As linhas vao sumir da fatura: guarda antes quantas parcelas eram e em qual cartao, para a restauracao.
+      // Parcela em fatura aberta some; a que ja esta em fatura fechada/paga fica e vira credito de estorno.
+      await guardarSnapshotDasLinhas(tx, request.params.id);
+      linhasDaFatura = await cancelarLinhasDaCompra(tx, request.params.id, admin.id);
+    }, PRAZO_TRANSACAO_CANCELAR_COMPRA);
   } catch (err) {
     if (err instanceof ReimbursementError) {
       response.status(err.status).json({ message: err.message });
@@ -3074,14 +3087,6 @@ purchaseRouter.patch("/:id/cancel", async (request, response) => {
     }
     throw err;
   }
-
-  await adjustStockForPurchase(request.params.id, -1);
-  // As linhas vao sumir da fatura: guarda antes quantas parcelas eram e em qual cartao, para a restauracao.
-  // Parcela em fatura aberta some; a que ja esta em fatura fechada/paga fica e vira credito de estorno.
-  const linhasDaFatura = await prisma.$transaction(async (tx) => {
-    await guardarSnapshotDasLinhas(tx, request.params.id);
-    return cancelarLinhasDaCompra(tx, request.params.id, admin.id);
-  });
 
   // Parcela paga sobrevive ao cancelamento de proposito (ver comentario acima),
   // mas isso deixa um buraco silencioso: o dinheiro saiu do banco e a despesa
@@ -3182,15 +3187,18 @@ purchaseRouter.patch("/:id/restore", async (request, response) => {
   // precisam voltar junto também. Sem isto a compra reviveria sem nada a pagar.
   // Numa transação para não deixar compra ativa com título cancelado se falhar.
   let installmentsReopened = 0;
+  try {
   await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`
+    // Condicional: duas restauracoes ao mesmo tempo nao duplicam estoque nem linhas.
+    const reativadas = await tx.$executeRaw`
       UPDATE "Purchase"
       SET "status" = 'ACTIVE',
           "restoredAt" = CURRENT_TIMESTAMP,
           "restoredByUserId" = ${admin.id},
           "updatedAt" = CURRENT_TIMESTAMP
-      WHERE "id" = ${request.params.id}
+      WHERE "id" = ${request.params.id} AND "status" = 'CANCELLED'
     `;
+    if (reativadas === 0) throw new RestauracaoJaFeitaError();
     installmentsReopened = await tx.$executeRaw`
       UPDATE "PaymentInstallment"
       SET "status" = 'OPEN'
@@ -3208,9 +3216,10 @@ purchaseRouter.patch("/:id/restore", async (request, response) => {
         userId: admin.id
       });
     }
-  });
-  await adjustStockForPurchase(request.params.id, 1);
-  const [restored] = await prisma.$queryRaw<Array<{
+
+    // Estoque e linhas da fatura na mesma transacao: nada fica restaurado pela metade.
+    await adjustStockForPurchase(request.params.id, 1, tx);
+  const [restored] = await tx.$queryRaw<Array<{
     id: string;
     purchaseDate: Date;
     creditCardId: string | null;
@@ -3233,9 +3242,15 @@ purchaseRouter.patch("/:id/restore", async (request, response) => {
     LIMIT 1
   `;
   if (restored?.creditCardId) {
-    await prisma.$transaction(async (tx) => {
-      await reconstruirLinhasDaCompra(tx, restored);
-    });
+    await reconstruirLinhasDaCompra(tx, restored);
+  }
+  }, PRAZO_TRANSACAO_CANCELAR_COMPRA);
+  } catch (error) {
+    if (error instanceof RestauracaoJaFeitaError) {
+      response.status(409).json({ message: "Esta compra ja foi restaurada por outra operacao. Recarregue a tela." });
+      return;
+    }
+    throw error;
   }
   await auditLog({
     userId: admin.id,
