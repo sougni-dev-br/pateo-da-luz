@@ -665,3 +665,96 @@ export async function removeCardStatementItemsForPurchase(
   await recalcularEReabrir(client, anteriores.map((linha) => linha.statementId).filter(Boolean));
   return { cardFinalId: primeiroFinal(anteriores) };
 }
+
+/** Marca no ajuste que ele nasceu do cancelamento da compra (a restauração usa para saber que há estorno). */
+export function marcaDeEstornoDeCancelamento(purchaseId: string): string {
+  return `ESTORNO_CANCELAMENTO:${purchaseId}`;
+}
+
+const FATURA_TRAVADA = ["CLOSED", "PAID"];
+const FATURA_EDITAVEL = ["OPEN", "CHECKED"] as const;
+
+// Primeira fatura ainda editável do cartão depois da que travou; se não houver, abre a do mês seguinte à última.
+async function faturaParaEstorno(tx: Prisma.TransactionClient, travada: { creditCardId: string; competenceYear: number; competenceMonth: number }, cartao: CardRow) {
+  const depois = await tx.creditCardStatement.findFirst({
+    where: {
+      creditCardId: travada.creditCardId,
+      status: { in: [...FATURA_EDITAVEL] },
+      OR: [
+        { competenceYear: { gt: travada.competenceYear } },
+        { competenceYear: travada.competenceYear, competenceMonth: { gt: travada.competenceMonth } }
+      ]
+    },
+    orderBy: [{ competenceYear: "asc" }, { competenceMonth: "asc" }]
+  });
+  if (depois) return depois;
+  const ultima = await tx.creditCardStatement.findFirst({
+    where: { creditCardId: travada.creditCardId },
+    orderBy: [{ competenceYear: "desc" }, { competenceMonth: "desc" }]
+  });
+  const base = ultima ?? travada;
+  const { ano, mes } = competenciaDepois(base.competenceYear, base.competenceMonth, 1);
+  const periodo = periodoDaCompetencia(cartao, ano, mes);
+  return tx.creditCardStatement.create({
+    data: {
+      id: crypto.randomUUID(),
+      creditCardId: travada.creditCardId,
+      competenceYear: ano,
+      competenceMonth: mes,
+      closingDate: periodo.closingDate,
+      dueDate: periodo.dueDate,
+      status: "OPEN",
+      name: `Fatura ${cartao.name} ${String(mes).padStart(2, "0")}/${ano}`
+    }
+  });
+}
+
+/**
+ * Cancelar uma compra no cartão: as parcelas que estão em fatura aberta somem; as que já estão em
+ * fatura fechada ou paga ficam (o banco cobrou) e ganham um crédito de estorno, no mesmo cartão
+ * físico/virtual, na próxima fatura aberta — que é onde o banco vai mostrar o estorno.
+ */
+export async function cancelarLinhasDaCompra(
+  tx: Prisma.TransactionClient,
+  purchaseId: string,
+  userId: string | null
+): Promise<{ removidas: number; estornos: number }> {
+  const linhas = await tx.creditCardStatementItem.findMany({
+    where: { purchaseId },
+    include: { statement: { include: { creditCard: true } } },
+    orderBy: [{ installment: "asc" }, { createdAt: "asc" }]
+  });
+  const travadas = linhas.filter((linha) => FATURA_TRAVADA.includes(linha.statement.status));
+  const livres = linhas.filter((linha) => !FATURA_TRAVADA.includes(linha.statement.status));
+
+  if (livres.length > 0) {
+    await tx.creditCardStatementItem.deleteMany({ where: { id: { in: livres.map((linha) => linha.id) } } });
+  }
+
+  const afetadas = new Set<string>(livres.map((linha) => linha.statementId));
+  const destinoPorFatura = new Map<string, { id: string }>();
+  for (const linha of travadas) {
+    let destino = destinoPorFatura.get(linha.statementId);
+    if (!destino) {
+      destino = await faturaParaEstorno(tx, linha.statement, linha.statement.creditCard);
+      destinoPorFatura.set(linha.statementId, destino);
+    }
+    const parcela = (linha.totalInstallments ?? 1) > 1 ? ` (parcela ${linha.installment ?? 1}/${linha.totalInstallments})` : "";
+    await tx.creditCardStatementAdjustment.create({
+      data: {
+        statementId: destino.id,
+        cardFinalId: linha.cardFinalId,
+        kind: "ESTORNO",
+        description: `Estorno: compra cancelada — ${linha.description}${parcela}`,
+        amount: new Prisma.Decimal(linha.value).neg(),
+        adjustmentDate: new Date(),
+        notes: marcaDeEstornoDeCancelamento(purchaseId),
+        createdByUserId: userId
+      }
+    });
+    afetadas.add(destino.id);
+  }
+
+  await recalcularEReabrir(tx, afetadas);
+  return { removidas: livres.length, estornos: travadas.length };
+}
