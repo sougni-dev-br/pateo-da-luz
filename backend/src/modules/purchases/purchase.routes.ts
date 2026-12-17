@@ -24,7 +24,7 @@ import { gravarConversaoDoItemDeCompra, recordPurchaseInventoryEntry } from "../
 import { detectarEmbalagem, normalizarUnidade } from "../../shared/unidades/conversao.js";
 import { fatorSugeridoPeloPreco, linhasSuspeitas, pareceEmbalagem, precoDeReferencia, precoNaContagem, precoNormal, validarEmbalagem } from "./revisao-embalagem.js";
 import { faturasTravadasDaCompra, mensagemDeFaturaTravada } from "./fatura-travada.js";
-import { DeslocamentoDeFaturaError, cancelarLinhasDaCompra, guardarSnapshotDasLinhas, marcaDeEstornoDeCancelamento, reconstruirLinhasDaCompra, removeCardStatementItemsForPurchase, syncCardStatementItemForPurchase, syncCardStatementItemsForPurchase } from "../cards/cards.service.js";
+import { DeslocamentoDeFaturaError, cancelarLinhasDaCompra, finaisAoEditar, guardarSnapshotDasLinhas, marcaDeEstornoDeCancelamento, reconstruirLinhasDaCompra, removeCardStatementItemsForPurchase, syncCardStatementItemForPurchase, syncCardStatementItemsForPurchase } from "../cards/cards.service.js";
 import { addPurchaseToCycle, findOrCreateOpenCycle, updatePurchaseInCycle } from "../suppliers/supplier-billing-cycle.service.js";
 import { REIMBURSEMENT_PAYMENT_TYPE, REIMBURSEMENT_SOURCE, ReimbursementError } from "../reimbursements/reimbursement-rules.js";
 import { fornecedorDoFuncionario, reabrirReembolsoDoAgregador, retirarCompraCancelada, sincronizarCompraNoReembolso, validarQuemPagou } from "../reimbursements/reimbursement.service.js";
@@ -2729,7 +2729,16 @@ purchaseRouter.put("/:id", async (request, response) => {
           numberOfInstallments,
           categoryName: firstItem?.rawCategory ?? null,
           notes: paymentMethodName ?? null,
-          cardFinalId: request.body.creditCardFinalId ? String(request.body.creditCardFinalId) : linhaRemovida.cardFinalId,
+          // Cartao escolhido na edicao vale para todas as parcelas; senao cada parcela volta para o que tinha.
+          cardFinalId: request.body.creditCardFinalId
+            ? String(request.body.creditCardFinalId)
+            : (Object.keys(linhaRemovida.finaisPorParcela).length > 0 ? null : linhaRemovida.cardFinalId),
+          finaisPorParcela: finaisAoEditar(
+            linhaRemovida.finaisPorParcela,
+            linhaRemovida.cardFinalId,
+            Math.max(0, ...Object.keys(linhaRemovida.finaisPorParcela).map(Number)),
+            numberOfInstallments
+          ),
           recusarDeslocamento: true
         });
       } else if (isSmallExpense) {

@@ -3168,6 +3168,15 @@ export function updateStatementAdjustmentCard(statementId: string, adjustmentId:
   });
 }
 
+/** Passa um crédito/estorno para a próxima fatura aberta do cartão (ou a informada). */
+export function moveStatementAdjustment(statementId: string, adjustmentId: string, targetStatementId?: string) {
+  return request<{ ok: boolean; statementId: string }>(`/cards/statements/${statementId}/adjustments/${adjustmentId}/move`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(targetStatementId ? { targetStatementId } : {})
+  });
+}
+
 export function deleteStatementAdjustment(statementId: string, adjustmentId: string) {
   return request<{ ok: boolean }>(`/cards/statements/${statementId}/adjustments/${adjustmentId}`, { method: "DELETE" });
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, Check, Plus, Trash2 } from "lucide-react";
 import type { CreditCardFinal, CreditCardStatementDetail } from "../../api/client";
 import { Button, Money } from "../../design-system";
 import { Dialog } from "../../components/ui/Dialog";
@@ -23,6 +23,8 @@ type Props = {
   finais: CreditCardFinal[];
   onAdicionar: (ajuste: NovoAjuste) => Promise<boolean>;
   onRemover: (ajuste: Ajuste) => Promise<void>;
+  /** Passa o lançamento para a próxima fatura aberta do cartão. */
+  onMover: (ajuste: Ajuste) => Promise<void>;
   /** Passa o lançamento para outro cartão (null = fatura toda). */
   onTrocarCartao: (ajuste: Ajuste, cardFinalId: string | null) => Promise<void>;
   /** Grava o total da fatura como o banco informa ("" apaga). */
@@ -35,7 +37,7 @@ function emCentavos(valor: string | number): number {
   return Math.round(Number(valor) * 100);
 }
 
-export function CreditosDaFatura({ detalhe, editavel, finais, onAdicionar, onRemover, onTrocarCartao, onTotalDoBanco }: Props) {
+export function CreditosDaFatura({ detalhe, editavel, finais, onAdicionar, onRemover, onMover, onTrocarCartao, onTotalDoBanco }: Props) {
   const ajustes = detalhe.adjustments ?? [];
   const [aberto, setAberto] = useState(false);
   const [form, setForm] = useState<NovoAjuste>(VAZIO);
@@ -111,6 +113,17 @@ export function CreditosDaFatura({ detalhe, editavel, finais, onAdicionar, onRem
                 )}
               </div>
               <span className={`fatura-creditos-valor${Number(ajuste.amount) < 0 ? " credito" : ""}`}><Money value={ajuste.amount} /></span>
+              {editavel && (
+                <button
+                  type="button"
+                  className="fatura-icone"
+                  aria-label={`Passar para a próxima fatura: ${ajuste.description}`}
+                  title="Passar este lançamento para a próxima fatura aberta"
+                  onClick={() => void onMover(ajuste)}
+                >
+                  <ArrowRight size={16} />
+                </button>
+              )}
               {editavel && (
                 <button
                   type="button"

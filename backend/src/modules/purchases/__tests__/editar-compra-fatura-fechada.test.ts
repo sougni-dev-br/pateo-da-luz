@@ -25,7 +25,7 @@ const { DeslocamentoMock, sincronizar } = vi.hoisted(() => ({
 }));
 vi.mock("../../cards/cards.service.js", () => ({
   DeslocamentoDeFaturaError: DeslocamentoMock,
-  removeCardStatementItemsForPurchase: vi.fn(async () => ({ cardFinalId: null })), syncCardStatementItemForPurchase: vi.fn(),
+  removeCardStatementItemsForPurchase: vi.fn(async () => ({ cardFinalId: null, finaisPorParcela: {} })), finaisAoEditar: vi.fn(() => ({})), syncCardStatementItemForPurchase: vi.fn(),
   syncCardStatementItemsForPurchase: (...a: unknown[]) => sincronizar(...a),
 }));
 vi.mock("../../suppliers/supplier-billing-cycle.service.js", () => ({

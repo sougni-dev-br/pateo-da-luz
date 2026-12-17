@@ -101,6 +101,8 @@ describe("resolvePermissionContext — extras", () => {
     expect(await ctx("PATCH", "/payroll/abc/pay")).toEqual({ menuId: "payables", action: "edit" });
     expect(await ctx("PATCH", "/payroll/folha-lotes/abc/pay")).toEqual({ menuId: "payables", action: "edit" });
     expect(await ctx("PATCH", "/tax-payments/abc/pay")).toEqual({ menuId: "payables", action: "edit" });
+    // Baixa de fatura de cartao: vale a permissao de quem paga, nao a de quem so edita cartoes.
+    expect(await ctx("PATCH", "/cards/statements/abc/pay")).toEqual({ menuId: "payables", action: "edit" });
     expect(await ctx("PATCH", "/payroll/abc/reverse")).toEqual({ menuId: "payroll", action: "delete" });
     expect(await ctx("PATCH", "/tax-payments/abc/reverse")).toEqual({ menuId: "tax-payments", action: "delete" });
     expect(await ctx("PATCH", "/payroll/abc")).toEqual({ menuId: "payroll", action: "edit" });

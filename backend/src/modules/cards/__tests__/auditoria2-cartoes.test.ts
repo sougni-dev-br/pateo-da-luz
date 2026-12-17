@@ -50,6 +50,7 @@ describe("PATCH /statements/:id/status só faz as transições que a tela faz", 
   const tenta = (atual: string, novo: string, titulo: string | null = null) => {
     db.creditCardStatement.findUnique.mockResolvedValue(detalhe(atual, titulo));
     db.creditCardStatement.update.mockResolvedValue({ id: "s1", status: novo });
+    tx.creditCardStatement.update.mockResolvedValue({ id: "s1", status: novo });
     return request(app).patch("/cards/statements/s1/status").send({ status: novo });
   };
 
@@ -62,8 +63,27 @@ describe("PATCH /statements/:id/status só faz as transições que a tela faz", 
     "%s → %s é recusado (fechar, pagar e reabrir têm rota própria)", async (de, para) => {
       const r = await tenta(de, para);
       expect(r.status).toBe(409);
-      expect(db.creditCardStatement.update).not.toHaveBeenCalled();
+      expect(tx.creditCardStatement.update).not.toHaveBeenCalled();
     });
+
+  test("não cancela fatura que ainda tem compras lançadas", async () => {
+    db.creditCardStatement.findUnique.mockResolvedValue({ ...detalhe("OPEN"), items: [{ id: "i1" }] });
+    const r = await request(app).patch("/cards/statements/s1/status").send({ status: "CANCELLED" });
+    expect(r.status).toBe(409);
+    expect(tx.creditCardStatement.update).not.toHaveBeenCalled();
+  });
+
+  test("não cancela fatura que ainda tem créditos/estornos", async () => {
+    db.creditCardStatement.findUnique.mockResolvedValue({ ...detalhe("OPEN"), adjustments: [{ id: "a1" }] });
+    expect((await request(app).patch("/cards/statements/s1/status").send({ status: "CANCELLED" })).status).toBe(409);
+  });
+
+  test("reativar fatura cancelada recalcula o total", async () => {
+    tx.creditCardStatement.update.mockClear();
+    const r = await tenta("CANCELLED", "OPEN");
+    expect(r.status).toBe(200);
+    expect(tx.creditCardStatement.update.mock.calls.length).toBeGreaterThanOrEqual(2); // status + total
+  });
 
   test("não cancela fatura que já gerou título", async () => {
     expect((await tenta("OPEN", "CANCELLED", "titulo")).status).toBe(409);

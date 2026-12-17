@@ -53,4 +53,11 @@ describe("sync da compra no cartao ao editar", () => {
     await syncCardStatementItemsForPurchase(t as never, entrada);
     expect(t.creditCardStatementItem.create).toHaveBeenCalledTimes(6);
   });
+
+  it("fatura fechada ao mesmo tempo (depois de escolhida, antes de gravar): recusa em vez de gravar a linha", async () => {
+    const t = tx({});
+    t.$queryRaw = vi.fn(async () => [{ status: "CLOSED" }]) as never;
+    await expect(syncCardStatementItemsForPurchase(t as never, entrada)).rejects.toBeInstanceOf(DeslocamentoDeFaturaError);
+    expect(t.creditCardStatementItem.create).not.toHaveBeenCalled();
+  });
 });
