@@ -3087,6 +3087,7 @@ model Employee {
   notes                  String?
   holidayCompBalance     Int                        @default(0)
   scheduleDays           EmployeeScheduleDay[]
+  escalaDesligamento     EscalaDesligamentoDia[]
   payrollItems           PayrollItem[]
   // Gorjeta (comissão) — Fase A. companyId serve ao agrupamento da exportação.
   companyId              String?
@@ -3224,6 +3225,27 @@ model EmployeeScheduleDay {
 
   @@unique([employeeId, date])
   @@index([date])
+  @@index([employeeId])
+}
+
+// Fotografia da escala de quem foi desligado: um dia por linha, da admissão ao desligamento, gravada no
+// momento do desligamento (PATCH /employees/:id/terminate). A escala viva guarda só exceções e depende do
+// cadastro; esta tabela guarda a situação já resolvida de cada dia, para continuar valendo se o cadastro
+// ou a escala mudarem depois. Só se INSERE: não há rota nem código que altere ou apague estas linhas.
+// Sem notas de propósito (podem ter motivo médico): só o tipo do dia e de onde veio.
+model EscalaDesligamentoDia {
+  id           String   @id @default(cuid())
+  employeeId   String
+  employee     Employee @relation(fields: [employeeId], references: [id])
+  date         DateTime @db.Date
+  /// Situação da escala histórica: TRABALHOU, FOLGA, ATESTADO, FALTA, FERIAS, SEM_REGISTRO…
+  situacao     String
+  /// De onde o dia veio na hora da foto: ESCALA, PONTO_RELOGIO, FERIAS_FOLHA, PRESUMIDO…
+  origem       String
+  snapshotAt   DateTime @default(now())
+  snapshotById String
+
+  @@unique([employeeId, date])
   @@index([employeeId])
 }
 

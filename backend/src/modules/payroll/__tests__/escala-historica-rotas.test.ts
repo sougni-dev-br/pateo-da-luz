@@ -9,6 +9,7 @@ vi.mock("../../../config/database.js", () => {
     pontoDia: { findMany: vi.fn() },
     payrollItem: { findMany: vi.fn() },
     feriasProgramacao: { findMany: vi.fn() },
+    escalaDesligamentoDia: { findMany: vi.fn() },
   };
   return { prisma };
 });
@@ -35,6 +36,7 @@ beforeEach(() => {
   db.pontoDia.findMany.mockResolvedValue([{ date: d("2026-07-06"), origem: "RELOGIO", marcacoes: ["10:00", "18:00"], abonoMin: 0 }]);
   db.payrollItem.findMany.mockResolvedValue([{ periodStart: d("2026-07-20"), periodEnd: d("2026-07-21") }]);
   db.feriasProgramacao.findMany.mockResolvedValue([]);
+  db.escalaDesligamentoDia.findMany.mockResolvedValue([]);
 });
 
 describe("GET /schedule/historico/:employeeId", () => {

@@ -18,6 +18,7 @@ vi.mock("../../security/security-utils.js", () => ({
   getSessionUser: vi.fn(), auditLog: vi.fn(), requestIp: vi.fn(() => "127.0.0.1"),
 }));
 vi.mock("../dados-pessoais.js", () => ({ podeVerDadosPessoais: vi.fn() }));
+vi.mock("../escala-historica.service.js", () => ({ gravarFotoDoDesligamento: vi.fn().mockResolvedValue(0) }));
 vi.mock("../extras-comum.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../extras-comum.js")>()),
   hojeEmSaoPaulo: vi.fn(() => "2026-09-30"),
@@ -27,6 +28,7 @@ import { prisma } from "../../../config/database.js";
 import { getSessionUser } from "../../security/security-utils.js";
 import { podeVerDadosPessoais } from "../dados-pessoais.js";
 import { employeeRouter } from "../employee.routes.js";
+import { gravarFotoDoDesligamento } from "../escala-historica.service.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = prisma as any;
@@ -197,6 +199,26 @@ describe("PATCH /employees/:id/terminate — data padrão", () => {
     const r = await request(app).patch("/employees/e1/terminate").send({});
     expect(r.status).toBe(200);
     expect(db.employee.update.mock.calls[0][0].data.terminationDate).toEqual(new Date("2026-09-30T00:00:00Z"));
+  });
+});
+
+describe("PATCH /employees/:id/terminate — fotografia da escala", () => {
+  test("grava a foto depois do desligamento e informa quantos dias entraram", async () => {
+    vi.mocked(gravarFotoDoDesligamento).mockResolvedValue(12);
+    db.employee.update.mockResolvedValue({ id: "e1", terminationDate: new Date("2026-09-30T00:00:00Z") });
+    const r = await request(app).patch("/employees/e1/terminate").send({});
+    expect(r.status).toBe(200);
+    expect(gravarFotoDoDesligamento).toHaveBeenCalledWith(prisma, expect.objectContaining({ id: "e1" }), "u1");
+    expect(r.body.escalaFoto).toEqual({ dias: 12 });
+  });
+
+  test("se a foto falhar, o desligamento continua valendo e a resposta avisa", async () => {
+    vi.mocked(gravarFotoDoDesligamento).mockRejectedValue(new Error("banco fora"));
+    const erro = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const r = await request(app).patch("/employees/e1/terminate").send({});
+    expect(r.status).toBe(200);
+    expect(r.body.escalaFoto.erro).toMatch(/fotografia da escala/);
+    erro.mockRestore();
   });
 });
 

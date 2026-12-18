@@ -6,26 +6,15 @@
 import { Router } from "express";
 import { prisma } from "../../config/database.js";
 import { getSessionUser } from "../security/security-utils.js";
-import { holidaysForYear } from "./holidays.js";
-import { fimDoGozo } from "./schedule-ferias.js";
-import { escalaHistoricaCsv, montarEscalaHistorica, type IntervaloFerias } from "./escala-historica.js";
+import { escalaHistoricaCsv } from "./escala-historica.js";
+import { carregarEscalaHistorica, diaDate as dia, isoDia as iso } from "./escala-historica.service.js";
 
 export const escalaHistoricaRouter = Router();
 
 const MAX_DIAS = 800;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-const dia = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const dataValida = (s: unknown): s is string => typeof s === "string" && ISO.test(s) && iso(dia(s)) === s;
 const nomeDe = (e: { firstName: string; lastName: string; displayName: string | null }) => e.displayName?.trim() || `${e.firstName} ${e.lastName}`.trim();
-
-function feriadosDoPeriodo(from: string, to: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (let ano = Number(from.slice(0, 4)); ano <= Number(to.slice(0, 4)); ano++) {
-    for (const [mmdd, nome] of holidaysForYear(ano)) out.set(`${ano}-${mmdd}`, nome);
-  }
-  return out;
-}
 
 escalaHistoricaRouter.get("/:employeeId", async (request, response) => {
   const user = await getSessionUser(request);
@@ -44,34 +33,7 @@ escalaHistoricaRouter.get("/:employeeId", async (request, response) => {
   });
   if (!emp) return response.status(404).json({ message: "Funcionário não encontrado." });
 
-  const faixa = { gte: dia(from), lte: dia(to) };
-  const [marcas, ponto, feriasFolha, feriasProg] = await Promise.all([
-    prisma.employeeScheduleDay.findMany({ where: { employeeId: emp.id, date: faixa }, select: { date: true, type: true } }),
-    prisma.pontoDia.findMany({ where: { employeeId: emp.id, date: faixa }, select: { date: true, origem: true, marcacoes: true, abonoMin: true } }),
-    prisma.payrollItem.findMany({
-      where: { employeeId: emp.id, type: "FERIAS", deletedAt: null, periodStart: { lte: dia(to) }, periodEnd: { gte: dia(from) } },
-      select: { periodStart: true, periodEnd: true },
-    }),
-    prisma.feriasProgramacao.findMany({
-      where: { employeeId: emp.id, status: { in: ["PROGRAMADA", "GOZADA"] }, gozoInicio: { gte: new Date(dia(from).getTime() - 29 * 86_400_000), lte: dia(to) } },
-      select: { gozoInicio: true, dias: true },
-    }),
-  ]);
-
-  const ferias: IntervaloFerias[] = [
-    ...feriasFolha.flatMap((f) => (f.periodStart && f.periodEnd ? [{ inicio: iso(f.periodStart), fim: iso(f.periodEnd), origem: "FOLHA" as const }] : [])),
-    ...feriasProg.flatMap((g) => (g.gozoInicio ? [{ inicio: iso(g.gozoInicio), fim: iso(fimDoGozo(g.gozoInicio, g.dias)), origem: "PROGRAMACAO" as const }] : [])),
-  ];
-
-  const { dias, resumo } = montarEscalaHistorica({
-    from, to,
-    admissao: emp.admissionDate ? iso(emp.admissionDate) : null,
-    desligamento: emp.terminationDate ? iso(emp.terminationDate) : null,
-    marcas: marcas.map((m) => ({ date: iso(m.date), type: m.type })),
-    ponto: ponto.map((p) => ({ date: iso(p.date), origem: p.origem, marcacoes: p.marcacoes, abonoMin: p.abonoMin })),
-    ferias,
-    feriados: feriadosDoPeriodo(from, to),
-  });
+  const { dias, resumo } = await carregarEscalaHistorica(prisma, emp, from, to);
 
   const nome = nomeDe(emp);
   if (formato === "csv") {
