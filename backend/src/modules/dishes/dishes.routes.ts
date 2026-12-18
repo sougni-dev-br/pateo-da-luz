@@ -368,8 +368,8 @@ dishesRouter.get("/fichas/search", async (request, response) => {
   const fichas = await prisma.dish.findMany({
     where: {
       fichaDeProducao: true,
-      fichaDeBuffet: false,
-      isActive: true,
+      // A preparação do buffet que virou ficha de produção nasce inativa (não é prato de cardápio), mas serve de ingrediente.
+      OR: [{ isActive: true }, { fichaDeBuffet: true }],
       items: { some: {} },
       ...(excluir ? { id: { not: excluir } } : {}),
       ...(search ? { name: { contains: search, mode: "insensitive" } } : {})
@@ -527,7 +527,9 @@ async function moverFichaParaOCardapio(tx: Pick<typeof prisma, "dishItem">, dish
  */
 async function impedimentoDeMudarDeTipo(client: Pick<typeof prisma, "dishItem" | "dishListing" | "agileProdutoPrato">, dishId: string, eraProducao: boolean, serProducao: boolean, ehDeBuffet = false): Promise<string | null> {
   if (eraProducao === serProducao) return null;
-  if (serProducao && ehDeBuffet) return "Preparação do buffet criada pelo desperdício não vira ficha de produção: ela já tem a aba própria.";
+  // A preparação do buffet pode virar ficha de produção (continua sendo do buffet e passa a ser ingrediente), mas não o caminho de volta:
+  // ela nunca é um prato vendido.
+  if (eraProducao && ehDeBuffet) return "Preparação do buffet não vira prato vendido: ela só serve para valorar perdas e como ingrediente de outras fichas.";
   if (eraProducao) {
     const usos = await client.dishItem.count({ where: { componentDishId: dishId } });
     return usos > 0 ? `Esta ficha de produção é ingrediente de ${usos} ${usos === 1 ? "item de outra ficha" : "itens de outras fichas"}: tire-a de lá antes de torná-la um prato vendido.` : null;
