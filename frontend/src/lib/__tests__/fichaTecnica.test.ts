@@ -533,3 +533,7 @@ describe("payload de ficha de produção", () => {
     expect(payload).toMatchObject({ salePriceDefault: 40, categoryId: "c1", alsoMenu: "CARDAPIO" });
   });
 });
+
+test("PORCAO, PORÇAO e PORC valem como PORÇÃO", () => {
+  expect(["porcao", "PORÇAO", "Porc", "porção"].map(normalizarUnidade)).toEqual(["PORÇÃO", "PORÇÃO", "PORÇÃO", "PORÇÃO"]);
+});

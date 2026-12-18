@@ -336,7 +336,7 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
         {modo === "editar" && (base?.usadaEm?.length ?? 0) > 0 && (
           <p className="ft-explica" role="note">
             <strong>Esta ficha é ingrediente de {base?.usadaEm?.length} {base?.usadaEm?.length === 1 ? "ficha" : "fichas"}</strong>
-            {" "}({base?.usadaEm?.map((uso) => uso.name).join(", ")}). Mudar o rendimento ou os ingredientes muda o custo de todas elas, e a unidade de rendimento fica travada enquanto estiver em uso.
+            {" "}({base?.usadaEm?.map((uso) => uso.name).join(", ")}). Mudar o rendimento ou os ingredientes muda o custo de todas elas. Se trocar a unidade de rendimento (ex.: de UN para KG), as quantidades nessas fichas são convertidas junto e o custo delas não muda.
           </p>
         )}
         {ehProducao && !converter && (
@@ -454,7 +454,6 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
           <FormField label="Unidade do rendimento">
             <TextField
               list="ft-unidades-rendimento"
-              disabled={modo === "editar" && (base?.usadaEm?.length ?? 0) > 0}
               value={campos.yieldUnit}
               onChange={(evento) => alterarCampo("yieldUnit", evento.target.value.toUpperCase())}
               maxLength={12}
