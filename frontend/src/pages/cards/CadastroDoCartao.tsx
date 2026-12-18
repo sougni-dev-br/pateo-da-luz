@@ -108,7 +108,7 @@ export function CadastroDoCartao({ cartao, onFechar, onSalvo }: Props) {
         <section className="cadastro-cartao-secao" aria-labelledby="cc-fatura">
           <h3 id="cc-fatura"><span>2</span> Fatura</h3>
           <div className="cadastro-cartao-grade">
-            <FormField label="Dia de fechamento" required hint="Compras feitas até este dia entram na fatura do mês." error={mostrar("closingDay")}>
+            <FormField label="Dia de fechamento" required hint="Compras feitas antes deste dia entram na fatura do mês; no próprio dia e depois vão para a fatura seguinte." error={mostrar("closingDay")}>
               <input type="number" min={1} max={31} inputMode="numeric" value={form.closingDay} onChange={(event) => setForm({ ...form, closingDay: event.target.value })} />
             </FormField>
             <FormField label="Dia de vencimento" required hint="Dia em que a fatura é paga." error={mostrar("dueDay")}>

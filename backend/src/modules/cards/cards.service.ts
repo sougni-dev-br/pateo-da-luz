@@ -44,7 +44,8 @@ export function vencimentoDaFatura(ano: number, mes: number, closingDay: number,
 
 export function getCardStatementPeriod(card: CardRow, purchaseDate: Date) {
   const day = purchaseDate.getDate();
-  const statementBase = day <= card.closingDay ? purchaseDate : new Date(purchaseDate.getFullYear(), purchaseDate.getMonth() + 1, 1);
+  // No proprio dia de fechamento o banco ja joga a compra para a fatura seguinte (ex.: fecha dia 5, compra de 05/11 vai para dezembro).
+  const statementBase = day < card.closingDay ? purchaseDate : new Date(purchaseDate.getFullYear(), purchaseDate.getMonth() + 1, 1);
   const statementYear = statementBase.getFullYear();
   const statementMonthIndex = statementBase.getMonth();
   const lastDayOfMonth = new Date(statementYear, statementMonthIndex + 1, 0).getDate();

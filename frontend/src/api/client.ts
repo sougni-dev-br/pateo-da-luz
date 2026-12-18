@@ -1233,6 +1233,8 @@ export type Purchase = {
   cycleStatus?: string | null;
   purchaseDate: string;
   receivedAt?: string | null;
+  /** Data em que o cartao cobrou (pagamento por link etc.); a fatura segue esta data. */
+  cardChargeDate?: string | null;
   competenceMonth: number;
   competenceYear: number;
   invoiceNumber: string | null;
@@ -1375,6 +1377,8 @@ export type ManualPurchasePayload = {
   supplierId: string;
   purchaseDate: string;
   receivedAt?: string | null;
+  /** Data em que o cartao cobrou (pagamento por link etc.); a fatura segue esta data. */
+  cardChargeDate?: string | null;
   invoiceNumber?: string | null;
   purchaseOrderNumber?: string | null;
   noInvoiceReason?: string | null;
