@@ -347,7 +347,7 @@ describe("formulário", () => {
     expect(vi.mocked(saveDish).mock.calls[0][0]).toMatchObject({ name: "Pão", items: [{ productId: "p-novo", quantity: 0.5, unit: "KG" }] });
   });
 
-  test("trocar a unidade converte a quantidade junto e avisa; editar a quantidade apaga o aviso", async () => {
+  test("quantidade digitada agora e unidade trocada depois: o número fica (6 → 6 KG), só o rótulo muda, e avisa", async () => {
     vi.mocked(searchDishProducts).mockResolvedValue([
       { id: "p-novo", externalCode: "9", name: "FARINHA", unit: "KG", averageCost: 5, conversions: [], embalagemInferida: null },
     ]);
@@ -361,11 +361,36 @@ describe("formulário", () => {
     fireEvent.change(screen.getByLabelText("Quantidade de FARINHA"), { target: { value: "170" } });
     fireEvent.change(screen.getByLabelText("Unidade de FARINHA"), { target: { value: "KG" } });
 
-    expect((screen.getByLabelText("Quantidade de FARINHA") as HTMLInputElement).value).toBe("0.17");
-    expect(screen.getByText(/Quantidade convertida: 170 G = 0,17 KG/)).toBeInTheDocument();
+    expect((screen.getByLabelText("Quantidade de FARINHA") as HTMLInputElement).value).toBe("170");
+    expect(screen.getByText(/Unidade trocada para KG: a quantidade continua 170/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Quantidade de FARINHA"), { target: { value: "0.2" } });
-    expect(screen.queryByText(/Quantidade convertida/)).toBeNull();
+    expect(screen.queryByText(/Unidade trocada/)).toBeNull();
+  });
+
+  test("ingrediente já salvo: trocar a unidade ainda converte a quantidade (150 G → 0,15 KG)", async () => {
+    await abrir();
+    fireEvent.click(await screen.findByText("Risoto de camarão"));
+    fireEvent.click(await screen.findByRole("button", { name: /Editar/ }));
+    await screen.findByLabelText("Unidade de CAMARAO DESCASCADO");
+    fireEvent.change(screen.getByLabelText("Unidade de CAMARAO DESCASCADO"), { target: { value: "KG" } });
+    expect((screen.getByLabelText("Quantidade de CAMARAO DESCASCADO") as HTMLInputElement).value).toBe("0.15");
+    expect(screen.getByText(/Quantidade convertida: 150 G = 0,15 KG/)).toBeInTheDocument();
+  });
+
+  test("20 UN de um produto que se pesa pede conferência (era em gramas?)", async () => {
+    vi.mocked(searchDishProducts).mockResolvedValue([
+      { id: "p-ac", externalCode: null, name: "ACUCAR REFINADO", unit: "UN", averageCost: 4.42, conversions: [], embalagemInferida: null },
+    ]);
+    await abrir();
+    fireEvent.click(screen.getAllByRole("button", { name: "Novo prato" })[0]);
+    await screen.findByRole("heading", { name: "Novo prato" });
+    fireEvent.change(screen.getByRole("combobox", { name: /Buscar produto/ }), { target: { value: "ac" } });
+    fireEvent.click(await screen.findByRole("option", { name: /ACUCAR/ }));
+    fireEvent.change(screen.getByLabelText("Quantidade de ACUCAR REFINADO"), { target: { value: "20" } });
+    expect(screen.getByText(/20 UN de ACUCAR REFINADO custam R\$\s?88,40\. Se era em gramas/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Quantidade de ACUCAR REFINADO"), { target: { value: "2" } });
+    expect(screen.queryByText(/Se era em gramas/)).toBeNull();
   });
 
   test("a unidade oferece g, kg, ml e l sempre; as que ainda não convertem vêm marcadas", async () => {
@@ -1037,13 +1062,32 @@ describe("ficha de produção x prato vendido", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Nova ficha de produção" })[0]);
     await screen.findByRole("heading", { name: "Nova ficha de produção" });
     fireEvent.change(screen.getByLabelText(/Nome da ficha/), { target: { value: "Molho base" } });
+    fireEvent.change(screen.getByLabelText("Rendimento"), { target: { value: "5" } });
     vi.mocked(searchDishProducts).mockResolvedValue([{ id: "p1", externalCode: null, name: "TOMATE", unit: "KG", averageCost: 8, conversions: [], embalagemInferida: null }]);
     fireEvent.change(screen.getByRole("combobox", { name: /Buscar produto/ }), { target: { value: "tom" } });
     fireEvent.click(await screen.findByRole("option", { name: /TOMATE/ }));
     fireEvent.change(screen.getByLabelText("Quantidade de TOMATE"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: "Criar ficha de produção" }));
     await waitFor(() => expect(saveDish).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(saveDish).mock.calls[0][0]).toMatchObject({ fichaDeProducao: true, menu: "CARDAPIO" });
+    expect(vi.mocked(saveDish).mock.calls[0][0]).toMatchObject({ fichaDeProducao: true, menu: "CARDAPIO", yieldQty: 5, yieldUnit: "KG", portionWeightG: null });
+  });
+
+  test("nova ficha de produção nasce rendendo em KG, sem o campo do peso da porção; em UN o campo volta e avisa quando parece o peso da receita", async () => {
+    await abrirProducao();
+    fireEvent.click(screen.getAllByRole("button", { name: "Nova ficha de produção" })[0]);
+    await screen.findByRole("heading", { name: "Nova ficha de produção" });
+    expect(screen.getByLabelText("Unidade do rendimento")).toHaveValue("KG");
+    expect((screen.getByLabelText("Rendimento") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByLabelText(/Peso de cada/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Unidade do rendimento"), { target: { value: "UN" } });
+    fireEvent.change(screen.getByLabelText("Rendimento"), { target: { value: "1" } });
+    fireEvent.change(await screen.findByLabelText(/Peso de cada UN/), { target: { value: "9100" } });
+    expect(screen.getByText(/Parece o peso da receita inteira\. Se ela rende 9,1 KG/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Rendimento"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText(/Peso de cada UN/), { target: { value: "160" } });
+    expect(screen.queryByText(/Parece o peso da receita inteira/)).toBeNull();
   });
 
   test("a aba Produção não mostra o seletor de salão/delivery", async () => {

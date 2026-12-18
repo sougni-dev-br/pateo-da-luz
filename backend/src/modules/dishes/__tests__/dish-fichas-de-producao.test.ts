@@ -1,5 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
-import { MAX_NIVEIS, anexarFichas, arredondarProporcao, primeiroProblemaDeFicha, resolverFichas, sugerirFichasDeProducao } from "../dish-fichas-de-producao.js";
+import { MAX_NIVEIS, anexarFichas, arredondarProporcao, conversoesDoPesoDaPorcao, primeiroProblemaDeFicha, produtoDaFicha, resolverFichas, sugerirFichasDeProducao } from "../dish-fichas-de-producao.js";
+import { calculateDishCost } from "../dish-cost.js";
+import { toCostItem } from "../dish-itens.js";
 import { carregarDetalhe } from "../dish-detail.js";
 import type { ClienteDoBanco } from "../dish-itens.js";
 
@@ -15,7 +17,7 @@ const BATATA = produto("BATATA", "KG", 4);
 const QUEIJO = produto("QUEIJO", "KG", 40);
 
 type Linha = {
-  id: string; name: string; code: string | null; menu: string; alsoMenu: string | null; yieldQty: number; yieldUnit: string;
+  id: string; name: string; code: string | null; menu: string; alsoMenu: string | null; yieldQty: number; yieldUnit: string; portionWeightG?: number | null;
   items: Array<{ menu: string; quantity: number; unit: string; wasteFactor: number; componentDishId: string | null; product: ReturnType<typeof produto> | null }>;
 };
 
@@ -118,6 +120,40 @@ describe("anexarFichas", () => {
   });
 });
 
+describe("peso da porção como conversão da ficha (1 UN = 160 g)", () => {
+  test("só vale quando o rendimento é em unidade/porção e o peso foi informado", () => {
+    expect(conversoesDoPesoDaPorcao("UN", 160)).toEqual([
+      { fromUnit: "UN", toUnit: "G", factor: 160 },
+      { fromUnit: "UN", toUnit: "KG", factor: 0.16 }
+    ]);
+    expect(conversoesDoPesoDaPorcao("porção", 230)[0]).toMatchObject({ fromUnit: "PORÇÃO", toUnit: "G", factor: 230 });
+    expect(conversoesDoPesoDaPorcao("UN", null)).toEqual([]);
+    expect(conversoesDoPesoDaPorcao("UN", 0)).toEqual([]);
+    // Rendimento em KG/L já é medida: kg ↔ g sai da física e o peso da porção não entra.
+    expect(conversoesDoPesoDaPorcao("KG", 160)).toEqual([]);
+    expect(conversoesDoPesoDaPorcao("L", 160)).toEqual([]);
+  });
+
+  test("o prato usa 320 g da massa de 12 UN de 160 g como 2 porções: R$ 1,50", async () => {
+    const { client } = banco([{ ...MASSA, portionWeightG: 160 }]);
+    const ficha = (await resolverFichas(client, ["massa"])).get("massa")!;
+    expect(ficha.conversoes).toHaveLength(2);
+    const calculo = calculateDishCost({
+      yieldQty: 1, salePrice: null,
+      items: [toCostItem({ quantity: 320, unit: "G", wasteFactor: 0, product: produtoDaFicha(ficha) })]
+    });
+    expect(calculo.hasUnresolvedUnit).toBe(false);
+    expect(calculo.totalCost).toBeCloseTo(1.5, 6);
+  });
+
+  test("sem o peso da porção, grama continua sem conversão (custo fica de fora em vez de errado)", async () => {
+    const { client } = banco([MASSA]);
+    const ficha = (await resolverFichas(client, ["massa"])).get("massa")!;
+    const calculo = calculateDishCost({ yieldQty: 1, salePrice: null, items: [toCostItem({ quantity: 320, unit: "G", wasteFactor: 0, product: produtoDaFicha(ficha) })] });
+    expect(calculo.hasUnresolvedUnit).toBe(true);
+  });
+});
+
 describe("carregarDetalhe com ficha de produção", () => {
   test("o ingrediente-ficha aparece com o nome, a unidade e o custo, e entra no custo do prato", async () => {
     const prato = {
@@ -156,8 +192,8 @@ describe("carregarDetalhe com ficha de produção", () => {
 });
 
 describe("primeiroProblemaDeFicha", () => {
-  const cliente = (linhas: Array<{ id: string; name: string; yieldUnit: string; filhos?: string[]; vendido?: boolean }>) => ({
-    dish: { findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => linhas.filter((l) => where.id.in.includes(l.id)).map((l) => ({ id: l.id, name: l.name, yieldUnit: l.yieldUnit, fichaDeProducao: !l.vendido, items: (l.filhos ?? []).map((f) => ({ componentDishId: f })) }))) }
+  const cliente = (linhas: Array<{ id: string; name: string; yieldUnit: string; peso?: number; filhos?: string[]; vendido?: boolean }>) => ({
+    dish: { findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => linhas.filter((l) => where.id.in.includes(l.id)).map((l) => ({ id: l.id, name: l.name, yieldUnit: l.yieldUnit, portionWeightG: l.peso ?? null, fichaDeProducao: !l.vendido, items: (l.filhos ?? []).map((f) => ({ componentDishId: f })) }))) }
   }) as unknown as ClienteDoBanco;
 
   test("sem ficha de produção nos itens não há o que conferir (nem consulta)", async () => {
@@ -191,6 +227,13 @@ describe("primeiroProblemaDeFicha", () => {
     expect(await primeiroProblemaDeFicha(c, "p", [{ componentDishId: "massa", unit: "G" }])).toMatch(/rende em UN/);
     expect(await primeiroProblemaDeFicha(c, "p", [{ componentDishId: "molho", unit: "g" }])).toBeNull();
     expect(await primeiroProblemaDeFicha(c, "p", [{ componentDishId: "massa", unit: "und" }])).toBeNull();
+  });
+
+  test("ficha em UN com peso da porção aceita g e kg no ingrediente", async () => {
+    const c = cliente([{ id: "molho", name: "Molho", yieldUnit: "UN", peso: 9100 }, { id: "sem", name: "Sem peso", yieldUnit: "UN" }]);
+    expect(await primeiroProblemaDeFicha(c, "p", [{ componentDishId: "molho", unit: "G" }])).toBeNull();
+    expect(await primeiroProblemaDeFicha(c, "p", [{ componentDishId: "molho", unit: "KG" }])).toBeNull();
+    expect(await primeiroProblemaDeFicha(c, "p", [{ componentDishId: "sem", unit: "G" }])).toMatch(/informe o peso da porção/);
   });
 
   test("ficha nova (sem id ainda) pode usar uma ficha com 2 níveis", async () => {

@@ -6,16 +6,35 @@
 import { calculateDishCost } from "./dish-cost.js";
 import { carregarReferenciaDosItens, itemComReferencia } from "./dish-custo-referencia.js";
 import { separarItensPorCardapio, toCostItem, type ClienteDoBanco, type ItemComProduto, type ProdutoDoItem } from "./dish-itens.js";
-import { normalizarUnidade, resolveUnitFactor } from "../../shared/unidades/conversao.js";
+import { normalizarUnidade, resolveUnitFactor, type UnitConversion } from "../../shared/unidades/conversao.js";
 
 /** Ficha dentro de ficha dentro de ficha: mais que isso é difícil de entender e de corrigir. */
 export const MAX_NIVEIS = 3;
+
+/** Unidades que já são peso ou volume: o peso da porção não faz sentido para elas (1 KG já é 1000 G). */
+const UNIDADES_DE_MEDIDA = new Set(["G", "KG", "ML", "L", "BARRIL"]);
+
+/**
+ * "1 UN = 160 g": quando a ficha rende em unidades/porções e informa o peso de cada uma, o prato pode usá-la em gramas.
+ * Sem o peso, ou quando o rendimento já é peso/volume, não há conversão a acrescentar (kg ↔ g sai da física).
+ */
+export function conversoesDoPesoDaPorcao(yieldUnit: string, portionWeightG: number | null | undefined): UnitConversion[] {
+  const unidade = normalizarUnidade(yieldUnit);
+  if (!unidade || UNIDADES_DE_MEDIDA.has(unidade)) return [];
+  if (portionWeightG == null || !Number.isFinite(portionWeightG) || !(portionWeightG > 0)) return [];
+  return [
+    { fromUnit: unidade, toUnit: "G", factor: portionWeightG },
+    { fromUnit: unidade, toUnit: "KG", factor: portionWeightG / 1000 }
+  ];
+}
 
 export type FichaResolvida = {
   id: string;
   name: string;
   code: string | null;
   yieldUnit: string;
+  /** Conversões da unidade de rendimento para g/kg, vindas do peso da porção (1 UN = 160 g). */
+  conversoes: UnitConversion[];
   /** Custo de UMA unidade de rendimento; null quando a ficha está incompleta (ou em ciclo). */
   custoPorUnidade: number | null;
   incompleta: boolean;
@@ -31,6 +50,7 @@ const SELECAO = {
   alsoMenu: true,
   yieldQty: true,
   yieldUnit: true,
+  portionWeightG: true,
   items: {
     select: {
       menu: true,
@@ -80,7 +100,7 @@ export async function resolverFichas(client: ClienteDoBanco, ids: string[], refe
     if (pronta) return pronta;
     const ficha = carregadas.get(id);
     const semCusto = (motivo: string, nome = ficha?.name ?? "Ficha"): FichaResolvida => ({
-      id, name: nome, code: ficha?.code ?? null, yieldUnit: ficha?.yieldUnit ?? "UN", custoPorUnidade: null, incompleta: true, motivo
+      id, name: nome, code: ficha?.code ?? null, yieldUnit: ficha?.yieldUnit ?? "UN", conversoes: conversoesDoPesoDaPorcao(ficha?.yieldUnit ?? "UN", ficha?.portionWeightG == null ? null : Number(ficha.portionWeightG)), custoPorUnidade: null, incompleta: true, motivo
     });
     if (!ficha) return semCusto("Ficha de produção não encontrada.");
     if (caminho.includes(id)) return semCusto("Ficha que usa a si mesma (ciclo): corrija a ficha.");
@@ -112,6 +132,7 @@ export async function resolverFichas(client: ClienteDoBanco, ids: string[], refe
       name: ficha.name,
       code: ficha.code,
       yieldUnit: ficha.yieldUnit,
+      conversoes: conversoesDoPesoDaPorcao(ficha.yieldUnit, ficha.portionWeightG == null ? null : Number(ficha.portionWeightG)),
       custoPorUnidade: incompleta || !(calculo.costPerServing > 0) ? null : calculo.costPerServing,
       incompleta,
       motivo: incompleta ? motivoDoFilho ?? (itens.length === 0 ? "Ficha de produção sem ingredientes." : "Ficha de produção incompleta: complete os ingredientes dela.") : null
@@ -140,7 +161,7 @@ export function produtoDaFicha(ficha: FichaResolvida): ProdutoDoItem {
     unit: ficha.yieldUnit,
     stockUnit: null,
     inventoryStock: ficha.custoPorUnidade == null ? null : { averageCost: ficha.custoPorUnidade, currentQuantity: null },
-    conversions: [],
+    conversions: ficha.conversoes,
     ehFicha: true,
     semCustoMotivo: ficha.motivo ?? "Ficha de produção sem custo."
   };
@@ -162,7 +183,7 @@ export async function anexarFichas<T extends { componentDishId: string | null; p
     const item = itemComReferencia(original, mapa);
     if (item.componentDishId) {
       const ficha = fichas.get(item.componentDishId);
-      return { ...item, product: produtoDaFicha(ficha ?? { id: item.componentDishId, name: "Ficha", code: null, yieldUnit: "UN", custoPorUnidade: null, incompleta: true, motivo: "Ficha de produção não encontrada." }) };
+      return { ...item, product: produtoDaFicha(ficha ?? { id: item.componentDishId, name: "Ficha", code: null, yieldUnit: "UN", conversoes: [], custoPorUnidade: null, incompleta: true, motivo: "Ficha de produção não encontrada." }) };
     }
     if (!item.product) throw new Error("Item de ficha sem produto e sem ficha de produção.");
     return { ...item, product: item.product };
@@ -212,15 +233,15 @@ export async function primeiroProblemaDeFicha(
 
   // Arestas de ficha para ficha até o limite de níveis: o suficiente para achar ciclo e medir a profundidade.
   const arestas = new Map<string, string[]>();
-  const nomes = new Map<string, { name: string; yieldUnit: string; fichaDeProducao: boolean }>();
+  const nomes = new Map<string, { name: string; yieldUnit: string; portionWeightG: number | null; fichaDeProducao: boolean }>();
   let fronteira = ids;
   for (let nivel = 0; nivel < MAX_NIVEIS + 1 && fronteira.length > 0; nivel++) {
     const novas = fronteira.filter((id) => !arestas.has(id));
     if (novas.length === 0) break;
-    const linhas = await client.dish.findMany({ where: { id: { in: novas } }, select: { id: true, name: true, yieldUnit: true, fichaDeProducao: true, items: { select: { componentDishId: true } } } });
+    const linhas = await client.dish.findMany({ where: { id: { in: novas } }, select: { id: true, name: true, yieldUnit: true, portionWeightG: true, fichaDeProducao: true, items: { select: { componentDishId: true } } } });
     for (const linha of linhas) {
       arestas.set(linha.id, [...new Set(linha.items.map((i) => i.componentDishId).filter((id): id is string => Boolean(id)))]);
-      nomes.set(linha.id, { name: linha.name, yieldUnit: linha.yieldUnit, fichaDeProducao: linha.fichaDeProducao });
+      nomes.set(linha.id, { name: linha.name, yieldUnit: linha.yieldUnit, portionWeightG: linha.portionWeightG == null ? null : Number(linha.portionWeightG), fichaDeProducao: linha.fichaDeProducao });
     }
     fronteira = [...new Set([...arestas.values()].flat())];
   }
@@ -258,8 +279,8 @@ export async function primeiroProblemaDeFicha(
   for (const item of itens) {
     if (!item.componentDishId) continue;
     const ficha = nomes.get(item.componentDishId);
-    if (ficha && resolveUnitFactor(item.unit, ficha.yieldUnit, []) == null) {
-      return `A ficha “${ficha.name}” rende em ${normalizarUnidade(ficha.yieldUnit)}: use essa unidade no ingrediente.`;
+    if (ficha && resolveUnitFactor(item.unit, ficha.yieldUnit, conversoesDoPesoDaPorcao(ficha.yieldUnit, ficha.portionWeightG)) == null) {
+      return `A ficha “${ficha.name}” rende em ${normalizarUnidade(ficha.yieldUnit)}: use essa unidade no ingrediente${UNIDADES_DE_MEDIDA.has(normalizarUnidade(ficha.yieldUnit)) ? "" : " (ou informe o peso da porção na ficha para usar g e kg)"}.`;
     }
   }
   return null;

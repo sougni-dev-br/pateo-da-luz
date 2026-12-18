@@ -387,7 +387,7 @@ dishesRouter.get("/fichas/search", async (request, response) => {
       name: ficha.name,
       unit: ficha.yieldUnit,
       averageCost: ficha.custoPorUnidade ?? 0,
-      conversions: [],
+      conversions: ficha.conversoes,
       embalagemInferida: null,
       kind: "FICHA" as const,
       incompleta: ficha.incompleta,
