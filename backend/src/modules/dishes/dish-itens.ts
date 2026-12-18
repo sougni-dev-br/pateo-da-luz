@@ -46,7 +46,8 @@ export type ProdutoParaConversao = ProdutoDoItem;
  * Ficha de produção não lê peso do nome: "Molho 500g" não quer dizer que 1 porção pesa 500 g.
  */
 export function conversoesDaFicha(produto: Pick<ProdutoParaConversao, "name" | "unit" | "stockUnit" | "conversions" | "ehFicha">) {
-  if (produto.ehFicha) return [];
+  // Ficha de produção: só as conversões do peso da porção (1 UN = 160 g); nada de peso lido do nome.
+  if (produto.ehFicha) return produto.conversions.map((c) => ({ fromUnit: c.fromUnit, toUnit: c.toUnit, factor: Number(c.factor) }));
   const cadastradas = produto.conversions.map((c) => ({
     fromUnit: c.fromUnit,
     toUnit: c.toUnit,

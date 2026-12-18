@@ -9,7 +9,9 @@ import {
   trocarOndeVende,
   type OndeVende,
   montarPayloadDaFicha,
+  lerNumero,
   normalizarUnidade,
+  rendeEmMedida,
   resumoDaFicha,
   temErros,
   validarFicha,
@@ -43,8 +45,11 @@ type Props = {
 
 /** Acima disso o prato dá prejuízo só de ingrediente: quase sempre é unidade errada, não receita. */
 const CMV_ABSURDO = 100;
-const UNIDADES_DE_RENDIMENTO = ["UN", "PORÇÃO", "KG", "L", "G", "ML"];
+const UNIDADES_DE_RENDIMENTO = ["KG", "UN", "PORÇÃO", "L", "G", "ML"];
 const MAXIMO_DE_ATALHOS_DE_PRECO = 4;
+/** Uma unidade de preparo com 1 kg ou mais, rendendo 1, é quase sempre a receita inteira. */
+const LIMITE_DE_PESO_DE_UMA_UNIDADE_G = 1000;
+const formatarPesoEmKg = (gramas: number) => `${(gramas / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 3 })} KG`;
 
 const OPCOES_ONDE_VENDE: Array<{ valor: OndeVende; rotulo: string; titulo: string }> = [
   { valor: "CARDAPIO", rotulo: ROTULO_DO_CARDAPIO.CARDAPIO, titulo: DESCRICAO_DO_CARDAPIO.CARDAPIO },
@@ -52,8 +57,9 @@ const OPCOES_ONDE_VENDE: Array<{ valor: OndeVende; rotulo: string; titulo: strin
   { valor: "AMBOS", rotulo: "Cardápio e delivery", titulo: "O mesmo prato vendido no salão e no delivery, com uma ficha só" }
 ];
 
-const camposVazios = (menu: DishMenu): CamposDaFicha => ({
-  name: "", code: "", menu, categoryId: "", alsoMenu: null, alsoCategoryId: "", salePriceDefault: "", yieldQty: "1", yieldUnit: "UN", portionWeightG: "", shelfLifeDays: "", notes: ""
+// Ficha de produção rende em peso (9,1 KG de molho): "1 UN" obrigava a dividir à mão no prato e levava o peso da receita ao campo da porção.
+const camposVazios = (menu: DishMenu, producao: boolean): CamposDaFicha => ({
+  name: "", code: "", menu, categoryId: "", alsoMenu: null, alsoCategoryId: "", salePriceDefault: "", yieldQty: producao ? "" : "1", yieldUnit: producao ? "KG" : "UN", portionWeightG: "", shelfLifeDays: "", notes: ""
 });
 
 const itemDoDetalhe = (item: DishDetail["items"][number], copia: boolean): ItemDaFicha => ({
@@ -73,8 +79,8 @@ const itemDoDetalhe = (item: DishDetail["items"][number], copia: boolean): ItemD
   notes: item.notes ?? ""
 });
 
-function montarInicial(modo: ModoDoFormulario, base: DishDetail | null, menuPadrao: DishMenu): { campos: CamposDaFicha; itens: ItemDaFicha[]; itensDoOutro: ItemDaFicha[] } {
-  if (!base || modo === "novo") return { campos: camposVazios(menuPadrao), itens: [], itensDoOutro: [] };
+function montarInicial(modo: ModoDoFormulario, base: DishDetail | null, menuPadrao: DishMenu, producao: boolean): { campos: CamposDaFicha; itens: ItemDaFicha[]; itensDoOutro: ItemDaFicha[] } {
+  if (!base || modo === "novo") return { campos: camposVazios(menuPadrao, producao), itens: [], itensDoOutro: [] };
 
   const copia = modo === "copia";
   return {
@@ -118,7 +124,7 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
   // Preparação do buffet (o chuchu do desperdício) também não é vendida: sem preço, categoria nem CMV, mesmo antes de virar ficha de produção.
   const ehBuffet = Boolean(base?.fichaDeBuffet) && modo === "editar";
   const semPreco = ehProducao || ehBuffet;
-  const inicial = useMemo(() => montarInicial(modo, base, menuPadrao), [modo, base, menuPadrao]);
+  const inicial = useMemo(() => montarInicial(modo, base, menuPadrao, producao), [modo, base, menuPadrao, producao]);
   const instantaneoInicial = useRef(JSON.stringify(inicial));
   const [campos, setCampos] = useState<CamposDaFicha>(inicial.campos);
   // A quantidade do a la carte não é a do delivery: o prato vendido nos dois tem uma lista para cada cardápio.
@@ -169,6 +175,10 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
   const [erros, setErros] = useState<ErrosDaFicha | null>(null);
   const [salvando, setSalvando] = useState(false);
 
+  // Ficha de produção que já rende em KG/L: o peso da porção não se aplica. Rendendo "1 UN" com 1 kg ou mais de peso, o número quase
+  // certamente é o da receita inteira (9100 g de molho): é o erro que deixava o prato dividir à mão (0,0142 UN).
+  const pesoJaEstaNoRendimento = ehProducao && rendeEmMedida(campos.yieldUnit);
+  const pareceOPesoDaReceita = ehProducao && !pesoJaEstaNoRendimento && lerNumero(campos.yieldQty) === 1 && lerNumero(campos.portionWeightG) >= LIMITE_DE_PESO_DE_UMA_UNIDADE_G;
   const alterado = converter || JSON.stringify({ campos, itens, itensDoOutro }) !== instantaneoInicial.current;
   useEffect(() => { onAlterado(alterado); }, [alterado, onAlterado]);
   useEffect(() => () => onAlterado(false), [onAlterado]);
@@ -449,7 +459,7 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
           </>)}
           <FormField
             label="Rendimento"
-            hint={semPreco ? "Quanto a receita rende (ex.: 12 UN, 5 KG). O custo de cada unidade divide por este número, e é assim que o prato a usa." : "Quantas porções a receita rende. O custo por porção divide por este número."}
+            hint={semPreco ? "Quanto a receita rende pronta, de preferência em peso (ex.: 9,1 KG de molho). O custo de cada unidade divide por este número, e o prato a usa em kg ou g. Se rende em porções (12 UN), informe o peso de cada uma abaixo." : "Quantas porções a receita rende. O custo por porção divide por este número."}
             error={mostrarErros.yieldQty}
           >
             <TextField
@@ -471,7 +481,16 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
               maxLength={12}
             />
           </FormField>
-          <FormField label="Peso da porção (g)" hint="Opcional. Quanto pesa cada porção pronta; com ele a ficha mostra o custo por kg." error={mostrarErros.portionWeightG}>
+          {!pesoJaEstaNoRendimento && (
+          <FormField
+            label={ehProducao ? `Peso de cada ${campos.yieldUnit || "unidade"} (g)` : "Peso da porção (g)"}
+            hint={pareceOPesoDaReceita
+              ? `Parece o peso da receita inteira. Se ela rende ${formatarPesoEmKg(lerNumero(campos.portionWeightG))}, informe o rendimento como ${formatarPesoEmKg(lerNumero(campos.portionWeightG))} e deixe este campo em branco.`
+              : ehProducao
+                ? "Opcional. Quanto pesa cada unidade pronta (1 UN = 160 g): com ele o prato pode usar esta ficha em gramas."
+                : "Opcional. Quanto pesa cada porção pronta; com ele a ficha mostra o custo por kg."}
+            error={mostrarErros.portionWeightG}
+          >
             <TextField
               id="ft-peso-porcao"
               type="number"
@@ -483,6 +502,7 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
               onChange={(evento) => alterarCampo("portionWeightG", evento.target.value)}
             />
           </FormField>
+          )}
           <FormField label="Validade de uso (dias)" hint="Opcional. Por quantos dias o preparo pode ser usado." error={mostrarErros.shelfLifeDays}>
             <TextField
               id="ft-validade"
