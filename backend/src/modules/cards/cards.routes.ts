@@ -2265,7 +2265,7 @@ cardsRouter.post("/link-purchase", async (request, response) => {
     rawRow: unknown;
     status: string;
   }>>`
-    SELECT p."id", p."purchaseDate", p."creditCardId", p."smallExpenseMoneyOrigin", p."smallExpenseResponsibleName", p."smallExpenseAuthorizedBy",
+    SELECT p."id", COALESCE(p."cardChargeDate", p."purchaseDate") AS "purchaseDate", p."creditCardId", p."smallExpenseMoneyOrigin", p."smallExpenseResponsibleName", p."smallExpenseAuthorizedBy",
            p."smallExpenseNotes", p."smallExpenseTypeId", p."totalAmount", s."name" AS "supplierName", p."invoiceNumber", p."purchaseNumber",
            p."rawRow", p."status"
     FROM "Purchase" p

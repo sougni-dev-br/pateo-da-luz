@@ -1556,6 +1556,8 @@ purchaseRouter.post("/", async (request, response) => {
   const purchaseDate = parseLocalDateInput(request.body.purchaseDate);
   const receivedAt = request.body.receivedAt ? parseLocalDateInput(request.body.receivedAt) : null;
   const competenceDate = (receivedAt && !isNaN(receivedAt.getTime())) ? receivedAt : purchaseDate;
+  const cardChargeDate = lerDataDaCobrancaNoCartao(request.body.cardChargeDate);
+  const dataNoCartao = cardChargeDate ?? purchaseDate;
   await assertPeriodWritableForDate(competenceDate, "Cadastro de compra");
   invoiceNumber = cleanPurchaseReference(request.body.invoiceNumber);
   purchaseOrderNumber = cleanPurchaseReference(request.body.purchaseOrderNumber);
@@ -1823,6 +1825,7 @@ purchaseRouter.post("/", async (request, response) => {
       data: {
         purchaseDate,
         receivedAt: (receivedAt && !isNaN(receivedAt.getTime())) ? receivedAt : null,
+        cardChargeDate,
         competenceMonth: competenceDate.getMonth() + 1,
         competenceYear: competenceDate.getFullYear(),
         supplierId,
@@ -1962,7 +1965,7 @@ purchaseRouter.post("/", async (request, response) => {
         await syncCardStatementItemsForPurchase(tx, {
           purchaseId: purchase.id,
           cardId: creditCardId,
-          purchaseDate,
+          purchaseDate: dataNoCartao,
           description: desc,
           supplierName,
           totalAmount,
@@ -1975,7 +1978,7 @@ purchaseRouter.post("/", async (request, response) => {
         await syncCardStatementItemForPurchase(tx, {
           purchaseId: purchase.id,
           cardId: creditCardId,
-          purchaseDate,
+          purchaseDate: dataNoCartao,
           description: firstItem?.rawProductName || invoiceNumber || purchaseNumber || "Pequeno gasto no cartao",
           supplierName,
           value: totalAmount,
@@ -2317,6 +2320,8 @@ purchaseRouter.put("/:id", async (request, response) => {
   try {
   const purchaseDate = parseLocalDateInput(request.body.purchaseDate);
   const receivedAtEdit = request.body.receivedAt ? parseLocalDateInput(request.body.receivedAt) : null;
+  const cardChargeDate = lerDataDaCobrancaNoCartao(request.body.cardChargeDate);
+  const dataNoCartao = cardChargeDate ?? purchaseDate;
   const competenceDateEdit = (receivedAtEdit && !isNaN(receivedAtEdit.getTime())) ? receivedAtEdit : purchaseDate;
   const previousCompetenceDate = previousRecord.receivedAt
     ? parseDate(previousRecord.receivedAt)
@@ -2578,6 +2583,7 @@ purchaseRouter.put("/:id", async (request, response) => {
       data: {
         purchaseDate,
         receivedAt: (receivedAtEdit && !isNaN(receivedAtEdit.getTime())) ? receivedAtEdit : null,
+        cardChargeDate,
         competenceMonth: competenceDateEdit.getMonth() + 1,
         competenceYear: competenceDateEdit.getFullYear(),
         supplierId: nextSupplierId,
@@ -2722,7 +2728,7 @@ purchaseRouter.put("/:id", async (request, response) => {
         await syncCardStatementItemsForPurchase(tx, {
           purchaseId: request.params.id,
           cardId: creditCardId,
-          purchaseDate,
+          purchaseDate: dataNoCartao,
           description: desc,
           supplierName,
           totalAmount,
@@ -2745,7 +2751,7 @@ purchaseRouter.put("/:id", async (request, response) => {
         await syncCardStatementItemForPurchase(tx, {
           purchaseId: request.params.id,
           cardId: creditCardId,
-          purchaseDate,
+          purchaseDate: dataNoCartao,
           description: firstItem?.rawProductName || invoiceNumber || asNullableText(previousRecord.purchaseNumber) || "Pequeno gasto no cartao",
           supplierName,
           value: totalAmount,
@@ -2907,6 +2913,13 @@ async function adjustStockForPurchase(purchaseId: string, direction: -1 | 1, cli
 const PRAZO_TRANSACAO_CANCELAR_COMPRA = { maxWait: 15000, timeout: 60000 };
 
 class RestauracaoJaFeitaError extends Error {}
+
+// Data em que o cartao cobrou (ex.: pagamento por link). Quando existe, a fatura e as parcelas seguem essa data.
+function lerDataDaCobrancaNoCartao(valor: unknown): Date | null {
+  if (!valor) return null;
+  const data = parseLocalDateInput(valor);
+  return data && !Number.isNaN(data.getTime()) ? data : null;
+}
 
 purchaseRouter.patch("/:id/cancel", async (request, response) => {
   const admin = await requireAdmin(request, response);
@@ -3233,7 +3246,7 @@ purchaseRouter.patch("/:id/restore", async (request, response) => {
     purchaseNumber: string | null;
     rawRow: unknown;
   }>>`
-    SELECT p."id", p."purchaseDate", p."creditCardId", p."smallExpenseMoneyOrigin", p."smallExpenseResponsibleName",
+    SELECT p."id", COALESCE(p."cardChargeDate", p."purchaseDate") AS "purchaseDate", p."creditCardId", p."smallExpenseMoneyOrigin", p."smallExpenseResponsibleName",
            p."smallExpenseNotes", p."smallExpenseTypeId", p."totalAmount", s."name" AS "supplierName", p."invoiceNumber", p."purchaseNumber",
            p."rawRow"
     FROM "Purchase" p

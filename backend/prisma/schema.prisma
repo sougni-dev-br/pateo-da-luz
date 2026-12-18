@@ -1173,6 +1173,8 @@ model Purchase {
   workflowStatus                String                    @default("confirmed")
   purchaseDate                  DateTime
   receivedAt                    DateTime?
+  // Data em que o cartao cobrou (ex.: pagamento por link). Quando preenchida, a fatura segue esta data, nao a da NF.
+  cardChargeDate                DateTime?
   competenceMonth               Int
   competenceYear                Int
   supplierId                    String

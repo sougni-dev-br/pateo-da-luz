@@ -274,6 +274,7 @@ export function Purchases({ user }: { user: AppUser }) {
     supplierDocument: "",
     purchaseDate: todayInputDate(),
     receivedAt: "",
+    cardChargeDate: "",
     invoiceNumber: "",
     purchaseOrderNumber: "",
     noInvoiceReason: "",
@@ -557,6 +558,7 @@ export function Purchases({ user }: { user: AppUser }) {
           supplierDocument: "",
           purchaseDate: todayInputDate(),
           receivedAt: "",
+    cardChargeDate: "",
           invoiceNumber: "",
           purchaseOrderNumber: "",
           noInvoiceReason: "",
@@ -626,9 +628,11 @@ export function Purchases({ user }: { user: AppUser }) {
     const card = creditCards.find((c) => c.id === form.creditCardId);
     if (!card) return [];
     const n = Math.max(1, Math.floor(Number(form.ccNumberOfInstallments) || 1));
-    const purchaseDate = new Date(`${form.purchaseDate}T12:00:00`);
+    // A fatura segue a data da cobranca no cartao, quando informada; senao a da compra/NF.
+    const purchaseDate = new Date(`${form.cardChargeDate || form.purchaseDate}T12:00:00`);
     const day = purchaseDate.getDate();
-    const baseDateForPeriod = day <= card.closingDay
+    // Compra no proprio dia de fechamento ja entra na fatura seguinte (igual ao backend).
+    const baseDateForPeriod = day < card.closingDay
       ? purchaseDate
       : new Date(purchaseDate.getFullYear(), purchaseDate.getMonth() + 1, 1);
     const baseYear = baseDateForPeriod.getFullYear();
@@ -646,7 +650,7 @@ export function Purchases({ user }: { user: AppUser }) {
       const value = (baseCents + (i === 0 ? extraCents : 0)) / 100;
       return { installment: i + 1, label: `Fatura ${monthNames[targetMonth - 1]}/${targetYear}`, dueDate, value };
     });
-  }, [normalPurchaseUsesCreditCard, form.creditCardId, form.ccNumberOfInstallments, form.purchaseDate, totalAmount, creditCards]);
+  }, [normalPurchaseUsesCreditCard, form.creditCardId, form.ccNumberOfInstallments, form.purchaseDate, form.cardChargeDate, totalAmount, creditCards]);
 
   function supplierPaymentLabel(supplier: { billingMode?: string; defaultInstallmentDays?: number[] | null; defaultInstallmentCount?: number | null; defaultPaymentTermDays?: number | null }): string {
     if (supplier.billingMode === "CYCLE") return "Por ciclo";
@@ -1175,6 +1179,7 @@ export function Purchases({ user }: { user: AppUser }) {
       supplierDocument: "",
       purchaseDate: todayInputDate(),
       receivedAt: "",
+    cardChargeDate: "",
       invoiceNumber: "",
       purchaseOrderNumber: "",
       noInvoiceReason: "",
@@ -1269,6 +1274,7 @@ export function Purchases({ user }: { user: AppUser }) {
         supplierDocument: data.supplierDocument ?? "",
         purchaseDate: String(data.purchaseDate).slice(0, 10),
         receivedAt: data.receivedAt ? String(data.receivedAt).slice(0, 10) : "",
+        cardChargeDate: data.cardChargeDate ? String(data.cardChargeDate).slice(0, 10) : "",
         invoiceNumber: data.invoiceNumber ?? "",
         purchaseOrderNumber: data.purchaseOrderNumber ?? "",
         noInvoiceReason: data.noInvoiceReason ?? "",
@@ -1351,6 +1357,7 @@ export function Purchases({ user }: { user: AppUser }) {
         supplierDocument: data.supplierDocument ?? "",
         purchaseDate: todayInputDate(),
         receivedAt: "",
+    cardChargeDate: "",
         invoiceNumber: "",
         purchaseOrderNumber: "",
         noInvoiceReason: "",
@@ -1590,6 +1597,7 @@ export function Purchases({ user }: { user: AppUser }) {
         rawSupplierCode: form.supplierCode || selectedSupplier?.externalCode || null,
         purchaseDate: form.purchaseDate,
         receivedAt: form.receivedAt || null,
+        cardChargeDate: usesCreditCard && form.cardChargeDate ? form.cardChargeDate : null,
         invoiceNumber: form.invoiceNumber || null,
         purchaseOrderNumber: form.purchaseOrderNumber || null,
         noInvoiceReason: showNoInvoiceReason ? form.noInvoiceReason || null : null,
@@ -2210,6 +2218,13 @@ export function Purchases({ user }: { user: AppUser }) {
                     <input type="date" value={form.receivedAt}
                       onChange={(event) => setForm({ ...form, receivedAt: event.target.value })} />
                   </div>
+                  {usesCreditCard && (
+                    <div className="pnova-data-field" title="Use quando o cartão cobrou em data diferente da data da NF (ex.: pagamento por link). A fatura e as parcelas seguem esta data; no dia do fechamento a compra já vai para a fatura seguinte.">
+                      <span>Data da cobrança no cartão <small style={{ color: "var(--color-text-secondary, #888)", fontWeight: 400 }}>(opcional)</small></span>
+                      <input type="date" value={form.cardChargeDate}
+                        onChange={(event) => setForm({ ...form, cardChargeDate: event.target.value })} />
+                    </div>
+                  )}
                   <div className={`pnova-data-field${fieldErrors.invoiceNumber ? " field-error" : ""}`}>
                     <span>NF</span>
                     <input autoComplete="off" placeholder="Número" value={form.invoiceNumber} disabled={showNoInvoiceReason}

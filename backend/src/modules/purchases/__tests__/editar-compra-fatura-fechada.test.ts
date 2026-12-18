@@ -123,3 +123,21 @@ test("fatura fechada mais adiante no caminho das parcelas: 409 em vez de empurra
   expect(r.status).toBe(409);
   expect(r.body.message).toMatch(/deslocaria/);
 });
+
+test("data da cobrança no cartão: a fatura segue essa data, não a da NF, e ela é gravada na compra", async () => {
+  banco([]);
+  const r = await request(app).put("/purchases/p1").send({ ...corpo(545.21), purchaseDate: "2026-10-27", cardChargeDate: "2026-11-05" });
+  expect(r.status).not.toBe(409);
+  const entrada = sincronizar.mock.calls[0][1];
+  expect(new Date(entrada.purchaseDate).getMonth()).toBe(10); // novembro
+  expect(new Date(entrada.purchaseDate).getDate()).toBe(5);
+  expect(tx.purchase.update.mock.calls[0][0].data.cardChargeDate).toBeInstanceOf(Date);
+  expect(new Date(tx.purchase.update.mock.calls[0][0].data.purchaseDate).getMonth()).toBe(9); // NF continua 27/10
+});
+
+test("sem data da cobrança, a fatura segue a data da compra como sempre", async () => {
+  banco([]);
+  await request(app).put("/purchases/p1").send({ ...corpo(545.21), purchaseDate: "2026-10-27" });
+  expect(new Date(sincronizar.mock.calls[0][1].purchaseDate).getMonth()).toBe(9);
+  expect(tx.purchase.update.mock.calls[0][0].data.cardChargeDate).toBeNull();
+});
