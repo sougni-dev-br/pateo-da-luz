@@ -23,6 +23,7 @@ const SINONIMOS: Record<string, string> = {
   PECAS: "PÇ",
   PEÇAS: "PÇ",
   CAIXA: "CX", PCTE: "PCT", PACOTE: "PCT", FARDO: "FD",
+  PORCAO: "PORÇÃO", PORÇAO: "PORÇÃO", PORC: "PORÇÃO",
   LT: "L", LTS: "L", LITRO: "L", LITROS: "L",
   GR: "G", GRS: "G", GRAMA: "G", GRAMAS: "G",
   K: "KG", KGS: "KG", QUILO: "KG", KILO: "KG"

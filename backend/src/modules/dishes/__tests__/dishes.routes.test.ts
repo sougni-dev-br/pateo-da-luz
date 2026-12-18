@@ -12,7 +12,7 @@ vi.mock("../../../config/database.js", () => {
     wasteEntry: { groupBy: vi.fn(), findMany: vi.fn(), update: vi.fn() },
     user: { findMany: vi.fn() },
     dishRevision: { create: vi.fn(), findMany: vi.fn() },
-    dishItem: { createMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn(), groupBy: vi.fn(), findMany: vi.fn() },
+    dishItem: { createMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn(), groupBy: vi.fn(), findMany: vi.fn(), update: vi.fn() },
     dishCategory: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
     product: { findMany: vi.fn(), findUnique: vi.fn() },
     productUnitConversion: { findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
@@ -623,7 +623,7 @@ describe("ficha de produção x prato vendido", () => {
 describe("ficha de produção em uso", () => {
   const comoProducao = (extra: object = {}) => async (arg: { where: { id: string }; select?: object }) =>
     arg.select
-      ? { menu: "CARDAPIO", alsoMenu: null, alsoCategoryId: null, fichaDeProducao: true, fichaDeBuffet: false, yieldUnit: "UN", ...extra }
+      ? { menu: "CARDAPIO", alsoMenu: null, alsoCategoryId: null, fichaDeProducao: true, fichaDeBuffet: false, yieldUnit: "UN", yieldQty: 12, ...extra }
       : { ...detalheMinimo(arg.where.id), fichaDeProducao: true };
   const producao = { name: "Nhoque - Massa", yieldQty: 12, yieldUnit: "UN", items: [ingrediente] };
 
@@ -635,14 +635,31 @@ describe("ficha de produção em uso", () => {
     expect(db.dish.update).not.toHaveBeenCalled();
   });
 
-  test("trocar a unidade de rendimento de uma ficha em uso é recusado; sem uso, passa", async () => {
+  test("trocar a unidade de rendimento de uma ficha em uso reescreve os pratos na unidade nova (12 UN → 9,1 KG)", async () => {
     db.dish.findUnique.mockImplementation(comoProducao());
     db.dishItem.count.mockResolvedValue(2);
-    const recusada = await request(app).put("/dishes/massa").send({ ...producao, yieldUnit: "KG" });
+    db.dishItem.findMany.mockImplementation(async (arg: { where?: { componentDishId?: string } }) =>
+      arg?.where?.componentDishId === "massa"
+        ? [{ id: "u1", quantity: 1, unit: "UN" }, { id: "u2", quantity: 3, unit: "UN" }, { id: "u3", quantity: 200, unit: "G" }]
+        : []);
+    const r = await request(app).put("/dishes/massa").send({ ...producao, yieldQty: 9.1, yieldUnit: "KG" });
+    expect(r.status).toBe(200);
+    // 1 UN de 12 passa a 0,7583 KG (9,1 ÷ 12). O uso em G não tem como saber o peso da UN antiga: fica como está.
+    expect(db.dishItem.update).toHaveBeenCalledWith({ where: { id: "u1" }, data: { quantity: 0.7583, unit: "KG" } });
+    expect(db.dishItem.update).toHaveBeenCalledWith({ where: { id: "u2" }, data: { quantity: 2.275, unit: "KG" } });
+    expect(db.dishItem.update).toHaveBeenCalledTimes(2);
+  });
+
+  test("trocar KG por G com rendimento que não bate na física é recusado; sem uso, passa", async () => {
+    db.dish.findUnique.mockImplementation(comoProducao({ yieldUnit: "KG", yieldQty: 5 }));
+    db.dishItem.count.mockResolvedValue(2);
+    db.dishItem.update.mockClear();
+    const recusada = await request(app).put("/dishes/massa").send({ ...producao, yieldQty: 5, yieldUnit: "G" });
     expect(recusada.status).toBe(400);
-    expect(recusada.body.message).toMatch(/não dá para trocar a unidade de rendimento/);
+    expect(recusada.body.message).toMatch(/o mesmo rendimento é 5\.000 G/);
+    expect(db.dishItem.update).not.toHaveBeenCalled();
     db.dishItem.count.mockResolvedValue(0);
-    const livre = await request(app).put("/dishes/massa").send({ ...producao, yieldUnit: "KG" });
+    const livre = await request(app).put("/dishes/massa").send({ ...producao, yieldQty: 5, yieldUnit: "G" });
     expect(livre.status).toBe(200);
   });
 

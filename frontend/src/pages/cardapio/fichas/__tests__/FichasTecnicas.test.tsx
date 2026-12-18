@@ -1060,7 +1060,7 @@ describe("ficha de produção x prato vendido", () => {
     expect(screen.getByText("Inativa")).toBeInTheDocument();
   });
 
-  test("ficha de produção em uso mostra onde é usada e trava a unidade de rendimento", async () => {
+  test("ficha de produção em uso mostra onde é usada e deixa trocar a unidade de rendimento, avisando que os pratos acompanham", async () => {
     vi.mocked(getDishDetail).mockImplementation(async (id: string) => (id === "m1" ? { ...DETALHE_MASSA, usadaEm: [{ id: "d9", name: "Nhoque ao molho" }] } : DETALHES[id]));
     await abrirProducao();
     fireEvent.click(screen.getByText("Nhoque - Massa").closest("button") as HTMLElement);
@@ -1070,7 +1070,8 @@ describe("ficha de produção x prato vendido", () => {
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
     await screen.findByRole("heading", { name: "Editar ficha de produção" });
     expect(screen.getByText(/Esta ficha é ingrediente de 1 ficha/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Unidade do rendimento")).toBeDisabled();
+    expect(screen.getByText(/as quantidades nessas fichas são convertidas junto/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Unidade do rendimento")).toBeEnabled();
   });
 
   test("converter um prato em ficha de produção leva para a aba Produção", async () => {

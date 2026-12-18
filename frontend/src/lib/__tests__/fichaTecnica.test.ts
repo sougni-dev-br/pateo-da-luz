@@ -536,6 +536,10 @@ describe("payload de ficha de produção", () => {
   });
 });
 
+test("PORCAO, PORÇAO e PORC valem como PORÇÃO", () => {
+  expect(["porcao", "PORÇAO", "Porc", "porção"].map(normalizarUnidade)).toEqual(["PORÇÃO", "PORÇÃO", "PORÇÃO", "PORÇÃO"]);
+});
+
 describe("ficha de produção com peso da porção e conferência de quantidade em contagem", () => {
   test("ficha em UN com conversão para g oferece UN, G e KG; sem conversão, só UN", () => {
     const conversoes = [{ fromUnit: "UN", toUnit: "G", factor: 160 }, { fromUnit: "UN", toUnit: "KG", factor: 0.16 }];

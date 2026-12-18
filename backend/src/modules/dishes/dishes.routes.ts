@@ -12,6 +12,7 @@ import { simularCustoDeReferencia } from "./dish-custo-referencia.simulacao.js";
 import { carregarCustosDeReferencia, custoDaFichaPelaReferencia, type CustoDeReferencia } from "../inventory/custo-de-referencia.js";
 import { anexarFichas,primeiroProblemaDeFicha, resolverFichas, sugerirFichasDeProducao } from "./dish-fichas-de-producao.js";
 import { concluirFichaDoPrato } from "../waste/waste-ficha.js";
+import { planejarTrocaDeUnidade, reescreverUsosDaFicha, unidadeDeRendimento, type TrocaDeUnidade } from "./dish-troca-de-unidade.js";
 import { auditLog, requestIp, requireMenuPermission, requireRole } from "../security/security-utils.js";
 import { userHasPermission } from "../security/menu-permissions.js";
 import { MENUS, registrarRotasDeCategoria } from "./dish-categories.js";
@@ -79,7 +80,8 @@ const dishBodySchema = z.object({
   categoryId: textoOpcional,
   salePriceDefault: precoOpcional,
   yieldQty: rendimento,
-  yieldUnit: z.string().trim().nullish().transform((valor) => valor || "UN"),
+  // Uma grafia só ("PORÇÃO" e "PORCAO" são a mesma): o prato acha a conversão pela unidade gravada na ficha.
+  yieldUnit: z.string().trim().nullish().transform((valor) => unidadeDeRendimento(valor) || "UN"),
   /** Peso de cada porção, em gramas. */
   portionWeightG: numeroOpcionalQueNaoApagaAoOmitir("peso da porcao invalido (em gramas, maior que zero)", 100_000),
   /** Validade de uso do preparo, em dias. */
@@ -696,12 +698,18 @@ dishesRouter.put("/:id", async (request, response) => {
   }
   // Quem não envia o tipo (tela antiga em cache) não muda o que está gravado.
   const producao = body.fichaDeProducao ?? atual.fichaDeProducao;
-  // A unidade de rendimento é a unidade em que os pratos usam a ficha: trocá-la deixaria todos sem conversão.
+  // A unidade de rendimento é a unidade em que os pratos usam a ficha. Trocá-la (1 UN → 9,1 KG) é a mesma receita dita de outro jeito:
+  // as quantidades nos pratos acompanham, e o custo de cada prato não muda.
+  let trocaDeUnidade: TrocaDeUnidade | null = null;
   if (atual.fichaDeProducao && normalizarUnidade(body.yieldUnit) !== normalizarUnidade(atual.yieldUnit)) {
     const usos = await prisma.dishItem.count({ where: { componentDishId: id } });
     if (usos > 0) {
-      response.status(400).json({ message: `Esta ficha de produção é ingrediente de ${usos} ${usos === 1 ? "item de outra ficha" : "itens de outras fichas"}, em ${normalizarUnidade(atual.yieldUnit)}: não dá para trocar a unidade de rendimento. Tire-a de lá antes.` });
-      return;
+      const troca = planejarTrocaDeUnidade({ unidadeAntiga: atual.yieldUnit, quantidadeAntiga: Number(atual.yieldQty), unidadeNova: body.yieldUnit, quantidadeNova: body.yieldQty });
+      if ("erro" in troca) {
+        response.status(400).json({ message: troca.erro });
+        return;
+      }
+      trocaDeUnidade = troca;
     }
   }
   const mudancaDeTipo = await impedimentoDeMudarDeTipo(prisma, id, atual.fichaDeProducao, producao, atual.fichaDeBuffet);
@@ -747,6 +755,10 @@ dishesRouter.put("/:id", async (request, response) => {
     // transacao deixava a ficha permanentemente sem ingredientes se o create falhasse no meio.
     const dish = await prisma.$transaction(async (tx) => {
       await revalidarFichasNaTransacao(tx, id, itensEnviados, producao, { eraProducao: atual.fichaDeProducao, serProducao: producao, ehDeBuffet: atual.fichaDeBuffet });
+      if (trocaDeUnidade) {
+        const reescritos = await reescreverUsosDaFicha(tx, id, trocaDeUnidade);
+        if (reescritos.problema) throw new ProblemaDeFicha(reescritos.problema);
+      }
       const assinaturaAntes = await assinaturaDaFicha(tx, id);
       const atualizado = await tx.dish.update({
         where: { id },
