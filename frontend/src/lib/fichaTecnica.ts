@@ -107,7 +107,8 @@ export function opcoesDeUnidade(
 ): OpcaoDeUnidade[] {
   // Ficha de produção: só a unidade de rendimento dela (e g ↔ kg, ml ↔ l por física). Não há o que "informar".
   if (ehFicha) {
-    const aceitas = [...new Set([...unidadesPossiveis(unidadeDoProduto, []), normalizarUnidade(unidadeAtual)].filter(Boolean))];
+    // As conversões da ficha vêm do peso da porção (1 UN = 160 g); sem elas, só a unidade de rendimento e kg ↔ g, ml ↔ l.
+    const aceitas = [...new Set([...unidadesPossiveis(unidadeDoProduto, conversoes), normalizarUnidade(unidadeAtual)].filter(Boolean))];
     return aceitas.map((value) => ({ value, converte: true, label: value }));
   }
   const base = normalizarUnidade(unidadeDoProduto);
@@ -119,6 +120,25 @@ export function opcoesDeUnidade(
     return { value, converte, label: converte || !medidaInformavel(value) ? value : `${value} (informar)` };
   });
 }
+
+const MEDIDAS_QUE_NAO_SAO_CONTAGEM = new Set(["G", "KG", "ML", "L", "BARRIL"]);
+/** Quantidade em unidade de contagem a partir da qual vale perguntar se não era em gramas ("20 UN" de açúcar). */
+const QUANTIDADE_QUE_PEDE_CONFERENCIA = 10;
+
+/** Aviso (não bloqueia) para "20 UN" de um produto que se pesa: o erro clássico de digitar gramas sem trocar a unidade. */
+export function avisoDeQuantidadeEmContagem(item: Pick<IngredientePrevisto, "quantity" | "unit" | "unitCost" | "ehFicha"> & { productName: string }): string | null {
+  const unidade = normalizarUnidade(item.unit);
+  const quantidade = lerNumero(item.quantity);
+  if (item.ehFicha || !unidade || MEDIDAS_QUE_NAO_SAO_CONTAGEM.has(unidade)) return null;
+  if (!Number.isFinite(quantidade) || quantidade < QUANTIDADE_QUE_PEDE_CONFERENCIA || !(item.unitCost > 0)) return null;
+  const custo = (quantidade * item.unitCost).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return `${formatarNumeroCurto(quantidade)} ${unidade} de ${item.productName} custam ${custo}. Se era em gramas, troque a unidade para G.`;
+}
+
+const formatarNumeroCurto = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+
+/** O rendimento já é peso ou volume (KG, G, L, ML): não há "porção" a pesar. */
+export const rendeEmMedida = (unidade: string): boolean => ["KG", "G", "L", "ML"].includes(normalizarUnidade(unidade));
 
 /** A medida em que dá para informar a conversão ("1 UN = ? G"); null quando a unidade não é uma delas. */
 export function medidaInformavel(unidade: string): string | null {
@@ -407,6 +427,8 @@ export type ItemDaFicha = IngredientePrevisto & {
   embalagemInferida?: string | null;
   /** "Quantidade convertida: 170 G = 0,17 KG." logo depois de trocar a unidade; some ao editar a quantidade. */
   avisoDeConversao?: string | null;
+  /** A quantidade foi digitada nesta tela: trocar a unidade só corrige o rótulo (6 → "6 KG"), não converte o número. */
+  quantidadeDigitada?: boolean;
 };
 
 export type ErroDoItem = { campo: "quantity" | "wasteFactor"; mensagem: string };
@@ -534,7 +556,8 @@ export function montarPayloadDaFicha(
     yieldQty: lerNumero(campos.yieldQty),
     yieldUnit: campos.yieldUnit.trim().toUpperCase() || "UN",
     // Vazio limpa o valor gravado (null); preenchido grava o número.
-    portionWeightG: campos.portionWeightG.trim() === "" ? null : lerNumero(campos.portionWeightG),
+    // Rendimento já em peso/volume (9,1 KG): o peso da porção não faz sentido e um valor antigo ali enganaria o custo por kg.
+    portionWeightG: campos.portionWeightG.trim() === "" || (producao && rendeEmMedida(campos.yieldUnit)) ? null : lerNumero(campos.portionWeightG),
     shelfLifeDays: campos.shelfLifeDays.trim() === "" ? null : lerNumero(campos.shelfLifeDays),
     notes: campos.notes.trim(),
     ...(opcoes.isActive === undefined ? {} : { isActive: opcoes.isActive }),

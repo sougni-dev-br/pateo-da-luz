@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import type { DishListItem } from "../../api/client";
 import {
+  avisoDeQuantidadeEmContagem,
+  rendeEmMedida,
   chaveDoIngrediente,
   contarPorSituacao,
   custoPorKg,
@@ -536,4 +538,27 @@ describe("payload de ficha de produção", () => {
 
 test("PORCAO, PORÇAO e PORC valem como PORÇÃO", () => {
   expect(["porcao", "PORÇAO", "Porc", "porção"].map(normalizarUnidade)).toEqual(["PORÇÃO", "PORÇÃO", "PORÇÃO", "PORÇÃO"]);
+});
+
+describe("ficha de produção com peso da porção e conferência de quantidade em contagem", () => {
+  test("ficha em UN com conversão para g oferece UN, G e KG; sem conversão, só UN", () => {
+    const conversoes = [{ fromUnit: "UN", toUnit: "G", factor: 160 }, { fromUnit: "UN", toUnit: "KG", factor: 0.16 }];
+    expect(opcoesDeUnidade("UN", conversoes, "UN", true).map((o) => o.value).sort()).toEqual(["G", "KG", "UN"]);
+    expect(opcoesDeUnidade("UN", [], "UN", true).map((o) => o.value)).toEqual(["UN"]);
+  });
+
+  test("avisa 20 UN de produto com custo, mas não pesos, fichas nem quantidades pequenas", () => {
+    const base = { productName: "ACUCAR", unitCost: 4.42, ehFicha: false };
+    expect(avisoDeQuantidadeEmContagem({ ...base, quantity: "20", unit: "UN" })).toMatch(/20 UN de ACUCAR custam .*88,40.*gramas/);
+    expect(avisoDeQuantidadeEmContagem({ ...base, quantity: "20", unit: "G" })).toBeNull();
+    expect(avisoDeQuantidadeEmContagem({ ...base, quantity: "9", unit: "UN" })).toBeNull();
+    expect(avisoDeQuantidadeEmContagem({ ...base, quantity: "20", unit: "UN", ehFicha: true })).toBeNull();
+    expect(avisoDeQuantidadeEmContagem({ ...base, quantity: "20", unit: "UN", unitCost: 0 })).toBeNull();
+  });
+
+  test("rendeEmMedida: KG, G, L e ML sim; UN e PORÇÃO não", () => {
+    expect(["kg", "G", "l", "ml"].every(rendeEmMedida)).toBe(true);
+    expect(rendeEmMedida("UN")).toBe(false);
+    expect(rendeEmMedida("PORÇÃO")).toBe(false);
+  });
 });

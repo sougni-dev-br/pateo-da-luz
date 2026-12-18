@@ -6,6 +6,7 @@ import {
   custoPrevisto,
   fatorConversao,
   lerNumero,
+  avisoDeQuantidadeEmContagem,
   medidaInformavel,
   motivoSemCusto,
   normalizarUnidade,
@@ -116,6 +117,7 @@ export function LinhaDeIngrediente({ item, erro, repetido, onAlterar, onRemover,
     ?? (faltaConversao ? null : motivo)
     ?? (repetido ? "Este produto aparece mais de uma vez na ficha." : null)
     ?? item.avisoDeConversao
+    ?? avisoDeQuantidadeEmContagem(item)
     ?? (usaEmbalagemDoNome ? `${item.embalagemInferida}. Confira se bate com a embalagem.` : null);
   const temNota = Boolean(textoDaNota);
 
@@ -195,7 +197,7 @@ export function LinhaDeIngrediente({ item, erro, repetido, onAlterar, onRemover,
       {textoDaNota && (
         <p
           id={idDaNota}
-          className={`ft-ingrediente-nota${erro ? " ft-ingrediente-nota--erro" : !motivo && !repetido && (usaEmbalagemDoNome || item.avisoDeConversao) ? " ft-ingrediente-nota--info" : ""}`}
+          className={`ft-ingrediente-nota${erro ? " ft-ingrediente-nota--erro" : !motivo && !repetido && (usaEmbalagemDoNome || item.avisoDeConversao || avisoDeQuantidadeEmContagem(item)) ? " ft-ingrediente-nota--info" : ""}`}
           role={erro ? "alert" : undefined}
         >
           <AlertTriangle size={13} aria-hidden />

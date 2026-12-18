@@ -521,6 +521,8 @@ describe("busca de fichas para usar como ingrediente", () => {
     expect(JSON.stringify(consulta.where)).toContain("nhoq");
     // Prato vendido não é oferecido como ingrediente: só ficha de produção.
     expect(consulta.where.fichaDeProducao).toBe(true);
+    // A preparação do buffet (inativa por natureza) que virou ficha de produção também é oferecida.
+    expect(consulta.where.OR).toEqual([{ isActive: true }, { fichaDeBuffet: true }]);
   });
 });
 
@@ -678,12 +680,23 @@ describe("ficha de produção em uso", () => {
     expect(r.body.usadaEm).toEqual([{ id: "a", name: "Gnocchi 4 queijos" }, { id: "b", name: "Nhoque ao molho" }]);
   });
 
-  test("preparação do buffet do desperdício não vira ficha de produção", async () => {
+  test("preparação do buffet do desperdício pode virar ficha de produção, sem preço e sem categoria", async () => {
+    db.dishListing = { count: vi.fn().mockResolvedValue(0) };
+    db.agileProdutoPrato = { count: vi.fn().mockResolvedValue(0) };
     db.dish.findUnique.mockImplementation(async (arg: { where: { id: string }; select?: object }) =>
-      arg.select ? { yieldQty: 1, yieldUnit: "UN", menu: "CARDAPIO", alsoMenu: null, alsoCategoryId: null, fichaDeProducao: false, fichaDeBuffet: true, yieldUnit: "UN" } : detalheMinimo(arg.where.id));
-    const r = await request(app).put("/dishes/pure").send({ ...producao, fichaDeProducao: true });
+      arg.select ? { yieldQty: 1, yieldUnit: "KG", menu: "CARDAPIO", alsoMenu: null, alsoCategoryId: null, fichaDeProducao: false, fichaDeBuffet: true } : detalheMinimo(arg.where.id));
+    const r = await request(app).put("/dishes/pure").send({ ...producao, yieldUnit: "KG", fichaDeProducao: true, salePriceDefault: 40 });
+    expect(r.status).toBe(200);
+    expect(db.dish.update.mock.calls[0][0].data).toMatchObject({ fichaDeProducao: true, salePriceDefault: null, categoryId: null });
+  });
+
+  test("preparação do buffet que virou ficha de produção não volta a ser prato vendido", async () => {
+    db.dish.findUnique.mockImplementation(async (arg: { where: { id: string }; select?: object }) =>
+      arg.select ? { yieldQty: 1, yieldUnit: "KG", menu: "CARDAPIO", alsoMenu: null, alsoCategoryId: null, fichaDeProducao: true, fichaDeBuffet: true } : detalheMinimo(arg.where.id));
+    const r = await request(app).put("/dishes/pure").send({ ...producao, yieldUnit: "KG", fichaDeProducao: false });
     expect(r.status).toBe(400);
     expect(r.body.message).toMatch(/buffet/);
+    expect(db.dish.update).not.toHaveBeenCalled();
   });
 
   test("mais de 300 ingredientes é recusado antes de consultar o banco", async () => {
