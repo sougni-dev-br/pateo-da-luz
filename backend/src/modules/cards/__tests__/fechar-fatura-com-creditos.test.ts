@@ -14,6 +14,7 @@ const tx = {
 vi.mock("../../../config/database.js", () => ({
   prisma: {
     creditCardStatement: { findUnique: vi.fn() },
+    creditCardStatementAdjustment: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
   },
 }));

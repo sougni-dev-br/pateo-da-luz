@@ -466,14 +466,33 @@ type LinhaDeFatura = {
  * cada linha; uma linha avulsa — anuidade, juros, linha lancada a mao — ou com
  * compra sem item nao teria onde aparecer. Fechar a fatura exige lista vazia.
  */
-export function linhasForaDoDre(linhas: LinhaDeFatura[]) {
+export function linhasForaDoDre(linhas: LinhaDeFatura[], comEstorno: ReadonlySet<string> = new Set()) {
   return linhas
-    .filter((linha) => !compraLevaDespesaAoDre(
-      linha.purchaseId && linha.purchase
-        ? { status: linha.purchase.status, itens: linha.purchase._count.items }
-        : null
-    ))
+    .filter((linha) => {
+      // Compra cancelada depois de cobrada: a linha fica na fatura e o estorno entra na seguinte,
+      // entao o caixa fecha em zero e a despesa (cancelada) nao precisa estar no DRE.
+      if (linha.purchaseId && linha.purchase?.status === "CANCELLED" && comEstorno.has(linha.purchaseId)) return false;
+      return !compraLevaDespesaAoDre(
+        linha.purchaseId && linha.purchase
+          ? { status: linha.purchase.status, itens: linha.purchase._count.items }
+          : null
+      );
+    })
     .map((linha) => ({ description: linha.description, value: Number(linha.value ?? 0) }));
+}
+
+/** Ids das compras canceladas cujo estorno ja foi lancado (credito ESTORNO_CANCELAMENTO em alguma fatura). */
+export async function comprasComEstornoLancado(
+  client: { creditCardStatementAdjustment: { findMany: (args: { where: { notes: { in: string[] } }; select: { notes: true } }) => Promise<Array<{ notes: string | null }>> } },
+  linhas: Array<{ purchaseId: string | null }>
+): Promise<Set<string>> {
+  const ids = [...new Set(linhas.map((linha) => linha.purchaseId).filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return new Set();
+  const ajustes = await client.creditCardStatementAdjustment.findMany({
+    where: { notes: { in: ids.map(marcaDeEstornoDeCancelamento) } },
+    select: { notes: true }
+  });
+  return new Set(ajustes.map((ajuste) => String(ajuste.notes).replace("ESTORNO_CANCELAMENTO:", "")));
 }
 
 export async function createCardStatementPurchase(tx: Prisma.TransactionClient, input: {

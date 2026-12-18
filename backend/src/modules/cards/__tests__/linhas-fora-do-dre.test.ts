@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../config/database.js", () => ({ prisma: {} }));
 
-const { linhasForaDoDre } = await import("../cards.service.js");
+const { linhasForaDoDre, comprasComEstornoLancado } = await import("../cards.service.js");
 
 // O titulo da fatura nao entra no DRE: a despesa ja esta nos itens das compras
 // de cada linha. Linha sem compra ativa com itens nao tem onde aparecer — se a
@@ -39,5 +39,34 @@ describe("linhas da fatura que ficariam fora do DRE", () => {
 
   it("fatura vazia nao tem pendencia", () => {
     expect(linhasForaDoDre([])).toEqual([]);
+  });
+});
+
+describe("compra cancelada depois de cobrada (linha mantida + estorno na fatura seguinte)", () => {
+  const linha = { description: "NF 031226 — SHOPEE", value: 72, purchaseId: "p1", purchase: compra("CANCELLED", 1) };
+
+  it("com o estorno lançado, a linha não trava o fechamento nem o pagamento", () => {
+    expect(linhasForaDoDre([linha], new Set(["p1"]))).toEqual([]);
+  });
+
+  it("sem estorno lançado, continua acusando (a despesa sairia do caixa sem contrapartida)", () => {
+    expect(linhasForaDoDre([linha], new Set())).toEqual([{ description: "NF 031226 — SHOPEE", value: 72 }]);
+  });
+
+  it("o estorno de uma compra não libera linha cancelada de outra", () => {
+    expect(linhasForaDoDre([linha], new Set(["outra"]))).toHaveLength(1);
+  });
+
+  it("comprasComEstornoLancado lê o marcador do cancelamento nos créditos", async () => {
+    const cliente = { creditCardStatementAdjustment: { findMany: vi.fn(async () => [{ notes: "ESTORNO_CANCELAMENTO:p1" }]) } };
+    const ids = await comprasComEstornoLancado(cliente, [{ purchaseId: "p1" }, { purchaseId: "p2" }, { purchaseId: null }]);
+    expect([...ids]).toEqual(["p1"]);
+    expect(cliente.creditCardStatementAdjustment.findMany.mock.calls[0][0].where.notes.in).toEqual(["ESTORNO_CANCELAMENTO:p1", "ESTORNO_CANCELAMENTO:p2"]);
+  });
+
+  it("sem compras com id, nem consulta o banco", async () => {
+    const cliente = { creditCardStatementAdjustment: { findMany: vi.fn() } };
+    expect((await comprasComEstornoLancado(cliente, [{ purchaseId: null }])).size).toBe(0);
+    expect(cliente.creditCardStatementAdjustment.findMany).not.toHaveBeenCalled();
   });
 });
