@@ -13,6 +13,7 @@ import {
   getCardStatementPeriod,
   getNextPurchaseNumber,
   linhasForaDoDre,
+  comprasComEstornoLancado,
   competenciaDepois,
   periodoDaCompetencia,
   reabrirSeDivergir,
@@ -123,9 +124,10 @@ function diaDoMes(valor: unknown): number | null {
 // nao entra no DRE, entao cada linha precisa de compra ativa com itens.
 function recusouLinhaForaDoDre(
   linhas: Parameters<typeof linhasForaDoDre>[0],
-  response: { status: (code: number) => { json: (body: unknown) => void } }
+  response: { status: (code: number) => { json: (body: unknown) => void } },
+  comEstorno: ReadonlySet<string> = new Set()
 ) {
-  const fora = linhasForaDoDre(linhas);
+  const fora = linhasForaDoDre(linhas, comEstorno);
   if (fora.length === 0) return false;
   const lista = fora
     .map((linha) => `${linha.description} (R$ ${linha.value.toFixed(2).replace(".", ",")})`)
@@ -1646,7 +1648,7 @@ cardsRouter.post("/statements/:id/close", async (request, response) => {
     return;
   }
 
-  if (recusouLinhaForaDoDre(statement.items, response)) return;
+  if (recusouLinhaForaDoDre(statement.items, response, await comprasComEstornoLancado(prisma, statement.items))) return;
   if (recusouExtratoDivergente(statement, response)) return;
 
   try {
@@ -1875,7 +1877,7 @@ cardsRouter.patch("/statements/:id/pay", async (request, response) => {
     response.status(409).json({ message: statement.status === "PAID" ? "Fatura ja paga." : "So uma fatura fechada pode ser paga. Feche a fatura antes." });
     return;
   }
-  if (recusouLinhaForaDoDre(statement.items, response)) return;
+  if (recusouLinhaForaDoDre(statement.items, response, await comprasComEstornoLancado(prisma, statement.items))) return;
   if (recusouExtratoDivergente(statement, response)) return;
 
   const paidDate = request.body.paidDate ? localDate(request.body.paidDate) : new Date();

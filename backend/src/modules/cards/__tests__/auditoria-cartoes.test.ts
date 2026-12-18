@@ -19,7 +19,7 @@ vi.mock("../../../config/database.js", () => ({
     creditCardFinal: { findUnique: vi.fn(), findFirst: vi.fn(), count: vi.fn(), update: vi.fn() },
     creditCardStatement: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
     creditCardStatementItem: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn() },
-    creditCardStatementAdjustment: { count: vi.fn(async () => 0) },
+    creditCardStatementAdjustment: { count: vi.fn(async () => 0), findMany: vi.fn(async () => []) },
     creditCardStatementFinalTotal: { count: vi.fn(async () => 0), upsert: vi.fn(), deleteMany: vi.fn() },
     paymentInstallment: { findMany: vi.fn() },
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
