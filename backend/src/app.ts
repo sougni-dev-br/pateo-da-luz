@@ -50,6 +50,7 @@ import { fichaImportacaoRouter } from "./modules/payroll/ficha-importacao.routes
 import { fichaCadastralRouter } from "./modules/payroll/ficha-cadastral.routes.js";
 import { fichaCadastralPublicoRouter } from "./modules/payroll/ficha-cadastral-publico.routes.js";
 import { scheduleRouter } from "./modules/payroll/schedule.routes.js";
+import { escalaHistoricaRouter } from "./modules/payroll/escala-historica.routes.js";
 import { payrollRouter } from "./modules/payroll/payroll.routes.js";
 import { pontoRouter } from "./modules/payroll/ponto.routes.js";
 import { vinculosRouter } from "./modules/payroll/vinculos.routes.js";
@@ -202,6 +203,8 @@ app.use("/reservation-events", reservationEventsRouter);
 app.use("/employees/ficha-registro", fichaImportacaoRouter);
 app.use("/employees", employeeRouter);
 app.use("/employee-forms", fichaCadastralRouter);
+// Antes de "/schedule": o prefixo mais específico é resolvido primeiro (mesmo módulo de acesso).
+app.use("/schedule/historico", escalaHistoricaRouter);
 app.use("/schedule", scheduleRouter);
 // Montada ANTES de "/payroll" para o prefixo mais específico ser resolvido primeiro.
 app.use("/payroll/tip", tipCommissionRouter);

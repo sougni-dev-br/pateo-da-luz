@@ -124,6 +124,7 @@ const Suppliers = lazy(() => import("./pages/Suppliers").then((module) => ({ def
 const Companies = lazy(() => import("./pages/Companies").then((module) => ({ default: module.Companies })));
 const Funcionarios = lazy(() => import("./pages/Funcionarios").then((module) => ({ default: module.Funcionarios })));
 const Escala = lazy(() => import("./pages/Escala").then((module) => ({ default: module.Escala })));
+const EscalaHistorica = lazy(() => import("./pages/EscalaHistorica").then((module) => ({ default: module.EscalaHistorica })));
 const Folha = lazy(() => import("./pages/Folha").then((module) => ({ default: module.Folha })));
 const Decimo13 = lazy(() => import("./pages/Decimo13").then((module) => ({ default: module.Decimo13 })));
 const FolhaGorjeta = lazy(() => import("./pages/FolhaGorjeta").then((module) => ({ default: module.FolhaGorjeta })));
@@ -891,6 +892,7 @@ export function App() {
               <Route path={ROTAS_RH.funcionarios} element={<Funcionarios />} />
               <Route path={ROTAS_RH.importarFicha} element={<ImportarFicha />} />
               <Route path={ROTAS_RH.escala} element={<Escala />} />
+              <Route path={ROTAS_RH.escalaHistorica} element={<EscalaHistorica />} />
               <Route path={ROTAS_RH.gorjeta} element={<FolhaGorjeta />} />
               <Route path={ROTAS_RH.ferias} element={<Ferias />} />
               <Route path={ROTAS_RH.brindes} element={<Brindes />} />

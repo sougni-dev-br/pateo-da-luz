@@ -14,6 +14,7 @@ import { hasPermission } from "../lib/permissions";
 import {
   COLORS, DOW_LETTERS, MARCAS, MARCAS_PINCEL, MARCA_POR_TIPO, TIPOS_OCORRENCIA, type MarcaCelula, dataCurta, dateMs, editavelNaEscala, ehDiaNaoTrabalhado, fullName, keyOf, withinEmployment,
 } from "./escala/marcas";
+import { ROTAS_RH } from "./rh/rotasRh";
 import { SoOcorrencias } from "./escala/SoOcorrencias";
 import { type OrigemDasFerias, TITULO_DAS_FERIAS } from "./escala/feriasOrigem";
 import { FolgasDeFeriado } from "./escala/FolgasDeFeriado";
@@ -851,6 +852,7 @@ ${holidayList ? `<div class="foot"><b>Feriados de ${MONTHS[month - 1]}:</b> ${ho
             </Button>
             <Button variant="secondary" onClick={handleReload} aria-label="Recarregar"><RefreshCw size={15} /></Button>
             <Button variant="secondary" leadingIcon={<Printer size={14} />} onClick={handlePrint}>Imprimir</Button>
+            <Button variant="secondary" onClick={() => navigate(ROTAS_RH.escalaHistorica)}>Escala histórica</Button>
             <Button
               variant="secondary"
               leadingIcon={fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}

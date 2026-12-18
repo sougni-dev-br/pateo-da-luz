@@ -8058,6 +8058,34 @@ export type ScheduleData = {
   version?: string;
 };
 
+export type SituacaoEscalaHistorica = "TRABALHOU" | "FOLGA" | "FOLGA_FERIADO" | "FOLGA_BANCO_HORAS" | "ATESTADO" | "FALTA" | "FERIAS" | "AFASTAMENTO" | "ABONO" | "ANTES_ADMISSAO" | "APOS_DESLIGAMENTO" | "SEM_REGISTRO";
+export type OrigemEscalaHistorica = "ESCALA" | "FERIAS_FOLHA" | "FERIAS_PROGRAMACAO" | "PONTO_RELOGIO" | "PONTO_PAPEL" | "PRESUMIDO" | "SNAPSHOT" | "NENHUMA";
+export type DiaEscalaHistorica = {
+  date: string;
+  diaSemana: number;
+  situacao: SituacaoEscalaHistorica;
+  origem: OrigemEscalaHistorica;
+  feriado: string | null;
+  diaDoDesligamento: boolean;
+  divergencia: string | null;
+};
+export type EscalaHistorica = {
+  funcionario: { id: string; nome: string; setor: string | null; ativo: boolean; admissao: string | null; desligamento: string | null };
+  from: string;
+  to: string;
+  dias: DiaEscalaHistorica[];
+  resumo: Record<SituacaoEscalaHistorica, number> & { total: number };
+};
+
+/** Escala dia a dia de qualquer funcionário (inclusive desligado), com a origem de cada dia. */
+export function getEscalaHistorica(employeeId: string, from: string, to: string) {
+  return request<EscalaHistorica>(`/schedule/historico/${encodeURIComponent(employeeId)}?from=${from}&to=${to}`);
+}
+
+export function baixarEscalaHistoricaCsv(employeeId: string, from: string, to: string) {
+  return requestBlob(`/schedule/historico/${encodeURIComponent(employeeId)}?from=${from}&to=${to}&formato=csv`, { method: "GET" });
+}
+
 export function getSchedule(year: number, month: number) {
   return request<ScheduleData>(`/schedule?year=${year}&month=${month}`);
 }
