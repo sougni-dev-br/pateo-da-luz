@@ -766,6 +766,34 @@ describe("A preencher: o que ainda falta de ficha, com impressão", () => {
     expect(screen.queryByRole("button", { name: /Reativar|Inativar|Copiar/ })).toBeNull();
   });
 
+  test("preparação do buffet com ficha completa não pede preço: mostra o custo por KG", async () => {
+    vi.mocked(getDishDetail).mockImplementation(async (id: string) => id === "b1"
+      ? detalhe(resumo({ id: "b1", name: "Chuchu", yieldUnit: "KG", isActive: false, salePriceDefault: null, margemBruta: null, cmvPercentual: null, itemsCount: 1, calculatedCost: 12, custoPorcao: 12 }), [ingrediente("i9", "CHUCHU")], { fichaDeBuffet: true, fichaPendente: true })
+      : DETALHES[id]);
+    await abrirAPreencher();
+    fireEvent.click(await screen.findByText("Purê de abóbora"));
+    expect(await screen.findByRole("heading", { level: 2, name: "Chuchu" })).toBeInTheDocument();
+    expect(screen.queryByText("Falta o preço de venda")).toBeNull();
+    expect(screen.queryByText("Definir preço")).toBeNull();
+    expect(screen.queryByText("Preço de venda")).toBeNull();
+    expect(screen.getByText("Preparação do buffet")).toBeInTheDocument();
+    expect(screen.getByText("Custo por KG")).toBeInTheDocument();
+  });
+
+  test("editar a preparação do buffet não mostra preço nem categoria e oferece torná-la ficha de produção", async () => {
+    vi.mocked(getDishDetail).mockImplementation(async (id: string) => id === "b1"
+      ? detalhe(resumo({ id: "b1", name: "Chuchu", yieldUnit: "KG", isActive: false, salePriceDefault: null, itemsCount: 0, cmvPercentual: 0 }), [], { fichaDeBuffet: true, fichaPendente: true })
+      : DETALHES[id]);
+    await abrirAPreencher();
+    fireEvent.click(await screen.findByText("Purê de abóbora"));
+    await screen.findByRole("heading", { level: 2, name: "Chuchu" });
+    fireEvent.click(screen.getByRole("button", { name: /Editar/ }));
+    expect(await screen.findByRole("heading", { name: "Editar preparação do buffet" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Preço de venda/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Tornar ficha de produção" }));
+    expect(screen.getByText(/continua sendo preparação do buffet/)).toBeInTheDocument();
+  });
+
   test("salvar a ficha completa avisa quantos lançamentos passaram a ter valor", async () => {
     vi.mocked(getDishDetail).mockImplementation(async (id: string) => id === "b1" ? detalhe(resumo({ id: "b1", name: "Purê de abóbora", yieldUnit: "KG", isActive: false, itemsCount: 0, cmvPercentual: 0 }), [], { fichaDeBuffet: true, fichaPendente: true }) : DETALHES[id]);
     vi.mocked(saveDish).mockResolvedValue({ id: "b1", desperdicio: { completa: true, revalorizados: 4, emOutraUnidade: 0, concluiuPendencia: true } });

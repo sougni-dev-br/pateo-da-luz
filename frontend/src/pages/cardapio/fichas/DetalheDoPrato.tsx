@@ -134,7 +134,9 @@ function Aviso({ prato, canEdit, onEditar }: Pick<Props, "prato" | "canEdit" | "
   if (situacao === "sem-ficha") {
     return (
       <Alert tone="info" title="Esta ficha ainda não tem ingredientes">
-        {prato.fichaDeProducao ? "Sem eles a ficha não tem custo e não pode ser usada como ingrediente." : "Sem eles o custo, a margem e o CMV ficam em branco."}
+        {prato.fichaDeBuffet
+          ? "Sem eles o desperdício lançado desta preparação fica sem valor."
+          : prato.fichaDeProducao ? "Sem eles a ficha não tem custo e não pode ser usada como ingrediente." : "Sem eles o custo, a margem e o CMV ficam em branco."}
         {canEdit && editavel(prato) && (
           <>
             {" "}
@@ -158,8 +160,8 @@ function Aviso({ prato, canEdit, onEditar }: Pick<Props, "prato" | "canEdit" | "
     );
   }
 
-  // Ficha de produção não tem preço de venda: faltar o preço não é pendência dela.
-  if (situacao === "sem-preco" && !prato.fichaDeProducao) {
+  // Ficha de produção e preparação do buffet não têm preço de venda: faltar o preço não é pendência delas.
+  if (situacao === "sem-preco" && !prato.fichaDeProducao && !prato.fichaDeBuffet) {
     return (
       <Alert tone="info" title="Falta o preço de venda">
         A ficha está completa, mas sem preço não há margem nem CMV.
@@ -259,6 +261,9 @@ export function DetalheDoPrato({ prato, canEdit, onEditar, onCopiar, onAlternarA
   const mostraCmv = !semFicha && prato.cmvPercentual != null;
   const margemNegativa = prato.margemBruta != null && prato.margemBruta < 0;
   const producao = Boolean(prato.fichaDeProducao);
+  const buffet = Boolean(prato.fichaDeBuffet);
+  // Nenhuma das duas é vendida: o que importa é o custo por unidade de rendimento, não preço, margem nem CMV.
+  const semPreco = producao || buffet;
 
   return (
     <article className="ft-detalhe" aria-labelledby="ft-detalhe-titulo">
@@ -267,7 +272,8 @@ export function DetalheDoPrato({ prato, canEdit, onEditar, onCopiar, onAlternarA
           <h2 id="ft-detalhe-titulo" className="ft-detalhe-nome" tabIndex={-1}>{prato.name}</h2>
           <p className="ft-detalhe-meta">
             {producao && <span className="ft-etiqueta-ficha">Ficha de produção</span>}
-            {!producao && menusDoPrato(prato).map((menu) => (
+            {buffet && !producao && <span className="ft-etiqueta-ficha">Preparação do buffet</span>}
+            {!semPreco && menusDoPrato(prato).map((menu) => (
               <span key={menu} className="ft-detalhe-cardapio">
                 <span className={`ft-etiqueta-cardapio${menu === "DELIVERY" ? " ft-etiqueta-cardapio--delivery" : ""}`}>{ROTULO_DO_CARDAPIO[menu]}</span>
                 <span>{caminhoDaCategoria(categoriaNoCardapio(prato, menu))}</span>
@@ -301,10 +307,10 @@ export function DetalheDoPrato({ prato, canEdit, onEditar, onCopiar, onAlternarA
       <AvisoDoDelivery prato={prato} canEdit={canEdit} onEditar={onEditar} />
       {prato.alsoMenu && <ExplicacaoDasFichas />}
 
-      {producao ? (
-        <section className="ft-resumo-ficha" aria-label="Resumo da ficha de produção">
+      {semPreco ? (
+        <section className="ft-resumo-ficha" aria-label={buffet && !producao ? "Resumo da preparação do buffet" : "Resumo da ficha de produção"}>
           <div className="ft-trio">
-            <Metrica rotulo={`Custo por ${prato.yieldUnit}`} ajuda={prato.custoIncompleto && !semFicha ? "no mínimo — custo parcial" : "é este custo que o prato usa como ingrediente"}>
+            <Metrica rotulo={`Custo por ${prato.yieldUnit}`} ajuda={prato.custoIncompleto && !semFicha ? "no mínimo — custo parcial" : buffet && !producao ? "não é vendida: serve para valorar perdas e a pesagem do buffet" : "é este custo que o prato usa como ingrediente"}>
               {semFicha ? "—" : <Money value={prato.custoPorcao} />}
             </Metrica>
             <Metrica rotulo="Custo da receita inteira" ajuda={`rende ${formatarQuantidade(prato.yieldQty)} ${prato.yieldUnit}`}>

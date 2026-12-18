@@ -119,8 +119,11 @@ const titulos: Record<ModoDoFormulario, string> = {
 export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao = false, onCancelar, onSalvo, onAlterado, notificar }: Props) {
   // Prato vendido que passa a ser ficha de produção: só vale ao salvar; o servidor recusa se ele tiver preço nos canais.
   const [converter, setConverter] = useState(false);
-  const podeConverter = modo === "editar" && base != null && !base.fichaDeProducao && !base.fichaDeBuffet;
+  const podeConverter = modo === "editar" && base != null && !base.fichaDeProducao;
   const ehProducao = base ? Boolean(base.fichaDeProducao) || converter : producao;
+  // Preparação do buffet (o chuchu do desperdício) também não é vendida: sem preço, categoria nem CMV, mesmo antes de virar ficha de produção.
+  const ehBuffet = Boolean(base?.fichaDeBuffet) && modo === "editar";
+  const semPreco = ehProducao || ehBuffet;
   const inicial = useMemo(() => montarInicial(modo, base, menuPadrao, producao), [modo, base, menuPadrao, producao]);
   const instantaneoInicial = useRef(JSON.stringify(inicial));
   const [campos, setCampos] = useState<CamposDaFicha>(inicial.campos);
@@ -316,7 +319,7 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
       <p className="ft-sr-only" role="status" aria-live="polite">{anuncio}</p>
       <header className="ft-form-topo">
         <div>
-          <h2 id="ft-form-titulo" className="ft-detalhe-nome">{ehProducao ? titulosDeProducao[modo] : titulos[modo]}</h2>
+          <h2 id="ft-form-titulo" className="ft-detalhe-nome">{ehBuffet && !ehProducao ? "Editar preparação do buffet" : ehProducao ? titulosDeProducao[modo] : titulos[modo]}</h2>
           {modo !== "novo" && base && (
             <p className="ft-detalhe-meta">
               <span>{modo === "copia" ? `A partir de “${base.name}”. Ajuste o nome e salve como ${ehProducao ? "uma ficha de produção nova" : "um prato novo"}.` : base.name}</span>
@@ -327,14 +330,16 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
       </header>
 
       <section className="ft-secao" aria-labelledby="ft-dados">
-        <h3 id="ft-dados" className="ft-secao-titulo">{ehProducao ? "Dados da ficha de produção" : "Dados do prato"}</h3>
+        <h3 id="ft-dados" className="ft-secao-titulo">{ehBuffet && !ehProducao ? "Dados da preparação do buffet" : ehProducao ? "Dados da ficha de produção" : "Dados do prato"}</h3>
         {podeConverter && (
           <div className="ft-converter">
             {converter ? (
               <>
                 <p className="ft-explica">
-                  Ao salvar, “{base?.name}” deixa de ser um prato vendido e vira ficha de produção: perde o preço e a categoria, sai do cardápio, da margem e do CMV por canal,
-                  e passa a poder ser ingrediente de outras fichas. Não dá se ela tiver preço nos canais de venda.
+                  {ehBuffet
+                    ? <>Ao salvar, “{base?.name}” continua sendo preparação do buffet (valora perdas e pesagem) e passa a poder ser ingrediente de outras fichas.</>
+                    : <>Ao salvar, “{base?.name}” deixa de ser um prato vendido e vira ficha de produção: perde o preço e a categoria, sai do cardápio, da margem e do CMV por canal,
+                  e passa a poder ser ingrediente de outras fichas. Não dá se ela tiver preço nos canais de venda.</>}
                 </p>
                 <Button variant="secondary" size="sm" onClick={() => setConverter(false)}>Desfazer</Button>
               </>
@@ -349,6 +354,12 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
             {" "}({base?.usadaEm?.map((uso) => uso.name).join(", ")}). Mudar o rendimento ou os ingredientes muda o custo de todas elas, e a unidade de rendimento fica travada enquanto estiver em uso.
           </p>
         )}
+        {ehBuffet && !ehProducao && (
+          <p className="ft-explica">
+            Preparação do buffet não é vendida: não tem preço, categoria nem CMV. Informe o que ela rende (em KG) e os ingredientes;
+            com a ficha completa, o desperdício lançado passa a ter valor.
+          </p>
+        )}
         {ehProducao && !converter && (
           <p className="ft-explica">
             Ficha de produção é um preparo que não se vende (a massa do nhoque, um molho base). Ela não tem preço, categoria nem CMV:
@@ -356,20 +367,20 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
           </p>
         )}
         <FormGrid cols={2}>
-          <FormField label={ehProducao ? "Nome da ficha" : "Nome do prato"} required error={mostrarErros.name}>
+          <FormField label={semPreco ? "Nome da ficha" : "Nome do prato"} required error={mostrarErros.name}>
             <TextField
               id="ft-nome"
               required
               value={campos.name}
               onChange={(evento) => alterarCampo("name", evento.target.value)}
-              placeholder={ehProducao ? "Ex.: Nhoque - Massa" : "Ex.: Risoto de camarão"}
+              placeholder={semPreco ? "Ex.: Nhoque - Massa" : "Ex.: Risoto de camarão"}
               maxLength={120}
             />
           </FormField>
           <FormField label="Código" hint="Opcional. Não pode repetir entre pratos.">
             <TextField value={campos.code} onChange={(evento) => alterarCampo("code", evento.target.value)} placeholder="Ex.: PRAT-001" maxLength={40} />
           </FormField>
-          {!ehProducao && (<>
+          {!semPreco && (<>
           <div className="ft-campo-cheio">
             <FormField label="Cardápio" hint="Salão e delivery têm categorias e preços próprios. Se o mesmo prato sai nos dois, escolha “Cardápio e delivery”: a ficha tem as quantidades do a la carte e as do delivery, cada uma no seu cardápio.">
               <div className="ft-segmentos" role="radiogroup" aria-label="Cardápio do prato">
@@ -448,7 +459,7 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
           </>)}
           <FormField
             label="Rendimento"
-            hint={ehProducao ? "Quanto a receita rende pronta, de preferência em peso (ex.: 9,1 KG de molho). O custo de cada unidade divide por este número, e o prato a usa em kg ou g. Se rende em porções (12 UN), informe o peso de cada uma abaixo." : "Quantas porções a receita rende. O custo por porção divide por este número."}
+            hint={semPreco ? "Quanto a receita rende pronta, de preferência em peso (ex.: 9,1 KG de molho). O custo de cada unidade divide por este número, e o prato a usa em kg ou g. Se rende em porções (12 UN), informe o peso de cada uma abaixo." : "Quantas porções a receita rende. O custo por porção divide por este número."}
             error={mostrarErros.yieldQty}
           >
             <TextField
@@ -558,10 +569,10 @@ export function FormularioDoPrato({ modo, base, categorias, menuPadrao, producao
       <footer className="ft-form-rodape">
         <dl className="ft-resumo" aria-label="Resumo calculado da ficha">
           <div>
-            <dt>{ehProducao ? `Custo por ${campos.yieldUnit || "unidade"}` : "Custo por porção"}</dt>
+            <dt>{semPreco ? `Custo por ${campos.yieldUnit || "unidade"}` : "Custo por porção"}</dt>
             <dd><Money value={resumo.custoPorPorcao} /></dd>
           </div>
-          {!ehProducao && (<>
+          {!semPreco && (<>
           <div>
             <dt>Margem</dt>
             <dd>{resumo.margemBruta == null ? "—" : <Money value={resumo.margemBruta} />}</dd>
