@@ -1,18 +1,18 @@
 // Demonstrativo do complemento do salário combinado nas férias: o papel que acompanha o título na hora de
 // pagar, para quem paga ver de onde vem o valor (recibo da contabilidade + complemento). Uma folha A4.
-import type { MesDaGorjetaFerias, PreviaFeriasCombinado } from "../../../api/client";
+import type { PreviaFeriasCombinado } from "../../../api/client";
 import { textoPdf } from "../../gorjeta/envioContabilidade";
 import { type AutoTable, BEGE, CINZA, type Doc, LINHA, LISTRA, M, MARROM, TINTA, cabecalhoPdf, caixasResumo, faixaTotal, rodapePdf } from "../../gorjeta/pdfTema";
 
 const reais = (v: number) => textoPdf(v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/ /g, " "));
 const mesBr = (chave: string) => `${chave.slice(5, 7)}/${chave.slice(0, 4)}`;
-export const ROTULO_INFORMADO_SOBRE_APURACAO = "informado vale sobre a apuração";
-const origemDoMes = (m: MesDaGorjetaFerias) => {
-  if (m.origem === "AUSENTE" && m.apuracaoErp != null) return `informar à mão (apuração do ERP não vale; ERP: ${reais(m.apuracaoErp)})`;
-  if (m.origem !== "INFORMADA") return ORIGEM[m.origem];
-  return m.apuracaoErp != null ? `${ROTULO_INFORMADO_SOBRE_APURACAO} (ERP: ${reais(m.apuracaoErp)})` : ORIGEM.INFORMADA;
-};
-const ORIGEM: Record<MesDaGorjetaFerias["origem"], string> = { APURACAO: "apuração", INFORMADA: "informada à mão", AUSENTE: "sem apuração" };
+// O papel que vai para quem paga mostra só mês e valor da gorjeta: de onde o valor veio (apuração, planilha, informada à mão)
+// é assunto da tela, não do papel, e só gerava dúvida.
+export const linhasDosMeses = (p: PreviaFeriasCombinado): string[][] => p.meses.map((m) => [mesBr(m.chave), m.valor == null ? "-" : reais(m.valor)]);
+
+// Avisos que explicam de onde veio a gorjeta (apuração do ERP x informada) ficam fora do papel; os que mudam o valor ficam.
+const AVISO_DE_ORIGEM = /apura[çc][ãa]o (do ERP|indispon[ií]vel)|valeu o /i;
+export const avisosDoPdf = (avisos: ReadonlyArray<string>): string[] => avisos.filter((a) => !AVISO_DE_ORIGEM.test(a));
 
 /** Linhas da conta, na ordem do modal. `soma` marca as linhas de total parcial. */
 export function linhasDaConta(p: PreviaFeriasCombinado): Array<{ rotulo: string; valor: string; soma: boolean }> {
@@ -22,7 +22,7 @@ export function linhasDaConta(p: PreviaFeriasCombinado): Array<{ rotulo: string;
     { rotulo: `Média da gorjeta (${p.mesesContados} ${p.mesesContados === 1 ? "mês contado" : "meses contados"} de 12)`, valor: reais(p.mediaGorjeta), soma: false },
     ...(mensal != null ? [{ rotulo: "Remuneração mensal", valor: reais(mensal), soma: true }] : []),
     { rotulo: "Remuneração devida nas férias (já com o 1/3)", valor: reais(p.remuneracao), soma: true },
-    { rotulo: "INSS e IR do recibo (saem do valor dela)", valor: `- ${reais(p.descontosRecibo)}`, soma: false },
+    { rotulo: "INSS e IR do recibo (saem do valor do funcionário)", valor: `- ${reais(p.descontosRecibo)}`, soma: false },
     { rotulo: "Líquido do recibo da contabilidade (já descontados IR e INSS)", valor: `- ${reais(p.liquidoRecibo)}`, soma: false },
     { rotulo: "Complemento a pagar (inteiro do funcionário, sem imposto)", valor: reais(p.complemento), soma: true },
   ];
@@ -93,16 +93,16 @@ export async function gerarPdfComplementoFerias(p: PreviaFeriasCombinado, gravad
     styles: { font: "helvetica", fontSize: 8.6, textColor: [...TINTA], cellPadding: { top: 1.5, bottom: 1.5, left: 2.5, right: 2.5 }, valign: "middle" },
     headStyles: { fillColor: [...MARROM], textColor: 255, fontStyle: "bold", fontSize: 8 },
     alternateRowStyles: { fillColor: [...LISTRA] },
-    head: [["Mês", "Gorjeta", "Origem"]],
-    body: p.meses.map((m) => [mesBr(m.chave), m.valor == null ? "-" : reais(m.valor), textoPdf(origemDoMes(m))]),
-    columnStyles: { 0: { cellWidth: 28 }, 1: { cellWidth: 38, halign: "right" }, 2: { cellWidth: "auto" } },
+    head: [["Mês", "Gorjeta"]],
+    body: linhasDosMeses(p),
+    columnStyles: { 0: { cellWidth: 40 }, 1: { cellWidth: 46, halign: "right" } },
     didParseCell: (d: { section: string; column: { index: number }; cell: { styles: Record<string, unknown> } }) => {
       if (d.section === "head" && d.column.index === 1) d.cell.styles.halign = "right";
     },
   });
   y = doc.lastAutoTable.finalY + 6;
 
-  for (const aviso of p.avisos) {
+  for (const aviso of avisosDoPdf(p.avisos)) {
     const linhas = doc.splitTextToSize(textoPdf(`Atenção: ${aviso}`), W - 2 * M);
     if (y + linhas.length * 3.6 > H - 30) { doc.addPage(); y = 20; }
     doc.setFont("helvetica", "normal");
