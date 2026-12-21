@@ -164,7 +164,8 @@ describe("ComplementarCombinado — INSS/IR do recibo (regra de 21/12/2026)", ()
     abrir();
     expect(await screen.findByText(/INSS e IR do recibo/)).toBeInTheDocument();
     const texto = (document.body.textContent ?? "").replace(/\s+/g, " ");
-    expect(texto).toMatch(/inteiro do funcionário/);
+    expect(texto).toMatch(/inteiro dele, sem imposto/);
+    expect(texto).not.toMatch(/\(inteiro do funcionário/);
     expect(texto).not.toMatch(/a empresa absorve/);
   });
 });

@@ -122,7 +122,7 @@ export function ComplementarCombinado({ payrollItemId, nome, onClose, onAplicou 
       onOpenChange={(aberto) => { if (!aberto && !ocupado) sair(); }}
       size="lg"
       title={`Complementar pelo combinado — ${nome}`}
-      description="Nas férias a pessoa recebe o mesmo que trabalhando, mais 1/3, menos o INSS e o IR do recibo da contabilidade. O que passa do holerite é inteiro dela, sem imposto. Nada é gravado antes de você confirmar."
+      description="Nas férias o funcionário recebe o mesmo que trabalhando, mais 1/3, menos o INSS e o IR do recibo da contabilidade. O que passa do holerite é inteiro dele, sem imposto. Nada é gravado antes de você confirmar."
     >
       <div className="fe-comb-corpo">
         {calculando && !previa && <p className="fe-comb-nota" role="status">Calculando a prévia…</p>}
@@ -135,7 +135,7 @@ export function ComplementarCombinado({ payrollItemId, nome, onClose, onAplicou 
             <div className="fe-comb-kpis" aria-busy={calculando}>
               <KpiCard label="Título hoje" moneyValue={previa.valorAntes} icon={<Wallet size={18} />} sub="Já lançado em Contas a Pagar" />
               <KpiCard label="Complemento" moneyValue={previa.complemento} tone="info" icon={<Plus size={18} />} sub="Diferença a somar ao título" />
-              <KpiCard label="Novo valor do título" moneyValue={previa.valorDepois} tone="success" icon={<CircleDollarSign size={18} />} sub="O que a pessoa recebe nas férias" />
+              <KpiCard label="Novo valor do título" moneyValue={previa.valorDepois} tone="success" icon={<CircleDollarSign size={18} />} sub="O que o funcionário recebe nas férias" />
             </div>
 
             <FormSection title="Como chegamos nesse valor" eyebrow="Conta">
@@ -160,7 +160,7 @@ export function ComplementarCombinado({ payrollItemId, nome, onClose, onAplicou 
                     <Table.Td align="right"><Money value={previa.remuneracao} /></Table.Td>
                   </Table.Row>
                   <Table.Row>
-                    <Table.Td>INSS e IR do recibo <small>(saem do valor dela)</small></Table.Td>
+                    <Table.Td>INSS e IR do recibo <small>(saem do valor do funcionário)</small></Table.Td>
                     <Table.Td align="right">− <Money value={previa.descontosRecibo} /></Table.Td>
                   </Table.Row>
                   <Table.Row>
@@ -168,7 +168,7 @@ export function ComplementarCombinado({ payrollItemId, nome, onClose, onAplicou 
                     <Table.Td align="right">− <Money value={previa.liquidoRecibo} /></Table.Td>
                   </Table.Row>
                   <Table.Row className="fe-comb-soma fe-comb-total">
-                    <Table.Td>Complemento a pagar <small>(inteiro do funcionário, sem imposto)</small></Table.Td>
+                    <Table.Td>Complemento a pagar</Table.Td>
                     <Table.Td align="right"><Money value={previa.complemento} /></Table.Td>
                   </Table.Row>
                 </Table.Body>
