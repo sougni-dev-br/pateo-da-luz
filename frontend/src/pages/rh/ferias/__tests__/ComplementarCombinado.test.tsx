@@ -15,7 +15,7 @@ const SESSAO = { hideSensitiveValues: false, toggleSensitiveValues: () => undefi
 const mes = (n: number) => `2026-${String(n).padStart(2, "0")}`;
 const previa = (o: Partial<PreviaFeriasCombinado> = {}): PreviaFeriasCombinado => ({
   payrollItemId: "pi1", employeeId: "e1", nome: "Ana Paula Exemplo", combinado: 6000, mediaGorjeta: 1500, mesesContados: 11,
-  mesesAusentes: [mes(1)], remuneracao: 10000, liquidoRecibo: 5000, complemento: 5000, valorAntes: 5000, valorDepois: 10000,
+  mesesAusentes: [mes(1)], remuneracao: 10000, liquidoRecibo: 5000, descontosRecibo: 800, complemento: 4200, valorAntes: 5000, valorDepois: 9200,
   formula: "(6.000,00 + 1.500,00) × 4/3 − 5.000,00",
   meses: [{ chave: mes(1), valor: null, origem: "AUSENTE" }, { chave: mes(2), valor: 1500, origem: "APURACAO" }],
   avisos: ["1 mês(es) sem apuração nem valor informado: não entram na média."], ...o,
@@ -155,5 +155,16 @@ describe("ComplementarCombinado", () => {
     abrir();
     expect(await screen.findByText("Nada a somar.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirmar e somar ao título" })).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+describe("ComplementarCombinado — INSS/IR do recibo (regra de 21/12/2026)", () => {
+  test("a conta mostra os descontos do recibo e diz que o complemento é inteiro do funcionário", async () => {
+    vi.mocked(complementarFeriasCombinado).mockResolvedValue({ aplicado: false, previa: previa() });
+    abrir();
+    expect(await screen.findByText(/INSS e IR do recibo/)).toBeInTheDocument();
+    const texto = (document.body.textContent ?? "").replace(/\s+/g, " ");
+    expect(texto).toMatch(/inteiro do funcionário/);
+    expect(texto).not.toMatch(/a empresa absorve/);
   });
 });
