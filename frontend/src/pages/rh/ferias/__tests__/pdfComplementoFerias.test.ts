@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { PreviaFeriasCombinado } from "../../../../api/client";
-import { avisosDoPdf, gerarPdfComplementoFerias, linhasDaConta, linhasDosMeses, nomeDoArquivoComplemento } from "../pdfComplementoFerias";
+import { avisosDoPdf, gerarPdfComplementoFerias, linhasDaConta, nomeDoArquivoComplemento } from "../pdfComplementoFerias";
 
 const previa = (o: Partial<PreviaFeriasCombinado> = {}): PreviaFeriasCombinado => ({
   payrollItemId: "pi1", employeeId: "e1", nome: "Ana Paula Exemplo", combinado: 6000, mediaGorjeta: 1500, mesesContados: 11,
@@ -41,25 +41,6 @@ describe("nomeDoArquivoComplemento", () => {
   });
 });
 
-// O papel que vai para quem paga não traz de onde veio a gorjeta (apuração, planilha, informada): só mês e valor.
-describe("linhasDosMeses", () => {
-  const meses = [
-    { chave: "2026-07", valor: 1392.45, origem: "INFORMADA" as const, apuracaoErp: 0 },
-    { chave: "2026-08", valor: 2594.17, origem: "INFORMADA" as const, apuracaoErp: 2016.17 },
-    { chave: "2026-09", valor: 2223.54, origem: "APURACAO" as const },
-    { chave: "2026-10", valor: null, origem: "AUSENTE" as const },
-  ];
-
-  test("duas colunas: mês e valor, sem a origem", () => {
-    const l = linhasDosMeses(previa({ meses }));
-    expect(l.map((x) => x.length)).toEqual([2, 2, 2, 2]);
-    expect(l.map((x) => x[0])).toEqual(["07/2026", "08/2026", "09/2026", "10/2026"]);
-    expect(l[0][1]).toMatch(/1\.392,45/);
-    expect(l[3][1]).toBe("-");
-    expect(JSON.stringify(l)).not.toMatch(/apura|informad|ERP|planilha/i);
-  });
-});
-
 describe("avisosDoPdf", () => {
   test("tira os avisos sobre de onde veio a gorjeta e mantém os que mudam o valor", () => {
     const avisos = [
@@ -75,7 +56,7 @@ describe("avisosDoPdf", () => {
 });
 
 describe("gerarPdfComplementoFerias", () => {
-  test("monta o PDF com os meses em duas colunas e os avisos de origem de fora, sem erro (o download é simulado)", async () => {
+  test("monta o PDF (sem a lista dos meses e sem os avisos de origem) sem erro (o download é simulado)", async () => {
     (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => "blob:teste";
     (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);

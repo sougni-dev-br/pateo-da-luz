@@ -5,11 +5,8 @@ import { textoPdf } from "../../gorjeta/envioContabilidade";
 import { type AutoTable, BEGE, CINZA, type Doc, LINHA, LISTRA, M, MARROM, TINTA, cabecalhoPdf, caixasResumo, faixaTotal, rodapePdf } from "../../gorjeta/pdfTema";
 
 const reais = (v: number) => textoPdf(v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/ /g, " "));
-const mesBr = (chave: string) => `${chave.slice(5, 7)}/${chave.slice(0, 4)}`;
-// O papel que vai para quem paga mostra só mês e valor da gorjeta: de onde o valor veio (apuração, planilha, informada à mão)
-// é assunto da tela, não do papel, e só gerava dúvida.
-export const linhasDosMeses = (p: PreviaFeriasCombinado): string[][] => p.meses.map((m) => [mesBr(m.chave), m.valor == null ? "-" : reais(m.valor)]);
-
+// O papel que vai para quem paga NÃO traz a lista dos 12 meses nem de onde veio a gorjeta (apuração, planilha, informada à mão):
+// isso é assunto da tela e só gerava dúvida. Fica a conta (combinado + média da gorjeta, descontos e complemento).
 // Avisos que explicam de onde veio a gorjeta (apuração do ERP x informada) ficam fora do papel; os que mudam o valor ficam.
 const AVISO_DE_ORIGEM = /apura[çc][ãa]o (do ERP|indispon[ií]vel)|valeu o /i;
 export const avisosDoPdf = (avisos: ReadonlyArray<string>): string[] => avisos.filter((a) => !AVISO_DE_ORIGEM.test(a));
@@ -81,26 +78,6 @@ export async function gerarPdfComplementoFerias(p: PreviaFeriasCombinado, gravad
     doc.text(doc.splitTextToSize(textoPdf(`Fórmula: ${p.formula}`), W - 2 * M), M, y);
     y += doc.splitTextToSize(textoPdf(`Fórmula: ${p.formula}`), W - 2 * M).length * 3.6 + 4;
   }
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10.5);
-  doc.setTextColor(...TINTA);
-  doc.text("Gorjeta dos 12 meses da média", M, y);
-  autoTable(doc, {
-    startY: y + 3,
-    margin: { left: M, right: M, bottom: 22 },
-    theme: "plain",
-    styles: { font: "helvetica", fontSize: 8.6, textColor: [...TINTA], cellPadding: { top: 1.5, bottom: 1.5, left: 2.5, right: 2.5 }, valign: "middle" },
-    headStyles: { fillColor: [...MARROM], textColor: 255, fontStyle: "bold", fontSize: 8 },
-    alternateRowStyles: { fillColor: [...LISTRA] },
-    head: [["Mês", "Gorjeta"]],
-    body: linhasDosMeses(p),
-    columnStyles: { 0: { cellWidth: 40 }, 1: { cellWidth: 46, halign: "right" } },
-    didParseCell: (d: { section: string; column: { index: number }; cell: { styles: Record<string, unknown> } }) => {
-      if (d.section === "head" && d.column.index === 1) d.cell.styles.halign = "right";
-    },
-  });
-  y = doc.lastAutoTable.finalY + 6;
 
   for (const aviso of avisosDoPdf(p.avisos)) {
     const linhas = doc.splitTextToSize(textoPdf(`Atenção: ${aviso}`), W - 2 * M);
