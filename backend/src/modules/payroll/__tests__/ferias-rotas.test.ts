@@ -456,6 +456,38 @@ describe("dias vedados para começar as férias", () => {
     expect(r.status).toBe(201);
   });
 
+  // Registrar a data REAL de quem já saiu (a escala mostra que saiu): a regra do art. 134, § 3º vale para combinar
+  // datas futuras, não para o que já começou. Com "hoje" em 15/10/2026, sábado 08/08/2026 já passou.
+  test("data que já começou (hoje ou antes) não é bloqueada: é o registro do que aconteceu", async () => {
+    for (const gozoInicio of ["2026-08-08", "2026-10-15"]) { // sábado passado e o próprio dia de hoje (quinta, sem bloqueio nenhum)
+      const r = await request(app).post("/payroll/ferias").send({ ...base, gozoInicio, dias: 30 });
+      expect(r.status, gozoInicio).toBe(201);
+    }
+  });
+
+  test("ao editar a programação para a data real que já começou (sábado 08/08 passou), a edição vale", async () => {
+    const gravada = { id: "f1", employeeId: "e1", aquisitivoInicio: d("2025-03-01"), gozoInicio: d("2026-08-03"), dias: 30, diasAbono: 0, status: "PROGRAMADA", observacao: null };
+    db.feriasProgramacao.findUnique.mockResolvedValue(gravada);
+    db.employee.findFirst.mockResolvedValue(eliana({ feriasProgramadas: [gravada] }));
+    const r = await request(app).patch("/payroll/ferias/f1").send({ gozoInicio: "2026-08-08" });
+    expect(r.status).toBe(200);
+    expect(db.feriasProgramacao.update.mock.calls[0][0].data.gozoInicio).toEqual(d("2026-08-08"));
+  });
+
+  test("editar para uma data FUTURA em dia vedado continua recusado", async () => {
+    const gravada = { id: "f1", employeeId: "e1", aquisitivoInicio: d("2025-03-01"), gozoInicio: d("2026-12-07"), dias: 30, diasAbono: 0, status: "PROGRAMADA", observacao: null };
+    db.feriasProgramacao.findUnique.mockResolvedValue(gravada);
+    db.employee.findFirst.mockResolvedValue(eliana({ feriasProgramadas: [gravada] }));
+    const r = await request(app).patch("/payroll/ferias/f1").send({ gozoInicio: "2026-12-05" });
+    expect(r.status).toBe(400);
+    expect(r.body.message).toMatch(/não podem começar em/);
+  });
+
+  test("data FUTURA continua bloqueada (planejamento)", async () => {
+    const r = await request(app).post("/payroll/ferias").send({ ...base, gozoInicio: "2026-12-05", dias: 30 });
+    expect(r.status).toBe(400);
+  });
+
   test("férias já gozadas (histórico) não passam pela regra", async () => {
     const r = await request(app).post("/payroll/ferias").send({ ...base, gozoInicio: "2026-08-08", dias: 30, status: "GOZADA" });
     expect(r.status).toBe(201);

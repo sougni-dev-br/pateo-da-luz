@@ -58,7 +58,8 @@ export function FormularioFerias({ nome, periodo, inicial, sugestao, regras, con
 
   // Editar só as outras informações de férias que já estão combinadas não pode travar numa data antiga.
   const dataMudou = !inicial || inicial.gozoInicio !== inicio;
-  const vedado = regras && dataValida(inicio) && inicio > periodo.aquisitivoFim && dataMudou ? motivoInicioVedado(inicio, regras.feriados, regras.repousos) : null;
+  // A regra do art. 134, § 3º vale para COMBINAR datas futuras: uma data que já começou (hoje ou antes) é o registro do que aconteceu.
+  const vedado = regras && dataValida(inicio) && inicio > periodo.aquisitivoFim && inicio > regras.hoje && dataMudou ? motivoInicioVedado(inicio, regras.feriados, regras.repousos) : null;
   const erroInicio = inicio === "" ? "Informe a data de início."
     : !dataValida(inicio) ? "Data inválida."
     : inicio <= periodo.aquisitivoFim ? "Só depois do fim do período aquisitivo."

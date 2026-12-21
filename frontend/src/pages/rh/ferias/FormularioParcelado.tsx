@@ -51,7 +51,8 @@ export function FormularioParcelado({ nome, periodo, regras, conflitos, sugestao
 
   const resultado = useMemo(() => {
     const vedado = (inicio: string) => {
-      const motivo = regras ? motivoInicioVedado(inicio, regras.feriados, regras.repousos) : null;
+      // Só para datas futuras: o que já começou é registro do que aconteceu.
+      const motivo = regras && inicio > regras.hoje ? motivoInicioVedado(inicio, regras.feriados, regras.repousos) : null;
       return motivo ? `Não pode começar em ${nomeDoDia(inicio)}, ${dataBr(inicio)}: ${motivo} (CLT, art. 134, § 3º).` : null;
     };
     return validarPartes(partes, total, periodo.aquisitivoFim, vedado);
