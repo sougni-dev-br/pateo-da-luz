@@ -17,9 +17,10 @@ const MESES_REAIS: MesDaGorjeta[] = [
 
 const feriasTitulo = (over: Partial<TituloAuditado> = {}, detalhes: Record<string, unknown> = {}): TituloAuditado => ({
   id: "f1", tipo: "FERIAS", rotulo: "Férias", ano: 2026, mes: 12, periodStart: "2026-12-28", periodEnd: "2027-01-26",
-  amount: 9061.2, paidAmount: null, pago: false,
+  amount: 7796.44, paidAmount: null, pago: false,
   details: {
-    recibo: { dias: 30, liquido: 5304.84 }, liquidoExtrato: 5304.84, complemento: 3756.36, origemValor: "FERIAS_COMBINADO",
+    // Regra de 21/12/2026: título = remuneração 9.061,20 − INSS/IR do recibo 1.264,76; complemento = título − líquido do recibo.
+    recibo: { dias: 30, liquido: 5304.84, proventos: 6569.6, descontos: 1264.76 }, liquidoExtrato: 5304.84, complemento: 2491.6, origemValor: "FERIAS_COMBINADO",
     feriasCombinado: { combinado: 5364.87, mediaGorjeta: 1431.03, mesesContados: 12, mesesAusentes: [], remuneracao: 9061.2, meses: MESES_REAIS },
     ...detalhes,
   },
@@ -68,7 +69,7 @@ describe("auditarTituloSomado", () => {
     expect(regras(auditarTituloSomado(PESSOA, t), "ERRO")).toEqual(["titulo-somado"]);
   });
   it("título sem soma com valor diferente do líquido vira atenção", () => {
-    const t: TituloAuditado = { ...feriasTitulo({ amount: 5000 }), details: { recibo: { liquido: 5304.84 } } };
+    const t: TituloAuditado = { ...feriasTitulo({ amount: 5000 }), details: { recibo: { liquido: 5304.84, proventos: 6569.6, descontos: 1264.76 } } };
     expect(regras(auditarTituloSomado(PESSOA, t), "ATENCAO")).toEqual(["titulo-mexido-a-mao"]);
   });
   it("pago com valor diferente: ERRO sem motivo, atenção com motivo", () => {
@@ -91,7 +92,7 @@ describe("auditarFerias", () => {
     const r = auditarFerias(PESSOA, feriasTitulo(), feriasAtual({ meses }));
     expect(regras(r, "ATENCAO")).toEqual(["ferias-base-mudou"]);
     expect(r.find((x) => x.regra === "ferias-base-mudou")?.mensagem).toContain("2026-07 R$ 0,00 → R$ 1.392,45");
-    expect(r.find((x) => x.regra === "ferias-base-mudou")?.mensagem).toContain("R$ 3.911,08");
+    expect(r.find((x) => x.regra === "ferias-base-mudou")?.mensagem).toContain("R$ 2.646,32");
   });
   it("mês zerado ou aberto que veio da planilha não gera aviso de zerado/aberto", () => {
     const r = auditarFerias(PESSOA, feriasTitulo(), feriasAtual({ mesesAbertos: ["2026-07"], daPlanilha: new Set(["2026-07"]) }));
@@ -104,6 +105,16 @@ describe("auditarFerias", () => {
     const t = feriasTitulo({}, { complemento: 4000 });
     expect(regras(auditarFerias(PESSOA, t, feriasAtual()), "ERRO")).toContain("soma-dupla");
   });
+  it("título antigo com o INSS/IR do recibo devolvido ao funcionário: acusa e manda reaplicar (regra de 21/12/2026)", () => {
+    const antigo = feriasTitulo({ amount: 9061.2 }, { complemento: 3756.36 });
+    const r = auditarFerias(PESSOA, antigo, feriasAtual());
+    expect(regras(r, "ERRO")).toContain("soma-dupla");
+    expect(r.find((x) => x.regra === "soma-dupla")?.mensagem).toContain("não foi descontado");
+  });
+  it("recibo sem os descontos: não dá para conferir e avisa", () => {
+    const t: TituloAuditado = { ...feriasTitulo(), details: { recibo: { dias: 30, liquido: 5304.84 } } };
+    expect(regras(auditarFerias(PESSOA, t, feriasAtual()), "ATENCAO")).toEqual(["ferias-sem-descontos"]);
+  });
   it("acusa média gravada que não bate com os meses gravados", () => {
     const t = feriasTitulo({}, { feriasCombinado: { combinado: 5364.87, mediaGorjeta: 2000, remuneracao: 9061.2, meses: MESES_REAIS } });
     expect(regras(auditarFerias(PESSOA, t, feriasAtual()), "ERRO")).toContain("ferias-media");
@@ -115,7 +126,7 @@ describe("auditarFerias", () => {
   });
   it("título pago com base que mudou diz que já foi pago", () => {
     const meses = MESES_REAIS.map((m) => (m.chave === "2026-11" ? apuracao("2026-11", 2000) : m));
-    const r = auditarFerias(PESSOA, feriasTitulo({ pago: true, paidAmount: 9061.2 }), feriasAtual({ meses }));
+    const r = auditarFerias(PESSOA, feriasTitulo({ pago: true, paidAmount: 7796.44 }), feriasAtual({ meses }));
     expect(r.find((x) => x.regra === "ferias-base-mudou")?.mensagem).toContain("JÁ FOI PAGO");
   });
   it("informado vale sobre a apuração do ERP: OK informativo (regra do #261)", () => {
@@ -124,7 +135,7 @@ describe("auditarFerias", () => {
     expect(r.some((x) => x.severidade === "OK" && x.regra === "informado-vale")).toBe(true);
   });
   it("título sem complemento aplicado mas com fórmula positiva pede para aplicar", () => {
-    const t: TituloAuditado = { ...feriasTitulo({ amount: 5304.84 }), details: { recibo: { dias: 30, liquido: 5304.84 } } };
+    const t: TituloAuditado = { ...feriasTitulo({ amount: 5304.84 }), details: { recibo: { dias: 30, liquido: 5304.84, proventos: 6569.6, descontos: 1264.76 } } };
     expect(regras(auditarFerias(PESSOA, t, feriasAtual()), "ATENCAO")).toEqual(["ferias-sem-complemento"]);
   });
   it("complemento sem combinado vigente pede para desfazer", () => {
@@ -135,7 +146,7 @@ describe("auditarFerias", () => {
     const liquido = 2000;
     const remuneracao = ((5000 + 1000) * 4 / 3) * 0.5; // 4.000
     const t = feriasTitulo({ amount: 4000 }, {
-      recibo: { dias: 15, liquido }, liquidoExtrato: liquido, complemento: remuneracao - liquido,
+      recibo: { dias: 15, liquido, proventos: liquido, descontos: 0 }, liquidoExtrato: liquido, complemento: remuneracao - liquido,
       feriasCombinado: { combinado: 5000, mediaGorjeta: 1000, remuneracao, meses },
     });
     const r = auditarFerias(PESSOA, t, feriasAtual({ combinado: 5000, meses, liquidoRecibo: liquido }));

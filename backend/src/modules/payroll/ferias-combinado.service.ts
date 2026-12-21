@@ -10,7 +10,7 @@ import { prisma } from "../../config/database.js";
 import { assertPeriodWritableForDate } from "../cmv-real/cmv-real.service.js";
 import { auditLog } from "../security/security-utils.js";
 import {
-  chaveDoMes, complementoDeFerias, GORJETA_ERP_VALE_A_PARTIR_DE, complementoSomadoAFerias, foiSomadoAFerias, diasDoRecibo, informadasGuardadas, janelaDeMeses,
+  chaveDoMes, complementoDeFerias, GORJETA_ERP_VALE_A_PARTIR_DE, complementoSomadoAFerias, foiSomadoAFerias, descontosDoRecibo, diasDoRecibo, informadasGuardadas, janelaDeMeses,
   liquidoDoRecibo, mediaDaGorjeta, semMarcasDoFeriasCombinado, valorDoMesDaGorjeta, valorFeriasComCombinado, type MesDaGorjeta,
 } from "./ferias-combinado.js";
 import { apagarInformadas, gravarInformadas, informadasDaPessoa } from "./gorjeta-integral-informada.service.js";
@@ -31,7 +31,7 @@ export class RecusaFerias extends Error {
 export type PreviaFeriasCombinado = {
   payrollItemId: string; employeeId: string; nome: string;
   combinado: number | null; mediaGorjeta: number; mesesContados: number; mesesAusentes: string[]; meses: MesDaGorjeta[];
-  remuneracao: number; liquidoRecibo: number; complemento: number; valorAntes: number; valorDepois: number;
+  remuneracao: number; liquidoRecibo: number; descontosRecibo: number; complemento: number; valorAntes: number; valorDepois: number;
   formula: string | null; avisos: string[];
 };
 export type ResultadoFeriasCombinado = { aplicado: boolean; previa: PreviaFeriasCombinado; motivo?: string };
@@ -90,6 +90,8 @@ export async function somarCombinadoAFerias(a: {
   const liquido = liquidoDoRecibo(i.details);
   if (liquido == null) throw new RecusaFerias(422, "Este título de férias não veio do recibo da contabilidade (sem o líquido do recibo): não dá para calcular o complemento.");
   if (!i.periodStart) throw new RecusaFerias(422, "O título de férias não tem o início do gozo.");
+  const descontosDoReciboLido = descontosDoRecibo(i.details);
+  const descontosRecibo = descontosDoReciboLido ?? 0;
 
   const atual = round2(Number(i.amount));
   const jaSomado = foiSomadoAFerias(i.details);
@@ -112,7 +114,7 @@ export async function somarCombinadoAFerias(a: {
     ...(await informadasDaPessoa(i.employeeId, chaves)).map((x) => [x.competencia, x.valor] as const),
   ]);
   for (const [chave, v] of pedidas) { if (v === null) informadas.delete(chave); else informadas.set(chave, v); }
-  const previaBase = { payrollItemId: i.id, employeeId: i.employeeId, nome, liquidoRecibo: liquido, valorAntes: atual };
+  const previaBase = { payrollItemId: i.id, employeeId: i.employeeId, nome, liquidoRecibo: liquido, descontosRecibo, valorAntes: atual };
 
   let novo: { valor: number; details: Record<string, unknown> };
   let previa: PreviaFeriasCombinado;
@@ -122,6 +124,8 @@ export async function somarCombinadoAFerias(a: {
     novo = { valor: round2(liquido), details: semMarcasDoFeriasCombinado(i.details) };
     previa = { ...previaBase, combinado: null, mediaGorjeta: 0, mesesContados: 0, mesesAusentes: [], meses: [], remuneracao: 0, complemento: 0, valorDepois: novo.valor, formula: null, avisos };
   } else {
+    // Só o cálculo do complemento precisa dos descontos; desfazer uma soma antiga (ramo acima) não precisa.
+    if (descontosDoReciboLido == null) throw new RecusaFerias(422, "O recibo não trouxe os descontos (INSS/IR): sem eles não dá para calcular o que o funcionário recebe. Reimporte o recibo.");
     const meses = await mesesDaGorjeta(janela, informadas, i.employeeId, avisos);
     const media = mediaDaGorjeta(meses);
     if (media.mesesAusentes.length > 0) {
@@ -129,9 +133,9 @@ export async function somarCombinadoAFerias(a: {
     }
     const dias = diasDoRecibo(i.details);
     if (dias < 30) avisos.push(`Recibo de ${dias} dias de gozo: a remuneração foi proporcional a ${dias}/30. Se houver abono pecuniário, confira o valor.`);
-    const calc = complementoDeFerias({ combinado, mediaGorjeta: media.media, liquidoRecibo: liquido, dias });
-    if (calc.negativo) avisos.push("O líquido do recibo já é maior que a remuneração devida pela fórmula: nada a somar.");
-    const soma = valorFeriasComCombinado({ liquidoRecibo: liquido, calc, combinado, media, meses, dias });
+    const calc = complementoDeFerias({ combinado, mediaGorjeta: media.media, liquidoRecibo: liquido, descontosRecibo, dias });
+    if (calc.negativo) avisos.push("O líquido do recibo já é maior que o devido pela fórmula (remuneração menos INSS/IR): nada a somar.");
+    const soma = valorFeriasComCombinado({ liquidoRecibo: liquido, descontosRecibo, calc, combinado, media, meses, dias });
     novo = calc.complemento > 0
       ? { valor: soma.valor, details: { ...semMarcasDoFeriasCombinado(i.details), ...soma.detalhes } }
       : { valor: round2(liquido), details: semMarcasDoFeriasCombinado(i.details) };

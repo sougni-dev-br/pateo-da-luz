@@ -7,6 +7,7 @@ vi.mock("../../../config/database.js", () => ({
     payrollItem: { findMany: vi.fn(), update: vi.fn() },
     employee: { findMany: vi.fn() },
     employeeHistorico: { findMany: vi.fn() },
+    rhExtractPessoa: { findMany: vi.fn() },
   },
 }));
 vi.mock("../cadastro-historico.service.js", () => ({ carregarHistorico: vi.fn(async () => new Map()) }));
@@ -28,7 +29,7 @@ const empregado = (id: string, combinado: number | null) => ({
 });
 const item = (over: Record<string, unknown> = {}) => ({
   id: "p1", employeeId: "e1", amount: 3030, paymentDate: null, status: "PENDING",
-  details: { calculo: "MENSAL", liquido: 3030, gorjeta: 500, adiantamento: 1468.8, empresa: "X" },
+  details: { calculo: "MENSAL", liquido: 3030, gorjeta: 500, adiantamento: 1468.8, descontos: 1468.8, empresa: "X" },
   employee: { firstName: "Teodoro", lastName: "Fictício" },
   ...over,
 });
@@ -43,6 +44,7 @@ beforeEach(() => {
   db.payrollItem.update.mockResolvedValue({});
   vi.mocked(computeTipCommission).mockResolvedValue(apuracao([{ employeeId: "e1", netCommission: 2223.54 }]));
   vi.mocked(diasDeFerias).mockResolvedValue(new Map());
+  db.rhExtractPessoa.findMany.mockResolvedValue([]);
 });
 
 describe("gorjetasDaCompetencia", () => {
@@ -58,6 +60,64 @@ describe("gorjetasDaCompetencia", () => {
     const g = await gorjetasDaCompetencia(2026, 9);
     expect(g?.get("e1")).toEqual({ noPeriodo: true, gorjetaLiquida: 2223.54, pagoNaRescisao: false });
     expect(g?.get("e2")).toEqual({ noPeriodo: false, gorjetaLiquida: 10, pagoNaRescisao: false });
+  });
+});
+
+// Regra de 21/12/2026: o funcionário recebe (combinado + gorjeta) menos TODOS os descontos da folha (INSS, IR…).
+describe("sincronizarSalariosCombinados desconta o INSS/IR da folha", () => {
+  // Extrato: descontos totais 1.970,30 = adiantamento 1.468,80 + INSS 501,50.
+  const comImposto = (details: Record<string, unknown>) => item({ details: { calculo: "MENSAL", liquido: 3030, gorjeta: 500, adiantamento: 1468.8, empresa: "X", ...details } });
+
+  test("descontos guardados no lançamento: valor = 5.200 − 1.468,80 + 2.223,54 − 501,50", async () => {
+    db.payrollItem.findMany.mockResolvedValue([comImposto({ descontos: 1970.3 })]);
+    await sincronizarSalariosCombinados(2026, 9, usuario);
+    const upd = db.payrollItem.update.mock.calls[0][0];
+    expect(upd.data.amount).toBe(5453.24);
+    expect(upd.data.details).toMatchObject({ descontosFolha: 501.5, complemento: 2423.24, origemValor: "SALARIO_COMBINADO" });
+  });
+
+  test("lançamento antigo sem o total guardado: lê o extrato arquivado da competência", async () => {
+    db.payrollItem.findMany.mockResolvedValue([comImposto({})]);
+    db.rhExtractPessoa.findMany.mockResolvedValue([{ employeeId: "e1", descontos: 1970.3, proventos: 5000.3, liquido: 3030 }]);
+    await sincronizarSalariosCombinados(2026, 9, usuario);
+    expect(db.rhExtractPessoa.findMany.mock.calls[0][0].where).toMatchObject({ employeeId: { in: ["e1"] }, rhExtract: { competenceYear: 2026, competenceMonth: 9, calculo: "MENSAL" } });
+    expect(db.payrollItem.update.mock.calls[0][0].data.amount).toBe(5453.24);
+  });
+
+  test("linha arquivada que não fecha (descontos não lidos viram 0): ignorada, não é desconto zero", async () => {
+    db.payrollItem.findMany.mockResolvedValue([comImposto({})]);
+    db.rhExtractPessoa.findMany.mockResolvedValue([{ employeeId: "e1", descontos: 0, proventos: 5000.3, liquido: 3030 }]);
+    const r = await sincronizarSalariosCombinados(2026, 9, usuario);
+    expect(r.avisos.join(" ")).toContain("descontos da folha");
+    expect(db.payrollItem.update.mock.calls[0]?.[0].data.amount ?? 3030).toBe(3030);
+  });
+
+  test("sem os descontos em lugar nenhum: não paga a mais — fica o líquido do extrato e avisa", async () => {
+    db.payrollItem.findMany.mockResolvedValue([comImposto({})]);
+    const r = await sincronizarSalariosCombinados(2026, 9, usuario);
+    expect(r.avisos.join(" ")).toContain("descontos da folha");
+    const upd = db.payrollItem.update.mock.calls[0]?.[0];
+    expect(upd?.data.amount ?? 3030).toBe(3030);
+    expect(upd?.data.details ?? {}).not.toHaveProperty("origemValor", "SALARIO_COMBINADO");
+  });
+
+  test("lançamento que já pagava o INSS (antes da regra): recalcula para baixo enquanto está em aberto", async () => {
+    db.payrollItem.findMany.mockResolvedValue([item({
+      amount: 5954.74,
+      details: { calculo: "MENSAL", liquido: 3030, adiantamento: 1468.8, descontos: 1970.3, liquidoExtrato: 3030, combinado: 5200, gorjetaIntegral: 2223.54, complemento: 2924.74, origemValor: "SALARIO_COMBINADO" },
+    })]);
+    const r = await sincronizarSalariosCombinados(2026, 9, usuario);
+    expect(r.alterados[0]).toMatchObject({ antes: 5954.74, depois: 5453.24 });
+  });
+
+  test("lançamento já pago com a regra antiga: nunca é alterado", async () => {
+    db.payrollItem.findMany.mockResolvedValue([item({
+      amount: 5954.74, paymentDate: new Date("2026-10-06T12:00:00Z"), status: "PAID",
+      details: { calculo: "MENSAL", liquido: 3030, adiantamento: 1468.8, descontos: 1970.3, liquidoExtrato: 3030, combinado: 5200, gorjetaIntegral: 2223.54, complemento: 2924.74, origemValor: "SALARIO_COMBINADO" },
+    })]);
+    const r = await sincronizarSalariosCombinados(2026, 9, usuario);
+    expect(db.payrollItem.update).not.toHaveBeenCalled();
+    expect(r.pagosIgnorados).toBe(1);
   });
 });
 
@@ -120,7 +180,7 @@ describe("sincronizarSalariosCombinados", () => {
   test("valor já certo: não grava nem audita", async () => {
     db.payrollItem.findMany.mockResolvedValue([item({
       amount: 5954.74,
-      details: { liquido: 3030, adiantamento: 1468.8, liquidoExtrato: 3030, combinado: 5200, gorjetaIntegral: 2223.54, complemento: 2924.74, origemValor: "SALARIO_COMBINADO" },
+      details: { liquido: 3030, adiantamento: 1468.8, descontos: 1468.8, descontosFolha: 0, liquidoExtrato: 3030, combinado: 5200, gorjetaIntegral: 2223.54, complemento: 2924.74, origemValor: "SALARIO_COMBINADO" },
     })]);
     const r = await sincronizarSalariosCombinados(2026, 9, usuario);
     expect(db.payrollItem.update).not.toHaveBeenCalled();
@@ -138,7 +198,7 @@ describe("sincronizarSalariosCombinados", () => {
     db.employee.findMany.mockResolvedValue([]);
     db.payrollItem.findMany.mockResolvedValue([item({
       amount: 5954.74,
-      details: { liquido: 3030, adiantamento: 1468.8, liquidoExtrato: 3030, combinado: 5200, gorjetaIntegral: 2223.54, complemento: 2924.74, origemValor: "SALARIO_COMBINADO", composicao: "x" },
+      details: { liquido: 3030, adiantamento: 1468.8, descontos: 1468.8, descontosFolha: 0, liquidoExtrato: 3030, combinado: 5200, gorjetaIntegral: 2223.54, complemento: 2924.74, origemValor: "SALARIO_COMBINADO", composicao: "x" },
     })]);
     await sincronizarSalariosCombinados(2026, 9, usuario);
     const upd = db.payrollItem.update.mock.calls[0][0];

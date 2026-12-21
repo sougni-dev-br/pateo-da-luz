@@ -1491,6 +1491,8 @@ export type SalarioComposicao = {
   combinado: number | null;
   adiantamento: number | null;
   gorjetaIntegral: number | null;
+  /** INSS/IR… declarados na folha (salário combinado) ou no recibo (férias): saem do valor; o complemento é inteiro do funcionário. */
+  descontos?: number | null;
   /** Férias somadas: fórmula com a média e a origem dos meses; meses (AAAA-MM) que ficaram fora da média. */
   formula?: string | null;
   mesesContados?: number | null;

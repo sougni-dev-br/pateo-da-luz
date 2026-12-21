@@ -14,7 +14,7 @@ import { lerDetalhesExtrato } from "./rh-extract-detalhes.js";
 import { avisosDoExtrato, guardarExtrato, preencherAdmissaoCarteira } from "./rh-extract-store.service.js";
 import { aposSaida, duplicadosDe, ehComplemento, excluidoAMao } from "./folha-duplicidade.js";
 import { avisoFeriasDoCombinado, avisoGorjetaPendente, feriasNoMes, gorjetasDaCompetencia, mapaCombinados } from "./salario-combinado.service.js";
-import { type GorjetaDaApuracao, gorjetaDaPessoa, salarioDaFolha } from "./salario-combinado-folha.js";
+import { type GorjetaDaApuracao, descontosDaFolha, gorjetaDaPessoa, salarioDaFolha } from "./salario-combinado-folha.js";
 import { nomeProprio } from "../../shared/utils/nome-proprio.js";
 import { safeErrorMessage } from "../../shared/http-error.js";
 
@@ -26,6 +26,9 @@ export type ExtratoFuncionario = {
   gorjeta: number | null;
   // Adiantamento salarial descontado no mês (DESC.ADIANT.SALARIAL).
   adiantamento: number | null;
+  // Proventos e descontos totais da folha (o desconto inclui adiantamento, INSS, IR…). Ausentes só em dado antigo.
+  proventos?: number;
+  descontos?: number;
   // "Trabalhando", "Demitido", "Afastado"… como vem no extrato.
   situacao: string | null;
   // Só no extrato do 13º: a rubrica "MEDIA VALOR 13o ADIANTADO" (a gorjeta declarada entra aqui). null = a pessoa não tem.
@@ -100,6 +103,8 @@ export function lerTextoExtrato(txt: string): ExtratoParsed {
     const liq = body.match(/Informativa Dedutora:\s*\d+\s+([\d.,]+)/)?.[1];
     if (!liq) continue;
     const cpf = body.match(/(\d{3}\.\d{3}\.\d{3}-\d{2})/)?.[1] ?? "";
+    const prov = body.match(/Proventos:\s*(\d{1,3}(?:\.\d{3})*,\d{2})/)?.[1];
+    const desc = body.match(/Descontos:\s*(\d{1,3}(?:\.\d{3})*,\d{2})/)?.[1];
     // Gorjeta (conferência): valor-provento na linha da GORJETA. Tolerante ao layout —
     // pega o valor com centavos que aparece após o marcador de provento "P".
     const gor =
@@ -118,6 +123,8 @@ export function lerTextoExtrato(txt: string): ExtratoParsed {
       cpf,
       cpfNorm: onlyDigits(cpf),
       liquido: brToNumber(liq),
+      ...(prov ? { proventos: brToNumber(prov) } : {}),
+      ...(desc ? { descontos: brToNumber(desc) } : {}),
       gorjeta: gor ? brToNumber(gor) : null,
       adiantamento: adiant ? brToNumber(adiant) : null,
       situacao,
@@ -435,6 +442,7 @@ export async function importExtrato(opts: {
   const { type: tipo, periodLabel } = chaveDoExtrato(parsed.calculo, mmaaaa);
   const details = (f: ExtratoFuncionario) => ({
     calculo: parsed.calculo, liquido: f.liquido, gorjeta: f.gorjeta, adiantamento: f.adiantamento, empresa: parsed.empresa,
+    ...(f.descontos != null ? { descontos: f.descontos } : {}),
     ...(decimo ? { decimoTerceiro: true, parcela: parcela13 } : {}),
   });
 
@@ -459,7 +467,7 @@ export async function importExtrato(opts: {
   const lancamento = async (f: ExtratoFuncionario, empId: string) => {
     const combinado = combinados.get(empId);
     if (combinado == null) return { valor: f.liquido, detalhes: details(f) };
-    const calc = salarioDaFolha({ liquidoExtrato: f.liquido, adiantamento: f.adiantamento, combinado, gorjeta: await gorjetaDe(empId), ferias: feriasDoMes.get(empId) ?? null });
+    const calc = salarioDaFolha({ liquidoExtrato: f.liquido, adiantamento: f.adiantamento, combinado, gorjeta: await gorjetaDe(empId), ferias: feriasDoMes.get(empId) ?? null, descontosFolha: descontosDaFolha(f.descontos, f.adiantamento) });
     if (calc.pendenteGorjeta) avisosDaImportacao.push(avisoGorjetaPendente(f.nome));
     if (calc.aviso) avisosDaImportacao.push(`Salário combinado de ${f.nome}: ${calc.aviso}.`);
     if (calc.detalhes.diasDeFerias) avisosDaImportacao.push(avisoFeriasDoCombinado(f.nome, calc.detalhes.diasDeFerias));

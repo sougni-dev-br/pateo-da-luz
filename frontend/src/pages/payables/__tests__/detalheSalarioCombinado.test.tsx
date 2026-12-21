@@ -36,6 +36,24 @@ describe("DetalheSimples — salário combinado", () => {
     expect(t).toMatch(/\(R\$ ?5\.200,00 − adiantamento R\$ ?1\.468,80\) \+ gorjeta R\$ ?2\.223,54/);
   });
 
+  test("mostra o INSS/IR da folha que saiu do valor (o complemento é inteiro do funcionário)", () => {
+    abrir(titulo({
+      salarioComposicao: { tipo: "SALARIO_COMBINADO", liquidoExtrato: 2963.75, complemento: 2986.58, total: 5950.33, combinado: 5364.87, adiantamento: 1534.75, gorjetaIntegral: 2621.71, descontos: 501.5 },
+    }));
+    expect(texto()).toMatch(/\(R\$ ?5\.364,87 − adiantamento R\$ ?1\.534,75\) \+ gorjeta R\$ ?2\.621,71 − descontos da folha \(INSS\/IR\) R\$ ?501,50 = R\$ ?5\.950,33/);
+  });
+
+  test("férias somadas: diz que o INSS/IR do recibo já saiu e que o complemento é inteiro do funcionário", () => {
+    abrir(titulo({
+      salarioComposicao: {
+        tipo: "FERIAS_SOMADO", liquidoExtrato: 5100, complemento: 4000, total: 9100, combinado: 6000, adiantamento: null, gorjetaIntegral: 1500, descontos: 900,
+        descricao: "diferença do salário combinado e da gorjeta integral", formula: "(combinado R$ 6.000,00 + média R$ 1.500,00) × 4/3", mesesContados: 12, mesesAusentes: [],
+      },
+    }));
+    expect(screen.getByRole("heading", { name: "Férias: de onde vem o valor" })).toBeInTheDocument();
+    expect(texto()).toMatch(/INSS\/IR do recibo \(R\$ ?900,00\) já saiu do valor; o complemento é inteiro do funcionário/);
+  });
+
   test("gorjeta ainda não apurada: avisa que foi lançado o líquido do extrato", () => {
     abrir(titulo({
       amount: "3030",

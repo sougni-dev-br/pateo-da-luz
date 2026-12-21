@@ -18,7 +18,7 @@ describe("valorIntegralCombinado", () => {
   test("a folha de líquidos usa a mesma conta", () => {
     const [linha] = montarFolhaLiquidos(
       [{ employeeId: "e1", nome: "E", semRegistro: false, noPeriodo: true, pagoNaRescisao: false, gorjetaLiquida: 2223.54, totalAPagar: 0, cnpjEmpresa: null, pix: null }],
-      [{ empresa: "X", cnpj: "1", linhas: [{ employeeId: "e1", nome: "E", liquido: 3030, gorjeta: 100, adiantamento: 1468.8, situacao: null, vinculo: "CPF" }] }],
+      [{ empresa: "X", cnpj: "1", linhas: [{ employeeId: "e1", nome: "E", liquido: 3030, gorjeta: 100, adiantamento: 1468.8, descontos: 1468.8, situacao: null, vinculo: "CPF" }] }],
       new Map([["e1", 5200]]),
     );
     expect(linha.valor).toBe(valorIntegralCombinado({ combinado: 5200, adiantamento: 1468.8, gorjeta: 2223.54 }));
@@ -27,36 +27,36 @@ describe("valorIntegralCombinado", () => {
 
 describe("salarioDaFolha", () => {
   test("sem salário combinado: o líquido do extrato, sem nada a mais", () => {
-    const r = salarioDaFolha({ liquidoExtrato: 3030, adiantamento: 1468.8, combinado: null, gorjeta: { noPeriodo: true, gorjetaLiquida: 10 } });
+    const r = salarioDaFolha({ descontosFolha: 0, liquidoExtrato: 3030, adiantamento: 1468.8, combinado: null, gorjeta: { noPeriodo: true, gorjetaLiquida: 10 } });
     expect(r).toEqual({ valor: 3030, detalhes: { liquidoExtrato: 3030 }, pendenteGorjeta: false, aviso: null });
   });
 
   test("com combinado e gorjeta apurada: valor integral e a composição guardada", () => {
-    const r = salarioDaFolha({ liquidoExtrato: 3030, adiantamento: 1468.8, combinado: 5200, gorjeta: { noPeriodo: true, gorjetaLiquida: 2223.54 } });
+    const r = salarioDaFolha({ descontosFolha: 0, liquidoExtrato: 3030, adiantamento: 1468.8, combinado: 5200, gorjeta: { noPeriodo: true, gorjetaLiquida: 2223.54 } });
     expect(r.valor).toBe(5954.74);
     expect(r.pendenteGorjeta).toBe(false);
     expect(r.detalhes).toEqual({
-      liquidoExtrato: 3030, combinado: 5200, adiantamento: 1468.8, gorjetaIntegral: 2223.54, complemento: 2924.74,
+      liquidoExtrato: 3030, combinado: 5200, adiantamento: 1468.8, gorjetaIntegral: 2223.54, complemento: 2924.74, descontosFolha: 0,
       origemValor: "SALARIO_COMBINADO",
-      composicao: "(R$ 5.200,00 − adiantamento R$ 1.468,80) + gorjeta R$ 2.223,54 = R$ 5.954,74 "
+      composicao: "(R$ 5.200,00 − adiantamento R$ 1.468,80) + gorjeta R$ 2.223,54 − descontos da folha (INSS/IR) R$ 0,00 = R$ 5.954,74 "
         + "(líquido do extrato R$ 3.030,00 + diferença do salário combinado R$ 2.924,74)",
     });
   });
 
   test("na apuração mas fora do período: gorjeta zero (igual à folha de líquidos)", () => {
-    const r = salarioDaFolha({ liquidoExtrato: 3030, adiantamento: 1000, combinado: 5200, gorjeta: { noPeriodo: false, gorjetaLiquida: 999 } });
+    const r = salarioDaFolha({ descontosFolha: 0, liquidoExtrato: 3030, adiantamento: 1000, combinado: 5200, gorjeta: { noPeriodo: false, gorjetaLiquida: 999 } });
     expect(r.valor).toBe(4200);
     expect(r.detalhes.gorjetaIntegral).toBe(0);
   });
 
   test("adiantamento não lido no extrato: considerado zero, com aviso", () => {
-    const r = salarioDaFolha({ liquidoExtrato: 3030, adiantamento: null, combinado: 5200, gorjeta: { noPeriodo: true, gorjetaLiquida: 100 } });
+    const r = salarioDaFolha({ descontosFolha: 0, liquidoExtrato: 3030, adiantamento: null, combinado: 5200, gorjeta: { noPeriodo: true, gorjetaLiquida: 100 } });
     expect(r.valor).toBe(5300);
     expect(r.aviso).toBe("adiantamento não lido no extrato: considerado zero");
   });
 
   test("sem a gorjeta da competência: o líquido do extrato, marcado como pendente", () => {
-    const r = salarioDaFolha({ liquidoExtrato: 3030, adiantamento: 1468.8, combinado: 5200, gorjeta: null });
+    const r = salarioDaFolha({ descontosFolha: 0, liquidoExtrato: 3030, adiantamento: 1468.8, combinado: 5200, gorjeta: null });
     expect(r.valor).toBe(3030);
     expect(r.pendenteGorjeta).toBe(true);
     expect(r.detalhes).toEqual({ liquidoExtrato: 3030, combinado: 5200, adiantamento: 1468.8, pendenteGorjeta: true });
@@ -82,12 +82,12 @@ describe("mesclarDetalhes", () => {
 describe("composicaoParaTela", () => {
   test("salário combinado: líquido do extrato + diferença = total", () => {
     expect(composicaoParaTela({ origemValor: "SALARIO_COMBINADO", liquidoExtrato: 3030, complemento: 2924.74, combinado: 5200, adiantamento: 1468.8, gorjetaIntegral: 2223.54 }, 5954.74))
-      .toEqual({ tipo: "SALARIO_COMBINADO", liquidoExtrato: 3030, complemento: 2924.74, total: 5954.74, combinado: 5200, adiantamento: 1468.8, gorjetaIntegral: 2223.54 });
+      .toEqual({ tipo: "SALARIO_COMBINADO", liquidoExtrato: 3030, complemento: 2924.74, total: 5954.74, combinado: 5200, adiantamento: 1468.8, gorjetaIntegral: 2223.54, descontos: null });
   });
 
   test("pendente da gorjeta", () => {
     expect(composicaoParaTela({ pendenteGorjeta: true, liquidoExtrato: 3030, combinado: 5200 }, 3030))
-      .toEqual({ tipo: "PENDENTE_GORJETA", liquidoExtrato: 3030, complemento: 0, total: 3030, combinado: 5200, adiantamento: null, gorjetaIntegral: null });
+      .toEqual({ tipo: "PENDENTE_GORJETA", liquidoExtrato: 3030, complemento: 0, total: 3030, combinado: 5200, adiantamento: null, gorjetaIntegral: null, descontos: null });
   });
 
   test("lançamento comum: nada", () => {
@@ -100,7 +100,7 @@ describe("composicaoParaTela", () => {
 // no salário combinado; e quem estava fora da apuração ficava pendente para sempre.
 describe("salário combinado: gorjeta paga na rescisão e pessoa fora da apuração", () => {
   test("pagoNaRescisao: gorjeta zero no salário combinado (combinado − adiantamento)", () => {
-    const r = salarioDaFolha({ liquidoExtrato: 3030, adiantamento: 1468.8, combinado: 5200, gorjeta: { noPeriodo: true, gorjetaLiquida: 2223.54, pagoNaRescisao: true } });
+    const r = salarioDaFolha({ descontosFolha: 0, liquidoExtrato: 3030, adiantamento: 1468.8, combinado: 5200, gorjeta: { noPeriodo: true, gorjetaLiquida: 2223.54, pagoNaRescisao: true } });
     expect(r.valor).toBe(3731.2);
     expect(r.detalhes.gorjetaIntegral).toBe(0);
     expect(r.pendenteGorjeta).toBe(false);
@@ -109,7 +109,7 @@ describe("salário combinado: gorjeta paga na rescisão e pessoa fora da apuraç
   test("folha de líquidos: pagoNaRescisao também não soma a gorjeta", () => {
     const [linha] = montarFolhaLiquidos(
       [{ employeeId: "e1", nome: "E", semRegistro: false, noPeriodo: true, pagoNaRescisao: true, gorjetaLiquida: 2223.54, totalAPagar: 0, cnpjEmpresa: null, pix: null }],
-      [{ empresa: "X", cnpj: "1", linhas: [{ employeeId: "e1", nome: "E", liquido: 3030, gorjeta: 100, adiantamento: 1468.8, situacao: null, vinculo: "CPF" }] }],
+      [{ empresa: "X", cnpj: "1", linhas: [{ employeeId: "e1", nome: "E", liquido: 3030, gorjeta: 100, adiantamento: 1468.8, descontos: 1468.8, situacao: null, vinculo: "CPF" }] }],
       new Map([["e1", 5200]]),
     );
     expect(linha.valor).toBe(3731.2);
@@ -126,7 +126,7 @@ describe("salário combinado: gorjeta paga na rescisão e pessoa fora da apuraç
 
 // Férias no mês: o combinado é proporcionalizado antes do adiantamento e da gorjeta (valores fictícios).
 describe("salarioDaFolha com dias de férias no mês", () => {
-  const base = { liquidoExtrato: 1500, adiantamento: 1000, combinado: 6000, gorjeta: { noPeriodo: true, gorjetaLiquida: 1500 } };
+  const base = { descontosFolha: 0, liquidoExtrato: 1500, adiantamento: 1000, combinado: 6000, gorjeta: { noPeriodo: true, gorjetaLiquida: 1500 } };
 
   test("sem férias (omitido ou 0): idêntico ao comportamento anterior", () => {
     const antes = salarioDaFolha(base);
@@ -144,7 +144,7 @@ describe("salarioDaFolha com dias de férias no mês", () => {
   });
 
   test("mês inteiro de férias: combinado zero (só gorjeta − adiantamento)", () => {
-    const r = salarioDaFolha({ ...base, ferias: { dias: 31, diasNoMes: 31 } });
+    const r = salarioDaFolha({ ...base, liquidoExtrato: 400, ferias: { dias: 31, diasNoMes: 31 } });
     expect(r.detalhes.combinado).toBe(0);
     expect(r.valor).toBe(500);
   });

@@ -66,28 +66,28 @@ describe("mediaDaGorjeta", () => {
 
 describe("complementoDeFerias", () => {
   test("caso base: (6.000 + 1.500) × 4/3 − 6.000 = 4.000", () => {
-    const r = complementoDeFerias({ combinado: 6000, mediaGorjeta: 1500, liquidoRecibo: 6000 });
+    const r = complementoDeFerias({ descontosRecibo: 0, combinado: 6000, mediaGorjeta: 1500, liquidoRecibo: 6000 });
     expect(r.remuneracao).toBe(10000);
     expect(r.complemento).toBe(4000);
     expect(r.negativo).toBe(false);
   });
 
   test("recibo da contabilidade já acima do devido: complemento zero e marcado", () => {
-    const r = complementoDeFerias({ combinado: 3000, mediaGorjeta: 0, liquidoRecibo: 5000 });
+    const r = complementoDeFerias({ descontosRecibo: 0, combinado: 3000, mediaGorjeta: 0, liquidoRecibo: 5000 });
     expect(r.complemento).toBe(0);
     expect(r.negativo).toBe(true);
   });
 
   test("arredonda a centavos", () => {
-    expect(complementoDeFerias({ combinado: 1000.01, mediaGorjeta: 0.01, liquidoRecibo: 0 }).remuneracao).toBe(1333.36);
+    expect(complementoDeFerias({ descontosRecibo: 0, combinado: 1000.01, mediaGorjeta: 0.01, liquidoRecibo: 0 }).remuneracao).toBe(1333.36);
   });
 });
 
 describe("valorFeriasComCombinado", () => {
-  const calc = complementoDeFerias({ combinado: 6000, mediaGorjeta: 1500, liquidoRecibo: 6000 });
+  const calc = complementoDeFerias({ descontosRecibo: 0, combinado: 6000, mediaGorjeta: 1500, liquidoRecibo: 6000 });
   const meses = [m("2026-01", 1500)];
   test("valor do título = recibo + complemento; fórmula e fontes ficam nos detalhes", () => {
-    const r = valorFeriasComCombinado({ liquidoRecibo: 6000, calc, combinado: 6000, media: { media: 1500, mesesContados: 1, mesesAusentes: [] }, meses });
+    const r = valorFeriasComCombinado({ descontosRecibo: 0, liquidoRecibo: 6000, calc, combinado: 6000, media: { media: 1500, mesesContados: 1, mesesAusentes: [] }, meses });
     expect(r.valor).toBe(10000);
     expect(r.detalhes.origemValor).toBe("FERIAS_COMBINADO");
     expect(r.detalhes.liquidoExtrato).toBe(6000);
@@ -97,7 +97,7 @@ describe("valorFeriasComCombinado", () => {
   });
 
   test("marcas somem ao reverter, sem tocar no resto dos detalhes", () => {
-    const r = valorFeriasComCombinado({ liquidoRecibo: 6000, calc, combinado: 6000, media: { media: 1500, mesesContados: 1, mesesAusentes: [] }, meses });
+    const r = valorFeriasComCombinado({ descontosRecibo: 0, liquidoRecibo: 6000, calc, combinado: 6000, media: { media: 1500, mesesContados: 1, mesesAusentes: [] }, meses });
     const limpo = semMarcasDoFeriasCombinado({ ...r.detalhes, recibo: { hash: "abc" } });
     expect(limpo).toEqual({ recibo: { hash: "abc" } });
     expect(foiSomadoAFerias(r.detalhes)).toBe(true);
@@ -108,13 +108,13 @@ describe("valorFeriasComCombinado", () => {
 describe("complementoDeFerias — férias fracionadas (dias do recibo)", () => {
   test("14 dias de gozo: remuneração proporcional a 14/30", () => {
     // (6.000 + 1.500) × 4/3 = 10.000 × 14/30 = 4.666,67; recibo 2.800 → complemento 1.866,67
-    const r = complementoDeFerias({ combinado: 6000, mediaGorjeta: 1500, liquidoRecibo: 2800, dias: 14 });
+    const r = complementoDeFerias({ descontosRecibo: 0, combinado: 6000, mediaGorjeta: 1500, liquidoRecibo: 2800, dias: 14 });
     expect(r.remuneracao).toBe(4666.67);
     expect(r.complemento).toBe(1866.67);
   });
 
   test("30 dias, ausente ou acima de 30: valor cheio", () => {
-    for (const dias of [30, undefined, 33]) expect(complementoDeFerias({ combinado: 6000, mediaGorjeta: 1500, liquidoRecibo: 6000, dias }).remuneracao).toBe(10000);
+    for (const dias of [30, undefined, 33]) expect(complementoDeFerias({ descontosRecibo: 0, combinado: 6000, mediaGorjeta: 1500, liquidoRecibo: 6000, dias }).remuneracao).toBe(10000);
   });
 });
 

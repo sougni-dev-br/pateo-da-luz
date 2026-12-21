@@ -48,7 +48,8 @@ function ComposicaoSalario({ c }: { c: SalarioComposicao }) {
         {c.formula && <p className="pg-nota">{c.formula}.</p>}
         <p className="pg-nota">
           A gorjeta entra pela média dos últimos 12 meses ({c.mesesContados ?? 0} com valor)
-          {c.mesesAusentes && c.mesesAusentes.length > 0 ? `; sem valor e fora da média: ${c.mesesAusentes.join(", ")}` : ""}. Sem IR/INSS descontados do funcionário.
+          {c.mesesAusentes && c.mesesAusentes.length > 0 ? `; sem valor e fora da média: ${c.mesesAusentes.join(", ")}` : ""}.
+          {c.descontos != null ? <> O INSS/IR do recibo (<Money value={c.descontos} />) já saiu do valor; o complemento é inteiro do funcionário, sem imposto.</> : ""}
         </p>
         <p className="pg-nota">Um título só: pague o valor inteiro deste título.</p>
       </section>
@@ -68,7 +69,8 @@ function ComposicaoSalario({ c }: { c: SalarioComposicao }) {
           </p>
           {c.combinado != null && (
             <p className="pg-nota">
-              (<Money value={c.combinado} /> − adiantamento <Money value={c.adiantamento ?? 0} />) + gorjeta <Money value={c.gorjetaIntegral ?? 0} /> = <Money value={c.total} />
+              (<Money value={c.combinado} /> − adiantamento <Money value={c.adiantamento ?? 0} />) + gorjeta <Money value={c.gorjetaIntegral ?? 0} />
+              {c.descontos != null && <> − descontos da folha (INSS/IR) <Money value={c.descontos} /></>} = <Money value={c.total} />
             </p>
           )}
         </>

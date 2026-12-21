@@ -8,7 +8,7 @@
 // (teto − salário registrado): o extrato tem de bater com ela, com ou sem salário
 // combinado. Na folha de líquidos ele continua recebendo a gorjeta real.
 
-import { valorIntegralCombinado } from "./salario-combinado-folha.js";
+import { descontosDaFolha, valorIntegralCombinado } from "./salario-combinado-folha.js";
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -43,6 +43,8 @@ export type LinhaExtrato = {
   liquido: number;
   gorjeta: number | null;
   adiantamento: number | null;
+  // Total de descontos da folha (adiantamento + INSS + IR…). Ausente em extrato lido antes desta regra.
+  descontos?: number | null;
   situacao: string | null;
   // Como a pessoa foi achada no cadastro: CPF é seguro; NOME precisa de confirmação
   // antes de a folha usar PIX e salário combinado do cadastro.
@@ -244,10 +246,16 @@ export function montarFolhaLiquidos(apuracao: PessoaApurada[], extratos: Extrato
         const adiant = l.adiantamento ?? 0;
         // Gorjeta paga no termo de rescisão (pagoNaRescisao) não soma de novo.
         const gorjeta = p?.noPeriodo && !p.pagoNaRescisao ? p.gorjetaLiquida : 0;
-        const valor = valorIntegralCombinado({ combinado, adiantamento: adiant, gorjeta });
+        // Menos os descontos da folha (INSS/IR…): o complemento é inteiro do funcionário. Sem eles, fica o líquido do extrato.
+        const impostos = descontosDaFolha(l.descontos, l.adiantamento);
+        const valor = impostos == null ? l.liquido : Math.max(valorIntegralCombinado({ combinado, adiantamento: adiant, gorjeta, descontos: impostos }), l.liquido);
         linhas.push({ employeeId: l.employeeId, nome: p?.nome ?? l.nome, grupo: e.empresa, origem: "SALARIO_COMBINADO", valor,
-          composicao: `(${reais(combinado)} − adiant. ${reais(adiant)}) + gorjeta ${reais(gorjeta)}`,
-          ...pagamentoDe(p), aviso: l.adiantamento == null ? "Adiantamento não lido no extrato: considerado zero." : null });
+          composicao: impostos == null
+            ? `líquido do extrato ${reais(l.liquido)} (descontos da folha não lidos)`
+            : `(${reais(combinado)} − adiant. ${reais(adiant)}) + gorjeta ${reais(gorjeta)} − descontos da folha ${reais(impostos)}`,
+          ...pagamentoDe(p),
+          aviso: impostos == null ? "Descontos da folha (INSS/IR) não lidos: reimporte o extrato; por enquanto vale o líquido do extrato."
+            : l.adiantamento == null ? "Adiantamento não lido no extrato: considerado zero." : null });
         continue;
       }
       if (l.liquido <= 0) continue;

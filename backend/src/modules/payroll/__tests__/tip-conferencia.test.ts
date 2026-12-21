@@ -23,7 +23,7 @@ describe("conferência do extrato (agosto/2026)", () => {
   const combinados = new Map([["eli", 5200]]);
   const ex = extrato([
     linha({ employeeId: "analia", nome: "ANALIA", liquido: 1526, gorjeta: 723.07, adiantamento: 860 }),
-    linha({ employeeId: "eli", nome: "TEODORO", liquido: 3030, gorjeta: 1328, adiantamento: 1468.8 }),
+    linha({ employeeId: "eli", nome: "TEODORO", liquido: 3030, gorjeta: 1328, adiantamento: 1468.8, descontos: 1468.8 }),
     linha({ employeeId: "michele", nome: "MICHELE", liquido: 380, adiantamento: 980 }),
     linha({ nome: "FULANO FORA DO CADASTRO", liquido: 500, gorjeta: 100 }),
   ]);
@@ -70,14 +70,14 @@ describe("conferência do extrato (agosto/2026)", () => {
   });
 
   test("vínculo pelo nome fica pendente e não usa PIX nem salário combinado do cadastro até confirmar", () => {
-    const pelaNome = extrato([linha({ employeeId: "eli", nome: "TEODORO", liquido: 3030, gorjeta: 1328, adiantamento: 1468.8, vinculo: "NOME" })]);
+    const pelaNome = extrato([linha({ employeeId: "eli", nome: "TEODORO", liquido: 3030, gorjeta: 1328, adiantamento: 1468.8, descontos: 1468.8, vinculo: "NOME" })]);
     const ap = [pessoa({ employeeId: "eli", nome: "Teodoro", gorjetaLiquida: 2594.17, pix: "chave-do-cadastro" })];
     expect(conferir(ap, [pelaNome], new Map([["eli", "tanto faz"]]), combinados)[0].status).toBe("VINCULO_A_CONFIRMAR");
     const f = montarFolhaLiquidos(ap, [pelaNome], combinados)[0];
     expect(f).toMatchObject({ origem: "EXTRATO", valor: 3030, pix: null });
     expect(f.aviso).toMatch(/confirme/i);
 
-    const confirmado = extrato([linha({ employeeId: "eli", nome: "TEODORO", liquido: 3030, gorjeta: 1328, adiantamento: 1468.8, vinculo: "CONFIRMADO" })]);
+    const confirmado = extrato([linha({ employeeId: "eli", nome: "TEODORO", liquido: 3030, gorjeta: 1328, adiantamento: 1468.8, descontos: 1468.8, vinculo: "CONFIRMADO" })]);
     expect(conferir(ap, [confirmado], new Map(), combinados)[0].status).toBe("SALARIO_COMBINADO");
     expect(montarFolhaLiquidos(ap, [confirmado], combinados)[0]).toMatchObject({ valor: 6325.37, pix: "chave-do-cadastro" });
   });
@@ -116,6 +116,32 @@ describe("apelido na conferência", () => {
   });
 });
 
+describe("folha de líquidos do combinado desconta o INSS/IR da folha (regra de 21/12/2026)", () => {
+  const eli = pessoa({ employeeId: "eli", nome: "Teodoro", gorjetaLiquida: 2223.54, cnpjEmpresa: null });
+  const combinados = new Map([["eli", 5200]]);
+  const comDescontos = (descontos: number | null | undefined) =>
+    [{ empresa: "X", cnpj: "1", linhas: [linha({ employeeId: "eli", nome: "TEODORO", liquido: 3030, gorjeta: 1328, adiantamento: 1468.8, descontos, vinculo: "CPF" })] }];
+
+  test("descontos 1.970,30 (adiantamento 1.468,80 + INSS 501,50): valor = 5.200 − 1.468,80 + 2.223,54 − 501,50", () => {
+    const [l] = montarFolhaLiquidos([eli], comDescontos(1970.3), combinados);
+    expect(l.valor).toBe(5453.24);
+    expect(l.composicao).toContain("descontos da folha");
+  });
+
+  test("extrato lido antes da regra (sem descontos): vale o líquido do extrato e avisa para reimportar", () => {
+    for (const d of [null, undefined]) {
+      const [l] = montarFolhaLiquidos([eli], comDescontos(d), combinados);
+      expect(l.valor).toBe(3030);
+      expect(l.aviso).toContain("Descontos da folha");
+    }
+  });
+
+  test("nunca abaixo do líquido do extrato", () => {
+    const [l] = montarFolhaLiquidos([pessoa({ employeeId: "eli", nome: "Teodoro", gorjetaLiquida: 0, cnpjEmpresa: null })], comDescontos(1970.3), new Map([["eli", 1000]]));
+    expect(l.valor).toBe(3030);
+  });
+});
+
 describe("folha de líquidos: sem registro com adiantamento salarial", () => {
   test("a composição mostra o adiantamento quando houve; sem ele, fica como antes", () => {
     const f = montarFolhaLiquidos([
@@ -134,7 +160,7 @@ describe("conferência pela gorjeta informada (teto do IR)", () => {
   const eli = (over: Partial<PessoaApurada> = {}) =>
     pessoa({ employeeId: "eli", nome: "Teodoro", gorjetaLiquida: 2223.54, gorjetaInformada: 1328, peloTeto: true, ...over });
   const combinados = new Map([["eli", 5200]]);
-  const comGorjeta = (gorjeta: number) => extrato([linha({ employeeId: "eli", nome: "TEODORO", liquido: 3030, gorjeta, adiantamento: 1468.8 })]);
+  const comGorjeta = (gorjeta: number) => extrato([linha({ employeeId: "eli", nome: "TEODORO", liquido: 3030, gorjeta, adiantamento: 1468.8, descontos: 1468.8 })]);
 
   test("extrato com a gorjeta informada: OK, comparando com ela (não com a do rateio)", () => {
     const [l] = conferir([eli()], [comGorjeta(1328)], new Map(), combinados);

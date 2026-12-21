@@ -261,6 +261,23 @@ describe("importExtrato — salário combinado", () => {
     vi.mocked(feriasNoMes).mockResolvedValue(new Map());
   });
 
+  test("desconta o INSS/IR declarado na folha: descontos 1.970,30 − adiantamento 1.468,80 = 501,50", async () => {
+    textoDoPdf.atual = folhaDoCombinado().replace("Descontos: 0,00", "Descontos: 1.970,30");
+    await importar();
+    const sal = salarioCriado();
+    expect(sal.amount).toBe(5453.24); // 5.200 − 1.468,80 + 2.223,54 − 501,50
+    expect(sal.details).toMatchObject({ descontos: 1970.3, descontosFolha: 501.5, complemento: 2423.24, origemValor: "SALARIO_COMBINADO" });
+  });
+
+  test("extrato sem o total de descontos: não paga a mais (líquido do extrato) e avisa", async () => {
+    textoDoPdf.atual = folhaDoCombinado().replace(/Descontos: 0,00/, "").replace("Líquido:\t", "Líquido:\t");
+    const r = await importar();
+    const sal = salarioCriado();
+    expect(sal.amount).toBe(3030);
+    expect(sal.details).toMatchObject({ pendenteDescontos: true });
+    expect(JSON.stringify(r)).toContain("descontos da folha");
+  });
+
   test("com 10 dias de férias no mês: o combinado entra proporcional (5.200 × 20/30)", async () => {
     vi.mocked(feriasNoMes).mockResolvedValue(new Map([["e1", { dias: 10, diasNoMes: 30 }]]));
     await importar();

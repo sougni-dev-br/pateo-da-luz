@@ -1,10 +1,11 @@
 // Férias de quem tem salário combinado — regras puras (sem banco).
 //
-// Regra do Eli (18/11/2026): quem tem combinado recebe, por lei, a carteira + gorjeta; o que passa da
-// carteira entra como "combinado" (a empresa não paga imposto sobre a diferença). Nas férias vale o mesmo
-// sentido: remuneração = (combinado vigente + média da gorjeta integral dos últimos 12 meses) + 1/3, sem
-// IR/INSS descontados do funcionário. O recibo da contabilidade só cobre a carteira (+ gorjeta declarada),
-// então o título FERIAS recebe a diferença: ((combinado + média) × 4/3) − líquido do recibo.
+// Regra do Eli (18/11 e 21/12/2026): quem tem combinado recebe, por lei, a carteira + gorjeta; o que passa da
+// carteira entra como "combinado" (a empresa não paga imposto sobre a diferença). Nas férias:
+// remuneração = (combinado vigente + média da gorjeta integral dos últimos 12 meses) + 1/3, MENOS os descontos
+// declarados no recibo da contabilidade (INSS, IR). O recibo só cobre a carteira (+ gorjeta declarada), então o
+// título FERIAS recebe a diferença: complemento = remuneração − proventos do recibo, que é inteiro do funcionário
+// (sem imposto). Título = líquido do recibo + complemento = remuneração − descontos do recibo.
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const reais = (v: number) => `R$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -81,24 +82,26 @@ export function mediaDaGorjeta(meses: ReadonlyArray<MesDaGorjeta>): MediaDaGorje
 }
 
 // ── Complemento (A) ─────────────────────────────────────────────────────────────────────
-export type ComplementoDeFerias = { remuneracao: number; complemento: number; negativo: boolean };
+export type ComplementoDeFerias = { remuneracao: number; titulo: number; complemento: number; negativo: boolean };
 
 /**
  * remuneração = (combinado + média da gorjeta) × 4/3, proporcional aos dias de gozo do recibo (30 dias = valor cheio;
- * férias fracionadas pagam só os dias do recibo); complemento = remuneração − líquido do recibo (nunca negativo).
+ * férias fracionadas pagam só os dias do recibo). O funcionário recebe a remuneração MENOS os descontos do recibo
+ * (INSS/IR): título = remuneração − descontos; complemento = título − líquido do recibo (nunca negativo).
  */
-export function complementoDeFerias(a: { combinado: number; mediaGorjeta: number; liquidoRecibo: number; dias?: number }): ComplementoDeFerias {
+export function complementoDeFerias(a: { combinado: number; mediaGorjeta: number; liquidoRecibo: number; descontosRecibo: number; dias?: number }): ComplementoDeFerias {
   const dias = a.dias != null && a.dias > 0 && a.dias < DIAS_BASE_MES ? a.dias : DIAS_BASE_MES;
   const remuneracao = round2((((a.combinado + a.mediaGorjeta) * 4) / 3) * (dias / DIAS_BASE_MES));
-  const bruto = round2(remuneracao - a.liquidoRecibo);
-  return { remuneracao, complemento: Math.max(0, bruto), negativo: bruto < 0 };
+  const titulo = round2(remuneracao - a.descontosRecibo);
+  const bruto = round2(titulo - a.liquidoRecibo);
+  return { remuneracao, titulo, complemento: Math.max(0, bruto), negativo: bruto < 0 };
 }
 
 // ── Detalhes gravados no título (molde do 13º com combinado) ────────────────────────────
 export type DetalhesFeriasCombinado = {
   liquidoExtrato: number; complemento: number; complementoDescricao: string; composicao: string; origemValor: typeof ORIGEM_FERIAS_COMBINADO;
   feriasCombinado: {
-    combinado: number; mediaGorjeta: number; mesesContados: number; mesesAusentes: string[]; remuneracao: number;
+    combinado: number; mediaGorjeta: number; mesesContados: number; mesesAusentes: string[]; remuneracao: number; descontosRecibo: number;
     formula: string; meses: ReadonlyArray<MesDaGorjeta>;
   };
 };
@@ -106,11 +109,11 @@ export type DetalhesFeriasCombinado = {
 const CHAVES_DO_FERIAS_COMBINADO = ["liquidoExtrato", "complemento", "complementoDescricao", "composicao", "origemValor", "feriasCombinado"];
 
 export function valorFeriasComCombinado(a: {
-  liquidoRecibo: number; calc: ComplementoDeFerias; combinado: number; media: MediaDaGorjeta; meses: ReadonlyArray<MesDaGorjeta>; dias?: number;
+  liquidoRecibo: number; descontosRecibo: number; calc: ComplementoDeFerias; combinado: number; media: MediaDaGorjeta; meses: ReadonlyArray<MesDaGorjeta>; dias?: number;
 }): { valor: number; detalhes: DetalhesFeriasCombinado } {
   const liquido = round2(a.liquidoRecibo), extra = round2(a.calc.complemento), valor = round2(liquido + extra);
   const formula = `(combinado ${reais(a.combinado)} + média da gorjeta integral ${reais(a.media.media)} em ${a.media.mesesContados} mês(es)) × 4/3${a.dias != null && a.dias < DIAS_BASE_MES ? ` × ${a.dias}/30 dias de gozo` : ""} = ${reais(a.calc.remuneracao)}; `
-    + `menos o líquido do recibo ${reais(liquido)} = ${reais(extra)}`;
+    + `menos os descontos do recibo (INSS/IR) ${reais(a.descontosRecibo)} = ${reais(a.calc.titulo)}; menos o líquido do recibo ${reais(liquido)} = ${reais(extra)}`;
   return {
     valor,
     detalhes: {
@@ -118,7 +121,7 @@ export function valorFeriasComCombinado(a: {
       composicao: `${reais(valor)} = líquido do recibo ${reais(liquido)} + ${DESCRICAO_FERIAS_COMBINADO} ${reais(extra)} — ${formula}`,
       feriasCombinado: {
         combinado: round2(a.combinado), mediaGorjeta: a.media.media, mesesContados: a.media.mesesContados, mesesAusentes: a.media.mesesAusentes,
-        remuneracao: a.calc.remuneracao, formula, meses: a.meses,
+        remuneracao: a.calc.remuneracao, descontosRecibo: round2(a.descontosRecibo), formula, meses: a.meses,
       },
     },
   };
@@ -138,6 +141,18 @@ export function semMarcasDoFeriasCombinado(details: unknown): Record<string, unk
 export function diasDoRecibo(details: unknown): number {
   const d = numero(objeto(objeto(details).recibo).dias);
   return d != null && d > 0 ? d : DIAS_BASE_MES;
+}
+
+/**
+ * INSS/IR etc. descontados no recibo da contabilidade: o campo "descontos" ou, na falta dele, proventos − líquido.
+ * null = o recibo não trouxe como saber (não dá para descontar o imposto).
+ */
+export function descontosDoRecibo(details: unknown): number | null {
+  const r = objeto(objeto(details).recibo);
+  const descontos = numero(r.descontos);
+  if (descontos != null && descontos >= 0) return round2(descontos);
+  const proventos = numero(r.proventos), liquido = numero(r.liquido);
+  return proventos != null && liquido != null && proventos >= liquido ? round2(proventos - liquido) : null;
 }
 
 /** Líquido do recibo da contabilidade (o título nasce com esse valor; a soma não o apaga dos detalhes). */
