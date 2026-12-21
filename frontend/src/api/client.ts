@@ -9320,7 +9320,7 @@ export type MesDaGorjetaFerias = { chave: string; valor: number | null; origem: 
 export type PreviaFeriasCombinado = {
   payrollItemId: string; employeeId: string; nome: string;
   combinado: number | null; mediaGorjeta: number; mesesContados: number; mesesAusentes: string[]; meses: MesDaGorjetaFerias[];
-  remuneracao: number; liquidoRecibo: number; complemento: number; valorAntes: number; valorDepois: number;
+  remuneracao: number; liquidoRecibo: number; /** INSS/IR descontados no recibo: saem do valor do funcionário. */ descontosRecibo: number; complemento: number; valorAntes: number; valorDepois: number;
   formula: string | null; avisos: string[];
 };
 export type ResultadoFeriasCombinado = { aplicado: boolean; previa: PreviaFeriasCombinado; motivo?: string };

@@ -22,8 +22,9 @@ export function linhasDaConta(p: PreviaFeriasCombinado): Array<{ rotulo: string;
     { rotulo: `Média da gorjeta (${p.mesesContados} ${p.mesesContados === 1 ? "mês contado" : "meses contados"} de 12)`, valor: reais(p.mediaGorjeta), soma: false },
     ...(mensal != null ? [{ rotulo: "Remuneração mensal", valor: reais(mensal), soma: true }] : []),
     { rotulo: "Remuneração devida nas férias (já com o 1/3)", valor: reais(p.remuneracao), soma: true },
+    { rotulo: "INSS e IR do recibo (saem do valor dela)", valor: `- ${reais(p.descontosRecibo)}`, soma: false },
     { rotulo: "Líquido do recibo da contabilidade (já descontados IR e INSS)", valor: `- ${reais(p.liquidoRecibo)}`, soma: false },
-    { rotulo: "Complemento a pagar", valor: reais(p.complemento), soma: true },
+    { rotulo: "Complemento a pagar (inteiro do funcionário, sem imposto)", valor: reais(p.complemento), soma: true },
   ];
 }
 
