@@ -21,7 +21,7 @@ export function linhasDaConta(p: PreviaFeriasCombinado): Array<{ rotulo: string;
     { rotulo: "Remuneração devida nas férias (já com o 1/3)", valor: reais(p.remuneracao), soma: true },
     { rotulo: "INSS e IR do recibo (saem do valor do funcionário)", valor: `- ${reais(p.descontosRecibo)}`, soma: false },
     { rotulo: "Líquido do recibo da contabilidade (já descontados IR e INSS)", valor: `- ${reais(p.liquidoRecibo)}`, soma: false },
-    { rotulo: "Complemento a pagar (inteiro do funcionário, sem imposto)", valor: reais(p.complemento), soma: true },
+    { rotulo: "Complemento a pagar", valor: reais(p.complemento), soma: true },
   ];
 }
 

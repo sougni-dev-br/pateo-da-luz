@@ -168,7 +168,7 @@ export function ComplementarCombinado({ payrollItemId, nome, onClose, onAplicou 
                     <Table.Td align="right">− <Money value={previa.liquidoRecibo} /></Table.Td>
                   </Table.Row>
                   <Table.Row className="fe-comb-soma fe-comb-total">
-                    <Table.Td>Complemento a pagar <small>(inteiro do funcionário, sem imposto)</small></Table.Td>
+                    <Table.Td>Complemento a pagar</Table.Td>
                     <Table.Td align="right"><Money value={previa.complemento} /></Table.Td>
                   </Table.Row>
                 </Table.Body>

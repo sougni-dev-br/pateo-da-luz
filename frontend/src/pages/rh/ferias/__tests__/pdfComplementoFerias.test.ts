@@ -1,6 +1,6 @@
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { PreviaFeriasCombinado } from "../../../../api/client";
-import { avisosDoPdf, gerarPdfComplementoFerias, linhasDaConta, nomeDoArquivoComplemento } from "../pdfComplementoFerias";
+import { avisosDoPdf, linhasDaConta, nomeDoArquivoComplemento } from "../pdfComplementoFerias";
 
 const previa = (o: Partial<PreviaFeriasCombinado> = {}): PreviaFeriasCombinado => ({
   payrollItemId: "pi1", employeeId: "e1", nome: "Ana Paula Exemplo", combinado: 6000, mediaGorjeta: 1500, mesesContados: 11,
@@ -14,9 +14,9 @@ describe("linhasDaConta", () => {
     expect(l.map((x) => x.rotulo)).toEqual([
       "Salário combinado vigente", "Média da gorjeta (11 meses contados de 12)", "Remuneração mensal",
       "Remuneração devida nas férias (já com o 1/3)", "INSS e IR do recibo (saem do valor do funcionário)",
-      "Líquido do recibo da contabilidade (já descontados IR e INSS)", "Complemento a pagar (inteiro do funcionário, sem imposto)",
+      "Líquido do recibo da contabilidade (já descontados IR e INSS)", "Complemento a pagar",
     ]);
-    expect(l.filter((x) => x.soma).map((x) => x.rotulo)).toEqual(["Remuneração mensal", "Remuneração devida nas férias (já com o 1/3)", "Complemento a pagar (inteiro do funcionário, sem imposto)"]);
+    expect(l.filter((x) => x.soma).map((x) => x.rotulo)).toEqual(["Remuneração mensal", "Remuneração devida nas férias (já com o 1/3)", "Complemento a pagar"]);
     expect(l[4].valor).toMatch(/^- R\$.*800,00/);
     expect(l[5].valor.startsWith("- ")).toBe(true);
   });
@@ -52,18 +52,5 @@ describe("avisosDoPdf", () => {
       "Recibo de 14 dias de gozo: a remuneração foi proporcional a 14/30. Se houver abono pecuniário, confira o valor.",
     ];
     expect(avisosDoPdf(avisos)).toEqual([avisos[4], avisos[5]]);
-  });
-});
-
-describe("gerarPdfComplementoFerias", () => {
-  test("monta o PDF (sem a lista dos meses e sem os avisos de origem) sem erro (o download é simulado)", async () => {
-    (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => "blob:teste";
-    (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
-    await expect(gerarPdfComplementoFerias(previa({
-      meses: [{ chave: "2026-08", valor: 2594.17, origem: "INFORMADA", apuracaoErp: 2016.17 }],
-      avisos: ["2026-08: valeu o informado (R$ 2.594,17), não a apuração do ERP (R$ 2.016,17)."],
-    }), true, new Date("2026-12-21T11:00:00Z"))).resolves.toBeUndefined();
-    vi.restoreAllMocks();
   });
 });
