@@ -7,7 +7,7 @@ import { auditLog } from "../security/security-utils.js";
 import { cadastroVigenteEm, diaDeReferencia } from "./cadastro-historico.js";
 import { carregarHistorico } from "./cadastro-historico.service.js";
 import { computeTipCommission, diasDeFerias } from "./tip-commission.service.js";
-import { type GorjetaDaApuracao, gorjetaDaPessoa, mesclarDetalhes, salarioDaFolha } from "./salario-combinado-folha.js";
+import { type GorjetaDaApuracao, descontosDaFolha, gorjetaDaPessoa, mesclarDetalhes, salarioDaFolha } from "./salario-combinado-folha.js";
 
 // Salário combinado VIGENTE no mês da competência (não o de hoje): quem teve o combinado
 // mudado depois continua com o daquele mês. Sem ids = todos com combinado ou histórico dele.
@@ -44,6 +44,24 @@ export async function gorjetasDaCompetencia(ano: number, mes: number): Promise<M
   return new Map(comp.participants.map((p) => [p.employeeId, { noPeriodo: p.tipoCalculo !== "FORA_DO_PERIODO", gorjetaLiquida: p.netCommission, pagoNaRescisao: Boolean(p.pagoNaRescisao) }]));
 }
 
+// Total de descontos da folha (adiantamento + INSS + IR…) de cada pessoa no extrato mensal arquivado da competência.
+// Serve aos lançamentos feitos antes de a importação guardar esse total.
+export async function descontosDosExtratos(ano: number, mes: number, ids: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (ids.length === 0) return out;
+  const linhas = await prisma.rhExtractPessoa.findMany({
+    where: { employeeId: { in: [...new Set(ids)] }, rhExtract: { competenceYear: ano, competenceMonth: mes, calculo: "MENSAL" } },
+    select: { employeeId: true, descontos: true, proventos: true, liquido: true }, orderBy: { rhExtract: { createdAt: "desc" } },
+  });
+  for (const l of linhas) {
+    if (!l.employeeId || out.has(l.employeeId)) continue;
+    // Só vale a linha que fecha (proventos − descontos = líquido): "Descontos" não lido vira 0 no arquivo e NÃO é desconto zero.
+    if (Math.abs(Number(l.proventos) - Number(l.descontos) - Number(l.liquido)) > 0.05) continue;
+    out.set(l.employeeId, Number(l.descontos));
+  }
+  return out;
+}
+
 // Dias de férias de cada pessoa DENTRO do mês da competência (lançamento FERIAS da Folha com período, ou marca
 // FERIAS da Escala — a mesma fonte que desconta a gorjeta). Só entram quem tem dia no mês.
 export async function feriasNoMes(ano: number, mes: number, ids: string[]): Promise<Map<string, { dias: number; diasNoMes: number }>> {
@@ -77,7 +95,7 @@ export type ResultadoSincronizacao = {
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const objeto = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const mesmoValor = (a: number, b: number) => Math.abs(a - b) < 0.005;
-const CHAVES_COMPARADAS = ["combinado", "combinadoCheio", "diasDeFerias", "adiantamento", "gorjetaIntegral", "complemento", "origemValor", "pendenteGorjeta"];
+const CHAVES_COMPARADAS = ["descontosFolha", "pendenteDescontos", "combinado", "combinadoCheio", "diasDeFerias", "adiantamento", "gorjetaIntegral", "complemento", "origemValor", "pendenteGorjeta"];
 const mesmoEstado = (a: Record<string, unknown>, b: Record<string, unknown>) =>
   CHAVES_COMPARADAS.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
 
@@ -108,6 +126,7 @@ export async function sincronizarSalariosCombinados(ano: number, mes: number, us
   await assertPeriodWritableForDate(new Date(Date.UTC(ano, mes - 1, 1)), "Atualização dos salários combinados");
   const gorjetas = await gorjetasDaCompetencia(ano, mes);
   const ferias = await feriasNoMes(ano, mes, abertos.map((i) => i.employeeId));
+  const descontosGuardados = await descontosDosExtratos(ano, mes, abertos.map((i) => i.employeeId));
 
   for (const i of abertos) {
     const nome = `${i.employee.firstName} ${i.employee.lastName}`.trim();
@@ -121,6 +140,8 @@ export async function sincronizarSalariosCombinados(ano: number, mes: number, us
     const calc = salarioDaFolha({
       liquidoExtrato, adiantamento: num(d.adiantamento), combinado, gorjeta: gorjetaDaPessoa(gorjetas, i.employeeId),
       ferias: ferias.get(i.employeeId) ?? null,
+      // Total de descontos da folha: o que a importação guardou no lançamento, ou o do extrato arquivado (lançamentos antigos).
+      descontosFolha: descontosDaFolha(num(d.descontos) ?? descontosGuardados.get(i.employeeId) ?? null, num(d.adiantamento)),
     });
     if (calc.pendenteGorjeta) resultado.avisos.push(`Salário combinado de ${nome}: gorjeta do mês ainda não apurada; mantido o líquido do extrato.`);
     if (calc.aviso) resultado.avisos.push(`Salário combinado de ${nome}: ${calc.aviso}.`);

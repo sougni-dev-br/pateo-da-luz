@@ -5,7 +5,7 @@
 // cálculo ATUAL daria, e devolve achados: ERRO (para o relatório e sai com código 1), ATENÇÃO (conferir) e OK.
 // Quem carrega os dados e imprime é backend/scripts/auditar-combinado.ts.
 import {
-  complementoDeFerias, diasDoRecibo, mediaDaGorjeta, type MesDaGorjeta,
+  complementoDeFerias, descontosDoRecibo, diasDoRecibo, mediaDaGorjeta, type MesDaGorjeta,
 } from "./ferias-combinado.js";
 
 export type Severidade = "ERRO" | "ATENCAO" | "OK";
@@ -117,7 +117,14 @@ export function auditarFerias(pessoa: string, t: TituloAuditado, atual: FeriasAt
   }
   const dias = diasDoRecibo(t.details);
   const media = mediaDaGorjeta(atual.meses);
-  const calc = atual.combinado == null ? null : complementoDeFerias({ combinado: atual.combinado, mediaGorjeta: media.media, liquidoRecibo, dias });
+  // Regra (21/12/2026): o funcionário recebe a remuneração MENOS os descontos do recibo (INSS/IR); o complemento é inteiro dele.
+  const descontosRecibo = descontosDoRecibo(t.details);
+  if (descontosRecibo == null) {
+    // Só interessa quando há complemento gravado ou combinado a somar; título comum sem combinado segue como antes.
+    if (gravado || atual.combinado != null) out.push(achado("ATENCAO", "ferias-sem-descontos", pessoa, t, "O recibo não trouxe os descontos (INSS/IR): sem eles o complemento não pode ser conferido. Reimporte o recibo."));
+    return out;
+  }
+  const calc = atual.combinado == null ? null : complementoDeFerias({ combinado: atual.combinado, mediaGorjeta: media.media, liquidoRecibo, descontosRecibo, dias });
   const complementoGravado = gravado ? numero(d.complemento) ?? 0 : 0;
 
   if (!gravado) {
@@ -130,8 +137,9 @@ export function auditarFerias(pessoa: string, t: TituloAuditado, atual: FeriasAt
   }
   // Soma dupla: o que a contabilidade pagou + o complemento tem de dar exatamente a remuneração devida.
   const remuneracaoGravada = numero(fc.remuneracao);
-  if (remuneracaoGravada != null && difere(liquidoRecibo + complementoGravado, remuneracaoGravada)) {
-    out.push(achado("ERRO", "soma-dupla", pessoa, t, `Líquido do recibo ${reais(liquidoRecibo)} + complemento ${reais(complementoGravado)} = ${reais(round2(liquidoRecibo + complementoGravado))}, mas a remuneração devida gravada é ${reais(remuneracaoGravada)}: o total pago não fecha com o devido.`));
+  if (remuneracaoGravada != null && difere(liquidoRecibo + complementoGravado, round2(remuneracaoGravada - descontosRecibo))) {
+    const semImposto = !difere(liquidoRecibo + complementoGravado, remuneracaoGravada);
+    out.push(achado("ERRO", "soma-dupla", pessoa, t, `Líquido do recibo ${reais(liquidoRecibo)} + complemento ${reais(complementoGravado)} = ${reais(round2(liquidoRecibo + complementoGravado))}, mas o devido (remuneração ${reais(remuneracaoGravada)} menos INSS/IR do recibo ${reais(descontosRecibo)}) é ${reais(round2(remuneracaoGravada - descontosRecibo))}: o total pago não fecha com o devido.${semImposto ? " O INSS/IR do recibo não foi descontado do funcionário (regra de 21/12/2026): reaplique em RH > Férias." : ""}`));
   }
   const mesesGravados = Array.isArray(fc.meses) ? (fc.meses as MesDaGorjeta[]) : [];
   const mediaGravada = numero(fc.mediaGorjeta);
@@ -155,7 +163,7 @@ export function auditarFerias(pessoa: string, t: TituloAuditado, atual: FeriasAt
   if (zerados.length > 0) out.push(achado("ATENCAO", "mes-apuracao-zero", pessoa, t, `Mês(es) com apuração zero e sem valor informado à mão: ${zerados.join(", ")} entram na média como R$ 0,00. Se houve gorjeta (planilha), informe o valor.`));
   const informadoSobreErp = atual.meses.filter((m) => m.origem === "INFORMADA" && m.apuracaoErp != null && difere(m.apuracaoErp, m.valor ?? NaN));
   if (informadoSobreErp.length > 0) out.push(achado("OK", "informado-vale", pessoa, t, `Valor informado (planilha) vale sobre a apuração do ERP em: ${informadoSobreErp.map((m) => `${m.chave} ${reais(m.valor ?? 0)} (ERP ${reais(m.apuracaoErp ?? 0)})`).join("; ")}.`));
-  if (out.every((a) => a.severidade === "OK")) out.push(achado("OK", "ferias", pessoa, t, `Complemento ${reais(complementoGravado)} confere com o cálculo de hoje: (${reais(atual.combinado)} + média ${reais(media.media)}) × 4/3 = ${reais(calc.remuneracao)}, menos o líquido do recibo ${reais(liquidoRecibo)}; total do título ${reais(t.amount)}.`));
+  if (out.every((a) => a.severidade === "OK")) out.push(achado("OK", "ferias", pessoa, t, `Complemento ${reais(complementoGravado)} confere com o cálculo de hoje: (${reais(atual.combinado)} + média ${reais(media.media)}) × 4/3 = ${reais(calc.remuneracao)}, menos INSS/IR do recibo ${reais(descontosRecibo)} = ${reais(calc.titulo)}; total do título ${reais(t.amount)}.`));
   return out;
 }
 

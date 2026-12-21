@@ -16,7 +16,7 @@ import { RecusaFerias, somarCombinadoAFerias } from "../ferias-combinado.service
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = prisma as any;
 const usuario = { id: "u1", name: "Eli" };
-const baseDetails = () => ({ recibo: { hash: "h", liquido: 6000 }, feriasProgramacaoId: null });
+const baseDetails = () => ({ recibo: { hash: "h", liquido: 6000, proventos: 6000, descontos: 0 }, feriasProgramacaoId: null });
 const titulo = (over: Record<string, unknown> = {}) => ({
   id: "f1", employeeId: "e1", amount: 6000, status: "PENDING", paymentDate: null,
   periodStart: new Date("2028-01-10T00:00:00Z"), details: baseDetails(),
@@ -37,6 +37,59 @@ beforeEach(() => {
   db.gorjetaIntegralInformada.deleteMany.mockResolvedValue({ count: 0 });
   vi.mocked(mapaCombinados).mockResolvedValue(new Map([["e1", 6000]]));
   vi.mocked(gorjetasDaCompetencia).mockResolvedValue(apuracaoDe(1500));
+});
+
+// Regra de 21/12/2026: o funcionário recebe (combinado + média) × 4/3 MENOS o INSS/IR do recibo; o complemento é inteiro dele.
+describe("somarCombinadoAFerias desconta o INSS/IR do recibo", () => {
+  // recibo: proventos 6.000, descontos 900 (INSS/IR), líquido 5.100. Devido 10.000 − 900 = 9.100 → complemento 4.000.
+  const reciboComImposto = (over: Record<string, unknown> = {}) =>
+    titulo({ amount: 5100, details: { recibo: { hash: "h", liquido: 5100, proventos: 6000, descontos: 900 }, feriasProgramacaoId: null }, ...over });
+
+  test("título = remuneração − descontos do recibo; complemento = título − líquido (nenhum imposto no complemento)", async () => {
+    db.payrollItem.findFirst.mockResolvedValue(reciboComImposto());
+    const r = await somarCombinadoAFerias({ payrollItemId: "f1", aplicar: false, usuario });
+    expect(r.previa).toMatchObject({ remuneracao: 10000, descontosRecibo: 900, complemento: 4000, valorAntes: 5100, valorDepois: 9100 });
+    expect(r.previa.formula).toContain("INSS/IR");
+  });
+
+  test("grava a soma com os descontos guardados nos detalhes", async () => {
+    db.payrollItem.findFirst.mockResolvedValue(reciboComImposto());
+    await somarCombinadoAFerias({ payrollItemId: "f1", aplicar: true, usuario });
+    const upd = db.payrollItem.updateMany.mock.calls[0][0];
+    expect(upd.data.amount).toBe(9100);
+    expect(upd.data.details.feriasCombinado).toMatchObject({ remuneracao: 10000, descontosRecibo: 900 });
+  });
+
+  test("título já somado com a regra antiga (imposto devolvido): refazer baixa para remuneração − descontos", async () => {
+    db.payrollItem.findFirst.mockResolvedValue(titulo({
+      amount: 10000,
+      details: { recibo: { hash: "h", liquido: 5100, proventos: 6000, descontos: 900 }, origemValor: "FERIAS_COMBINADO", liquidoExtrato: 5100, complemento: 4900, complementoDescricao: "x", composicao: "y", feriasCombinado: { meses: [] } },
+    }));
+    const r = await somarCombinadoAFerias({ payrollItemId: "f1", aplicar: true, usuario });
+    expect(r.previa).toMatchObject({ valorAntes: 10000, valorDepois: 9100 });
+    expect(db.payrollItem.updateMany.mock.calls[0][0].data.amount).toBe(9100);
+  });
+
+  test("recibo sem os descontos: recusa (não dá para saber o que o funcionário recebe)", async () => {
+    db.payrollItem.findFirst.mockResolvedValue(titulo({ details: { recibo: { hash: "h", liquido: 6000 } } }));
+    await expect(somarCombinadoAFerias({ payrollItemId: "f1", aplicar: false, usuario })).rejects.toMatchObject({ status: 422 });
+  });
+
+  test("desfazer a soma antiga não exige os descontos do recibo (sem combinado vigente)", async () => {
+    vi.mocked(mapaCombinados).mockResolvedValue(new Map());
+    db.payrollItem.findFirst.mockResolvedValue(titulo({
+      amount: 10000,
+      details: { recibo: { hash: "h", liquido: 6000 }, origemValor: "FERIAS_COMBINADO", liquidoExtrato: 6000, complemento: 4000, complementoDescricao: "x", composicao: "y", feriasCombinado: { meses: [] } },
+    }));
+    await somarCombinadoAFerias({ payrollItemId: "f1", aplicar: true, usuario });
+    expect(db.payrollItem.updateMany.mock.calls[0][0].data.amount).toBe(6000);
+  });
+
+  test("sem proventos mas com líquido e descontos... e sem descontos mas com proventos: usa proventos − líquido", async () => {
+    db.payrollItem.findFirst.mockResolvedValue(titulo({ amount: 5100, details: { recibo: { hash: "h", liquido: 5100, proventos: 6000 } } }));
+    const r = await somarCombinadoAFerias({ payrollItemId: "f1", aplicar: false, usuario });
+    expect(r.previa.descontosRecibo).toBe(900);
+  });
 });
 
 describe("somarCombinadoAFerias", () => {
@@ -64,7 +117,7 @@ describe("somarCombinadoAFerias", () => {
     expect(upd.where).toMatchObject({ id: "f1", deletedAt: null, paymentDate: null });
     expect(upd.data.amount).toBe(10000);
     expect(upd.data.details).toMatchObject({
-      recibo: { hash: "h", liquido: 6000 }, origemValor: "FERIAS_COMBINADO", liquidoExtrato: 6000, complemento: 4000,
+      recibo: { hash: "h", liquido: 6000, proventos: 6000, descontos: 0 }, origemValor: "FERIAS_COMBINADO", liquidoExtrato: 6000, complemento: 4000,
       feriasCombinado: { combinado: 6000, mediaGorjeta: 1500, remuneracao: 10000 },
     });
     expect(upd.data.details.feriasCombinado.meses).toHaveLength(12);
@@ -199,7 +252,7 @@ describe("somarCombinadoAFerias", () => {
 
 describe("férias fracionadas", () => {
   test("recibo de 14 dias: complemento proporcional e aviso de abono", async () => {
-    db.payrollItem.findFirst.mockResolvedValue(titulo({ amount: 2800, details: { recibo: { hash: "h", liquido: 2800, dias: 14 } } }));
+    db.payrollItem.findFirst.mockResolvedValue(titulo({ amount: 2800, details: { recibo: { hash: "h", liquido: 2800, proventos: 2800, descontos: 0, dias: 14 } } }));
     const r = await somarCombinadoAFerias({ payrollItemId: "f1", aplicar: false, usuario });
     expect(r.previa.remuneracao).toBe(4666.67);
     expect(r.previa.complemento).toBe(1866.67);

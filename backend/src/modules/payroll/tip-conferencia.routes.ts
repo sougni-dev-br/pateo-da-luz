@@ -270,7 +270,7 @@ tipConferenciaRouter.post("/periods/:year/:month/extratos", async (request, resp
   };
   const linhas: LinhaExtrato[] = lido.funcionarios.map((f) => ({
     ...achar(f.nome, f.cpfNorm), nome: f.nome, liquido: f.liquido, gorjeta: f.gorjeta,
-    adiantamento: f.adiantamento, situacao: f.situacao,
+    adiantamento: f.adiantamento, descontos: f.descontos ?? null, situacao: f.situacao,
   }));
   const arquivo = String(b.fileName ?? "extrato.pdf").replace(/[^\p{L}\p{N}.\-() _]/gu, "_").slice(0, 120);
   const hash = crypto.createHash("sha256").update(buffer).digest("hex");

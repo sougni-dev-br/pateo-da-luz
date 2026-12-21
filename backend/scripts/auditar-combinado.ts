@@ -120,7 +120,7 @@ for (const e of empregados) {
     const combinado = (await sal.mapaCombinados(t.ano, t.mes, [e.id])).get(e.id) ?? null;
     const gorjeta = tit.gorjetaDaPessoa(await sal.gorjetasDaCompetencia(t.ano, t.mes), e.id);
     const f = (await sal.feriasNoMes(t.ano, t.mes, [e.id])).get(e.id) ?? null;
-    const calc = tit.salarioDaFolha({ liquidoExtrato: liquido, adiantamento: num(d.adiantamento), combinado, gorjeta, ferias: f });
+    const calc = tit.salarioDaFolha({ liquidoExtrato: liquido, adiantamento: num(d.adiantamento), combinado, gorjeta, ferias: f, descontosFolha: tit.descontosDaFolha(num(d.descontos), num(d.adiantamento)) });
     achados.push(...aud.auditarSalario(pessoa, t, { valor: calc.valor, diasDeFerias: calc.detalhes.diasDeFerias ?? 0, pendenteGorjeta: calc.pendenteGorjeta, daPlanilha: planilha.has(fc.chaveDoMes(t.ano, t.mes)) }));
   }
   achados.push(...aud.auditarConsumidores(pessoa, [...consumo.values()]));
