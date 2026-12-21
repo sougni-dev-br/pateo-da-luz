@@ -255,9 +255,13 @@ function validarDatas(pedido: Pedido, periodo: PeriodoFerias, hoje: string) {
   if (pedido.status === ST_GOZADA && pedido.gozoInicio > hoje) throw new Recusa(400, "Férias que ainda não começaram não podem ser marcadas como gozadas.");
 }
 
-/** O início não pode cair em dia vedado. Só vale para o que está sendo combinado (férias já gozadas são histórico). */
-function validarDiaDeInicio(pedido: Pedido, repousos: number[], atual?: { gozoInicio?: Date | null }) {
+/**
+ * O início não pode cair em dia vedado. Só vale para o que está sendo COMBINADO: férias já gozadas são histórico, e uma data que
+ * já começou (hoje ou antes) é o registro do que aconteceu (a escala mostra que a pessoa saiu), não um planejamento.
+ */
+function validarDiaDeInicio(pedido: Pedido, repousos: number[], hoje: string, atual?: { gozoInicio?: Date | null }) {
   if (!pedido.gozoInicio || pedido.status !== ST_PROGRAMADA) return;
+  if (pedido.gozoInicio <= hoje) return;
   if (atual && isoDia(atual.gozoInicio ?? null) === pedido.gozoInicio) return; // não mudou a data: editar a observação não pode travar
   const motivo = motivoInicioVedado(pedido.gozoInicio, feriadosEntre(somarDias(pedido.gozoInicio, -3), somarDias(pedido.gozoInicio, 3)), repousos);
   if (motivo) throw new Recusa(400, `As férias não podem começar em ${dataBr(pedido.gozoInicio)}: ${motivo} (CLT, art. 134, § 3º). Escolha outro dia.`);
@@ -290,7 +294,7 @@ function validarContraPeriodo(pedido: Pedido, periodo: PeriodoFerias | undefined
   if (!periodo) throw new Recusa(400, "Período aquisitivo inválido para este funcionário.");
   if (!atual && periodo.doHistorico) throw new Recusa(400, "Esse período já consta como gozado na ficha de registro da contabilidade.");
   validarDatas(pedido, periodo, hoje);
-  validarDiaDeInicio(pedido, repousos, atual);
+  validarDiaDeInicio(pedido, repousos, hoje, atual);
   validarDias(pedido, periodo, atual?.id);
 }
 
