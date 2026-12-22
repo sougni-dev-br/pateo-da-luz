@@ -112,7 +112,7 @@ export function KeetaImportacao({ onImportado }: { onImportado: () => void }) {
             </Alert>
           )}
           {previsao.avisos.length > 0 && (
-            <Alert tone="info" title="Dias para conferir (serão gravados)">
+            <Alert tone="info" title="Avisos sobre os dias do arquivo">
               <ul style={{ margin: 0, paddingLeft: "18px" }}>
                 {previsao.avisos.map((m) => (
                   <li key={m}>{m}</li>

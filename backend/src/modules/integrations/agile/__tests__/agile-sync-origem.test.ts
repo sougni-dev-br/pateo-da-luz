@@ -151,10 +151,34 @@ describe("importAgileSync — nao adota a linha do PDV nativo", () => {
 });
 
 describe("importAgileSync — busca (sanidade do conjunto)", () => {
-  test("continua havendo uma unica busca de RevenueEntry por dia", async () => {
+  test("linha ativa no dia: uma unica busca de RevenueEntry", async () => {
+    buscaDevolve([{ id: "agile-1", sourcePlatform: "AGILE_PDV", grossAmount: "80" }]);
+
     await importAgileSync(payload());
 
     expect(buscas()).toHaveLength(1);
     expect(buscas()[0].sql).toMatch(/LIMIT 1/);
+  });
+
+  test("sem linha ativa: a segunda busca so verifica se o dia foi cancelado", async () => {
+    await importAgileSync(payload());
+
+    expect(buscas()).toHaveLength(2);
+    expect(buscas()[1].sql).toMatch(/"status" = 'CANCELLED'/);
+  });
+});
+
+describe("importAgileSync — dia cancelado no ERP", () => {
+  test("sem linha ativa e com linha AGILE_PDV cancelada: não recria, e avisa", async () => {
+    db.__tx.$queryRaw.mockImplementation(async (strings: readonly string[]) =>
+      strings.join("?").includes(`"status" = 'CANCELLED'`) ? [{ id: "cancelada-1" }] : []
+    );
+
+    const r = await importAgileSync(payload());
+
+    expect(inserts()).toHaveLength(0);
+    expect(updates()).toHaveLength(0);
+    expect(r.diasCriados).toBe(0);
+    expect(r.avisos.join(" ")).toMatch(/cancelad.*2026-08-19/);
   });
 });

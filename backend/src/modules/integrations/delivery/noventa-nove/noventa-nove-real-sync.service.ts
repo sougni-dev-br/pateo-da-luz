@@ -501,8 +501,8 @@ export async function reflectSalesIntoRevenueEntries(
         platformFees: 0,
         netAmount: net,
         tickets: agg.count,
-        description: `Delivery 99 Food — ${store.nickname}`,
-        status: "ACTIVE"
+        description: `Delivery 99 Food — ${store.nickname}`
+        // Sem status: linha cancelada no ERP continua cancelada.
       }
     });
     count += 1;

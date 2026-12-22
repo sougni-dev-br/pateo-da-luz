@@ -1,5 +1,7 @@
 import { prisma } from "../../config/database.js";
 import { REVENUE_CHANNEL_SALON } from "../monthly/revenue-channels.js";
+import { contaComoPedido } from "../integrations/delivery/noventa-nove/contagem-de-pedidos.js";
+import { CANAIS_FATURADOS } from "../integrations/delivery/noventa-nove/noventa-nove-canais.js";
 
 // Constrói o texto do resumo diário do Pateo da Luz para envio via WhatsApp.
 //
@@ -215,8 +217,9 @@ async function fetchIfood(date: string): Promise<DeliveryPlatform> {
 async function fetch99Food(date: string): Promise<DeliveryPlatform> {
   const { start, endExclusive } = dayRangeSP(date);
   const rows = await prisma.noventaNoveSale.findMany({
-    where: { orderDate: { gte: start, lt: endExclusive } },
-    select: { grossAmount: true, netAmount: true }
+    // Só o faturado: o webhook grava no mesmo lugar pedido que não vira receita.
+    where: { orderDate: { gte: start, lt: endExclusive }, channel: { in: [...CANAIS_FATURADOS] } },
+    select: { grossAmount: true, netAmount: true, channel: true }
   });
   const bruto = rows.reduce((acc, r) => acc + toNumber(r.grossAmount), 0);
   const liquido = rows.reduce((acc, r) => acc + toNumber(r.netAmount), 0);
@@ -224,7 +227,7 @@ async function fetch99Food(date: string): Promise<DeliveryPlatform> {
     name: "99Food",
     bruto,
     liquido,
-    pedidos: rows.length,
+    pedidos: rows.filter((r) => contaComoPedido(r.channel)).length,
     homologacao: true // remover quando 99Food sair de homologação
   };
 }
