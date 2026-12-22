@@ -44,20 +44,45 @@ beforeEach(() => { tabelas.length = 0; textos.length = 0; salvos.length = 0; });
 
 describe("secoesDaFolha", () => {
   it("separa a 1ª quinzena do adiantamento e só traz os tipos que existem", () => {
-    expect(secoesDaFolha(itens).map((s) => [s.chave, s.itens.length])).toEqual([
+    expect(secoesDaFolha(itens, 16).map((s) => [s.chave, s.itens.length])).toEqual([
       ["QUINZENA", 1], ["ADIANTAMENTO", 1], ["SALARIO", 2], ["DECIMO_TERCEIRO", 1],
     ]);
   });
 
   it("ordena cada seção pelo nome", () => {
-    const salario = secoesDaFolha(itens).find((s) => s.chave === "SALARIO")!;
+    const salario = secoesDaFolha(itens, 16).find((s) => s.chave === "SALARIO")!;
     expect(salario.itens.map((i) => i.employeeName)).toEqual(["Ana Souza", "Bruno Lima"]);
+  });
+});
+
+describe("vale-transporte por quinzena", () => {
+  const vt = (amount: string, periodStart: string | null, dueDate = "2026-09-30T00:00:00.000Z") =>
+    item({ type: "VALE_TRANSPORTE", amount, periodStart, dueDate });
+  const vales = [vt("100.00", "2026-10-01"), vt("40.00", "2026-10-16", "2026-10-15T00:00:00.000Z"), vt("7.00", null, "2026-10-01T00:00:00.000Z")];
+  const opcoes = { year: 2026, month: 10, inicioDaSegunda: 16 };
+
+  it("separa pelo início do período; sem período, pelo vencimento", () => {
+    expect(secoesDaFolha(vales, 16).map((s) => [s.chave, s.itens.length])).toEqual([["VT_1", 2], ["VT_2", 1]]);
+  });
+
+  it("VT total: um bloco por quinzena, com subtotal de cada e o total geral", async () => {
+    await gerarPdfFolhaMes([...vales, item({})], { ...opcoes, secao: "VT" });
+    expect(tabelas.map((t) => t.foot[0][4].replace(/\s/g, " "))).toEqual(["R$ 107,00", "R$ 40,00"]);
+    expect(textos.join(" ")).toMatch(/147,00/);
+    expect(salvos).toEqual(["Folha_2026-10_vale-transporte.pdf"]);
+  });
+
+  it("uma quinzena só", async () => {
+    await gerarPdfFolhaMes(vales, { ...opcoes, secao: "VT_2" });
+    expect(tabelas).toHaveLength(1);
+    expect(tabelas[0].body).toHaveLength(1);
+    expect(salvos).toEqual(["Folha_2026-10_vt-2a-quinzena.pdf"]);
   });
 });
 
 describe("gerarPdfFolhaMes", () => {
   it("completa: um bloco por tipo, com subtotal e total geral sem erro de centavos", async () => {
-    await gerarPdfFolhaMes(itens, { year: 2026, month: 10, secao: "TODAS" });
+    await gerarPdfFolhaMes(itens, { year: 2026, month: 10, secao: "TODAS", inicioDaSegunda: 16 });
     expect(tabelas).toHaveLength(4);
     expect(tabelas[2].foot[0].join(" ")).toMatch(/3\.000,30/);
     expect(textos.join(" ")).toMatch(/3\.950,30/);
@@ -65,20 +90,20 @@ describe("gerarPdfFolhaMes", () => {
   });
 
   it("por tipo: só os lançamentos daquele tipo", async () => {
-    await gerarPdfFolhaMes(itens, { year: 2026, month: 10, secao: "DECIMO_TERCEIRO" });
+    await gerarPdfFolhaMes(itens, { year: 2026, month: 10, secao: "DECIMO_TERCEIRO", inicioDaSegunda: 16 });
     expect(tabelas).toHaveLength(1);
     expect(tabelas[0].body).toHaveLength(1);
     expect(salvos).toEqual(["Folha_2026-10_13-salario.pdf"]);
   });
 
   it("baixa com valor diferente: mostra o que foi pago, na linha e no resumo", async () => {
-    await gerarPdfFolhaMes([item({ amount: "1000.00", paidAmount: "950.00", status: "PAID" })], { year: 2026, month: 10, secao: "TODAS" });
+    await gerarPdfFolhaMes([item({ amount: "1000.00", paidAmount: "950.00", status: "PAID" })], { year: 2026, month: 10, secao: "TODAS", inicioDaSegunda: 16 });
     expect(tabelas[0].body[0][3]).toMatch(/Pago\s+R\$\s950,00/);
     expect(textos.join(" ")).toMatch(/950,00/);
   });
 
   it("tipo sem lançamento no mês não gera arquivo", async () => {
-    await expect(gerarPdfFolhaMes(itens, { year: 2026, month: 10, secao: "FERIAS" })).rejects.toThrow(/Nenhum lançamento/);
+    await expect(gerarPdfFolhaMes(itens, { year: 2026, month: 10, secao: "FERIAS", inicioDaSegunda: 16 })).rejects.toThrow(/Nenhum lançamento/);
     expect(salvos).toEqual([]);
   });
 });

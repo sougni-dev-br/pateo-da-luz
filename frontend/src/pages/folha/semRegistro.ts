@@ -25,6 +25,14 @@ export function reciboDoLancamento(i: { type: string; details?: unknown }): "QUI
   return d.primeiraQuinzena === true ? "QUINZENA" : "ADIANTAMENTO";
 }
 
+/**
+ * Quinzena do vale-transporte. Sai do início do período, não do vencimento (o VT vence na véspera);
+ * lançamento antigo, sem periodStart, vale pelo vencimento. Mensal (bilhete, ajuda de custo) entra na 1ª.
+ */
+export function quinzenaDoVt(i: { periodStart: string | null; dueDate: string }, inicioDaSegunda: number): 1 | 2 {
+  return new Date(i.periodStart ?? i.dueDate).getUTCDate() < inicioDaSegunda ? 1 : 2;
+}
+
 /** Título de quem não tem registro (marca `details.semRegistro`). */
 export const ehDeSemRegistro = (i: { details?: Record<string, unknown> | null }) => i.details?.semRegistro === true;
 

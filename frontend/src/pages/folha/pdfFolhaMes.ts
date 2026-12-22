@@ -7,15 +7,19 @@ import { competenciaPdf } from "../gorjeta/pdfFolhaLiquidos";
 import {
   type AutoTable, BEGE, CINZA, type Doc, LINHA, LISTRA, M, MARROM, TINTA, cabecalhoPdf, caixasResumo, faixaTotal, rodapePdf,
 } from "../gorjeta/pdfTema";
-import { reciboDoLancamento } from "./semRegistro";
+import { quinzenaDoVt, reciboDoLancamento } from "./semRegistro";
 
-export type ChaveSecao = PayrollItemType | "QUINZENA";
+/** Um bloco do PDF. O vale-transporte vira dois: 1ª e 2ª quinzena. */
+export type ChaveSecao = Exclude<PayrollItemType, "VALE_TRANSPORTE"> | "QUINZENA" | "VT_1" | "VT_2";
+/** O que se pode pedir: a folha completa, o VT das duas quinzenas ou um bloco só. */
+export type Escolha = ChaveSecao | "VT" | "TODAS";
 export type SecaoPdf = { chave: ChaveSecao; titulo: string; itens: PayrollListItem[] };
 
 // A ordem é a do mês: vale, dia 15, dia 20, salário e depois o que acontece de vez em quando.
 const SECOES: Array<{ chave: ChaveSecao; titulo: string; arquivo: string }> = [
-  { chave: "VALE_TRANSPORTE", titulo: "Vale-transporte", arquivo: "vale-transporte" },
-  { chave: "QUINZENA", titulo: "1ª quinzena", arquivo: "1a-quinzena" },
+  { chave: "VT_1", titulo: "Vale-transporte - 1ª quinzena", arquivo: "vt-1a-quinzena" },
+  { chave: "VT_2", titulo: "Vale-transporte - 2ª quinzena", arquivo: "vt-2a-quinzena" },
+  { chave: "QUINZENA", titulo: "1ª quinzena (sem registro)", arquivo: "1a-quinzena" },
   { chave: "ADIANTAMENTO", titulo: "Adiantamento", arquivo: "adiantamento" },
   { chave: "SALARIO", titulo: "Salário", arquivo: "salario" },
   { chave: "DECIMO_TERCEIRO", titulo: "13º salário", arquivo: "13-salario" },
@@ -26,14 +30,22 @@ const SECOES: Array<{ chave: ChaveSecao; titulo: string; arquivo: string }> = [
 const SITUACAO: Record<PayrollListItem["status"], string> = { PAID: "Pago", OVERDUE: "Vencido", PENDING: "Pendente", CANCELED: "Cancelado" };
 
 // A 1ª quinzena é gravada como ADIANTAMENTO; a marca nos detalhes é que separa as duas.
-const chaveDoItem = (i: PayrollListItem): ChaveSecao => (reciboDoLancamento(i) === "QUINZENA" ? "QUINZENA" : i.type);
+function chaveDoItem(i: PayrollListItem, inicioDaSegunda: number): ChaveSecao {
+  if (i.type === "VALE_TRANSPORTE") return quinzenaDoVt(i, inicioDaSegunda) === 1 ? "VT_1" : "VT_2";
+  return reciboDoLancamento(i) === "QUINZENA" ? "QUINZENA" : i.type;
+}
 
-export function secoesDaFolha(itens: PayrollListItem[]): SecaoPdf[] {
+const entra = (chave: ChaveSecao, escolha: Escolha) =>
+  escolha === "TODAS" || chave === escolha || (escolha === "VT" && (chave === "VT_1" || chave === "VT_2"));
+
+const TOTAL_VT = { titulo: "Vale-transporte", arquivo: "vale-transporte" };
+
+export function secoesDaFolha(itens: PayrollListItem[], inicioDaSegunda: number): SecaoPdf[] {
   return SECOES.map(({ chave, titulo }) => ({
     chave,
     titulo,
     itens: itens
-      .filter((i) => chaveDoItem(i) === chave)
+      .filter((i) => chaveDoItem(i, inicioDaSegunda) === chave)
       .sort((a, b) => a.employeeName.localeCompare(b.employeeName, "pt-BR", { sensitivity: "base" })),
   })).filter((s) => s.itens.length > 0);
 }
@@ -87,9 +99,9 @@ function desenharSecao(doc: Doc, autoTable: AutoTable, secao: SecaoPdf, yInicial
 
 export async function gerarPdfFolhaMes(
   itens: PayrollListItem[],
-  { year, month, secao }: { year: number; month: number; secao: ChaveSecao | "TODAS" },
+  { year, month, secao, inicioDaSegunda }: { year: number; month: number; secao: Escolha; inicioDaSegunda: number },
 ) {
-  const secoes = secoesDaFolha(itens).filter((s) => secao === "TODAS" || s.chave === secao);
+  const secoes = secoesDaFolha(itens, inicioDaSegunda).filter((s) => entra(s.chave, secao));
   if (secoes.length === 0) throw new Error("Nenhum lançamento deste tipo no mês.");
 
   const { jsPDF } = await import("jspdf");
@@ -99,8 +111,8 @@ export async function gerarPdfFolhaMes(
   const emitido = new Date();
 
   const competencia = competenciaPdf(year, month);
-  const config = SECOES.find((s) => s.chave === secao);
-  const titulo = config ? `${config.titulo} do mês` : "Folha de pagamento";
+  const config = secao === "VT" ? TOTAL_VT : SECOES.find((s) => s.chave === secao);
+  const titulo = config?.titulo ?? "Folha de pagamento";
   const lista = secoes.flatMap((s) => s.itens);
   const emAberto = lista.filter((i) => i.status !== "PAID");
 
