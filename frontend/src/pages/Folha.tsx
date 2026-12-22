@@ -21,7 +21,7 @@ import { ROTAS_RH } from "./rh/rotasRh";
 import { PendenciasFolha } from "./folha/PendenciasFolha";
 import "./folha/folha-ui.css";
 import { PagamentoMeio } from "./folha/PagamentoMeio";
-import { itensDaPreviaDaFolha, reciboDoLancamento } from "./folha/semRegistro";
+import { itensDaPreviaDaFolha, quinzenaDoVt, reciboDoLancamento } from "./folha/semRegistro";
 import { LinkInterno } from "./folha/LinkInterno";
 import { AvisoReciboImpresso, useImprimirRecibos } from "./gorjeta/ImprimirRecibos";
 
@@ -569,17 +569,8 @@ tfoot td{font-weight:bold;background:#f4f4f4;font-size:13px}
 
   // Conferência: VT já lançado da quinzena escolhida, ordenado por funcionário.
   //
-  // A quinzena sai do INÍCIO DO PERÍODO, não do vencimento: o VT vence na
-  // véspera, então a 1ª quinzena vence no último dia do mês anterior — a regra
-  // antiga ("dia <= 15 é a primeira") classificaria esse dia 31 como segunda.
-  // Lançamentos antigos (jul/2026) não têm periodStart; para eles a regra antiga
-  // ainda vale, porque naquela época o vencimento era o 1º dia do período.
-  const quinzenaDe = (i: { periodStart: string | null; dueDate: string }) => {
-    const ref = i.periodStart ?? i.dueDate;
-    return new Date(ref).getUTCDate() < secondPeriodStartDay ? 1 : 2;
-  };
   const vtDaQuinzena = (list?.items ?? [])
-    .filter((i) => i.type === "VALE_TRANSPORTE" && quinzenaDe(i) === vtQuinzena)
+    .filter((i) => i.type === "VALE_TRANSPORTE" && quinzenaDoVt(i, secondPeriodStartDay) === vtQuinzena)
     .sort((a, b) => (a.employeeName || "").localeCompare(b.employeeName || "", "pt-BR"));
   const vtTotal = vtDaQuinzena.reduce((s, i) => s + Number(i.amount), 0);
   const vtPago = vtDaQuinzena.filter((i) => i.status === "PAID").reduce((s, i) => s + Number(i.paidAmount ?? i.amount), 0);
@@ -655,7 +646,7 @@ tfoot td{font-weight:bold;background:#f4f4f4;font-size:13px}
           <div className="folha-barra-acoes">
             <Button variant="secondary" leadingIcon={<Settings size={14} />} onClick={() => setShowSettings((v) => !v)} aria-expanded={showSettings}>Configurações</Button>
             {/* Só com a lista do mês escolhido: enquanto carrega, a anterior ainda está na memória. */}
-            {secao === "lancamentos" && <MenuPdfFolha itens={!loading && list?.year === year && list.month === month ? list.items : []} year={year} month={month} onErro={(message) => setNotice({ tone: "error", message })} />}
+            {secao === "lancamentos" && <MenuPdfFolha itens={!loading && list?.year === year && list.month === month ? list.items : []} year={year} month={month} inicioDaSegunda={secondPeriodStartDay} onErro={(message) => setNotice({ tone: "error", message })} />}
             {canEdit && secao === "lancamentos" && <MenuExcecoes onFerias={openVacation} onAfastamento={() => setShowAfastamento(true)} onManual={() => setShowManual(true)} />}
             {canEdit && secao === "vt" && <Button leadingIcon={<Bus size={14} />} onClick={() => handlePreview("VT")} disabled={busy}>Prever VT</Button>}
             {canEdit && secao === "lancamentos" && <Button leadingIcon={<Wand2 size={14} />} onClick={() => handlePreview("FOLHA")} disabled={busy}>Prever folha</Button>}
