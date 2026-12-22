@@ -10,6 +10,8 @@ import { parseMoney } from "../../shared/utils/parse-money.js";
 import { createSimplePdf } from "../../shared/utils/simple-pdf.js";
 import { assertPeriodWritableForDate } from "../cmv-real/cmv-real.service.js";
 import { auditLog } from "../security/security-utils.js";
+import { criarProtecao, ehPlataformaDeDelivery } from "./delivery-origins.js";
+import { normalizePlatform } from "./revenue-channels.js";
 
 type RevenuePreviewRow = {
   rowNumber: number;
@@ -39,6 +41,8 @@ type RevenuePreviewRow = {
   };
   status: "NEW" | "EXISTS";
   existingRevenueEntryId: string | null;
+  /** Plataformas do dia já cobertas por integração/portal/manual: não serão importadas. */
+  ignoredPlatforms?: DeliveryPlatform[];
 };
 
 export type RevenueImportPreview = {
@@ -447,11 +451,15 @@ async function parseRevenueSpreadsheet(filePath: string, sheetName?: string | nu
     totalRows
   };
 }
+const entryKey = (dateKey: string, sourcePlatform: string | null) => `${dateKey}|${normalizePlatform(sourcePlatform)}`;
+
 async function loadExistingEntries(competenceYear: number, competenceMonth: number, channel: string) {
   const startDate = new Date(competenceYear, competenceMonth - 1, 1);
   const endDate = new Date(competenceYear, competenceMonth, 0, 23, 59, 59, 999);
-  const rows = await prisma.$queryRaw<Array<{ id: string; date: Date; sourcePlatform: string | null }>>`
-    SELECT "id", "date", "sourcePlatform"
+  const rows = await prisma.$queryRaw<
+    Array<{ id: string; date: Date; sourcePlatform: string | null; importBatchId: string | null; description: string | null }>
+  >`
+    SELECT "id", "date", "sourcePlatform", "importBatchId", "description"
     FROM "RevenueEntry"
     WHERE "status" <> 'CANCELLED'
       AND "date" >= ${startDate}
@@ -469,14 +477,18 @@ async function loadExistingEntries(competenceYear: number, competenceMonth: numb
     ORDER BY "sourcePlatform" ASC NULLS FIRST, "createdAt" ASC
   `;
   const existingMap = new Map<string, string>();
-  for (const row of rows) {
-    const dateKey = toCalendarDateKey(normalizeToCalendarDate(new Date(row.date)));
+  const linhas = rows.map((row) => ({ ...row, dia: toCalendarDateKey(normalizeToCalendarDate(new Date(row.date))) }));
+  const isProtected = criarProtecao(channel === "Delivery" ? linhas : []);
+  for (const row of linhas) {
+    const dateKey = row.dia;
+    // Delivery: o que não veio de planilha fica fora do mapa e nunca é sobrescrito.
+    if (channel === "Delivery" && !row.importBatchId && ehPlataformaDeDelivery(row.sourcePlatform)) continue;
     // A chave simples fica com o PRIMEIRO da ordem acima e nao e sobrescrita pelos
     // seguintes; a qualificada por plataforma continua exata para cada um.
     if (!existingMap.has(dateKey)) existingMap.set(dateKey, row.id);
-    existingMap.set(`${dateKey}|${row.sourcePlatform ?? ""}`, row.id);
+    existingMap.set(entryKey(dateKey, row.sourcePlatform), row.id);
   }
-  return existingMap;
+  return { existingMap, isProtected };
 }
 
 function snapshotRevenueEntry(row: Record<string, unknown>): RevenueImportChangeSnapshot {
@@ -636,19 +648,24 @@ function deliveryPlatformPayload(row: RevenuePreviewRow, input: RevenueImportInp
   };
 }
 
+const DELIVERY_FIELDS = [
+  { platform: "99Food", orders: "orders99Food", earnings: "earnings99Food" },
+  { platform: "iFood", orders: "ordersIfood", earnings: "earningsIfood" },
+  { platform: "Keeta", orders: "ordersKeeta", earnings: "earningsKeeta" }
+] as const;
+
 function rowToPayloads(row: RevenuePreviewRow, input: RevenueImportInput) {
-  if (!row.delivery) return [rowToPayload(row, input)];
-  return [
-    deliveryPlatformPayload(row, input, "99Food", row.delivery.orders99Food, row.delivery.earnings99Food),
-    deliveryPlatformPayload(row, input, "iFood", row.delivery.ordersIfood, row.delivery.earningsIfood),
-    deliveryPlatformPayload(row, input, "Keeta", row.delivery.ordersKeeta, row.delivery.earningsKeeta)
-  ];
+  const delivery = row.delivery;
+  if (!delivery) return [rowToPayload(row, input)];
+  return DELIVERY_FIELDS
+    .filter(({ platform }) => !row.ignoredPlatforms?.includes(platform))
+    .map(({ platform, orders, earnings }) => deliveryPlatformPayload(row, input, platform, delivery[orders], delivery[earnings]));
 }
 
 function buildPreviewRowsFromParsed(
   parsed: ParsedRevenueSpreadsheet,
   input: { competenceYear: number; competenceMonth: number; defaultChannel: string },
-  existingEntries: Map<string, string>,
+  { existingMap: existingEntries, isProtected }: Awaited<ReturnType<typeof loadExistingEntries>>,
   warnings: Array<{ rowNumber: number; message: string }>
 ) {
   const previewRows: RevenuePreviewRow[] = [];
@@ -656,9 +673,24 @@ function buildPreviewRowsFromParsed(
   if (parsed.kind === "delivery") {
     for (const row of parsed.rows) {
       const dateKey = toCalendarDateKey(row.date);
+      // A proteção é carregada pela competência escolhida: data de outro mês entraria sem conferência.
+      const competence = `${input.competenceYear}-${String(input.competenceMonth).padStart(2, "0")}`;
+      if (!dateKey.startsWith(competence)) {
+        warnings.push({ rowNumber: row.rowNumber, message: `Dia ${dateKey} ignorado: fora da competencia ${competence}.` });
+        continue;
+      }
       const existingRevenueEntryId = existingEntries.get(dateKey) ?? null;
-      const grossAmount = row.earnings99Food + row.earningsIfood + row.earningsKeeta;
-      const totalTickets = row.orders99Food + row.ordersIfood + row.ordersKeeta;
+      const covered = DELIVERY_FIELDS.filter(({ platform }) => isProtected(dateKey, platform));
+      const imported = DELIVERY_FIELDS.filter((field) => !covered.includes(field));
+      const grossAmount = imported.reduce((sum, field) => sum + row[field.earnings], 0);
+      const totalTickets = imported.reduce((sum, field) => sum + row[field.orders], 0);
+      for (const { platform, earnings, orders } of covered) {
+        if (row[earnings] <= 0 && row[orders] <= 0) continue;
+        warnings.push({
+          rowNumber: row.rowNumber,
+          message: `${platform} em ${dateKey} ignorado: a integracao, o portal ou um lancamento manual ja cobre esse dia.`
+        });
+      }
       const previewRow: RevenuePreviewRow = {
         rowNumber: row.rowNumber,
         date: dateKey,
@@ -686,7 +718,8 @@ function buildPreviewRowsFromParsed(
           earningsKeeta: row.earningsKeeta
         },
         status: existingRevenueEntryId ? "EXISTS" : "NEW",
-        existingRevenueEntryId
+        existingRevenueEntryId,
+        ignoredPlatforms: covered.map(({ platform }) => platform)
       };
 
       if (previewRow.status === "EXISTS") {
@@ -754,9 +787,9 @@ export async function previewRevenueImport(filePath: string, originalFileName: s
   const totalSecondShift = previewRows.reduce((sum, row) => sum + row.salesSecondShift, 0);
   const totalTables = 0;
   const totalRepique = previewRows.reduce((sum, row) => sum + row.repiqueAmount, 0);
-  const total99Food = previewRows.reduce((sum, row) => sum + (row.delivery?.earnings99Food ?? 0), 0);
-  const totalIfood = previewRows.reduce((sum, row) => sum + (row.delivery?.earningsIfood ?? 0), 0);
-  const totalKeeta = previewRows.reduce((sum, row) => sum + (row.delivery?.earningsKeeta ?? 0), 0);
+  const [total99Food, totalIfood, totalKeeta] = DELIVERY_FIELDS.map(({ platform, earnings }) =>
+    previewRows.reduce((sum, row) => sum + (row.ignoredPlatforms?.includes(platform) ? 0 : row.delivery?.[earnings] ?? 0), 0)
+  );
   const firstDate = previewRows[0]?.date ?? null;
   const lastDate = previewRows.at(-1)?.date ?? null;
   const ticketAverageGeneral = totalTickets > 0 ? totalGross / totalTickets : 0;
@@ -837,6 +870,10 @@ export async function confirmRevenueImport(input: RevenueImportInput): Promise<R
       : "Planilha de Salao reconhecida, mas nenhum dia valido foi importado.");
   }
 
+  if (previewRows.every((row) => rowToPayloads(row, effectiveInput).length === 0)) {
+    throw new Error("Nada a importar: todos os dias da planilha ja estao cobertos pela integracao, portal ou lancamento manual.");
+  }
+
   const duplicates = previewRows.filter((row) => row.status === "EXISTS");
   if (duplicates.length > 0 && !input.allowOverwrite) {
     const duplicateDates = duplicates.map((row) => row.date).join(", ");
@@ -866,7 +903,7 @@ export async function confirmRevenueImport(input: RevenueImportInput): Promise<R
       const payloads = rowToPayloads(row, effectiveInput);
       for (const payload of payloads) {
       await assertPeriodWritableForDate(payload.date, "Importacao de faturamento");
-      const existingId = existingEntries.get(`${row.date}|${payload.sourcePlatform ?? ""}`) ?? (!row.delivery ? row.existingRevenueEntryId : null);
+      const existingId = existingEntries.existingMap.get(entryKey(row.date, payload.sourcePlatform)) ?? (!row.delivery ? row.existingRevenueEntryId : null);
       if (existingId) {
         const previous = await tx.$queryRaw<Array<Record<string, unknown>>>`
           SELECT *
@@ -1071,7 +1108,7 @@ export async function undoRevenueImportBatch(importBatchId: string, input: { use
       if (change.action === "CREATED") {
         await tx.$executeRaw`
           DELETE FROM "RevenueEntry"
-          WHERE "id" = ${change.entryId}
+          WHERE "id" = ${change.entryId} AND "importBatchId" = ${resolvedBatchId}
         `;
       } else if (change.action === "UPDATED" && change.previousData) {
         const previous = change.previousData as RevenueImportChangeSnapshot;
@@ -1113,7 +1150,7 @@ export async function undoRevenueImportBatch(importBatchId: string, input: { use
               "createdByUserId" = ${restored.createdByUserId},
               "importBatchId" = ${restored.importBatchId},
               "updatedAt" = CURRENT_TIMESTAMP
-          WHERE "id" = ${change.entryId}
+          WHERE "id" = ${change.entryId} AND "importBatchId" = ${resolvedBatchId}
         `;
       }
     }

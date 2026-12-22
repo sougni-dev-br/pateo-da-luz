@@ -146,7 +146,7 @@ export async function confirmarImportacaoKeeta(
         if (antes) {
           anteriores.push({ id: item.existenteId, gross: Number(antes.grossAmount), net: Number(antes.netAmount), orders: antes.tickets });
         }
-        await tx.revenueEntry.update({ where: { id: item.existenteId }, data: valores });
+        await tx.revenueEntry.update({ where: { id: item.existenteId }, data: { ...valores, importBatchId: null } });
       } else {
         const id = `keeta-import-${dia.date.replace(/-/g, "")}`;
         await tx.revenueEntry.upsert({

@@ -106,3 +106,41 @@ describe("calcularCobertura", () => {
     expect(canal(r, "iFood").diasComDado).toBe(0);
   });
 });
+
+describe("calcularCobertura — duas origens no mesmo dia", () => {
+  const linha = (date: string, sourcePlatform: string, extra: { daPlanilha?: boolean; consolidadoDoMes?: boolean } = {}) =>
+    ({ date, channel: "Delivery", sourcePlatform, ...extra });
+
+  test("sinaliza planilha e integração no mesmo dia e plataforma", () => {
+    const r = calcularCobertura({
+      ...BASE,
+      rows: [linha("2026-10-01", "99Food", { daPlanilha: true }), linha("2026-10-01", "NOVENTA_NOVE"), linha("2026-10-02", "NOVENTA_NOVE")],
+      ultimoDiaGeral: {}
+    });
+    expect(canal(r, "99Food").diasComDuasOrigens).toEqual(["2026-10-01"]);
+  });
+
+  test("várias linhas da mesma origem (uma por loja do iFood) não são duplicidade", () => {
+    const r = calcularCobertura({ ...BASE, rows: [linha("2026-10-01", "IFOOD"), linha("2026-10-01", "IFOOD")], ultimoDiaGeral: {} });
+    expect(canal(r, "iFood").diasComDuasOrigens).toEqual([]);
+  });
+
+  test("consolidado do mês junto de outra origem sinaliza os dias da outra origem", () => {
+    const r = calcularCobertura({
+      ...BASE,
+      rows: [linha("2026-10-03", "iFood", { consolidadoDoMes: true }), linha("2026-10-01", "IFOOD")],
+      ultimoDiaGeral: {}
+    });
+    expect(canal(r, "iFood").diasComDuasOrigens).toEqual(["2026-10-01"]);
+  });
+
+  test("linha zerada não conta como segunda origem", () => {
+    const r = calcularCobertura({
+      ...BASE,
+      rows: [linha("2026-10-01", "IFOOD"), { ...linha("2026-10-01", "iFood", { daPlanilha: true }), semValor: true }],
+      ultimoDiaGeral: {}
+    });
+    expect(canal(r, "iFood").diasComDuasOrigens).toEqual([]);
+    expect(canal(r, "iFood").diasComDado).toBe(1);
+  });
+});

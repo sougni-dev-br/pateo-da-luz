@@ -9244,6 +9244,8 @@ export type CoberturaCanal = {
   diasComDado: number;
   diasSemLancamento: string[];
   origens: CoberturaOrigem[];
+  /** Opcional: o backend antigo não envia. */
+  diasComDuasOrigens?: string[];
 };
 
 export type CoberturaFaturamento = {
