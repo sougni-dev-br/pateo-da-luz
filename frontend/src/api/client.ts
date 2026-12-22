@@ -2390,6 +2390,11 @@ export function getPayables(filters?: {
   return request<Payable[]>(`/purchases/payables${toQueryString(filters)}`);
 }
 
+/** Funcionários com lançamento de folha ou diária: as opções do filtro "Funcionário". */
+export function getPayablesPessoas() {
+  return request<Array<{ id: string; nome: string }>>("/purchases/payables/pessoas");
+}
+
 /** Igual a getPayables, mas diz se o backend cortou a lista no limite de segurança (cabeçalho X-Payables-Truncado). */
 export async function getPayablesComLimite(filters?: Parameters<typeof getPayables>[0]): Promise<{ titulos: Payable[]; truncado: boolean }> {
   let truncado = false;
@@ -2409,11 +2414,6 @@ export function payTaxPayment(id: string, payload: { paymentDate: string; paidAm
 }
 
 export function restoreTaxPayment(id: string) {
-/** Funcionários com lançamento de folha ou diária: as opções do filtro "Funcionário". */
-export function getPayablesPessoas() {
-  return request<Array<{ id: string; nome: string }>>("/purchases/payables/pessoas");
-}
-
   return request<{ id: string; status: string }>(`/tax-payments/${id}/restore`, { method: "PATCH" });
 }
 
@@ -3017,6 +3017,18 @@ export type UserSessionInfo = {
   lastActivityAt: string | null;
 };
 
+export type LoginHistoryEvent = {
+  id: string;
+  action: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  createdAt: string;
+};
+
+export function getLoginHistory(userId: string) {
+  return request<LoginHistoryEvent[]>(`/auth/login-history/${userId}`);
+}
+
 export function getActiveSessions() {
   return request<UserSessionInfo[]>("/auth/sessions");
 }
@@ -3036,18 +3048,6 @@ export function getMenuPermissions() {
     actions: PermissionAction[];
     rolePermissions: Record<UserRole, MenuPermissionMap>;
     roleModulePermissions: Record<UserRole, ModulePermissionMap>;
-export type LoginHistoryEvent = {
-  id: string;
-  action: string;
-  ipAddress: string | null;
-  userAgent: string | null;
-  createdAt: string;
-};
-
-export function getLoginHistory(userId: string) {
-  return request<LoginHistoryEvent[]>(`/auth/login-history/${userId}`);
-}
-
   }>("/users/menu-permissions");
 }
 
