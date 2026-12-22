@@ -68,6 +68,11 @@ function CartaoDoCanal({ canal, agente }: { canal: CoberturaCanal; agente?: Saud
       )}
       {doAgente && <p className={doAgente.problema ? "cobertura-dica" : "cobertura-dias"}>{doAgente.texto}</p>}
       {canal.situacao !== "EM_DIA" && <p className="cobertura-dica">{DICA_DE_ATRASO[canal.canal]}</p>}
+      {(canal.diasComDuasOrigens?.length ?? 0) > 0 && (
+        <p className="cobertura-dica" role="alert">
+          Possível contagem em dobro: duas origens em {canal.diasComDuasOrigens!.map(diaCurto).join(" · ")}.
+        </p>
+      )}
       {canal.diasSemLancamento.length > 0 && (
         <details>
           <summary>{canal.diasSemLancamento.length} dias sem lançamento</summary>
@@ -102,6 +107,7 @@ export function CoberturaPorCanal({ year, month }: { year: number; month: number
   }, [year, month]);
 
   const pendentes = dados?.channels.filter((canal) => canal.situacao !== "EM_DIA") ?? [];
+  const emDobro = dados?.channels.filter((canal) => (canal.diasComDuasOrigens?.length ?? 0) > 0) ?? [];
 
   return (
     <details className="panel cobertura-painel" aria-label="Cobertura do faturamento por canal">
@@ -109,6 +115,11 @@ export function CoberturaPorCanal({ year, month }: { year: number; month: number
         <span className="cobertura-titulo">Cobertura por canal</span>
         {erro && <span role="alert">{erro}</span>}
         {!erro && !dados && <span className="cobertura-vazio">Carregando…</span>}
+        {emDobro.map((canal) => (
+          <StatusBadge key={`dobro-${canal.canal}`} tone="danger">
+            {canal.canal}: possível duplicidade
+          </StatusBadge>
+        ))}
         {dados && pendentes.length === 0 && <span className="cobertura-vazio">Todos os canais em dia</span>}
         {pendentes.map((canal) => (
           <StatusBadge key={canal.canal} tone={SITUACAO[canal.situacao].tone}>

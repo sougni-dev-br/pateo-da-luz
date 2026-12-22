@@ -217,6 +217,17 @@ export function RevenueImportPanel({ onImported, onOpenRevenue }: Props) {
             <article><span>Ultimo dia</span><strong>{importPreview.validation.lastDate ?? "-"}</strong></article>
           </div>
 
+          {importPreview.warnings.length > 0 && (
+            <details className="subsection" open>
+              <summary>{formatNumber(importPreview.warnings.length)} avisos</summary>
+              <ul>
+                {importPreview.warnings.map((warning, index) => (
+                  <li key={`${warning.rowNumber}-${index}`}>Linha {warning.rowNumber}: {warning.message}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+
           <div className="table-wrap subsection">
             <table>
               {isDeliveryPreview ? (

@@ -14,6 +14,12 @@ export type LinhaDeReceita = {
   date: string;
   channel: string;
   sourcePlatform: string | null;
+  /** Linha criada por importação de planilha. */
+  daPlanilha?: boolean;
+  /** Linha que vale pelo mês inteiro (iFood do portal). */
+  consolidadoDoMes?: boolean;
+  /** Linha zerada: não representa uma segunda contagem. */
+  semValor?: boolean;
 };
 
 export type OrigemDoDado = { origem: string; dias: number; ultimoDia: string };
@@ -31,6 +37,8 @@ export type CoberturaDoCanal = {
   /** Lançamentos com data depois de hoje (ex.: importação mensal gravada no último dia do mês). Não contam como cobertura. */
   lancamentosFuturos: string[];
   origens: OrigemDoDado[];
+  /** Dias em que a mesma plataforma tem receita de duas origens: provável contagem em dobro. */
+  diasComDuasOrigens: string[];
 };
 
 export type EntradaDaCobertura = {
@@ -83,6 +91,21 @@ export function canalDaLinha(linha: LinhaDeReceita): CanalDeCobertura | null {
   const plataforma = normalizePlatform(linha.sourcePlatform);
   if (plataforma === PLATAFORMA_SEM_ORIGEM) return null;
   return (CANAIS_DE_COBERTURA as readonly string[]).includes(plataforma) ? (plataforma as CanalDeCobertura) : null;
+}
+
+// Várias linhas da MESMA origem são normais (iFood grava uma por loja).
+function diasComOrigemDupla(todas: LinhaDeReceita[]): string[] {
+  const linhas = todas.filter((l) => !l.semValor);
+  const origemDe = (l: LinhaDeReceita) => (l.daPlanilha ? "Planilha" : rotuloDeOrigem(l.sourcePlatform));
+  const porDia = new Map<string, Set<string>>();
+  for (const l of linhas) porDia.set(l.date, (porDia.get(l.date) ?? new Set()).add(origemDe(l)));
+  const consolidados = linhas.filter((l) => l.consolidadoDoMes);
+  return [...porDia]
+    .filter(([dia, origens]) =>
+      origens.size > 1 ||
+      consolidados.some((c) => c.date.slice(0, 7) === dia.slice(0, 7) && !origens.has(origemDe(c))))
+    .map(([dia]) => dia)
+    .sort();
 }
 
 function situacaoDe(canal: CanalDeCobertura, diasDesdeUltimo: number | null): SituacaoDoCanal {
@@ -141,7 +164,10 @@ export function calcularCobertura(entrada: EntradaDaCobertura): CoberturaDoCanal
       diasComDado: comDado.size,
       diasSemLancamento: diasDaJanela.filter((d) => !comDado.has(d)),
       lancamentosFuturos: [...(futurosPorCanal.get(canal) ?? [])].sort(),
-      origens
+      origens,
+      diasComDuasOrigens: canal === REVENUE_CHANNEL_SALON
+        ? []
+        : diasComOrigemDupla(entrada.rows.filter((l) => (naJanela.has(l.date) || l.consolidadoDoMes) && canalDaLinha(l) === canal))
     };
   });
 }

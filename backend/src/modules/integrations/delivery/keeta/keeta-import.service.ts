@@ -168,7 +168,8 @@ export async function confirmarImportacaoKeeta(
           // Só atualiza lançamento que continua ATIVO: nunca ressuscita um cancelado.
           const { count } = await tx.revenueEntry.updateMany({
             where: { id: item.existenteId, status: "ACTIVE" },
-            data: valores
+            // O portal assume a linha: ela deixa de pertencer ao lote da planilha.
+            data: { ...valores, importBatchId: null }
           });
           if (count === 0) continue;
           if (antes) {

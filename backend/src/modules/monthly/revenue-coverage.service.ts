@@ -11,7 +11,14 @@ import {
 
 const BRT_OFFSET_MS = 3 * 3_600_000;
 
-type LinhaCrua = { date: string; channel: string; sourcePlatform: string | null };
+type LinhaCrua = {
+  date: string;
+  channel: string;
+  sourcePlatform: string | null;
+  daPlanilha?: boolean;
+  consolidadoDoMes?: boolean;
+  semValor?: boolean;
+};
 
 /** Hoje no calendário de Brasília — o servidor roda em UTC e viraria o dia às 21h. */
 export function hojeEmBrasilia(agora: number = Date.now()): string {
@@ -34,7 +41,10 @@ export async function getRevenueCoverage(params: { year: number; month: number }
   const today = hojeEmBrasilia();
 
   const rows = await prisma.$queryRaw<LinhaCrua[]>`
-    SELECT DISTINCT to_char("date" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS "date", "channel", "sourcePlatform"
+    SELECT DISTINCT to_char("date" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS "date", "channel", "sourcePlatform",
+      ("importBatchId" IS NOT NULL) AS "daPlanilha",
+      ("id" LIKE 'ifood-import-%' OR COALESCE("description", '') ILIKE '%consolidado do m_s%') AS "consolidadoDoMes",
+      ("grossAmount" = 0) AS "semValor"
     FROM "RevenueEntry"
     WHERE "status" <> 'CANCELLED'
       AND "date" >= ${new Date(`${from}T00:00:00Z`)}
