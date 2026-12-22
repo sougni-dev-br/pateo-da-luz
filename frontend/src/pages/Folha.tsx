@@ -16,6 +16,7 @@ import { maskMoney, moneyToMasked } from "../utils/format";
 import { AfastamentoModal } from "./folha/AfastamentoModal";
 import { LancamentoManualModal } from "./folha/LancamentoManualModal";
 import { MenuExcecoes } from "./folha/MenuExcecoes";
+import { MenuPdfFolha } from "./folha/MenuPdfFolha";
 import { ROTAS_RH } from "./rh/rotasRh";
 import { PendenciasFolha } from "./folha/PendenciasFolha";
 import "./folha/folha-ui.css";
@@ -653,6 +654,8 @@ tfoot td{font-weight:bold;background:#f4f4f4;font-size:13px}
           </div>
           <div className="folha-barra-acoes">
             <Button variant="secondary" leadingIcon={<Settings size={14} />} onClick={() => setShowSettings((v) => !v)} aria-expanded={showSettings}>Configurações</Button>
+            {/* Só com a lista do mês escolhido: enquanto carrega, a anterior ainda está na memória. */}
+            {secao === "lancamentos" && <MenuPdfFolha itens={!loading && list?.year === year && list.month === month ? list.items : []} year={year} month={month} onErro={(message) => setNotice({ tone: "error", message })} />}
             {canEdit && secao === "lancamentos" && <MenuExcecoes onFerias={openVacation} onAfastamento={() => setShowAfastamento(true)} onManual={() => setShowManual(true)} />}
             {canEdit && secao === "vt" && <Button leadingIcon={<Bus size={14} />} onClick={() => handlePreview("VT")} disabled={busy}>Prever VT</Button>}
             {canEdit && secao === "lancamentos" && <Button leadingIcon={<Wand2 size={14} />} onClick={() => handlePreview("FOLHA")} disabled={busy}>Prever folha</Button>}
