@@ -1,9 +1,11 @@
+import type { Prisma } from "@prisma/client";
 import type { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../config/database.js";
 import { normalizeText } from "../../shared/utils/normalize-text.js";
 import { carregarReferenciaDosItens } from "./dish-custo-referencia.js";
 import { conversoesDaFicha, separarItensPorCardapio, type ProdutoDoItem } from "./dish-itens.js";
+import { MAX_NIVEIS, abrirSubficha, anexarFichas, insumosDoItem } from "./dish-fichas-de-producao.js";
 import { registrarRotaDeViloes } from "./insumos-viloes.routes.js";
 import { DIAS_DO_VOLUME, carregarLinhasDoRadar, exigirCustos, porcoesDoMes } from "./insumos-radar.dados.js";
 import { custoDaFichaPelaReferencia } from "../inventory/custo-de-referencia.js";
@@ -19,7 +21,7 @@ const FATOR_MIN = 0.2;
 const FATOR_MAX = 5;
 
 const produtoSelect = {
-  id: true, name: true, unit: true, stockUnit: true,
+  id: true, externalCode: true, name: true, unit: true, stockUnit: true,
   inventoryStock: { select: { averageCost: true } },
   conversions: { where: { isActive: true }, select: { fromUnit: true, toUnit: true, factor: true } },
 } as const;
@@ -39,6 +41,8 @@ type Referencias = ReadonlyMap<string, { valor: number }>;
 async function referenciasDe(produtos: ProdutoDoBanco[]): Promise<Referencias> {
   return carregarReferenciaDosItens(produtos.map((p) => ({ product: p as unknown as ProdutoDoItem })));
 }
+
+const rotuloDoCardapio = (menu: string) => (menu === "DELIVERY" ? "delivery" : "salão");
 
 const fonteDoCusto = () => (custoDaFichaPelaReferencia() ? "REFERENCIA" : "ESTOQUE");
 
@@ -62,6 +66,12 @@ const simulacaoSchema = z.object({
   para: z.string().trim().min(1, "informe o substituto"),
   fator: z.coerce.number().min(FATOR_MIN, "fator baixo demais").max(FATOR_MAX, "fator alto demais").default(1),
 }).refine((v) => v.de !== v.para, { message: "Escolha um substituto diferente do insumo que sai." });
+
+/** Prato que usa o insumo direto ou por dentro de uma ficha de produção, até o limite de níveis. */
+function usaInsumo(productId: string, niveis = MAX_NIVEIS): Prisma.DishWhereInput {
+  const direto = { productId };
+  return { items: { some: niveis === 0 ? direto : { OR: [direto, { componentDish: usaInsumo(productId, niveis - 1) }] } } };
+}
 
 export function registrarRotasDeInsumos(router: Router) {
   registrarRotaDeViloes(router);
@@ -137,39 +147,46 @@ export function registrarRotasDeInsumos(router: Router) {
     if (!produtoPara || !produtoDe) { response.status(404).json({ message: "Produto não encontrado." }); return; }
 
     const pratos = await prisma.dish.findMany({
-      where: { isActive: true, items: { some: { productId: de } } },
+      where: { isActive: true, ...usaInsumo(de) },
       select: {
         id: true, name: true, yieldQty: true, menu: true, alsoMenu: true,
-        items: { select: { productId: true, quantity: true, unit: true, wasteFactor: true, menu: true, product: { select: produtoSelect } } },
+        items: { select: { productId: true, componentDishId: true, quantity: true, unit: true, wasteFactor: true, menu: true, product: { select: produtoSelect } } },
       },
     });
 
+    // Ingrediente pode ser uma ficha de produção: uma leitura só resolve as de todos os pratos.
+    const comFichas = await anexarFichas(prisma, pratos.flatMap((p) => p.items.map((i) => ({ ...i, dishId: p.id }))));
+
     // Prato vendido nos dois cardápios tem uma lista de itens para cada um: cada lista é uma ficha. Item de cardápio
     // que o prato já não usa fica de fora, como na tela de Fichas.
-    const referencias = await referenciasDe([
-      produtoPara, produtoDe, ...pratos.flatMap((p) => p.items.flatMap((i) => (i.product ? [i.product] : []))),
-    ]);
+    const listas = pratos.flatMap((prato) => {
+      const { principais, doOutro } = separarItensPorCardapio({ ...prato, items: comFichas.filter((i) => i.dishId === prato.id) });
+      const porCardapio = [{ menu: prato.menu, itens: principais }, ...(doOutro.length > 0 ? [{ menu: prato.alsoMenu!, itens: doOutro }] : [])];
+      return porCardapio.map(({ menu, itens }) => {
+        const nome = porCardapio.length > 1 ? `${prato.name} (${rotuloDoCardapio(menu)})` : prato.name;
+        const abertos = itens.map(abrirSubficha);
+        const falhou = abertos.some((a) => a == null);
+        const usa = itens.flatMap(insumosDoItem).includes(de);
+        return { prato, menu, nome, usa, itens: abertos.flatMap((a) => a ?? []), falhou };
+      });
+    });
+
+    const referencias = await referenciasDe([produtoPara, produtoDe, ...listas.flatMap((l) => l.itens.map((i) => i.product as unknown as ProdutoDoBanco))]);
     const fichas: FichaParaTroca[] = [];
     const semProduto: Array<{ dishId: string; name: string; motivo: string }> = [];
-    const rotuloDoCardapio = (menu: string) => (menu === "DELIVERY" ? "delivery" : "salão");
-    for (const prato of pratos) {
-      const { principais, doOutro } = separarItensPorCardapio(prato);
-      const listas = [{ menu: prato.menu, itens: principais }, ...(doOutro.length > 0 ? [{ menu: prato.alsoMenu!, itens: doOutro }] : [])];
-      for (const { menu, itens } of listas) {
-        if (!itens.some((i) => i.productId === de)) continue;
-        const nome = listas.length > 1 ? `${prato.name} (${rotuloDoCardapio(menu)})` : prato.name;
-        if (itens.some((i) => !i.product)) {
-          semProduto.push({ dishId: prato.id, name: nome, motivo: "Usa ficha de produção como ingrediente; confira à mão." });
-          continue;
-        }
-        fichas.push({
-          id: prato.id, name: nome, menu, yieldQty: Number(prato.yieldQty),
-          items: itens.map((i) => ({
-            productId: i.productId!, quantity: Number(i.quantity), unit: i.unit, wasteFactor: Number(i.wasteFactor),
-            product: produtoDaTroca(i.product!, referencias),
-          })),
-        });
+    for (const { prato, menu, nome, usa, itens, falhou } of listas) {
+      if (!usa) continue;
+      if (falhou) {
+        semProduto.push({ dishId: prato.id, name: nome, motivo: "Não deu para abrir a ficha de produção usada como ingrediente; confira a unidade e a ficha dela." });
+        continue;
       }
+      fichas.push({
+        id: prato.id, name: nome, menu, yieldQty: Number(prato.yieldQty),
+        items: itens.map((i) => ({
+          productId: i.product.id!, quantity: Number(i.quantity), unit: i.unit, wasteFactor: Number(i.wasteFactor),
+          product: produtoDaTroca(i.product as unknown as ProdutoDoBanco, referencias),
+        })),
+      });
     }
 
     const substituto = produtoDaTroca(produtoPara, referencias);
@@ -185,7 +202,7 @@ export function registrarRotasDeInsumos(router: Router) {
       para: { id: substituto.id, name: substituto.name, unit: substituto.unit, custo: substituto.averageCost },
       fator,
       fonteDoCusto: fonteDoCusto(),
-      fichasQueUsam: pratos.length,
+      fichasQueUsam: new Set([...fichas, ...semProduto.map((s) => ({ id: s.dishId }))].map((f) => f.id)).size,
       fichas: fichasComVolume,
       // A conta do mês: 30 dias fechados de venda do salão. Sem venda ligada à ficha, o efeito dela fica de fora.
       volume: { hoje, de: somaDias(hoje, -DIAS_DO_VOLUME), ate: somaDias(hoje, -1), dias: DIAS_DO_VOLUME, ...resumoDoVolume(fichasComVolume) },

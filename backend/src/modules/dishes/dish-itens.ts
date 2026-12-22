@@ -24,6 +24,10 @@ export type ProdutoDoItem = {
   /** Marca a ficha de produção: nada de conversão lida do nome, e a mensagem de "sem custo" é própria. */
   ehFicha?: boolean;
   semCustoMotivo?: string;
+  /** Os produtos comprados dentro de UMA unidade de rendimento da ficha; null quando não dá para abri-la. */
+  folhas?: ItemComProduto[] | null;
+  /** Ids dos produtos comprados em qualquer nível dentro da ficha, mesmo quando ela não abre. */
+  insumos?: string[];
 };
 
 export type ItemComProduto = {

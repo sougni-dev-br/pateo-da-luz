@@ -39,6 +39,9 @@ export type FichaResolvida = {
   custoPorUnidade: number | null;
   incompleta: boolean;
   motivo: string | null;
+  /** Ver ProdutoDoItem.folhas. */
+  folhas: ItemComProduto[] | null;
+  insumos: string[];
 };
 
 /** O que carregar de cada ficha para calcular o custo dela. */
@@ -100,7 +103,7 @@ export async function resolverFichas(client: ClienteDoBanco, ids: string[], refe
     if (pronta) return pronta;
     const ficha = carregadas.get(id);
     const semCusto = (motivo: string, nome = ficha?.name ?? "Ficha"): FichaResolvida => ({
-      id, name: nome, code: ficha?.code ?? null, yieldUnit: ficha?.yieldUnit ?? "UN", conversoes: conversoesDoPesoDaPorcao(ficha?.yieldUnit ?? "UN", ficha?.portionWeightG == null ? null : Number(ficha.portionWeightG)), custoPorUnidade: null, incompleta: true, motivo
+      id, name: nome, code: ficha?.code ?? null, yieldUnit: ficha?.yieldUnit ?? "UN", conversoes: conversoesDoPesoDaPorcao(ficha?.yieldUnit ?? "UN", ficha?.portionWeightG == null ? null : Number(ficha.portionWeightG)), custoPorUnidade: null, incompleta: true, motivo, folhas: null, insumos: []
     });
     if (!ficha) return semCusto("Ficha de produção não encontrada.");
     if (caminho.includes(id)) return semCusto("Ficha que usa a si mesma (ciclo): corrija a ficha.");
@@ -120,14 +123,19 @@ export async function resolverFichas(client: ClienteDoBanco, ids: string[], refe
       }
     }
     alturas.set(id, altura);
+    const insumos = [...new Set(itens.flatMap(insumosDoItem))];
     if (altura > MAX_NIVEIS) {
       const excedida = semCusto(`Ficha dentro de ficha só vai até ${MAX_NIVEIS} níveis: “${ficha.name}” tem fichas dentro dela demais.`);
-      resolvidas.set(id, excedida);
-      return excedida;
+      const semAbrir = { ...excedida, insumos };
+      resolvidas.set(id, semAbrir);
+      return semAbrir;
     }
     const calculo = calculateDishCost({ yieldQty: Number(ficha.yieldQty), salePrice: null, items: itens.map((i) => toCostItem(i)) });
     const incompleta = calculo.hasMissingCost || calculo.hasUnresolvedUnit || itens.length === 0;
+    const folhas = folhasDaFicha(itens, Number(ficha.yieldQty));
     const resultado: FichaResolvida = {
+      folhas,
+      insumos,
       id,
       name: ficha.name,
       code: ficha.code,
@@ -163,8 +171,42 @@ export function produtoDaFicha(ficha: FichaResolvida): ProdutoDoItem {
     inventoryStock: ficha.custoPorUnidade == null ? null : { averageCost: ficha.custoPorUnidade, currentQuantity: null },
     conversions: ficha.conversoes,
     ehFicha: true,
-    semCustoMotivo: ficha.motivo ?? "Ficha de produção sem custo."
+    semCustoMotivo: ficha.motivo ?? "Ficha de produção sem custo.",
+    folhas: ficha.folhas,
+    insumos: ficha.insumos
   };
+}
+
+/**
+ * Troca um ingrediente que é outra ficha pelos produtos comprados de dentro dela, na quantidade que este item leva
+ * (conversão e perda incluídas), de modo que o custo somado é o mesmo do item. Produto comprado volta como veio.
+ * null quando não dá para abrir: ficha vazia, em ciclo, ou unidade que não converte para o rendimento dela.
+ */
+export function abrirSubficha(item: ItemComProduto): ItemComProduto[] | null {
+  if (!item.product.ehFicha) return [item];
+  const { quantity, unit, wasteFactor, product } = toCostItem(item);
+  const fator = resolveUnitFactor(unit, product.unit, product.conversions);
+  if (fator == null || !item.product.folhas) return null;
+  return item.product.folhas.map((folha) => ({
+    quantity: Number(folha.quantity) * quantity * fator,
+    unit: folha.unit,
+    wasteFactor: (1 + Number(folha.wasteFactor)) * (1 + wasteFactor) - 1,
+    product: folha.product
+  }));
+}
+
+/** Os produtos comprados que um item alcança: ele mesmo, ou os de dentro da ficha que ele usa. */
+export function insumosDoItem({ product }: Pick<ItemComProduto, "product">): string[] {
+  if (product.ehFicha) return product.insumos ?? [];
+  return product.id ? [product.id] : [];
+}
+
+/** Os produtos comprados dentro de UMA unidade de rendimento; null se alguma ficha de dentro não abre. */
+function folhasDaFicha(itens: ItemComProduto[], yieldQty: number): ItemComProduto[] | null {
+  const rendimento = Number.isFinite(yieldQty) && yieldQty > 0 ? yieldQty : 1;
+  const abertos = itens.map(abrirSubficha);
+  if (itens.length === 0 || abertos.some((a) => a == null)) return null;
+  return abertos.flatMap((a) => a!).map((folha) => ({ ...folha, quantity: Number(folha.quantity) / rendimento }));
 }
 
 /**
@@ -183,7 +225,7 @@ export async function anexarFichas<T extends { componentDishId: string | null; p
     const item = itemComReferencia(original, mapa);
     if (item.componentDishId) {
       const ficha = fichas.get(item.componentDishId);
-      return { ...item, product: produtoDaFicha(ficha ?? { id: item.componentDishId, name: "Ficha", code: null, yieldUnit: "UN", conversoes: [], custoPorUnidade: null, incompleta: true, motivo: "Ficha de produção não encontrada." }) };
+      return { ...item, product: produtoDaFicha(ficha ?? { id: item.componentDishId, name: "Ficha", code: null, yieldUnit: "UN", conversoes: [], custoPorUnidade: null, incompleta: true, motivo: "Ficha de produção não encontrada.", folhas: null, insumos: [] }) };
     }
     if (!item.product) throw new Error("Item de ficha sem produto e sem ficha de produção.");
     return { ...item, product: item.product };
