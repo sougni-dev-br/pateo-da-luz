@@ -281,8 +281,8 @@ export async function reflectSalesIntoRevenueEntries(store: { id: string; compan
         platformFees: 0,
         netAmount: net,
         tickets: agg.count,
-        description: `Delivery iFood — ${store.nickname}`,
-        status: "ACTIVE"
+        description: `Delivery iFood — ${store.nickname}`
+        // Sem status: linha cancelada no ERP continua cancelada.
       }
     });
     count += 1;

@@ -1138,6 +1138,7 @@ export async function undoRevenueImportBatch(importBatchId: string, input: { use
       } else if (change.action === "UPDATED" && change.previousData) {
         const previous = change.previousData as RevenueImportChangeSnapshot;
         const restored = restoreRevenueEntryData(previous);
+        // O cancelamento feito depois da importação sobrevive ao desfazer.
         await tx.$executeRaw`
           UPDATE "RevenueEntry"
           SET "date" = ${restored.date},
@@ -1168,10 +1169,10 @@ export async function undoRevenueImportBatch(importBatchId: string, input: { use
               "creditAmount" = ${restored.creditAmount},
               "voucherAmount" = ${restored.voucherAmount},
               "notes" = ${restored.notes},
-              "status" = ${restored.status},
-              "cancelledAt" = ${restored.cancelledAt},
-              "cancelledByUserId" = ${restored.cancelledByUserId},
-              "cancellationReason" = ${restored.cancellationReason},
+              "status" = CASE WHEN "status" = 'CANCELLED' THEN "status" ELSE ${restored.status} END,
+              "cancelledAt" = CASE WHEN "status" = 'CANCELLED' THEN "cancelledAt" ELSE ${restored.cancelledAt} END,
+              "cancelledByUserId" = CASE WHEN "status" = 'CANCELLED' THEN "cancelledByUserId" ELSE ${restored.cancelledByUserId} END,
+              "cancellationReason" = CASE WHEN "status" = 'CANCELLED' THEN "cancellationReason" ELSE ${restored.cancellationReason} END,
               "createdByUserId" = ${restored.createdByUserId},
               "importBatchId" = ${restored.importBatchId},
               "updatedAt" = CURRENT_TIMESTAMP

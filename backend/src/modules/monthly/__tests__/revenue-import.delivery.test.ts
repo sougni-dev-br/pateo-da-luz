@@ -153,4 +153,15 @@ describe("importação de planilha de delivery com integração no razão", () =
     await expect(undoRevenueImportBatch("lote-a", { userId: "u1" })).rejects.toThrow("mais nova");
     expect(escritas).toHaveLength(0);
   });
+
+  test("desfazer não reativa linha que foi cancelada depois da importação", async () => {
+    db.$queryRaw
+      .mockResolvedValueOnce([{ id: "lote-a" }])
+      .mockResolvedValueOnce([{ id: "c1", action: "UPDATED", entryId: "e1", previousData: { date: "2026-04-10T12:00:00.000Z", status: "ACTIVE" }, newData: null }]);
+    await undoRevenueImportBatch("lote-a", { userId: "u1" });
+    const [restauracao] = atualizadas();
+    for (const campo of ["status", "cancelledAt", "cancelledByUserId", "cancellationReason"]) {
+      expect(restauracao.sql).toContain(`"${campo}" = CASE WHEN "status" = 'CANCELLED' THEN "${campo}" ELSE`);
+    }
+  });
 });

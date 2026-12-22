@@ -91,6 +91,27 @@ async function lerExistentes(db: Banco, dias: DiaKeeta[]): Promise<DiaExistente[
   }));
 }
 
+const idDaLinhaKeeta = (date: string) => `keeta-import-${date.replace(/-/g, "")}`;
+
+/**
+ * Dias do arquivo sem lançamento ativo e com um cancelado no ERP: reimportar não pode devolvê-los.
+ * A busca é por plataforma e data porque a linha cancelada pode não ter o id desta importação.
+ */
+async function diasCanceladosDe(db: Banco, plano: ItemDoPlano[]): Promise<Set<string>> {
+  const novos = plano.filter((i) => i.acao === "CRIAR").map((i) => i.dia.date).sort();
+  if (novos.length === 0) return new Set();
+  const canceladas = await db.revenueEntry.findMany({
+    where: {
+      sourcePlatform: KEETA_SOURCE_PLATFORM,
+      status: "CANCELLED",
+      date: { gte: dataUtc(novos[0]!), lte: dataUtc(novos[novos.length - 1]!) }
+    },
+    select: { date: true }
+  });
+  const datas = new Set(canceladas.map((c) => c.date.toISOString().slice(0, 10)));
+  return new Set(novos.filter((date) => datas.has(date)));
+}
+
 /** Quais dos meses do arquivo estão com o fechamento travado — a gravação neles é recusada. */
 async function mesesTravadosDe(dias: DiaKeeta[]): Promise<Set<string>> {
   const travados = new Set<string>();
@@ -110,7 +131,12 @@ async function mesesTravadosDe(dias: DiaKeeta[]): Promise<Set<string>> {
 }
 
 async function montarPrevisao(db: Banco, nome: string, dias: DiaKeeta[], erros: string[], avisos: string[]): Promise<PrevisaoKeeta> {
-  const plano = planejarImportacao(dias, await lerExistentes(db, dias));
+  const completo = planejarImportacao(dias, await lerExistentes(db, dias));
+  const cancelados = await diasCanceladosDe(db, completo);
+  const plano = completo.filter((i) => !cancelados.has(i.dia.date));
+  const avisoDeCancelados = cancelados.size === 0 ? [] : [
+    `${cancelados.size} dia(s) com lançamento cancelado no ERP não serão reativados: ${[...cancelados].map((d) => d.split("-").reverse().join("/")).join(", ")}.`
+  ];
   const travados = await mesesTravadosDe(dias);
   const totais = { criar: 0, alterar: 0, igual: 0, conflito: 0, travado: 0 };
   for (const item of plano) {
@@ -120,7 +146,7 @@ async function montarPrevisao(db: Banco, nome: string, dias: DiaKeeta[], erros: 
     else if (item.acao === "IGUAL") totais.igual += 1;
     else totais.conflito += 1;
   }
-  return { arquivo: nome, erros, avisos, plano, mesesTravados: [...travados].sort(), totais };
+  return { arquivo: nome, erros, avisos: [...avisos, ...avisoDeCancelados], plano, mesesTravados: [...travados].sort(), totais };
 }
 
 export async function preverImportacaoKeeta(buffer: Buffer, nome: string): Promise<PrevisaoKeeta> {
@@ -176,7 +202,7 @@ export async function confirmarImportacaoKeeta(
             anteriores.push({ id: item.existenteId, gross: Number(antes.grossAmount), net: Number(antes.netAmount), orders: antes.tickets });
           }
         } else {
-          const id = `keeta-import-${dia.date.replace(/-/g, "")}`;
+          const id = idDaLinhaKeeta(dia.date);
           await tx.revenueEntry.upsert({
             where: { id },
             create: {
@@ -190,7 +216,7 @@ export async function confirmarImportacaoKeeta(
               ...valores,
               status: "ACTIVE"
             },
-            update: { ...valores, status: "ACTIVE" }
+            update: valores
           });
         }
         feitos += 1;

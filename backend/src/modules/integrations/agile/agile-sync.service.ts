@@ -602,6 +602,7 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
   // transacao porque o aviso e montado depois que ela fecha.
   const adotados: Array<{ data: Date; origemAnterior: string; valorAnterior: string }> = [];
   let sumidas: { removidas: VendaRemovida[]; itens: number } = { removidas: [], itens: 0 };
+  const diasCancelados: string[] = [];
 
   await prisma.$transaction(async (tx) => {
     // Cria o batch mesmo se não houver dias — assim /status detecta a
@@ -722,6 +723,19 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
         `;
         diasAtualizados += 1;
       } else {
+        // Cancelado no ERP não volta só porque o PDV mandou o dia de novo.
+        const cancelada = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "RevenueEntry"
+          WHERE "date" >= ${inicioDia} AND "date" < ${fimDia}
+            AND "channel" = ${CHANNEL}
+            AND "status" = 'CANCELLED'
+            AND "sourcePlatform" = ${SOURCE_PLATFORM}
+          LIMIT 1
+        `;
+        if (cancelada[0]) {
+          diasCancelados.push(dia.date.toISOString().slice(0, 10));
+          continue;
+        }
         await tx.$executeRaw`
           INSERT INTO "RevenueEntry" (
             "id", "date", "competenceYear", "competenceMonth",
@@ -795,6 +809,12 @@ export async function importAgileSync(payload: AgileSyncPayload): Promise<AgileS
         motivo: "venda guardada de um dia do lote que nao veio no export do Agile (excluida, refeita ou mudou de modo)"
       }
     });
+  }
+
+  if (diasCancelados.length > 0) {
+    avisos.push(
+      `${diasCancelados.length} dia(s) com faturamento cancelado no ERP nao foram regravados: ${diasCancelados.join(", ")}.`
+    );
   }
 
   if (vendasCanceladasIgnoradas > 0) {
@@ -885,7 +905,7 @@ export async function getAgileSyncStatus(): Promise<AgileSyncStatus> {
   const total = await prisma.$queryRaw<Array<{ count: bigint }>>`
     SELECT COUNT(*)::bigint AS count
     FROM "RevenueEntry"
-    WHERE "channel" = ${CHANNEL} AND "sourcePlatform" = ${SOURCE_PLATFORM}
+    WHERE "channel" = ${CHANNEL} AND "sourcePlatform" = ${SOURCE_PLATFORM} AND "status" <> 'CANCELLED'
   `;
 
   // originalFileName tem o formato "Agile PDV <inicio>..<fim>" — extrai o fim.
@@ -903,7 +923,7 @@ export async function getAgileSyncStatus(): Promise<AgileSyncStatus> {
   if (!primaryUltimaSync && Number(total[0]?.count ?? 0) > 0) {
     const ultimoEntry = await prisma.$queryRaw<Array<{ updatedAt: Date }>>`
       SELECT MAX("updatedAt") AS "updatedAt" FROM "RevenueEntry"
-      WHERE "channel" = ${CHANNEL} AND "sourcePlatform" = ${SOURCE_PLATFORM}
+      WHERE "channel" = ${CHANNEL} AND "sourcePlatform" = ${SOURCE_PLATFORM} AND "status" <> 'CANCELLED'
     `;
     fallbackUltimaSync = ultimoEntry[0]?.updatedAt ?? null;
   }
