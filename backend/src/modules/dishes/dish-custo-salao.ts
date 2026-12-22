@@ -1,6 +1,6 @@
 import { calculateDishCost } from "./dish-cost.js";
 import { toCostItem, type ClienteDoBanco } from "./dish-detail.js";
-import { anexarFichas } from "./dish-fichas-de-producao.js";
+import { abrirSubficha, anexarFichas } from "./dish-fichas-de-producao.js";
 
 /** O cardápio do salão é o "CARDAPIO" das fichas: o delivery tem quantidades e custo próprios. */
 export const MENU_DO_SALAO = "CARDAPIO";
@@ -16,7 +16,10 @@ export type PratoDoSalaoComCusto = {
   itensNaFicha: number;
   /** false = há ingrediente sem custo médio ou sem conversão de unidade: o custo está subestimado. */
   custoCompleto: boolean;
-  /** Itens da ficha com o custo de uma porção cada; productId é null para ficha de produção usada como ingrediente. */
+  /**
+   * Insumos da ficha com o custo de uma porção cada. Ficha de produção usada como ingrediente entra aberta nos insumos
+   * dela; só fica como um bloco (productId null) quando não dá para abrir ou calcular.
+   */
   itens: Array<{ productId: string | null; nome: string; custoPorPorcao: number | null }>;
 };
 
@@ -82,14 +85,23 @@ export async function carregarPratosComCusto(client: ClienteDoBanco, menu: strin
       custoPorcao: custo.costPerServing,
       itensNaFicha: prato.items.length,
       custoCompleto: !(custo.hasMissingCost || custo.hasUnresolvedUnit) && rendimentoEmPorcao,
-      itens: prato.items.map((item, i) => {
-        const produto = comProduto.get(item.id)!.product;
+      itens: prato.items.flatMap((item, i) => {
+        const comFicha = comProduto.get(item.id)!;
         const custoDoItem = custo.items[i]?.itemCost;
-        return {
-          productId: item.componentDishId ? null : (produto.id ?? null),
-          nome: produto.name,
-          custoPorPorcao: custoDoItem == null ? null : custoDoItem / rendimento
-        };
+        const abertos = item.componentDishId && custoDoItem != null ? abrirSubficha(comFicha) : null;
+        if (!abertos) {
+          return [{
+            productId: item.componentDishId ? null : (comFicha.product.id ?? null),
+            nome: comFicha.product.name,
+            custoPorPorcao: custoDoItem == null ? null : custoDoItem / rendimento
+          }];
+        }
+        const custos = calculateDishCost({ yieldQty: rendimento, salePrice: null, items: abertos.map(toCostItem) }).items;
+        return abertos.map((folha, k) => ({
+          productId: folha.product.id ?? null,
+          nome: folha.product.name,
+          custoPorPorcao: custos[k]!.itemCost == null ? null : custos[k]!.itemCost! / rendimento
+        }));
       })
     };
   });

@@ -9,7 +9,7 @@
 import type { LinhaDoRadar, SituacaoDoPreco } from "./insumos-radar.js";
 
 export type ItemDaFichaDoSalao = {
-  /** null quando o ingrediente é outra ficha (de produção): conta no custo do prato, mas não entra no ranking de insumos. */
+  /** null só quando uma ficha de produção não abre nos insumos dela: conta no custo do prato, mas fica fora do ranking. */
   productId: string | null;
   name: string;
   /** Custo deste ingrediente em UMA porção do prato. */
