@@ -347,6 +347,26 @@ async function persistSettlements(
 // precisa conhece-los para nunca grava-los. Reexportado aqui porque outros modulos importam daqui.
 export { CANAIS_FATURADOS };
 
+// Dias em que a integração e outra origem (planilha "99Food") têm receita da 99 ao mesmo tempo.
+// Só avisa; quem cancela é uma pessoa. A tela de cobertura mostra os mesmos dias.
+export async function diasComReceitaEmDobro(year: number, month: number): Promise<string[]> {
+  const linhas = await prisma.revenueEntry.findMany({
+    where: {
+      channel: "Delivery",
+      sourcePlatform: { in: ["NOVENTA_NOVE", "99Food"] },
+      competenceYear: year,
+      competenceMonth: month,
+      status: "ACTIVE",
+      grossAmount: { not: 0 }
+    },
+    select: { date: true, sourcePlatform: true }
+  });
+  const diasDe = (origem: string) =>
+    new Set(linhas.filter((l) => l.sourcePlatform === origem).map((l) => l.date.toISOString().slice(0, 10)));
+  const daIntegracao = diasDe("NOVENTA_NOVE");
+  return [...diasDe("99Food")].filter((d) => daIntegracao.has(d)).sort();
+}
+
 export async function reflectSalesIntoRevenueEntries(
   store: { id: string; companyId: string | null; nickname: string },
   year: number,
@@ -753,6 +773,15 @@ async function syncEligibleStore(
     }
   } catch (error: unknown) {
     errors.push(`revenueEntries: ${formatApiError(error)}`);
+  }
+
+  try {
+    const emDobro = await diasComReceitaEmDobro(year, month);
+    if (emDobro.length > 0) {
+      errors.push(`${emDobro.length} dia(s) com receita da 99 em dobro (integracao + planilha): ${emDobro.join(", ")}`);
+    }
+  } catch (error: unknown) {
+    errors.push(`conferencia de duplicidade: ${formatApiError(error)}`);
   }
 
   let monthlyExpense = 0;

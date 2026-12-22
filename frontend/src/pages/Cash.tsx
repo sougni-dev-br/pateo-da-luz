@@ -239,6 +239,8 @@ export function Cash({ user, entryId, onOpenRevenue }: CashProps) {
       setLoading(true);
       const { year, month } = splitDate(date);
       let saved = 0;
+      // Uma plataforma recusada (ex.: a integração já cobre o dia) não impede as outras.
+      const refused: string[] = [];
       for (const platform of deliveryPlatforms) {
         // Trava de servidor-do-pobre: a UI já esconde os campos das plataformas
         // de portal, mas um estado antigo em memória ainda poderia chegar aqui
@@ -247,7 +249,7 @@ export function Cash({ user, entryId, onOpenRevenue }: CashProps) {
         const orders = Math.trunc(nv(delivery[platform.key].orders));
         const earnings = nv(delivery[platform.key].earnings);
         if (orders <= 0 && earnings <= 0) continue;
-        await saveRevenueEntry({
+        try { await saveRevenueEntry({
           id: currentEntry?.channel === "Delivery" && currentEntry.sourcePlatform === platform.sourcePlatform ? editingId ?? undefined : undefined,
           date,
           competenceYear: year,
@@ -265,7 +267,15 @@ export function Cash({ user, entryId, onOpenRevenue }: CashProps) {
           paymentMethod: platform.label,
           notes: "Lançamento diário de delivery"
         });
-        saved += 1;
+          saved += 1;
+        } catch (error) {
+          refused.push(`${platform.label}: ${error instanceof Error ? error.message : "erro ao salvar"}`);
+        }
+      }
+      if (refused.length > 0) {
+        if (saved > 0) setDailyStatus((c) => ({ ...c, delivery: true }));
+        setNotice({ tone: "error", message: `${saved} plataforma(s) salva(s). Não salvas: ${refused.join(" | ")}` });
+        return;
       }
       // Se nenhuma plataforma teve valor, registra delivery zerado sem bloqueio
       if (saved === 0) {

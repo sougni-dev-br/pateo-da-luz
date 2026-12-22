@@ -25,6 +25,7 @@ import {
   saveMonthlyCmv,
   undoInventorySnapshot
 } from "./monthly.service.js";
+import { assertDeliveryNaoCoberto } from "./delivery-origins.service.js";
 import { getRevenueCoverage } from "./revenue-coverage.service.js";
 import { normalizeEventGroup } from "./revenue-event-group.js";
 import { createEventGroup } from "./revenue-event-group.service.js";
@@ -449,6 +450,9 @@ monthlyRouter.post("/revenue", async (request, response) => {
     if (rejectManualSalonWrite(String(request.body.channel ?? ""), response)) return;
     await ensureCompetenceOpen(competenceYear, competenceMonth);
     await assertPeriodWritableForDate(calendarDate, "Cadastro de faturamento");
+    if (request.body.channel === REVENUE_CHANNEL_DELIVERY) {
+      await assertDeliveryNaoCoberto(calendarDate, text(request.body.sourcePlatform));
+    }
     const grossAmount = numberParam(request.body.grossAmount, 0);
     const discounts = numberParam(request.body.discounts, 0);
     const platformFees = numberParam(request.body.platformFees, 0);
@@ -647,6 +651,15 @@ monthlyRouter.put("/revenue/:id", async (request, response) => {
     const date = parseDate(request.body.date) ?? parseDate(previous.date) ?? new Date();
     const calendarDate = createCalendarDate(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
     await assertPeriodWritableForDate(calendarDate, "Edicao de faturamento");
+    // Só quando o dia, o canal ou a plataforma mudam: corrigir o valor de uma linha continua livre.
+    const channel = String(request.body.channel ?? previous.channel);
+    const sourcePlatform = text(request.body.sourcePlatform);
+    const mudouDeLugar = channel !== previous.channel
+      || normalizePlatform(sourcePlatform) !== normalizePlatform(previous.sourcePlatform as string | null)
+      || calendarDate.toISOString().slice(0, 10) !== parseDate(previous.date)?.toISOString().slice(0, 10);
+    if (channel === REVENUE_CHANNEL_DELIVERY && mudouDeLugar) {
+      await assertDeliveryNaoCoberto(calendarDate, sourcePlatform, request.params.id);
+    }
     await prisma.$executeRaw`
       UPDATE "RevenueEntry"
       SET "date" = ${calendarDate},

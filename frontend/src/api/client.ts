@@ -10827,6 +10827,8 @@ export type CoberturaCanal = {
   /** Lançamentos com data depois de hoje: ficam fora da cobertura. */
   lancamentosFuturos?: string[];
   origens: CoberturaOrigem[];
+  /** Opcional: o backend antigo não envia. */
+  diasComDuasOrigens?: string[];
 };
 
 export type SaudeDoAgente = {
