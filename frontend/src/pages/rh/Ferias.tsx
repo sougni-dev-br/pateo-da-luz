@@ -6,7 +6,9 @@ import { CalendarRange, FileUp, List, Maximize2, Minimize2, Printer, RefreshCw }
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { type ListaFerias, type PedidoFerias, type PeriodoFerias, type PessoaFerias, type ProgramacaoFerias, atualizarFerias, cancelarFerias, getFerias, marcarFeriasAvisado, marcarFeriasGozadas, programarFerias, programarFeriasParceladas, removerSolicitacaoFerias, salvarSolicitacaoFerias } from "../../api/client";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Alert, Button, EmptyState } from "../../design-system";
+import { type MudancaNaEscala, mudancaNaEscala } from "./ferias/escala";
 import type { DadosParcelados } from "./ferias/FormularioParcelado";
 import { FormularioProgramacao } from "./ferias/FormularioProgramacao";
 import { type DadosDoPedido, PedidoDoColaborador } from "./ferias/PedidoDoColaborador";
@@ -62,6 +64,8 @@ export function Ferias() {
   const imprimirPessoa = (pessoa: PessoaFerias) => { gatilho.current = document.activeElement as HTMLElement | null; setFichaDe(pessoa); };
   const [imprimindoTela, setImprimindoTela] = useState(false);
   const [previa, setPrevia] = useState<Previa | null>(null);
+  // Datas mudaram e há título em aberto: a gravação espera a resposta sobre a escala.
+  const [perguntaEscala, setPerguntaEscala] = useState<{ linha: LinhaFerias; pedido: PedidoFerias; programacao: ProgramacaoFerias; mudanca: MudancaNaEscala } | null>(null);
   const [cheia, setCheia] = useState(false);
   const atualizarPrevia = useCallback((p: Previa | null) => {
     setPrevia((atual) => (atual?.inicio === p?.inicio && atual?.dias === p?.dias && atual?.pedido === p?.pedido ? atual : p));
@@ -151,11 +155,27 @@ export function Ferias() {
     }
   };
 
-  const salvar = (linha: LinhaFerias, pedido: PedidoFerias, programacao?: ProgramacaoFerias) =>
-    executar(() => (programacao
-      ? atualizarFerias(programacao.id, { gozoInicio: pedido.gozoInicio, dias: pedido.dias, diasAbono: pedido.diasAbono, observacao: pedido.observacao ?? "" })
+  const gravar = (linha: LinhaFerias, pedido: PedidoFerias, programacao?: ProgramacaoFerias, tituloId?: string) => {
+    // Título já pago não muda de data: dizer, para ninguém procurar na escala a mudança que não vem.
+    const pago = programacao?.pagamento?.pago && (pedido.gozoInicio !== programacao.gozoInicio || pedido.dias !== programacao.dias);
+    return executar(() => (programacao
+      ? atualizarFerias(programacao.id, { gozoInicio: pedido.gozoInicio, dias: pedido.dias, diasAbono: pedido.diasAbono, observacao: pedido.observacao ?? "", ...(tituloId ? { tituloId } : {}) })
       : programarFerias(linha.pessoa.employeeId, pedido)), true,
-    `Férias de ${linha.pessoa.nome} ${programacao ? "atualizadas" : "programadas"}: ${dataBr(pedido.gozoInicio)} (${pedido.dias} ${plural(pedido.dias, "dia", "dias")}).`);
+    `Férias de ${linha.pessoa.nome} ${programacao ? "atualizadas" : "programadas"}: ${dataBr(pedido.gozoInicio)} (${pedido.dias} ${plural(pedido.dias, "dia", "dias")}).${
+      tituloId ? " Escala e título da Folha atualizados." : pago ? " O título já foi pago, então a escala continua mostrando também as datas antigas." : ""}`);
+  };
+  const salvar = (linha: LinhaFerias, pedido: PedidoFerias, programacao?: ProgramacaoFerias) => {
+    const mudanca = programacao ? mudancaNaEscala(programacao, pedido) : null;
+    if (programacao && mudanca) { setPerguntaEscala({ linha, pedido, programacao, mudanca }); return; }
+    void gravar(linha, pedido, programacao);
+  };
+  const responderEscala = (atualizar: boolean) => {
+    if (!perguntaEscala) return;
+    const { linha, pedido, programacao, mudanca } = perguntaEscala;
+    setPerguntaEscala(null);
+    void gravar(linha, pedido, programacao, atualizar ? mudanca.tituloId : undefined);
+  };
+  const desistirDaEscala = useCallback(() => setPerguntaEscala(null), []);
 
   const salvarParcelado = (linha: LinhaFerias, dados: DadosParcelados) =>
     executar(() => programarFeriasParceladas(linha.pessoa.employeeId, linha.periodo.aquisitivoInicio, dados), true,
@@ -213,7 +233,7 @@ export function Ferias() {
   ) : (
     <FormularioProgramacao key={`${ab.programacao?.id ?? "nova"}-${ab.sugestao?.inicio ?? ""}`} nome={l.pessoa.nome} periodo={l.periodo} inicial={ab.programacao}
       sugestao={ab.sugestao} regras={lista ? { hoje: lista.hoje, feriados: lista.feriados, repousos: l.pessoa.repousoSemanal, repousoPelaEscala: l.pessoa.repousoPelaEscala } : undefined} conflitos={conflitosDe(l.pessoa)} onPrevia={atualizarPrevia}
-      salvando={salvando} erro={erroForm} onSalvar={(pedido) => void salvar(l, pedido, ab.programacao)} onSalvarParcelado={(dados) => void salvarParcelado(l, dados)} onCancelar={fechar} />
+      salvando={salvando} erro={erroForm} onSalvar={(pedido) => salvar(l, pedido, ab.programacao)} onSalvarParcelado={(dados) => void salvarParcelado(l, dados)} onCancelar={fechar} />
   ));
   const formularioDaPessoa = (pessoa: PessoaFerias) => {
     if (!aberto?.chave.startsWith(`${pessoa.employeeId}|`)) return null;
@@ -393,6 +413,15 @@ export function Ferias() {
             );
           })}
         </ul>
+      )}
+      {perguntaEscala && (
+        <ConfirmDialog open title="Atualizar também na escala?" confirmLabel="Atualizar a escala" cancelLabel="Salvar só em Férias"
+          onConfirm={() => responderEscala(true)} onCancel={() => responderEscala(false)} onEsc={desistirDaEscala}
+          description={<>
+            <p>A escala ainda mostra {perguntaEscala.linha.pessoa.nome} de férias de <strong>{dataBr(perguntaEscala.mudanca.de.inicio)} a {dataBr(perguntaEscala.mudanca.de.fim)}</strong>, pelo título da Folha.</p>
+            {perguntaEscala.mudanca.solto && <p>Confira se esse título é mesmo destas férias antes de atualizar.</p>}
+            <p>Atualizando, passa para <strong>{dataBr(perguntaEscala.mudanca.para.inicio)} a {dataBr(perguntaEscala.mudanca.para.fim)}</strong>, e o vencimento do título vai de {dataBr(perguntaEscala.mudanca.de.vencimento)} para {dataBr(perguntaEscala.mudanca.para.vencimento)}. O valor não muda.</p>
+          </>} />
       )}
       {imprimindoTela && lista && (
         <ImpressaoTela lista={lista} visao={visao} pessoas={pessoasVisiveis} pessoasDoResumo={pessoasDoResumo} linhas={visiveis} filtroRotulo={rotuloDoFiltro} empresaDaTela={empresa} ausencias={ausencias}

@@ -90,7 +90,7 @@ describe("GET /payroll/ferias — pagamento lançado", () => {
     db.payrollItem.findMany.mockResolvedValue([titulo(), titulo({ id: "t2", periodStart: d("2027-02-01") })]);
     const r = await request(app).get("/payroll/ferias");
     const g = r.body.pessoas[0].periodos.flatMap((p: { programacoes: unknown[] }) => p.programacoes)[0];
-    expect(g.pagamento).toEqual({ id: "t1", valor: 4633.68, vencimento: "2026-11-30", pago: false, combinado: false });
+    expect(g.pagamento).toEqual({ id: "t1", valor: 4633.68, vencimento: "2026-11-30", pago: false, combinado: false, inicio: "2026-12-02", fim: "2026-12-02" });
     expect(db.payrollItem.findMany.mock.calls[0][0].where).toMatchObject({ type: "FERIAS", deletedAt: null, employeeId: { in: ["e1"] } });
   });
 
