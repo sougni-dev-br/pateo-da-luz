@@ -11,6 +11,7 @@ import { lerFichaDoFuncionario } from "./ficha-registro.service.js";
 import { cidadeProprio, nomeProprio } from "../../shared/utils/nome-proprio.js";
 import { mascararDadosSensiveis } from "./auditoria-mascara.js";
 import { safeErrorMessage } from "../../shared/http-error.js";
+import { gravarFotoDoDesligamento } from "./escala-historica.service.js";
 
 export const employeeRouter = Router();
 
@@ -657,6 +658,16 @@ employeeRouter.patch("/:id/terminate", async (request, response) => {
     data: { terminationDate, terminationReason, isActive: false, updatedById: user.id },
   });
 
+  // Fotografia da escala (admissão → desligamento): a escala viva muda com o cadastro e some das telas nos meses
+  // seguintes. Falhar aqui não desfaz o desligamento — a resposta avisa e a foto pode ser refeita.
+  let escalaFoto: { dias: number } | { erro: string };
+  try {
+    escalaFoto = { dias: await gravarFotoDoDesligamento(prisma, updated, user.id) };
+  } catch (error) {
+    console.error("[desligamento] foto da escala falhou", error);
+    escalaFoto = { erro: "O desligamento foi gravado, mas a fotografia da escala não. Avise o suporte para refazê-la." };
+  }
+
   await auditLog({
     userId: user.id,
     action: "TERMINATE_EMPLOYEE",
@@ -668,7 +679,7 @@ employeeRouter.patch("/:id/terminate", async (request, response) => {
     userAgent: String(request.headers["user-agent"] ?? ""),
   });
 
-  return response.json(updated);
+  return response.json({ ...updated, escalaFoto });
 });
 
 // ─── SALDO DE FOLGA POR FERIADO (banco de folgas) ─────────────────────────────────
