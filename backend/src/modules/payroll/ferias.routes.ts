@@ -7,6 +7,7 @@ import { feriasCombinadoRouter } from "./ferias-combinado.routes.js";
 import { foiSomadoAFerias } from "./ferias-combinado.js";
 import { mapaCombinados } from "./salario-combinado.service.js";
 import { feriasReciboRouter } from "./ferias-recibo.routes.js";
+import { TituloNaoMovido, moverTituloDeFerias, titulosForaDaData } from "./ferias-titulo.js";
 import {
   DIAS_ABONO, diaValido, periodosDeFerias, piorNivel, somarDias, somarMeses,
   type HistoricoFerias, type NivelAlerta, type PeriodoFerias, type Programacao, type ProgramacaoNoPeriodo, type Solicitacao,
@@ -147,12 +148,12 @@ export function contarDireitoChegando(pessoas: PessoaFerias[], janela = JANELA_D
 }
 
 /** Cada programação com o título de pagamento já lançado (mesma pessoa e mesmo início de gozo), para a tela mostrar o valor e o vencimento. */
-async function comPagamentos(pessoas: PessoaFerias[]): Promise<PessoaFerias[]> {
+async function comPagamentos(pessoas: PessoaFerias[], hoje: string): Promise<PessoaFerias[]> {
   const ids = pessoas.filter((p) => p.periodos.some((x) => x.programacoes.length > 0)).map((p) => p.employeeId);
   if (ids.length === 0) return pessoas;
   const itens = await prisma.payrollItem.findMany({
     where: { type: "FERIAS", deletedAt: null, status: { not: "CANCELED" }, employeeId: { in: ids }, periodStart: { not: null } },
-    select: { id: true, employeeId: true, periodStart: true, amount: true, dueDate: true, paymentDate: true, details: true },
+    select: { id: true, employeeId: true, periodStart: true, periodEnd: true, amount: true, dueDate: true, paymentDate: true, details: true },
   });
   // `combinado`: a pessoa tem salário combinado vigente no mês do gozo (ou o título já recebeu o complemento), então a tela pode oferecer o complemento.
   const porMes = new Map<string, string[]>();
@@ -164,21 +165,32 @@ async function comPagamentos(pessoas: PessoaFerias[]): Promise<PessoaFerias[]> {
   for (const [mes, quem] of porMes) vigentes.set(mes, await mapaCombinados(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), quem));
   const porChave = new Map(itens.map((i) => [`${i.employeeId}|${isoDia(i.periodStart)}`, {
     id: i.id, valor: Number(i.amount), vencimento: isoDia(i.dueDate) as string, pago: i.paymentDate !== null,
+    inicio: isoDia(i.periodStart) as string, fim: isoDia(i.periodEnd) ?? (isoDia(i.periodStart) as string),
     combinado: i.paymentDate === null && (foiSomadoAFerias(i.details) || vigentes.get(isoDia(i.periodStart)!.slice(0, 7))?.has(i.employeeId) === true),
   }]));
-  return pessoas.map((p) => ({
-    ...p,
-    periodos: p.periodos.map((per) => ({
-      ...per,
-      programacoes: per.programacoes.map((g) => ({ ...g, pagamento: g.gozoInicio ? porChave.get(`${p.employeeId}|${g.gozoInicio}`) ?? null : null })),
-    })),
-  }));
+  return pessoas.map((p) => {
+    const emAberto = itens.filter((i) => i.employeeId === p.employeeId && i.paymentDate === null && i.periodStart)
+      .map((i) => ({ id: i.id, inicio: isoDia(i.periodStart) as string, fim: isoDia(i.periodEnd) ?? (isoDia(i.periodStart) as string), vencimento: isoDia(i.dueDate) as string }));
+    const comTitulo = new Set(itens.filter((i) => i.employeeId === p.employeeId).map((i) => isoDia(i.periodStart) as string));
+    const foraDaData = titulosForaDaData(p.periodos.flatMap((per) => per.programacoes), emAberto, hoje, comTitulo);
+    return {
+      ...p,
+      periodos: p.periodos.map((per) => ({
+        ...per,
+        programacoes: per.programacoes.map((g) => ({
+          ...g,
+          pagamento: g.gozoInicio ? porChave.get(`${p.employeeId}|${g.gozoInicio}`) ?? null : null,
+          tituloEmOutraData: foraDaData.get(g.id) ?? null,
+        })),
+      })),
+    };
+  });
 }
 
 // ─── GET /payroll/ferias ────────────────────────────────────────────────────────
 feriasRouter.get("/", async (_request, response) => {
   const hoje = hojeEmSaoPaulo();
-  const pessoas = await comPagamentos(await carregarFerias(hoje));
+  const pessoas = await comPagamentos(await carregarFerias(hoje), hoje);
   const semData = pessoas.filter((p) => !p.admissao).map((p) => ({ employeeId: p.employeeId, nome: p.nome }));
   // Feriados do ano passado até o limite de datas aceitas: a tela marca e evita os dias vedados.
   const feriados = feriadosEntre(somarMeses(hoje, -12), somarMeses(hoje, 12 * (ANOS_A_FRENTE + 1)));
@@ -301,7 +313,7 @@ function validarContraPeriodo(pedido: Pedido, periodo: PeriodoFerias | undefined
 const auditoria = (request: Parameters<typeof requestIp>[0]) => ({ ipAddress: requestIp(request), userAgent: String(request.headers["user-agent"] ?? "") || null });
 
 function responderRecusa(err: unknown, response: { status: (c: number) => { json: (b: unknown) => unknown } }) {
-  if (err instanceof Recusa) return response.status(err.status).json({ message: err.message });
+  if (err instanceof Recusa || err instanceof TituloNaoMovido) return response.status(err.status).json({ message: err.message });
   throw err;
 }
 
@@ -420,7 +432,7 @@ feriasRouter.patch("/:id", async (request, response) => {
     const previa = await prisma.feriasProgramacao.findUnique({ where: { id: request.params.id }, select: { employeeId: true } });
     if (!previa) throw new Recusa(404, "Programação não encontrada.");
     const hoje = hojeEmSaoPaulo();
-    const { atual, pedido } = await comTrava(previa.employeeId, async (tx) => {
+    const { atual, pedido, titulo } = await comTrava(previa.employeeId, async (tx) => {
       // Relida já com a trava: o que vale é o estado de agora, não o de antes da espera.
       const atual = await tx.feriasProgramacao.findUnique({ where: { id: request.params.id } });
       if (!atual) throw new Recusa(404, "Programação não encontrada.");
@@ -443,13 +455,23 @@ feriasRouter.patch("/:id", async (request, response) => {
           ...(isoDia(atual.gozoInicio) !== pedido.gozoInicio || atual.dias !== pedido.dias ? { avisadoEm: null, avisadoPorId: null } : {}),
         },
       });
-      return { atual, pedido };
+      // A pessoa confirmou na tela que a escala deve acompanhar: o título em aberto vai para as datas novas.
+      const titulo = typeof b.tituloId === "string" && b.tituloId
+        ? await moverTituloDeFerias(tx, {
+            tituloId: b.tituloId, employeeId: atual.employeeId, hoje, antes: { gozoInicio: isoDia(atual.gozoInicio), dias: atual.dias }, gozoInicio: pedido.gozoInicio as string, dias: pedido.dias, userId: user.id,
+            iniciosDeOutras: pessoa.periodos.flatMap((p) => p.programacoes).filter((g) => g.id !== atual.id).map((g) => g.gozoInicio),
+          })
+        : null;
+      return { atual, pedido, titulo };
     });
     await auditLog({
       userId: user.id, action: "UPDATE_VACATION", entity: "FeriasProgramacao", entityId: atual.id,
       previousValue: { gozoInicio: isoDia(atual.gozoInicio), dias: atual.dias, diasAbono: atual.diasAbono, status: atual.status, observacao: atual.observacao },
       newValue: pedido, ...auditoria(request),
     });
+    if (titulo) {
+      await auditLog({ userId: user.id, action: "EDIT_PAYROLL_ITEM", entity: "PayrollItem", entityId: titulo.id, previousValue: titulo.antes, newValue: titulo.depois, ...auditoria(request) });
+    }
     return response.json({ id: atual.id });
   } catch (err) {
     return responderRecusa(err, response);

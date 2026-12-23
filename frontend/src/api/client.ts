@@ -9269,7 +9269,9 @@ export type ProgramacaoFerias = {
   /** Quando a pessoa foi avisada por escrito das datas; vazio = ainda não avisada. */
   avisadoEm?: string | null;
   /** O título de pagamento já lançado para estas férias (recibo da contabilidade ou lançamento manual). */
-  pagamento?: { id: string; valor: number; vencimento: string; pago: boolean; /** Tem salário combinado vigente no mês do gozo (ou o título já recebeu o complemento): dá para complementar. */ combinado?: boolean } | null;
+  pagamento?: { id: string; valor: number; vencimento: string; pago: boolean; inicio?: string; fim?: string; /** Tem salário combinado vigente no mês do gozo (ou o título já recebeu o complemento): dá para complementar. */ combinado?: boolean } | null;
+    /** Título em aberto que ficou com datas diferentes destas (a escala ainda mostra as dele). */
+    tituloEmOutraData?: { id: string; inicio: string; fim: string; vencimento: string } | null;
 };
 /** O que o colaborador pediu para um período aquisitivo; a empresa decide pela programação. */
 export type SolicitacaoFerias = {
@@ -9347,7 +9349,8 @@ export function programarFeriasParceladas(employeeId: string, aquisitivoInicio: 
 export function marcarFeriasGozadas(employeeId: string, aquisitivoInicio: string) {
   return request<{ id: string }>("/payroll/ferias", json("POST", { employeeId, aquisitivoInicio, semDatas: true }));
 }
-export function atualizarFerias(id: string, mudanca: Partial<Omit<PedidoFerias, "aquisitivoInicio">>) {
+/** `tituloId`: leva também o título em aberto da Folha para as datas novas (é o que atualiza a Escala). */
+export function atualizarFerias(id: string, mudanca: Partial<Omit<PedidoFerias, "aquisitivoInicio">> & { tituloId?: string }) {
   return request<{ id: string }>(`/payroll/ferias/${encodeURIComponent(id)}`, json("PATCH", mudanca));
 }
 export type PedidoDoColaborador = { employeeId: string; aquisitivoInicio: string; inicio: string; dias: number; diasAbono: number; observacao?: string };

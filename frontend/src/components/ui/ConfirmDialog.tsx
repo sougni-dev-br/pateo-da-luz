@@ -10,6 +10,8 @@ type ConfirmDialogProps = {
   tone?: "danger" | "warning";
   onConfirm: () => void;
   onCancel: () => void;
+  /** Quando o botão de cancelar também grava alguma coisa, o Esc precisa só desistir. */
+  onEsc?: () => void;
 };
 
 export function ConfirmDialog({
@@ -20,7 +22,8 @@ export function ConfirmDialog({
   cancelLabel = "Cancelar",
   tone = "warning",
   onConfirm,
-  onCancel
+  onCancel,
+  onEsc = onCancel
 }: ConfirmDialogProps) {
   // Esc cancela (antes não fazia nada: o diálogo ficava aberto por cima da janela, que ignora Esc enquanto ele existe).
   useEffect(() => {
@@ -28,11 +31,11 @@ export function ConfirmDialog({
     const tecla = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
-      onCancel();
+      onEsc();
     };
     document.addEventListener("keydown", tecla, true);
     return () => document.removeEventListener("keydown", tecla, true);
-  }, [open, onCancel]);
+  }, [open, onEsc]);
 
   if (!open) return null;
 
